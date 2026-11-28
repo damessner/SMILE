@@ -384,6 +384,13 @@ function emptyCardsSummary() {
       { period: 5, label: '5. Stunde', time: '11:35 - 12:25', count: 0 },
       { period: 6, label: '6. Stunde', time: '12:30 - 13:20', count: 0 },
     ],
+    incidentsByDayPeriod: [
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+    ],
   };
 }
 
@@ -444,12 +451,19 @@ function computeCardsSummary(
     count: 0,
   }));
 
+  // Weekday × period matrix (5 rows Mo–Fr × 6 columns 1.–6. Stunde) for the
+  // heatmap. Same incident timestamps as the two breakdowns above.
+  const incidentsByDayPeriod: number[][] = dayNames.map(() => [0, 0, 0, 0, 0, 0]);
+
   for (const ts of incidentDates) {
     const min = ts.getHours() * 60 + ts.getMinutes();
+    const day = ts.getDay(); // 0=Sun, 1=Mon... 5=Fri
+    if (day < 1 || day > 5) continue;
     for (let i = 0; i < periodCounts.length; i++) {
       const pt = PERIOD_TIMES[i]!;
       if (min >= pt.startMin && min <= pt.endMin) {
         periodCounts[i].count++;
+        incidentsByDayPeriod[day - 1][i]++;
         break;
       }
     }
@@ -466,6 +480,7 @@ function computeCardsSummary(
     },
     incidentsByDayOfWeek,
     incidentsByPeriod: periodCounts,
+    incidentsByDayPeriod,
   };
 }
 

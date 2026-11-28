@@ -854,7 +854,7 @@ describe('Schulalltag retroactive card note editing', () => {
 });
 
 describe('Schulalltag streamlined rows and quick filters', () => {
-  it('shows only non-zero badges when collapsed and reveals escalation actions on expand', async () => {
+  it('shows all 5 card actions with historical counts on every row and reveals history + Profil on expand', async () => {
     const api = await import('../services/api');
     vi.mocked(api.getClassCards).mockResolvedValueOnce([
       {
@@ -878,17 +878,18 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     const davidRow = (await screen.findByText('David Eder')).closest<HTMLElement>('div.cursor-pointer')!;
     const jonasRow = (await screen.findByText('Jonas Maier')).closest<HTMLElement>('div.cursor-pointer')!;
 
-    expect(within(davidRow).getByText('unauffällig')).toBeInTheDocument();
-    expect(within(jonasRow).getByText('1× Gelb')).toBeInTheDocument();
-    expect(within(jonasRow).queryByText('0× Rot')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Cool-Down$/i })).toBeNull();
+    expect(within(davidRow).queryByText('unauffällig')).toBeNull();
+    await waitFor(() => {
+      expect(within(jonasRow).getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
+    });
+    expect(within(jonasRow).getByRole('button', { name: /^Rot$/i })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: /^Time-Out$/i })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: /^Cool-Down$/i })).toBeInTheDocument();
 
     await userEvent.click(jonasRow);
 
-    expect(screen.getByRole('button', { name: /^Rot$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Time-Out$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Cool-Down$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Profil$/i })).toBeInTheDocument();
+    expect(screen.getByText(/Störung/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Profil & Verhaltenspyramide/i })).toBeInTheDocument();
   });
 
   it('filters to flagged pupils when clicking the Auffällig chip', async () => {
@@ -913,7 +914,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     ]);
 
     await screen.findByText('David Clean');
-    await screen.findByText('1× Gelb');
+    await waitFor(() => {
+      expect(screen.getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
+    });
 
     await userEvent.click(screen.getByRole('button', { name: /Auffällig/i }));
 

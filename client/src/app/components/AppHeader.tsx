@@ -16,9 +16,9 @@ import {
   BookOpen,
   ChevronDown,
   User as UserIcon,
-  Check,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
+import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
@@ -27,9 +27,6 @@ import type { AppTab } from '../types';
 export interface AppHeaderProps {
   currentUser: User;
   currentClass: SchoolClass | null;
-  classes?: SchoolClass[];
-  selectedClassId?: number | null;
-  onSelectClass?: (classId: number) => void;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   schulalltagView?: 'class' | 'lw' | 'all';
@@ -52,9 +49,6 @@ export interface AppHeaderProps {
 export function AppHeader({
   currentUser,
   currentClass,
-  classes = [],
-  selectedClassId,
-  onSelectClass,
   activeTab,
   setActiveTab,
   schulalltagView = 'class',
@@ -83,24 +77,18 @@ export function AppHeader({
   } = modals;
   const isHeadmaster = isSchoolLeadership;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [classMenuOpen, setClassMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const classMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!menuOpen && !classMenuOpen) return;
+    if (!menuOpen) return;
     const handleMouseDown = (event: MouseEvent) => {
       if (menuOpen && menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
-      }
-      if (classMenuOpen && classMenuRef.current && !classMenuRef.current.contains(event.target as Node)) {
-        setClassMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMenuOpen(false);
-        setClassMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
@@ -109,15 +97,7 @@ export function AppHeader({
       document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen, classMenuOpen]);
-
-  const classOptions = classes.filter((c) => c.name !== 'LW');
-  const activeClassLabel =
-    activeTab === 'schulalltag' && schulalltagView === 'lw'
-      ? 'LW'
-      : activeTab === 'schulalltag' && schulalltagView === 'all'
-      ? 'Alle'
-      : currentClass?.name || 'Klasse';
+  }, [menuOpen]);
 
   const userShort =
     currentUser.teacher?.shortName ||
@@ -137,129 +117,20 @@ export function AppHeader({
 
   return (
     <header className="material-bar relative z-40 safe-top px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
-      {/* Left: Brand Logo + Class Dropdown Pill */}
+      {/* Left: Brand pill with school name — class switching lives in the ClassNavBar below */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <div
           data-tour="welcome-logo"
-          className="inline-flex items-center rounded-xl bg-white/95 px-2.5 py-1 shadow-sm border border-hairline/40 shrink-0"
+          className="inline-flex items-center gap-2 rounded-full bg-surface-2 border border-hairline pl-1.5 pr-3 py-1 shadow-sm shrink-0"
         >
-          <img src="/smile-logo.svg" alt="SMILE" className="h-6 w-auto" />
+          <span className="inline-flex items-center rounded-full bg-white/95 px-2 py-1">
+            <img src="/smile-logo.svg" alt="SMILE" className="h-4 w-auto" />
+          </span>
+          <span className="font-extrabold tracking-tight text-on-surface text-sm">SMILE</span>
+          <span className="text-on-surface-variant text-sm font-medium hidden sm:inline">
+            · {SCHOOL_NAME}
+          </span>
         </div>
-
-        {classes.length > 0 && (
-          <div className="relative" ref={classMenuRef}>
-            <button
-              type="button"
-              data-tour="class-selector"
-              onClick={() => setClassMenuOpen((prev) => !prev)}
-              aria-haspopup="listbox"
-              aria-expanded={classMenuOpen}
-              aria-label={`Klasse wählen: ${activeClassLabel}`}
-              className="pressable focus-ring flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-full bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition-colors border border-hairline/60"
-            >
-              <span className="truncate max-w-[72px]">{activeClassLabel}</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-on-surface-variant transition-transform ${classMenuOpen ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-
-            {classMenuOpen && (
-              <div
-                role="listbox"
-                aria-label="Klassen und Bereiche"
-                className="absolute left-0 mt-2 w-60 max-h-[70vh] overflow-y-auto rounded-2xl surface-3 shadow-xl py-1.5 z-50 border border-hairline"
-              >
-                <div className="px-3 py-1.5 text-2xs font-bold uppercase tracking-wider text-on-surface-variant">
-                  Klassen &amp; Bereiche
-                </div>
-
-                {onSelectSchulalltagView && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClassMenuOpen(false);
-                      navigateModule('schulalltag', 'lw');
-                    }}
-                    className="menu-item justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-critical" aria-hidden="true" />
-                      <span>Lernwerkstatt (LW)</span>
-                    </span>
-                    {lwActiveCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-critical/20 text-critical-soft text-2xs font-bold tabular">
-                        {lwActiveCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {currentUser.schoolWideBehaviour && onSelectSchulalltagView && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClassMenuOpen(false);
-                      withViewTransition(() => {
-                        onSelectSchulalltagView('all');
-                        setActiveTab('schulalltag');
-                      });
-                    }}
-                    className="menu-item justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-info" aria-hidden="true" />
-                      <span>Alle Klassen</span>
-                    </span>
-                    {activeTab === 'schulalltag' && schulalltagView === 'all' && (
-                      <Check className="w-4 h-4 text-accent" aria-hidden="true" />
-                    )}
-                  </button>
-                )}
-
-                {(onSelectSchulalltagView || currentUser.schoolWideBehaviour) && classOptions.length > 0 && (
-                  <div className="my-1 border-t border-hairline" />
-                )}
-
-                {classOptions.map((cls) => {
-                  const isSelected =
-                    cls.id === (selectedClassId ?? currentClass?.id) &&
-                    !(activeTab === 'schulalltag' && schulalltagView !== 'class');
-                  return (
-                    <button
-                      key={cls.id}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        setClassMenuOpen(false);
-                        withViewTransition(() => {
-                          onSelectClass?.(cls.id);
-                          if (activeTab === 'schulalltag' && schulalltagView !== 'class') {
-                            onSelectSchulalltagView?.('class');
-                          }
-                        });
-                      }}
-                      className="menu-item justify-between"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className={`font-bold ${isSelected ? 'text-accent' : 'text-on-surface'}`}>
-                          Klasse {cls.name}
-                        </span>
-                        {cls.isKv && (
-                          <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-2xs font-bold">
-                            KV
-                          </span>
-                        )}
-                      </span>
-                      {isSelected && <Check className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Center: Desktop / Tablet Segmented Navigation (5 real SMILE modules) */}
@@ -370,13 +241,13 @@ export function AppHeader({
           </button>
         )}
 
-        {/* Leadership Escalations Button */}
+        {/* Leadership Mahnungen Button */}
         {isSchoolLeadership && (
           <button
             type="button"
             onClick={() => setTimeoutEscalationOpen(true)}
             className="hidden sm:inline-flex pressable focus-ring min-h-[36px] px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
-            title="Time-Out Eskalationen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
+            title="Time-Out Mahnstufen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden xl:inline whitespace-nowrap">Mahnungen</span>
@@ -471,7 +342,7 @@ export function AppHeader({
                 >
                   <span className="flex items-center gap-2.5">
                     <Clock className="w-4 h-4 text-critical" />
-                    <span>Time-Out Eskalationen</span>
+                    <span>Mahnstufen &amp; Elterngespräche</span>
                   </span>
                   {pendingTimeoutCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-critical text-surface-lowest text-2xs font-bold">

@@ -168,6 +168,7 @@ export function MainContent({
           viewMode={schulalltagView}
           onViewModeChange={onSchulalltagViewChange}
           onActiveTimeoutCountChange={onLwActiveCountChange}
+          onOpenClassReport={() => setTeacherReportModalOpen(true)}
         />
       );
     }

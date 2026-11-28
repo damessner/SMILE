@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LogIn } from 'lucide-react';
 import { login } from '../services/api';
 import { User } from '../types';
+import { SCHOOL_NAME } from '../lib/school';
 
 interface LoginModalProps {
   onSuccess: (user: User) => void;
@@ -43,7 +44,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
           </div>
           <h1 className="sr-only">SMILE Plattform</h1>
           <p className="text-sm text-slate-400">
-            MS Weissenbach · Beobachtung &amp; Konferenz
+            {SCHOOL_NAME} · Beobachtung &amp; Konferenz
           </p>
         </div>
 

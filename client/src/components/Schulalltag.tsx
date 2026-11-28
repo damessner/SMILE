@@ -10,13 +10,17 @@ import {
   Snowflake,
   ShieldAlert as ShieldAlertIcon,
   GraduationCap,
-  SlidersHorizontal,
   ArrowUpDown,
-  MoreVertical,
   Send,
-  Star,
   User as UserIcon,
   FileText,
+  Crown,
+  BadgeCheck,
+  TriangleAlert,
+  CircleDashed,
+  DoorOpen,
+  Printer,
+  ChevronDown,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
@@ -109,6 +113,8 @@ interface SchulalltagProps {
   viewMode?: 'class' | 'lw' | 'all';
   onViewModeChange?: (mode: 'class' | 'lw' | 'all') => void;
   onActiveTimeoutCountChange?: (count: number) => void;
+  /** Opens the teacher class report (Tagesprotokoll) modal. */
+  onOpenClassReport?: () => void;
 }
 
 function getInitials(name: string): string {
@@ -136,14 +142,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   viewMode,
   onViewModeChange,
   onActiveTimeoutCountChange,
+  onOpenClassReport,
 }) => {
   const [cards, setCards] = useState<BehaviorCardItem[]>([]);
   const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
   const [, setLoadingCards] = useState(false);
   const [timetableData, setTimetableData] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [quickFilter, setQuickFilter] = useState<'all' | 'flagged' | 'lw'>('all');
-  const [showRankFilter, setShowRankFilter] = useState(false);
   const [filterRank, setFilterRank] = useState<'all' | 'Lehrling' | 'Geselle' | 'Meister'>('all');
   const [sortMode, setSortMode] = useState<PupilSortMode>('name');
   const [expandedPupilId, setExpandedPupilId] = useState<number | null>(null);
@@ -865,6 +872,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       // A modal is open: the dialog owns the keyboard.
       if (activeCardModal || redCardTarget || timeoutTarget) return;
       if (isLwView || isAllClassesView) return;
+
+      // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
       // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -990,6 +1005,97 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return { green, yellow, incidents, flaggedCount, activeLwCount };
   }, [pupils, cards, classTimeouts, activeLwPupilIds]);
 
+  // Per-rank counts for the filter segments in the action bar.
+  const rankCounts = useMemo(() => {
+    const counts: Record<string, number> = { Meister: 0, Geselle: 0, Lehrling: 0, Ausstehend: 0 };
+    for (const p of pupils) {
+      const { demotionSteps, subjectResults } = getPupilRank(p);
+      const rank = getDisplayedRank(p, subjectResults, demotionSteps) ?? 'Ausstehend';
+      counts[rank] = (counts[rank] ?? 0) + 1;
+    }
+    return counts;
+  }, [pupils, cards, classTimeouts, activeLwPupilIds, rubricItemKeys, currentClass?.mySubjects, lessonSubjectCode]);
+
+  // Filter segments: quick filters + per-rank filters with live counts.
+  const filterSegments = useMemo(
+    () =>
+      [
+        {
+          key: 'all',
+          label: 'Alle',
+          count: pupils.length,
+          active: quickFilter === 'all' && filterRank === 'all',
+          onClick: () => {
+            setQuickFilter('all');
+            setFilterRank('all');
+          },
+        },
+        {
+          key: 'flagged',
+          label: 'Auffällig',
+          count: classSummary.flaggedCount,
+          dotClass: 'bg-accent-dim',
+          active: quickFilter === 'flagged',
+          onClick: () => {
+            setQuickFilter('flagged');
+            setFilterRank('all');
+          },
+        },
+        {
+          key: 'lw',
+          label: 'Lernwerkstatt',
+          count: classSummary.activeLwCount,
+          dotClass: 'bg-critical',
+          active: quickFilter === 'lw',
+          onClick: () => {
+            setQuickFilter('lw');
+            setFilterRank('all');
+          },
+        },
+        {
+          key: 'Meister',
+          label: 'Meister',
+          count: rankCounts.Meister ?? 0,
+          dotClass: 'bg-accent',
+          active: quickFilter === 'all' && filterRank === 'Meister',
+          onClick: () => {
+            setQuickFilter('all');
+            setFilterRank('Meister');
+          },
+        },
+        {
+          key: 'Geselle',
+          label: 'Geselle',
+          count: rankCounts.Geselle ?? 0,
+          dotClass: 'bg-blue-500',
+          active: quickFilter === 'all' && filterRank === 'Geselle',
+          onClick: () => {
+            setQuickFilter('all');
+            setFilterRank('Geselle');
+          },
+        },
+        {
+          key: 'Lehrling',
+          label: 'Lehrling',
+          count: rankCounts.Lehrling ?? 0,
+          dotClass: 'bg-rose-500',
+          active: quickFilter === 'all' && filterRank === 'Lehrling',
+          onClick: () => {
+            setQuickFilter('all');
+            setFilterRank('Lehrling');
+          },
+        },
+      ] as Array<{
+        key: string;
+        label: string;
+        count: number;
+        dotClass?: string;
+        active: boolean;
+        onClick: () => void;
+      }>,
+    [pupils.length, classSummary, rankCounts, quickFilter, filterRank],
+  );
+
   // Filtered and sorted pupils list. Sorting is intentionally client-side: the
   // whole class roster and its card/time-out counters are already loaded, so
   // changing the order must not refetch or mutate anything.
@@ -1083,225 +1189,215 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto space-y-2.5">
-      {/* Top Context Section */}
-      <section className="flex flex-col gap-2.5 px-3.5 py-3 rounded-2xl bg-surface-1 border border-hairline/70 shadow-sm">
-        {/* Class Meta Badge Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-dim/20 text-accent text-2xs font-semibold shrink-0">
-              <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {isLwView
-                  ? `Lernwerkstatt · ${activeTimeouts.length} aktiv`
-                  : isAllClassesView
-                  ? `Alle Klassen · ${allClassesData?.pupils.length ?? 0} Lernende`
-                  : `${currentClass.name} · ${pupils.length} Lernende`}
-              </span>
+      {/* Slim header for the LW / Alle-Klassen views */}
+      {(isLwView || isAllClassesView) && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-dim/20 text-accent text-2xs font-semibold">
+            <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {isLwView
+                ? `Lernwerkstatt · ${activeTimeouts.length} aktiv`
+                : `Alle Klassen · ${allClassesData?.pupils.length ?? 0} Lernende`}
             </span>
-
-            {timetableData && (
-              <span className="text-on-surface-variant text-sm truncate">
-                {timetableData.currentLesson
-                  ? `${timetableData.period}. Std · ${timetableData.currentLesson.className || timetableData.currentLesson.class_name} (${timetableData.currentLesson.subjectCode || timetableData.currentLesson.subject_code})`
-                  : timetableData.nextLesson
-                  ? `${timetableData.period}. Std · Nächste: ${timetableData.nextLesson.className || timetableData.nextLesson.class_name}`
-                  : `${dayNames[timetableData.dayOfWeek] || 'Heute'}, ${timetableData.period}. Std`}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isLwView && !isAllClassesView && timetableData?.todayLessons && timetableData.todayLessons.length > 0 && (
-              <div className="hidden lg:flex items-center gap-1 mr-1">
-                {timetableData.todayLessons.slice(0, 5).map((l: any, i: number) => {
-                  const cName = l.className || l.class_name;
-                  const sCode = l.subjectCode || l.subject_code;
-                  const targetCls = classes.find((c) => c.name === cName);
-                  const isThisLW = cName === 'LW' || sCode === 'LW';
-                  const isCurrentTarget =
-                    (isLwView && isThisLW) || (!isLwView && currentClass.name === cName);
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => {
-                        if (isThisLW) {
-                          setViewMode('lw');
-                        } else if (targetCls) {
-                          setViewMode('class');
-                          onSelectClass(targetCls.id);
-                        }
-                      }}
-                      className={`px-2 py-1 rounded-full text-2xs font-semibold transition focus-ring ${
-                        isCurrentTarget
-                          ? 'bg-accent/20 text-accent'
-                          : 'bg-surface-3 text-on-surface-variant hover:text-on-surface hover:bg-surface-bright'
-                      }`}
-                      title={`${l.period}. Stunde: ${cName} ${sCode}`}
-                    >
-                      {l.period}. {cName}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {currentUser.schoolWideBehaviour && (
-              <button
-                type="button"
-                onClick={() => setViewMode(isAllClassesView ? 'class' : 'all')}
-                aria-current={isAllClassesView ? 'true' : undefined}
-                title="Alle Klassen: Schülerstatus sehen und Karten / Time-Outs / Cool-Downs vergeben"
-                className={`pressable focus-ring px-2.5 py-1 rounded-full text-2xs font-semibold transition flex items-center gap-1.5 ${
-                  isAllClassesView
-                    ? 'bg-info text-surface-lowest shadow-sm'
-                    : 'bg-surface-3 text-on-surface-variant hover:text-on-surface hover:bg-surface-bright'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Alle Klassen</span>
-              </button>
-            )}
-
-            {(isLwView || isAllClassesView) && (
-              <button
-                type="button"
-                onClick={() => setViewMode('class')}
-                className="pressable focus-ring px-2.5 py-1 rounded-full bg-surface-3 hover:bg-surface-bright text-on-surface text-2xs font-semibold transition"
-              >
-                Zurück zu {currentClass.name}
-              </button>
-            )}
-          </div>
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewMode('class')}
+            className="pressable focus-ring px-2.5 py-1 rounded-full bg-surface-2 hover:bg-surface-bright border border-hairline text-on-surface text-2xs font-semibold transition"
+          >
+            Zurück zu {currentClass.name}
+          </button>
         </div>
+      )}
 
-        {/* Filter Toggle Chips & Search Bar (Class view only) */}
-        {!isLwView && !isAllClassesView && (
-          <>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              <button
-                type="button"
-                onClick={() => setQuickFilter('all')}
-                className={`pressable focus-ring shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold transition flex items-center gap-1.5 ${
-                  quickFilter === 'all'
-                    ? 'bg-accent text-on-accent shadow-sm'
-                    : 'bg-surface-3 text-on-surface hover:bg-surface-bright'
-                }`}
-              >
-                <span>Alle</span>
-                <span
-                  className={`min-w-[18px] h-4 px-1 rounded-full text-2xs font-bold tabular flex items-center justify-center ${
-                    quickFilter === 'all'
-                      ? 'bg-on-accent/20 text-on-accent'
-                      : 'bg-surface-2 text-on-surface-variant'
-                  }`}
-                >
-                  {pupils.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickFilter(quickFilter === 'flagged' ? 'all' : 'flagged')}
-                className={`pressable focus-ring shrink-0 px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1.5 ${
-                  quickFilter === 'flagged'
-                    ? 'bg-accent text-on-accent font-semibold shadow-sm'
-                    : 'bg-surface-3 text-on-surface hover:bg-surface-bright'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${quickFilter === 'flagged' ? 'bg-on-accent' : 'bg-accent-dim'}`} />
-                <span>Auffällig</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-2xs font-bold tabular leading-none ${
-                    quickFilter === 'flagged'
-                      ? 'bg-on-accent/20 text-on-accent'
-                      : 'bg-accent-dim/20 text-accent'
-                  }`}
-                >
-                  {classSummary.flaggedCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickFilter(quickFilter === 'lw' ? 'all' : 'lw')}
-                className={`pressable focus-ring shrink-0 px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1.5 ${
-                  quickFilter === 'lw'
-                    ? 'bg-critical text-surface-lowest font-semibold shadow-sm'
-                    : 'bg-surface-3 text-on-surface hover:bg-surface-bright'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${quickFilter === 'lw' ? 'bg-surface-lowest' : 'bg-critical'}`} />
-                <span>Lernwerkstatt</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-2xs font-bold tabular leading-none ${
-                    quickFilter === 'lw'
-                      ? 'bg-surface-lowest/20 text-surface-lowest'
-                      : 'bg-critical/20 text-critical-soft'
-                  }`}
-                >
-                  {classSummary.activeLwCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowRankFilter((prev) => !prev)}
-                aria-expanded={showRankFilter}
-                className={`pressable focus-ring shrink-0 px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1 ${
-                  showRankFilter || filterRank !== 'all'
-                    ? 'bg-surface-bright text-accent'
-                    : 'bg-surface-3 text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Filter{filterRank !== 'all' ? `: ${filterRank}` : ''}</span>
-              </button>
-            </div>
-
-            {showRankFilter && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 animate-row-reveal">
-                {(['all', 'Lehrling', 'Geselle', 'Meister'] as const).map((rk) => (
-                  <button
-                    key={rk}
-                    type="button"
-                    onClick={() => setFilterRank(rk)}
-                    className={`px-2.5 py-1 rounded-full text-2xs font-semibold transition focus-ring ${
-                      filterRank === rk
-                        ? 'bg-accent text-on-accent'
-                        : 'bg-surface-2 text-on-surface-variant hover:bg-surface-bright hover:text-on-surface'
-                    }`}
+      {/* Class view: Vital-Pulse strip + unified action bar */}
+      {!isLwView && !isAllClassesView && (
+        <>
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-2.5">
+            {/* Class meta & live counters */}
+            <div className="xl:col-span-8 surface-2 rounded-2xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm relative overflow-hidden">
+              <div
+                className="absolute -right-16 -top-16 w-56 h-56 bg-accent/5 rounded-full blur-3xl pointer-events-none"
+                aria-hidden="true"
+              />
+              <div className="flex items-center gap-3 relative min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-surface-3 border border-hairline flex items-center justify-center shrink-0 text-accent">
+                  <GraduationCap className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-lg font-bold text-on-surface tracking-tight">
+                      Klasse {currentClass.name}
+                    </span>
+                    {currentLessonMatchesClass ? (
+                      <span className="px-2 py-0.5 rounded-full bg-positive/15 text-positive text-2xs font-bold">
+                        In Unterricht
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-surface-3 text-on-surface-variant text-2xs font-bold">
+                        Keine aktuelle Stunde
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-2xs text-on-surface-variant mt-0.5 truncate">
+                    {pupils.length} Lernende
+                    {currentClass.headTeacher1 ? ` · KV: ${currentClass.headTeacher1}` : ''}
+                    {timetableData?.currentLesson
+                      ? ` · ${timetableData.period}. Std ${
+                          timetableData.currentLesson.className || timetableData.currentLesson.class_name || ''
+                        }`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center flex-wrap gap-1.5 relative">
+                {[
+                  { dot: 'bg-positive', value: classSummary.green, label: 'Positiv', valueClass: 'text-positive' },
+                  { dot: 'bg-accent-dim', value: classSummary.yellow, label: 'Gelb', valueClass: 'text-accent' },
+                  { dot: 'bg-critical', value: classSummary.incidents, label: 'Vorfälle', valueClass: 'text-critical-soft' },
+                  { dot: 'bg-critical', value: classSummary.activeLwCount, label: 'Lernwerkstatt', valueClass: 'text-critical-soft' },
+                ].map((s) => (
+                  <div
+                    key={s.label}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-1 border border-hairline/60"
                   >
-                    {rk === 'all' ? 'Alle Ränge' : rk}
-                  </button>
+                    <span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />
+                    <span className={`tabular font-bold text-sm ${s.valueClass}`}>{s.value}</span>
+                    <span className="text-2xs text-on-surface-variant">{s.label}</span>
+                  </div>
                 ))}
               </div>
-            )}
+            </div>
 
-            {/* Ultra-Compact Search & Sort Row */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 flex items-center">
-                <Search className="w-4 h-4 text-on-surface-variant absolute left-3 pointer-events-none" aria-hidden="true" />
+            {/* Active intervention (Lernwerkstatt / Cool-Down) */}
+            <div className="xl:col-span-4 surface-2 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
+              {activeTimeouts.length > 0 ? (
+                <>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-critical/15 border border-critical/30 flex items-center justify-center shrink-0 text-critical">
+                      <DoorOpen className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-on-surface truncate text-sm">
+                          {activeTimeouts[0]!.pupil_name}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-2xs font-bold shrink-0 ${
+                            activeTimeouts[0]!.kind === 'cooldown'
+                              ? 'bg-info/15 text-info'
+                              : 'bg-critical/20 text-critical-soft'
+                          }`}
+                        >
+                          {activeTimeouts[0]!.kind === 'cooldown' ? 'CD aktiv' : 'LW aktiv'}
+                        </span>
+                      </div>
+                      <p className="text-2xs text-on-surface-variant truncate">
+                        seit {formatElapsedMinutes(activeTimeouts[0]!.sent_at)} · {activeTimeouts[0]!.task_assignment}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleResolveTimeout(
+                          activeTimeouts[0]!.id,
+                          activeTimeouts[0]!.pupil_name,
+                          activeTimeouts[0]!.kind,
+                        )
+                      }
+                      className="pressable focus-ring px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors"
+                    >
+                      Rückkehr
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('lw')}
+                      className="pressable focus-ring px-2.5 py-1.5 rounded-lg bg-surface-3 hover:bg-surface-bright border border-hairline text-on-surface text-2xs font-semibold transition"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-positive/10 border border-positive/25 flex items-center justify-center shrink-0 text-positive">
+                    <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <p className="text-2xs text-on-surface-variant">
+                    Keine aktiven Interventionen — alle Lernenden sind in der Klasse.
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Unified action bar: search + filter segments | sort + LW + scope */}
+          <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:items-center gap-2.5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+              <div className="relative w-full sm:max-w-[280px] shrink-0">
+                <Search
+                  className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
+                  ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
-                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-surface-3 text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:bg-surface-bright transition selectable"
+                  aria-label="Lernende suchen"
+                  className="w-full h-9 pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-accent transition selectable"
                 />
-                {searchQuery && (
+                {searchQuery ? (
                   <button
                     type="button"
                     aria-label="Suche leeren"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 p-1 rounded-md text-on-surface-variant hover:text-on-surface"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-on-surface-variant hover:text-on-surface"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                ) : (
+                  <kbd
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-surface-highest text-on-surface-variant text-2xs font-bold pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    ⌘K
+                  </kbd>
                 )}
               </div>
 
-              <div className="relative flex items-center shrink-0">
+              <div
+                className="flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl overflow-x-auto no-scrollbar w-fit max-w-full"
+                role="group"
+                aria-label="Schüler filtern"
+              >
+                {filterSegments.map((seg) => (
+                  <button
+                    key={seg.key}
+                    type="button"
+                    aria-pressed={seg.active}
+                    onClick={seg.onClick}
+                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                      seg.active
+                        ? 'bg-surface-highest text-on-surface shadow-sm'
+                        : 'text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
+                    }`}
+                  >
+                    {seg.dotClass && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`} aria-hidden="true" />
+                    )}
+                    <span>{seg.label}</span>
+                    <span className="tabular opacity-70 font-semibold">{seg.count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
+              <div className="relative flex items-center">
                 <label htmlFor="pupil-sort" className="sr-only">
                   Sortieren:
                 </label>
@@ -1313,7 +1409,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-9 pl-8 pr-2.5 rounded-lg bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
+                  className="h-9 pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1322,11 +1418,53 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   ))}
                 </select>
               </div>
-            </div>
-          </>
-        )}
-      </section>
 
+              <button
+                type="button"
+                onClick={() => setViewMode('lw')}
+                className="pressable focus-ring h-9 px-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
+              >
+                <Clock className="w-3.5 h-3.5 text-critical" aria-hidden="true" />
+                <span>Lernwerkstatt</span>
+                {activeTimeouts.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-critical/20 text-critical-soft text-2xs font-bold tabular">
+                    {activeTimeouts.length} aktiv
+                  </span>
+                )}
+              </button>
+
+              {currentUser.schoolWideBehaviour && (
+                <div className="flex items-center bg-surface-2 border border-hairline p-0.5 rounded-xl">
+                  <button
+                    type="button"
+                    aria-pressed={!isAllClassesView}
+                    onClick={() => setViewMode('class')}
+                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                      !isAllClassesView
+                        ? 'bg-surface-highest text-on-surface shadow-sm'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {currentClass.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isAllClassesView}
+                    onClick={() => setViewMode('all')}
+                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                      isAllClassesView
+                        ? 'bg-info text-surface-lowest shadow-sm'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    Alle Klassen
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      )}
       {/* ===================================================================== */}
       {/* LERNWERKSTATT (LW) LIVE VIEW FOR SUPERVISORS                          */}
       {/* ===================================================================== */}
@@ -1494,12 +1632,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         />
       ) : (
         /* ===================================================================== */
-        /* STREAMLINED CLASSROOM ACTION ROWS                                     */
+        /* LEDGER: pupil rows with subtle rank frame, dimmed zero counters,      */
+        /* all five card actions always visible                                    */
         /* ===================================================================== */
         <>
-          <div className="divide-y divide-hairline/40">
+          {/* Column headers (desktop ledger) */}
+          <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-variant/70">
+            <div className="col-span-4">Schüler*in &amp; Rang</div>
+            <div className="col-span-3 text-center">Karten &amp; Zähler</div>
+            <div className="col-span-5 text-center">Karten vergeben</div>
+          </div>
+
+          <div className="flex flex-col gap-2">
             {filteredPupils.length === 0 ? (
-              <div className="py-10 px-4 text-center bg-surface-1 rounded-2xl border border-hairline text-on-surface-variant text-sm space-y-2">
+              <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
                 <p>Keine Schüler gefunden für diese Auswahl.</p>
                 <div className="flex items-center justify-center gap-2">
                   {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery) && (
@@ -1510,7 +1656,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         setFilterRank('all');
                         setSearchQuery('');
                       }}
-                      className="px-3 py-1.5 rounded-full bg-surface-3 hover:bg-surface-bright text-on-surface text-2xs font-semibold transition"
+                      className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
                     >
                       Filter zurücksetzen
                     </button>
@@ -1543,156 +1689,187 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? cooldownCards.length
                     : pupilTimeouts.filter((ti) => ti.kind === 'cooldown').length;
 
+                const incidents = yellowCards.length + redCards.length + timeoutCount;
                 const isYellowAlert = yellowCards.length >= 2;
                 const activeTimeoutIncident = activeTimeouts.find((ti) => ti.pupil_id === pupil.id);
                 const currentRank = getDisplayedRank(pupil, subjectResults, demotionSteps);
                 const rankLabel = currentRank ?? 'Ausstehend';
 
-                const hasAlert = isYellowAlert || redCards.length > 0;
-                const hasAnyIncidentOrCard =
-                  greenCards.length > 0 ||
-                  yellowCards.length > 0 ||
-                  redCards.length > 0 ||
-                  timeoutCount > 0 ||
-                  cooldownCount > 0 ||
-                  Boolean(activeTimeoutIncident);
-                const isCleanMeister =
-                  currentRank === 'Meister' && !hasAlert && yellowCards.length === 0 && !activeTimeoutIncident;
-
+                // Subtle rank-coloured frame around the whole row (dezent, not full-bleed).
+                const rankBorder =
+                  currentRank === 'Meister'
+                    ? 'border-accent/50'
+                    : currentRank === 'Geselle'
+                    ? 'border-blue-500/45'
+                    : currentRank === 'Lehrling'
+                    ? 'border-rose-500/50'
+                    : 'border-hairline';
+                // Exactly one background class per row: the rank tint (a component
+                // class, see index.css) keeps the surface-2 base, and no second bg-*
+                // can override it (that CSS-order collision made the frame look off).
+                const rankTint =
+                  currentRank === 'Meister'
+                    ? 'rank-tint-meister'
+                    : currentRank === 'Geselle'
+                    ? 'rank-tint-geselle'
+                    : currentRank === 'Lehrling'
+                    ? 'rank-tint-lehrling'
+                    : null;
+                const rankBadgeClass =
+                  currentRank === 'Meister'
+                    ? 'bg-accent text-on-accent'
+                    : currentRank === 'Geselle'
+                    ? 'bg-blue-600 text-white'
+                    : currentRank === 'Lehrling'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-surface-3 text-on-surface-variant';
+                const RankIcon =
+                  currentRank === 'Meister'
+                    ? Crown
+                    : currentRank === 'Geselle'
+                    ? BadgeCheck
+                    : currentRank === 'Lehrling'
+                    ? TriangleAlert
+                    : CircleDashed;
                 const rankPillClass =
                   currentRank === 'Meister'
-                    ? 'bg-positive-dim/20 text-positive'
-                    : currentRank === 'Lehrling'
-                    ? 'bg-critical/15 text-critical-soft'
+                    ? 'border-accent/40 bg-accent/15 text-accent'
                     : currentRank === 'Geselle'
-                    ? 'bg-surface-3 text-on-surface-variant'
-                    : 'bg-surface-2 text-on-surface-variant/75';
+                    ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
+                    : currentRank === 'Lehrling'
+                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                    : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
+
+                const counters: Array<{
+                  icon: typeof Plus;
+                  label: string;
+                  count: number;
+                  activeClass: string;
+                }> = [
+                  { icon: Plus, label: 'Grün', count: greenCards.length, activeClass: 'bg-positive/15 text-positive border-positive/30' },
+                  { icon: Plus, label: 'Gelb', count: yellowCards.length, activeClass: 'bg-accent/15 text-accent border-accent/30' },
+                  { icon: ShieldAlertIcon, label: 'Rot', count: redCards.length, activeClass: 'bg-critical/15 text-critical-soft border-critical/30' },
+                  { icon: Clock, label: 'Time-Out', count: timeoutCount, activeClass: 'bg-warning/15 text-warning border-warning/30' },
+                  { icon: Snowflake, label: 'Cool-Down', count: cooldownCount, activeClass: 'bg-info/15 text-info border-info/30' },
+                ];
 
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
-                    className={
+                    className={`rounded-2xl border transition-all ${rankBorder} ${
                       isExpanded
-                        ? 'flex flex-col bg-surface-3/85 rounded-xl my-1.5 overflow-hidden transition-all shadow-md border border-hairline'
-                        : 'flex flex-col bg-surface-0 hover:bg-surface-1/80 transition-colors'
-                    }
+                        ? 'bg-surface-2 shadow-md overflow-hidden'
+                        : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
+                    }`}
                   >
-                    {/* Main Row Tappable Header */}
+                    {/* Main row */}
                     <div
                       onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
-                      className="cursor-pointer flex items-center justify-between min-h-[60px] px-2.5 sm:px-3 py-1.5 gap-2"
+                      className="cursor-pointer grid grid-cols-1 lg:grid-cols-12 items-center gap-2 p-3 lg:px-4 lg:py-3 min-h-[60px]"
                     >
-                      {/* Left: Avatar + Name + Rank & Non-zero Micro Pills */}
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div className="relative shrink-0">
-                          <div
-                            className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm tabular ${
-                              isCleanMeister
-                                ? 'bg-positive-dim/15 text-positive'
-                                : isExpanded
-                                ? 'bg-surface-1 text-on-surface'
-                                : 'bg-surface-3 text-on-surface'
-                            }`}
-                          >
+                      {/* Identity: avatar + rank badge + name + status pills */}
+                      <div className="lg:col-span-4 flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveProfilePupilId(pupil.id);
+                          }}
+                          title="Schülerprofil & Verhaltenspyramide öffnen"
+                          className="relative shrink-0 rounded-full focus-ring"
+                        >
+                          <span className="w-11 h-11 rounded-full bg-surface-3 border border-hairline-strong flex items-center justify-center text-sm font-extrabold text-on-surface">
                             {getInitials(pupil.fullName)}
-                          </div>
-                          {activeTimeoutIncident ? (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-surface-1 flex items-center justify-center shadow-sm">
-                              <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
-                            </span>
-                          ) : hasAlert ? (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-surface-1 flex items-center justify-center shadow-sm">
-                              <span className="w-2.5 h-2.5 rounded-full bg-critical" />
-                            </span>
-                          ) : yellowCards.length > 0 ? (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-accent-dim border-2 border-surface-0" />
-                          ) : isCleanMeister ? (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-surface-0 flex items-center justify-center">
-                              <Star className="w-3 h-3 text-positive fill-positive" aria-hidden="true" />
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="flex flex-col min-w-0 pr-1">
-                          <span
-                            data-testid="pupil-name"
-                            className="text-base font-semibold text-on-surface truncate leading-tight selectable"
-                          >
-                            {pupil.fullName}
                           </span>
-
-                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                            <span className={`inline-flex px-1.5 py-0.5 rounded-full text-2xs leading-tight font-semibold uppercase tracking-wide ${rankPillClass}`}>
+                          <span
+                            className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-surface-2 flex items-center justify-center ${rankBadgeClass}`}
+                            title={`Rang: ${rankLabel}`}
+                          >
+                            <RankIcon className="w-3 h-3" aria-hidden="true" />
+                          </span>
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveProfilePupilId(pupil.id);
+                              }}
+                              className="font-extrabold text-on-surface truncate hover:text-accent transition-colors text-sm sm:text-base selectable"
+                              data-testid="pupil-name"
+                            >
+                              {pupil.fullName}
+                            </button>
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-2xs font-extrabold uppercase tracking-wide ${rankPillClass}`}
+                            >
                               {rankLabel}
                             </span>
-
                             {activeTimeoutIncident && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-critical/20 text-critical-soft text-2xs font-bold tabular leading-tight">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
+                                  activeTimeoutIncident.kind === 'cooldown'
+                                    ? 'smile-card-cooldown'
+                                    : 'smile-card-timeout animate-pulse'
+                                }`}
+                              >
                                 {activeTimeoutIncident.kind === 'cooldown' ? (
                                   <Snowflake className="w-3 h-3" aria-hidden="true" />
                                 ) : (
                                   <Clock className="w-3 h-3" aria-hidden="true" />
                                 )}
                                 <span>
-                                  {activeTimeoutIncident.kind === 'cooldown' ? 'CD' : 'LW'} · {formatElapsedMinutes(activeTimeoutIncident.sent_at)}
+                                  {activeTimeoutIncident.kind === 'cooldown' ? 'CD' : 'LW'} ·{' '}
+                                  {formatElapsedMinutes(activeTimeoutIncident.sent_at)}
                                 </span>
                               </span>
                             )}
-
                             {isYellowAlert && (
-                              <span className="inline-flex px-1.5 py-0.5 rounded-full bg-critical/20 text-critical-soft text-2xs leading-tight font-semibold tracking-wide uppercase">
+                              <span className="inline-flex px-2 py-0.5 rounded-full smile-card-red text-2xs leading-tight font-bold tracking-wide uppercase">
                                 Mahnstufe
                               </span>
                             )}
-
-                            {greenCards.length > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-positive-dim/20 text-positive text-2xs font-bold tabular leading-tight">
-                                +{greenCards.length} Lob
-                              </span>
-                            )}
-
-                            {yellowCards.length > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-accent-dim/25 text-accent text-2xs font-bold tabular leading-tight">
-                                {yellowCards.length}× Gelb
-                              </span>
-                            )}
-
-                            {redCards.length > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-critical/25 text-critical-soft text-2xs font-bold tabular leading-tight">
-                                {redCards.length}× Rot
-                              </span>
-                            )}
-
-                            {timeoutCount > 0 && !activeTimeoutIncident && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/20 text-warning text-2xs font-bold tabular leading-tight">
-                                {timeoutCount}× TO
-                              </span>
-                            )}
-
-                            {cooldownCount > 0 && !activeTimeoutIncident && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-info/20 text-info text-2xs font-bold tabular leading-tight">
-                                {cooldownCount}× CD
-                              </span>
-                            )}
-
-                            {!hasAnyIncidentOrCard && (
-                              <span className="text-on-surface-variant/65 text-2xs inline-flex items-center gap-0.5">
-                                <Check className="w-3 h-3 text-positive" aria-hidden="true" />
-                                <span>unauffällig</span>
-                              </span>
-                            )}
                           </div>
+                          <p className="text-2xs text-on-surface-variant mt-0.5 truncate">
+                            {incidents > 0
+                              ? `${incidents} Vorfall${incidents === 1 ? '' : 'e'} heute`
+                              : 'Kein Vorfall'}
+                            {pupil.finalRank && currentRank && currentRank !== pupil.finalRank
+                              ? ` · Konferenz: ${pupil.finalRank}`
+                              : ''}
+                          </p>
                         </div>
                       </div>
 
-                      {/* Right: Minimal Thumb Quick Actions (+ G, + Y, ⋮) or LW Return */}
+                      {/* Counters — zero values dimmed */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="lg:col-span-3 flex items-center justify-start lg:justify-center gap-1.5 flex-wrap"
+                      >
+                        {counters.map(({ icon: Icon, label, count, activeClass }) => (
+                          <span
+                            key={label}
+                            title={`${label}: ${count}`}
+                            className={`flex items-center gap-1 px-2 py-1 rounded-lg border bg-surface-1 text-2xs font-bold tabular ${
+                              count > 0 ? activeClass : 'border-hairline/60 text-on-surface-variant opacity-40'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span aria-hidden="true">{count}</span>
+                            <span className="sr-only">{label}</span>
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Actions — ALL FIVE card types always visible */}
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className="flex items-center gap-1.5 shrink-0"
+                        className="lg:col-span-5 flex flex-wrap sm:flex-nowrap items-center justify-start gap-1.5"
                       >
-                        {activeTimeoutIncident ? (
+                        {activeTimeoutIncident && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1702,87 +1879,160 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 activeTimeoutIncident.kind,
                               )
                             }
-                            className="pressable focus-ring h-9 px-3 rounded-lg bg-surface-3 text-accent hover:bg-surface-bright transition-colors flex items-center justify-center gap-1 text-sm font-semibold"
+                            className="pressable focus-ring h-11 px-2.5 rounded-xl smile-card-green transition-colors flex items-center justify-center gap-1 text-2xs font-bold shadow-xs"
                             title="Zurück in die Klasse"
                           >
-                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Rückkehr</span>
                           </button>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveCardModal({
-                                  pupilId: pupil.id,
-                                  pupilName: pupil.fullName,
-                                  cardType: 'green',
-                                  classId: currentClass.id,
-                                  className: currentClass.name,
-                                });
-                                setCardNote('');
-                              }}
-                              className={`pressable focus-ring h-9 px-2.5 rounded-lg transition-colors flex items-center justify-center gap-0.5 text-sm font-bold ${
-                                greenCards.length > 0 || currentRank === 'Meister'
-                                  ? 'bg-positive-dim/20 text-positive hover:bg-positive-dim/30'
-                                  : 'bg-surface-3 text-on-surface-variant hover:text-positive hover:bg-surface-bright'
-                              }`}
-                              title="Grüne Karte vergeben (Lob · Tastatur: 1)"
-                              aria-label={`Grüne Karte für ${pupil.fullName}`}
-                            >
-                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>G</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveCardModal({
-                                  pupilId: pupil.id,
-                                  pupilName: pupil.fullName,
-                                  cardType: 'yellow',
-                                  classId: currentClass.id,
-                                  className: currentClass.name,
-                                });
-                                setCardNote('');
-                              }}
-                              className={`pressable focus-ring h-9 px-2.5 rounded-lg transition-colors flex items-center justify-center gap-0.5 text-sm font-bold ${
-                                yellowCards.length > 0
-                                  ? 'bg-accent-dim/25 text-accent hover:bg-accent-dim/35'
-                                  : 'bg-surface-3 text-on-surface-variant hover:text-accent hover:bg-surface-bright'
-                              }`}
-                              title="Gelbe Karte vergeben (Mahnung · Tastatur: 2)"
-                              aria-label={`Gelbe Karte für ${pupil.fullName}`}
-                            >
-                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Y</span>
-                            </button>
-                          </>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCardModal({
+                              pupilId: pupil.id,
+                              pupilName: pupil.fullName,
+                              cardType: 'green',
+                              classId: currentClass.id,
+                              className: currentClass.name,
+                            });
+                            setCardNote('');
+                          }}
+                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCards.length}`}
+                          aria-label={`Grüne Karte für ${pupil.fullName}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span
+                              aria-hidden="true"
+                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                greenCards.length > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                              }`}
+                            >
+                              {greenCards.length}
+                            </span>
+                          </div>
+                          <span>Grün</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCardModal({
+                              pupilId: pupil.id,
+                              pupilName: pupil.fullName,
+                              cardType: 'yellow',
+                              classId: currentClass.id,
+                              className: currentClass.name,
+                            });
+                            setCardNote('');
+                          }}
+                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCards.length}`}
+                          aria-label={`Gelbe Karte für ${pupil.fullName}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span
+                              aria-hidden="true"
+                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                yellowCards.length > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                              }`}
+                            >
+                              {yellowCards.length}
+                            </span>
+                          </div>
+                          <span>Gelb</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRedCardModal(pupil)}
+                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          title={`Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCards.length}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span
+                              aria-hidden="true"
+                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                redCards.length > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                              }`}
+                            >
+                              {redCards.length}
+                            </span>
+                          </div>
+                          <span>Rot</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
+                          className="pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-timeout transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          title={`Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span
+                              aria-hidden="true"
+                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                              }`}
+                            >
+                              {timeoutCount}
+                            </span>
+                          </div>
+                          <span>Time-Out</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
+                          className="pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-cooldown transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          title={`Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span
+                              aria-hidden="true"
+                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                              }`}
+                            >
+                              {cooldownCount}
+                            </span>
+                          </div>
+                          <span>Cool-Down</span>
+                        </button>
 
                         <button
                           type="button"
                           onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
                           aria-expanded={isExpanded}
                           aria-label={isExpanded ? 'Optionen und Details ausblenden' : 'Optionen und Details einblenden'}
-                          title={isExpanded ? 'Details ausblenden' : 'Weitere Aktionen & Historie'}
-                          className={`focus-ring w-8 h-9 rounded-lg flex items-center justify-center transition-colors ${
+                          title={isExpanded ? 'Details ausblenden' : 'Verlauf, Notiz & Profil'}
+                          className={`focus-ring w-8 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                             isExpanded
-                              ? 'bg-surface-bright text-on-surface'
+                              ? 'bg-surface-3 text-on-surface'
                               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-3'
                           }`}
                         >
-                          <MoreVertical className="w-4 h-4" aria-hidden="true" />
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            aria-hidden="true"
+                          />
                         </button>
                       </div>
                     </div>
 
                     {/* Expandable Drawer Content */}
                     {isExpanded && (
-                      <div className="flex flex-col gap-2.5 px-3 pb-3 pt-2.5 bg-surface-lowest/70 border-t border-hairline/50 animate-row-reveal">
+                      <div className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-3 bg-surface-lowest/60 border-t border-hairline/60 animate-row-reveal">
                         {/* Active LW Callout */}
                         {activeTimeoutIncident && (
-                          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-surface-3/90">
+                          <div className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-2 border border-hairline/60">
                             {activeTimeoutIncident.kind === 'cooldown' ? (
                               <Snowflake className="w-4 h-4 text-info shrink-0 mt-0.5" />
                             ) : (
@@ -1796,7 +2046,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                     : 'Aktuell im Time-Out (Lernwerkstatt)'}
                                 </span>
                                 <span className="tabular">
-                                  {activeTimeoutIncident.sent_by_short} · {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
+                                  {activeTimeoutIncident.sent_by_short} ·{' '}
+                                  {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString('de-AT', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
                                 </span>
                               </div>
                               <p className="text-2xs text-on-surface mt-0.5 selectable">
@@ -1816,7 +2070,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             )}
                             {subjectResults.map((sr) => (
                               <span key={sr.subjectCode}>
-                                {sr.subjectCode}: {sr.positiveCount}/{rubricItemKeys.length} positiv · Basis-Rang: {sr.baseRank ?? 'Ausstehend'}
+                                {sr.subjectCode}: {sr.positiveCount}/{rubricItemKeys.length} positiv · Basis-Rang:{' '}
+                                {sr.baseRank ?? 'Ausstehend'}
                                 {sr.hasRedCardDemotion && ` (herabgestuft auf ${sr.rank} durch Karten)`}
                               </span>
                             ))}
@@ -1824,86 +2079,94 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         )}
 
                         {/* Card & Incident History */}
+                        <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-variant">
+                          Verlauf
+                        </div>
                         {pupilCards.length > 0 ? (
                           <div className="space-y-1.5">
-                            {pupilCards.map((c) => (
-                              <div
-                                key={c.id}
-                                className="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-surface-3/85"
-                              >
-                                <div className="flex items-start gap-2 min-w-0 flex-1">
-                                  <span
-                                    className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${
-                                      c.card_type === 'green'
-                                        ? 'bg-positive'
-                                        : c.card_type === 'yellow'
-                                        ? 'bg-accent-dim'
-                                        : c.card_type === 'cooldown'
-                                        ? 'bg-info'
-                                        : 'bg-critical'
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-2 text-2xs">
-                                      <span
-                                        className={`font-semibold ${
-                                          c.card_type === 'green'
-                                            ? 'text-positive'
-                                            : c.card_type === 'yellow'
-                                            ? 'text-accent'
-                                            : c.card_type === 'cooldown'
-                                            ? 'text-info'
-                                            : 'text-critical-soft'
-                                        }`}
-                                      >
-                                        {c.card_type === 'green'
-                                          ? 'Grüne Karte'
-                                          : c.card_type === 'yellow'
-                                          ? 'Gelbe Karte'
-                                          : c.card_type === 'cooldown'
-                                          ? 'Cool-Down'
-                                          : 'Rote Karte'}
-                                      </span>
-                                      <span className="text-on-surface-variant tabular shrink-0">
-                                        {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')} {new Date(c.created_at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
-                                      </span>
-                                    </div>
-                                    <CardNoteEditor
-                                      cardId={c.id}
-                                      cardType={c.card_type}
-                                      note={c.note}
-                                      canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
-                                      isEditing={editingCardId === c.id}
-                                      onStartEdit={() => setEditingCardId(c.id)}
-                                      onCancelEdit={() => setEditingCardId(null)}
-                                      onSaved={async (updatedNote) => {
-                                        setCards((prev) =>
-                                          prev.map((item) =>
-                                            item.id === c.id ? { ...item, note: updatedNote } : item,
-                                          ),
-                                        );
-                                        setEditingCardId(null);
-                                        await loadClassCards(c.class_id);
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRevokeCard(c);
-                                  }}
-                                  className="p-1 text-on-surface-variant hover:text-critical rounded-lg hover:bg-surface-2 transition shrink-0"
-                                  title="Karte zurücknehmen"
-                                  aria-label="Karte zurücknehmen"
+                            {pupilCards.map((c) => {
+                              const historyCardStyle =
+                                c.card_type === 'green'
+                                  ? 'smile-card-green'
+                                  : c.card_type === 'yellow'
+                                  ? 'smile-card-yellow'
+                                  : c.card_type === 'cooldown'
+                                  ? 'smile-card-cooldown'
+                                  : 'smile-card-red';
+                              return (
+                                <div
+                                  key={c.id}
+                                  className={`flex items-start justify-between gap-2 p-2.5 rounded-xl ${historyCardStyle}`}
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full shrink-0 mt-1 ${
+                                        c.card_type === 'green'
+                                          ? 'bg-emerald-400'
+                                          : c.card_type === 'yellow'
+                                          ? 'bg-amber-400'
+                                          : c.card_type === 'cooldown'
+                                          ? 'bg-sky-400'
+                                          : 'bg-rose-400'
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center justify-between gap-2 text-2xs">
+                                        <span className="font-bold">
+                                          {c.card_type === 'green'
+                                            ? 'Grüne Karte'
+                                            : c.card_type === 'yellow'
+                                            ? 'Gelbe Karte'
+                                            : c.card_type === 'cooldown'
+                                            ? 'Cool-Down'
+                                            : 'Rote Karte'}
+                                        </span>
+                                        <span className="opacity-80 tabular shrink-0">
+                                          {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
+                                          {new Date(c.created_at).toLocaleTimeString('de-AT', {
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                          })}
+                                        </span>
+                                      </div>
+                                      <CardNoteEditor
+                                        cardId={c.id}
+                                        cardType={c.card_type}
+                                        note={c.note}
+                                        canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
+                                        isEditing={editingCardId === c.id}
+                                        onStartEdit={() => setEditingCardId(c.id)}
+                                        onCancelEdit={() => setEditingCardId(null)}
+                                        onSaved={async (updatedNote) => {
+                                          setCards((prev) =>
+                                            prev.map((item) =>
+                                              item.id === c.id ? { ...item, note: updatedNote } : item,
+                                            ),
+                                          );
+                                          setEditingCardId(null);
+                                          await loadClassCards(c.class_id);
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRevokeCard(c);
+                                    }}
+                                    className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                    title="Karte zurücknehmen"
+                                    aria-label="Karte zurücknehmen"
+                                  >
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span className="text-2xs font-bold">Zurücknehmen</span>
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : (
                           <p className="text-2xs text-on-surface-variant italic">
@@ -1923,59 +2186,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
                             }}
-                            className="h-9 px-3 rounded-lg bg-surface-2 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:outline-none focus:bg-surface-3 border border-hairline/60 selectable"
+                            className="h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:outline-none focus:border-accent selectable"
                           />
                           <button
                             type="button"
                             onClick={() => handleSaveInlineNote(pupil.id)}
                             disabled={savingInlineNote === pupil.id || !inlineNotes[pupil.id]?.trim()}
                             aria-label="Kurznotiz speichern"
-                            className="pressable focus-ring h-9 px-3 rounded-lg bg-surface-3 hover:bg-surface-bright text-accent hover:text-on-surface flex items-center justify-center transition disabled:opacity-40"
+                            className="pressable focus-ring h-9 px-3 rounded-xl smile-card-green flex items-center justify-center gap-1.5 transition disabled:opacity-40 text-2xs font-bold"
                           >
                             <Send className="w-4 h-4" aria-hidden="true" />
+                            <span>Speichern</span>
                           </button>
                         </div>
 
-                        {/* Direct Escalation & Profile Action Pills */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenRedCardModal(pupil)}
-                            title="Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3)"
-                            className="pressable focus-ring h-9 rounded-lg bg-surface-2 hover:bg-surface-bright text-on-surface text-2xs font-semibold flex items-center justify-center gap-1.5 transition"
-                          >
-                            <ShieldAlertIcon className="w-3.5 h-3.5 text-critical" aria-hidden="true" />
-                            <span>Rot</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
-                            title="Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4)"
-                            className="pressable focus-ring h-9 rounded-lg bg-surface-2 hover:bg-surface-bright text-on-surface text-2xs font-semibold flex items-center justify-center gap-1.5 transition"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                            <span>Time-Out</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
-                            title="Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5)"
-                            className="pressable focus-ring h-9 rounded-lg bg-surface-2 hover:bg-surface-bright text-on-surface text-2xs font-semibold flex items-center justify-center gap-1.5 transition"
-                          >
-                            <Snowflake className="w-3.5 h-3.5 text-info" aria-hidden="true" />
-                            <span>Cool-Down</span>
-                          </button>
-
+                        {/* Profile Link */}
+                        <div className="flex justify-end pt-0.5">
                           <button
                             type="button"
                             onClick={() => setActiveProfilePupilId(pupil.id)}
                             title="Verhaltensprofil & Stufenpyramide öffnen"
-                            className="pressable focus-ring h-9 rounded-lg bg-surface-2 hover:bg-surface-bright text-on-surface text-2xs font-semibold flex items-center justify-center gap-1.5 transition"
+                            className="pressable focus-ring h-10 px-4 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs"
                           >
-                            <UserIcon className="w-3.5 h-3.5 text-on-surface-variant" aria-hidden="true" />
-                            <span>Profil</span>
+                            <UserIcon className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                            <span>Profil &amp; Verhaltenspyramide</span>
                           </button>
                         </div>
                       </div>
@@ -1986,41 +2220,40 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             )}
           </div>
 
-          {/* Bottom Floating Triage / Summary Capsule */}
+          {/* Footer strip: legend + Tagesprotokoll */}
           {pupils.length > 0 && (
-            <div className="sticky bottom-20 md:bottom-4 z-30 mt-3 no-print">
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-surface-3/95 backdrop-blur-md border border-hairline-strong shadow-xl">
-                <div className="flex items-center gap-2 min-w-0 tabular text-sm">
-                  <div className="flex items-center gap-1 text-positive font-semibold">
-                    <span className="w-2 h-2 rounded-full bg-positive" />
-                    <span>{classSummary.green} Positiv</span>
-                  </div>
-                  <span className="text-on-surface-variant/40">·</span>
-                  <div className="flex items-center gap-1 text-accent font-semibold">
-                    <span className="w-2 h-2 rounded-full bg-accent-dim" />
-                    <span>{classSummary.yellow} Gelb</span>
-                  </div>
-                  <span className="text-on-surface-variant/40">·</span>
-                  <div className="flex items-center gap-1 text-critical-soft font-semibold">
-                    <span className="w-2 h-2 rounded-full bg-critical" />
-                    <span>{classSummary.incidents} Vorfälle</span>
-                  </div>
-                </div>
-
+            <section className="surface-1 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 mt-0.5 no-print">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="text-2xs font-bold uppercase tracking-wider text-on-surface-variant">
+                  Legende:
+                </span>
+                {[
+                  { dot: 'bg-emerald-400', label: 'Grün · Lob' },
+                  { dot: 'bg-amber-400', label: 'Gelb · Ermahnung' },
+                  { dot: 'bg-rose-400', label: 'Rot · Mahnstufe' },
+                  { dot: 'bg-orange-400', label: 'Time-Out · LW' },
+                  { dot: 'bg-sky-400', label: 'Cool-Down' },
+                ].map((l) => (
+                  <span key={l.label} className="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+                    <span className={`w-2 h-2 rounded-full ${l.dot}`} aria-hidden="true" />
+                    <span>{l.label}</span>
+                  </span>
+                ))}
+              </div>
+              {onOpenClassReport && (
                 <button
                   type="button"
-                  onClick={() => setViewMode('lw')}
-                  className="pressable focus-ring h-8 px-3 rounded-lg bg-accent text-on-accent text-sm font-bold flex items-center gap-1.5 shrink-0 shadow-sm transition"
+                  onClick={onOpenClassReport}
+                  className="pressable focus-ring h-8 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
                 >
-                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    Lernwerkstatt{activeTimeouts.length > 0 ? ` (${activeTimeouts.length})` : ''}
-                  </span>
+                  <Printer className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                  <span>Tagesprotokoll</span>
                 </button>
-              </div>
-            </div>
+              )}
+            </section>
           )}
         </>
+
       )}
 
       <SchulalltagActionSheets

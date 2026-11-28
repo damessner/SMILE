@@ -3,7 +3,7 @@ import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../ty
 import { getClasses, getClassPupils, getClassRubric, getCurrentTimetable } from '../../services/api';
 import { setActiveRubricConfig } from '../../lib/rubricConfig';
 import type { ClassSyncState } from '../../hooks/useLiveSync';
-import { isOpenableClass, pickTimetableClassId } from '../helpers';
+import { isOpenableClass, pickTimetableClassId, type TimetableSnapshot } from '../helpers';
 
 function readClassIdFromUrl(): number | null {
   if (typeof window === 'undefined') return null;
@@ -46,6 +46,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
   const [submissionDeadline, setSubmissionDeadline] = useState<string | null>(null);
   const [loadingClass, setLoadingClass] = useState(false);
   const [classLoadError, setClassLoadError] = useState<string | null>(null);
+  const [timetableSnapshot, setTimetableSnapshot] = useState<TimetableSnapshot | null>(null);
   const loadedClassIdRef = useRef<number | null>(null);
   const seedClassSyncStateRef = useRef(seedClassSyncState);
   seedClassSyncStateRef.current = seedClassSyncState;
@@ -146,6 +147,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
       // move there once the answer arrives (unless the user already picked one).
       try {
         const tt = await getCurrentTimetable();
+        setTimetableSnapshot(tt);
         const detected = pickTimetableClassId(validClasses, tt, targetClassId);
         if (!userSelectedClassRef.current && detected && detected !== targetClassId) {
           targetClassId = detected;
@@ -181,6 +183,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     setSubmissionDeadline(null);
     setClassLoadError(null);
     setLoadingClass(false);
+    setTimetableSnapshot(null);
   }, []);
 
   return {
@@ -188,6 +191,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     classListError,
     selectedClassId,
     setSelectedClassId: selectClass,
+    timetableSnapshot,
     pupils,
     setPupils,
     criteria,

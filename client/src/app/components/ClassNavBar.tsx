@@ -1,3 +1,4 @@
+import { Clock, GraduationCap } from 'lucide-react';
 import type { SchoolClass } from '../../types';
 
 export interface ClassNavBarProps {
@@ -5,74 +6,145 @@ export interface ClassNavBarProps {
   selectedClassId: number | null;
   currentClass: SchoolClass | null;
   pupilCount: number;
+  currentLessonClassName?: string | null;
+  /** Label like "3. Std · D 3a" for the current lesson, shown on the right. */
+  currentLessonLabel?: string | null;
+  /** School-wide "Alle Klassen" behaviour view is allowed and offered as a pill. */
+  schoolWide?: boolean;
+  allActive?: boolean;
+  onSelectAll?: () => void;
+  isViewingClass?: boolean;
   onSelectClass: (classId: number) => void;
 }
 
-/** Class switcher sub-header shown on the Bewertung tab. */
-export function ClassNavBar({ classes, selectedClassId, currentClass, pupilCount, onSelectClass }: ClassNavBarProps) {
+/**
+ * Always-visible class switcher bar in the sticky header — the single place to
+ * switch classes (the old header dropdown was removed in the redesign).
+ * Active pill uses the accent token so it stays readable in light mode.
+ */
+export function ClassNavBar({
+  classes,
+  selectedClassId,
+  currentClass,
+  pupilCount,
+  currentLessonClassName,
+  currentLessonLabel,
+  schoolWide = false,
+  allActive = false,
+  onSelectAll,
+  isViewingClass = true,
+  onSelectClass,
+}: ClassNavBarProps) {
   return (
-        <nav
-          aria-label="Klassenauswahl"
-          data-tour="rating-classes"
-          className="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3 shadow-xs"
-        >
-          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto py-0.5 no-scrollbar">
-            <span className="text-sm font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
-              Klassen:
-            </span>
-            {classes.map((cls) => {
-              const isSelected = selectedClassId === cls.id;
-              const subs = cls.mySubjects || [];
-              return (
-                <button
-                  key={cls.id}
-                  onClick={() => onSelectClass(cls.id)}
-                  aria-current={isSelected ? 'true' : undefined}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold text-sm transition flex items-center gap-2 shrink-0 ${
-                    isSelected
-                      ? 'bg-amber-500 text-slate-950 font-bold shadow-md ring-2 ring-amber-400/50'
-                      : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/60'
+    <nav
+      aria-label="Klassenauswahl"
+      data-tour="rating-classes"
+      className="bg-surface-1/95 backdrop-blur-md border-b border-hairline px-3 sm:px-6 min-h-[48px] py-1.5 flex items-center justify-between gap-3 shadow-xs"
+    >
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        {classes.map((cls) => {
+          const isSelected = isViewingClass && selectedClassId === cls.id;
+          const subs = cls.mySubjects || [];
+          const hasOwnClass = subs.length > 0 || Boolean(cls.isKv);
+          const isCurrentLesson = Boolean(currentLessonClassName && cls.name === currentLessonClassName);
+
+          return (
+            <button
+              key={cls.id}
+              type="button"
+              onClick={() => onSelectClass(cls.id)}
+              aria-current={isSelected ? 'true' : undefined}
+              title={
+                isCurrentLesson
+                  ? `Klasse ${cls.name} — Aktuelle Unterrichtsstunde`
+                  : hasOwnClass
+                  ? `Klasse ${cls.name} — eigene Klasse`
+                  : `Klasse ${cls.name}`
+              }
+              className={`pressable focus-ring min-h-[34px] px-2.5 py-1 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
+                isSelected
+                  ? 'bg-accent text-on-accent shadow-sm'
+                  : hasOwnClass || isCurrentLesson
+                  ? 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 shadow-xs'
+                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70 opacity-85 hover:opacity-100'
+              }`}
+            >
+              {isCurrentLesson && (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 animate-pulse-soft ${
+                    isSelected ? 'bg-on-accent' : 'bg-positive'
                   }`}
-                >
-                  <span className="font-bold text-sm tracking-tight">{cls.name}</span>
-                  {subs.length > 0 ? (
-                    <div className="flex items-center gap-1">
-                      {subs.map((s) => (
-                        <span
-                          key={s.code}
-                          title={s.name}
-                          className={`text-2xs px-1.5 py-0.5 rounded-md font-bold tracking-wide transition ${
-                            isSelected
-                              ? 'bg-slate-950/20 text-slate-950'
-                              : s.isCoreSmile
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                              : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                          }`}
-                        >
-                          {s.code}
-                        </span>
-                      ))}
-                    </div>
-                  ) : cls.isKv ? (
+                  title="Aktuelle Stunde"
+                />
+              )}
+              <span className="tracking-tight">{cls.name}</span>
+              {subs.length > 0 ? (
+                <span className="flex items-center gap-1">
+                  {subs.map((s) => (
                     <span
-                      className={`text-2xs px-1.5 py-0.5 rounded-md font-bold ${
-                        isSelected ? 'bg-slate-950/20 text-slate-950' : 'bg-purple-500/20 text-purple-300'
+                      key={s.code}
+                      title={s.name}
+                      className={`text-2xs px-1.5 py-0.5 rounded-md font-bold tracking-wide ${
+                        isSelected
+                          ? 'bg-on-accent/15 text-on-accent'
+                          : s.isCoreSmile
+                          ? 'bg-accent/15 text-accent border border-accent/30'
+                          : 'bg-info/15 text-info border border-info/30'
                       }`}
                     >
-                      KV
+                      {s.code}
                     </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-          {currentClass && (
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-sm text-slate-400 font-medium">
-                {pupilCount} Schüler*innen
-              </span>
-            </div>
-          )}
-        </nav>
+                  ))}
+                </span>
+              ) : cls.isKv ? (
+                <span
+                  className={`text-2xs px-1.5 py-0.5 rounded-md font-bold ${
+                    isSelected
+                      ? 'bg-on-accent/15 text-on-accent'
+                      : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                  }`}
+                >
+                  KV
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+
+        {schoolWide && onSelectAll && (
+          <button
+            type="button"
+            onClick={onSelectAll}
+            aria-current={allActive ? 'true' : undefined}
+            title="Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben"
+            className={`pressable focus-ring min-h-[34px] px-2.5 py-1 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
+              allActive
+                ? 'bg-info text-surface-lowest shadow-sm'
+                : 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-info/40 shadow-xs'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Alle Klassen</span>
+          </button>
+        )}
+      </div>
+
+      <div className="hidden md:flex items-center gap-2 shrink-0">
+        {currentLessonLabel && (
+          <span
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-hairline text-2xs font-semibold text-on-surface-variant"
+            title="Aktuelle Unterrichtsstunde laut Stundenplan"
+          >
+            <Clock className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+            <span className="whitespace-nowrap">Heute: {currentLessonLabel}</span>
+          </span>
+        )}
+        {currentClass && isViewingClass && (
+          <span className="text-2xs text-on-surface-variant font-medium tabular whitespace-nowrap">
+            {pupilCount} Schüler*innen
+          </span>
+        )}
+      </div>
+    </nav>
   );
 }

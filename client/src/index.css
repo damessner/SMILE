@@ -61,6 +61,7 @@
   --color-surface-1: #131b2e;      /* top/bottom bar, context header, rows */
   --color-surface-2: #171f33;      /* cards, avatars, subtle containers */
   --color-surface-3: #222a3d;      /* elevated: chips, inputs, floating capsule */
+  --color-surface-highest: #2d3449; /* active segment / sunken control on surface-3 */
   --color-surface-bright: #31394d; /* hover / interactive highlight */
 
   --color-hairline: #232d45;       /* the 1px separator */
@@ -304,6 +305,7 @@
     --color-surface-1: #ffffff;
     --color-surface-2: #f8fafc;
     --color-surface-3: #eef2f7;
+    --color-surface-highest: #d7dfe9;
     --color-surface-bright: #e2e8f0;
     --color-hairline: #e2e8f0;
     --color-hairline-strong: #cbd5e1;
@@ -376,6 +378,7 @@
     --color-surface-1: #131b2e;
     --color-surface-2: #171f33;
     --color-surface-3: #222a3d;
+    --color-surface-highest: #2d3449;
     --color-surface-bright: #31394d;
     --color-hairline: #232d45;
     --color-hairline-strong: #313d57;
@@ -701,6 +704,85 @@
   .heat-legend {
 
     background: linear-gradient(90deg, var(--color-surface-0), var(--color-critical));
+  }
+
+  /* --- Colorful SMILE cards (Verhaltenskarten & Actions) --------------- */
+  .smile-card-green {
+    background-color: rgb(16 185 129 / 0.18);
+    border: 1px solid rgb(16 185 129 / 0.45);
+    color: #6ee7b7;
+  }
+  .smile-card-green:hover { background-color: rgb(16 185 129 / 0.30); }
+
+  .smile-card-yellow {
+    background-color: rgb(245 158 11 / 0.20);
+    border: 1px solid rgb(245 158 11 / 0.48);
+    color: #fcd34d;
+  }
+  .smile-card-yellow:hover { background-color: rgb(245 158 11 / 0.32); }
+
+  .smile-card-red {
+    background-color: rgb(244 63 94 / 0.22);
+    border: 1px solid rgb(244 63 94 / 0.50);
+    color: #fda4af;
+  }
+  .smile-card-red:hover { background-color: rgb(244 63 94 / 0.34); }
+
+  .smile-card-timeout {
+    background: linear-gradient(135deg, rgb(245 158 11 / 0.24), rgb(244 63 94 / 0.24));
+    border: 1px solid rgb(249 115 22 / 0.52);
+    color: #fdba74;
+  }
+  .smile-card-timeout:hover {
+    background: linear-gradient(135deg, rgb(245 158 11 / 0.36), rgb(244 63 94 / 0.36));
+  }
+
+  .smile-card-cooldown {
+    background-color: rgb(14 165 233 / 0.18);
+    border: 1px solid rgb(14 165 233 / 0.45);
+    color: #7dd3fc;
+  }
+  .smile-card-cooldown:hover { background-color: rgb(14 165 233 / 0.30); }
+
+  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .smile-card-green {
+    background-color: rgb(16 185 129 / 0.14);
+    border-color: rgb(5 150 105 / 0.45);
+    color: #065f46;
+  }
+  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .smile-card-yellow {
+    background-color: rgb(245 158 11 / 0.16);
+    border-color: rgb(217 119 6 / 0.48);
+    color: #92400e;
+  }
+  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .smile-card-red {
+    background-color: rgb(244 63 94 / 0.14);
+    border-color: rgb(225 29 72 / 0.45);
+    color: #9f1239;
+  }
+  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .smile-card-timeout {
+    background: linear-gradient(135deg, rgb(245 158 11 / 0.18), rgb(244 63 94 / 0.18));
+    border-color: rgb(234 88 12 / 0.48);
+    color: #9a3412;
+  }
+  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .smile-card-cooldown {
+    background-color: rgb(14 165 233 / 0.14);
+    border-color: rgb(2 132 199 / 0.45);
+    color: #075985;
+  }
+
+  /* --- Subtle rank tint for pupil rows ------------------------------------
+     One class per rank: the surface-2 base mixed with a little rank colour, so a
+     row reads as gently tinted without a second bg-* competing in the class
+     list. Defined here (not as arbitrary utilities) so Tailwind always emits it
+     and the tint follows the active theme's tokens. */
+  .rank-tint-meister {
+    background-color: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface-2));
+  }
+  .rank-tint-geselle {
+    background-color: color-mix(in srgb, var(--color-blue-500) 6%, var(--color-surface-2));
+  }
+  .rank-tint-lehrling {
+    background-color: color-mix(in srgb, var(--color-rose-500) 7%, var(--color-surface-2));
   }
 }
 

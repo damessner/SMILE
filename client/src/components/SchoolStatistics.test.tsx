@@ -45,6 +45,13 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
         { period: 5, label: '5. Stunde', time: '11:35 - 12:25', count: 0 },
         { period: 6, label: '6. Stunde', time: '12:30 - 13:20', count: 0 },
       ],
+      incidentsByDayPeriod: [
+        [0, 1, 0, 0, 0, 0],
+        [0, 0, 2, 0, 0, 0],
+        [0, 0, 0, 1, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+      ],
     },
     classBreakdown: [
       {
@@ -137,34 +144,62 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
 
     expect(screen.getByText(/Vorfälle nach Unterrichtsstunde/i)).toBeInTheDocument();
-    expect(screen.getByText('Mo')).toBeInTheDocument();
-    expect(screen.getByText('Fr')).toBeInTheDocument();
+    // 'Mo' appears in the MiniBars AND in the heatmap row labels
+    expect(screen.getAllByText('Mo').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Fr').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('1. Std')).toBeInTheDocument();
   });
 
   it('renders searchable pupil table and filters by name and card type', async () => {
-    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    // The pupil table is the last table (class overview first); the Hotspots
+    // panel also lists pupil names, so scope assertions to the pupil table.
+    const pupilTableText = () => {
+      const tables = container.querySelectorAll('table');
+      return tables[tables.length - 1]?.textContent ?? '';
+    };
 
     await waitFor(() => {
-      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
-      expect(screen.getByText('Ben Problem')).toBeInTheDocument();
+      expect(pupilTableText()).toContain('Anna Muster');
+      expect(pupilTableText()).toContain('Ben Problem');
     });
 
     // Search for Anna
     const searchInput = screen.getByPlaceholderText(/Schüler nach Name suchen.../i);
     fireEvent.change(searchInput, { target: { value: 'Anna' } });
 
-    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
-    expect(screen.queryByText('Ben Problem')).toBeNull();
+    expect(pupilTableText()).toContain('Anna Muster');
+    expect(pupilTableText()).not.toContain('Ben Problem');
 
     // Clear search
     fireEvent.change(searchInput, { target: { value: '' } });
-    expect(screen.getByText('Ben Problem')).toBeInTheDocument();
+    expect(pupilTableText()).toContain('Ben Problem');
 
     // Filter by yellow cards
     fireEvent.click(screen.getByRole('button', { name: /🟡 Gelb/i }));
-    expect(screen.queryByText('Anna Muster')).toBeNull();
-    expect(screen.getByText('Ben Problem')).toBeInTheDocument();
+    expect(pupilTableText()).not.toContain('Anna Muster');
+    expect(pupilTableText()).toContain('Ben Problem');
+  });
+
+  it('renders the weekday × period heatmap with cell tooltips and sums', async () => {
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Heatmap: Wochentag/i)).toBeInTheDocument();
+    });
+
+    // heat cells exist and carry the count + tooltip
+    const cells = container.querySelectorAll('.heat-cell');
+    expect(cells.length).toBe(30); // 5 days × 6 periods
+    const hot = container.querySelector('.heat-cell[data-hot]');
+    expect(hot).not.toBeNull();
+    expect(hot!.getAttribute('title')).toMatch(/Di, 3\. Stunde: 2 Vorfalle/);
+    // row/col sums: total 4 appears in the footer
+    expect(container.querySelector('.vt-stats')!.textContent).toContain('4');
+    // hotspots panel renders the busiest class
+    expect(screen.getByText(/Hotspots/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ø 5\.0\/Schüler/)).toBeInTheDocument();
   });
 
   it('STRICT CONSTRAINT: no subjective evaluation and no mention of "Konferenz" in UI', async () => {

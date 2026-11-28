@@ -122,6 +122,14 @@ export function App() {
   );
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
+
+  // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
+  const currentLesson = classData.timetableSnapshot?.currentLesson;
+  const currentLessonLabel = currentLesson
+    ? `${classData.timetableSnapshot?.period ?? ''}. Std · ${
+        currentLesson.subjectCode || currentLesson.subject_code || ''
+      } ${currentLesson.className || currentLesson.class_name || ''}`.replace(/\s+/g, ' ').trim()
+    : null;
   // `live.canRate === null` means "no verdict yet" — treat it as read-only, not
   // writable: the server has not confirmed the caller may write this class, and
   // the SYNCED that carries the verdict arrives one round trip after the class
@@ -190,9 +198,6 @@ export function App() {
         <AppHeader
           currentUser={currentUser}
           currentClass={currentClass}
-          classes={classes}
-          selectedClassId={selectedClassId}
-          onSelectClass={classData.setSelectedClassId}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           schulalltagView={schulalltagView}
@@ -212,15 +217,37 @@ export function App() {
           onLogout={handleLogout}
         />
 
-        {/* Dedicated Class Navigation Sub-Header for Bewertung */}
-        {activeTab === 'bewertung' && classes.length > 0 && (
-          <ClassNavBar
-            classes={classes}
-            selectedClassId={selectedClassId}
-            currentClass={currentClass}
-            pupilCount={pupils.length}
-            onSelectClass={classData.setSelectedClassId}
-          />
+        {/* Always-visible Class Navigation Sub-Header (single class switcher) */}
+        {classes.length > 0 && (
+          <div data-tour="class-selector">
+            <ClassNavBar
+              classes={classes}
+              selectedClassId={selectedClassId}
+              currentClass={currentClass}
+              pupilCount={pupils.length}
+              currentLessonClassName={
+                classData.timetableSnapshot?.currentLesson?.className ||
+                classData.timetableSnapshot?.currentLesson?.class_name ||
+                null
+              }
+              currentLessonLabel={currentLessonLabel}
+              schoolWide={currentUser.schoolWideBehaviour}
+              allActive={activeTab === 'schulalltag' && schulalltagView === 'all'}
+              onSelectAll={() => {
+                setSchulalltagView('all');
+                setActiveTab('schulalltag');
+              }}
+              isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
+              onSelectClass={(classId) => {
+                classData.setSelectedClassId(classId);
+                if (activeTab === 'schulalltag' && schulalltagView !== 'class') {
+                  setSchulalltagView('class');
+                } else if (activeTab === 'statistics') {
+                  setActiveTab('schulalltag');
+                }
+              }}
+            />
+          </div>
         )}
       </div>
 

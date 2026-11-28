@@ -70,10 +70,10 @@ const ACTION_STYLES: Array<{
 ];
 
 function rankClass(rank: BehaviorOverviewPupil['rank']): string {
-  if (rank === 'Meister') return 'bg-amber-400/20 text-amber-300 border-amber-400/40';
-  if (rank === 'Geselle') return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
-  if (rank === 'Lehrling') return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
-  return 'bg-slate-800 text-slate-400 border-slate-700';
+  if (rank === 'Meister') return 'border-amber-300 bg-amber-400 text-[#0f172a]';
+  if (rank === 'Geselle') return 'border-blue-400 bg-blue-600 text-white';
+  if (rank === 'Lehrling') return 'border-rose-400 bg-rose-600 text-white';
+  return 'border-dashed border-hairline-strong bg-surface-2 text-on-surface';
 }
 
 function stageClass(level: number): string {
@@ -394,13 +394,17 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-extrabold text-slate-50 truncate">{pupil.fullName}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-lg border text-2xs font-bold uppercase tracking-wide ${rankClass(pupil.rank)}`}
-                      title="Bestätigter Konferenzrang (falls vorhanden)"
-                    >
-                      {pupil.rank ?? 'Ausstehend'}
-                    </span>
+                    <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
+                      <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
+                          pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
+                        }`}
+                        title="Bestätigter Konferenzrang (falls vorhanden)"
+                      >
+                        {pupil.rank ?? 'Ausstehend'}
+                      </span>
+                    </div>
                     {pupil.stage && (
                       <span
                         className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
