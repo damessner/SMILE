@@ -230,20 +230,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return pupils[0] ?? null;
   }, [expandedPupilId, pupils]);
 
-  // Load timetable info
+  // Load timetable info. No auto-redirect here: if the teacher's current lesson
+  // is a Lernwerkstatt duty, the view must stay where the user put it — the LW
+  // view is reached via the Lernwerkstatt nav item or the in-view buttons only.
   useEffect(() => {
     getCurrentTimetable()
       .then((data) => {
         setTimetableData(data);
-        // If current lesson is LW, auto-open LW view
-        if (
-          data.currentLesson?.className === 'LW' ||
-          data.currentLesson?.class_name === 'LW' ||
-          data.currentLesson?.subjectCode === 'LW' ||
-          data.currentLesson?.subject_code === 'LW'
-        ) {
-          setViewMode('lw');
-        }
       })
       .catch((e) => console.error('Timetable fetch error:', e));
   }, []);

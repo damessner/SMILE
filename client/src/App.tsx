@@ -240,9 +240,10 @@ export function App() {
               isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
               onSelectClass={(classId) => {
                 classData.setSelectedClassId(classId);
-                if (activeTab === 'schulalltag' && schulalltagView !== 'class') {
-                  setSchulalltagView('class');
-                } else if (activeTab === 'statistics') {
+                // Selecting a class always lands on that class's Schulalltag view —
+                // never on a stale LW/Alle view left over from earlier.
+                setSchulalltagView('class');
+                if (activeTab !== 'schulalltag') {
                   setActiveTab('schulalltag');
                 }
               }}

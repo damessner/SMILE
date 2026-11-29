@@ -923,4 +923,43 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     expect(screen.queryByText('David Clean')).toBeNull();
     expect(screen.getByText('Jonas Flagged')).toBeInTheDocument();
   });
+
+  it('does NOT auto-switch to the LW view when the current lesson is a Lernwerkstatt duty', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getCurrentTimetable).mockResolvedValueOnce({
+      dayOfWeek: 2,
+      period: 3,
+      currentLesson: { className: 'LW', subjectCode: 'LW' },
+      todayLessons: [],
+    } as any);
+
+    const onViewModeChange = vi.fn();
+    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <Schulalltag
+            currentClass={currentClass}
+            classes={[currentClass]}
+            pupils={[pupil(1, 'Anna Multi')]}
+            currentUser={currentUser}
+            criteria={CRITERIA}
+            viewMode="class"
+            onViewModeChange={onViewModeChange}
+            onSelectClass={vi.fn()}
+            onRefreshClassData={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Anna Multi');
+    await waitFor(() => {
+      expect(vi.mocked(api.getCurrentTimetable)).toHaveBeenCalled();
+    });
+    // Regression: the timetable effect must not force the LW view on mount.
+    expect(onViewModeChange).not.toHaveBeenCalledWith('lw');
+  });
 });
