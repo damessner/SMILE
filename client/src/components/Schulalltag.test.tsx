@@ -309,14 +309,15 @@ describe('Schulalltag subject-scoped results and independent red card demotions'
     const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
     expect(within(row).getByText('Lehrling')).toBeInTheDocument();
 
-    // The detail panel still carries the per-subject demotion information.
+    // The expanded detail panel stays focused on the Verlauf; per-subject
+    // demotion details live in the red-card modal, not in the row drawer.
     await userEvent.click(row);
-    expect(screen.getByText(/M: 16\/18 positiv/i)).toBeInTheDocument();
-    expect(screen.getByText(/herabgestuft auf Geselle/i)).toBeInTheDocument();
+    expect(screen.queryByText(/M: 16\/18 positiv/i)).toBeNull();
+    expect(screen.queryByText(/herabgestuft auf Geselle/i)).toBeNull();
   });
 });
 
-describe('Schulalltag per-subject panel, red card modal, and configured rubric', () => {
+describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubric', () => {
   function subjectItems(prefix: string, positives: number) {
     return Array.from({ length: 18 }, (_, i) => ({
       id: `it-${prefix}-${i}`,
@@ -348,19 +349,18 @@ describe('Schulalltag per-subject panel, red card modal, and configured rubric',
     ] as any);
   }
 
-  it('shows per-subject results in the detail panel, with the unrated subject pending instead of a fabricated Lehrling', async () => {
+  it('keeps the expanded detail panel focused on the Verlauf — no per-subject list in the drawer', async () => {
     const anna = pupilWithPendingD(1, 'Anna Mixed');
     renderSchulalltag([anna]);
 
     const annaEl = await screen.findByText('Anna Mixed');
     await userEvent.click(annaEl.closest<HTMLElement>('div.cursor-pointer')!);
 
-    // Per-subject counts against the configured 18-item rubric
-    expect(screen.getByText(/D: 0\/18 positiv/i)).toBeInTheDocument();
-    expect(screen.getByText(/M: 16\/18 positiv/i)).toBeInTheDocument();
-    // Pending subject reports no rank; M keeps its calculated Meister
-    expect(screen.getByText(/D: 0\/18 positiv · Basis-Rang: Ausstehend/i)).toBeInTheDocument();
-    expect(screen.getByText(/M:.*Meister/i)).toBeInTheDocument();
+    // The drawer shows the card history, not a per-subject breakdown.
+    expect(screen.getByText('Verlauf')).toBeInTheDocument();
+    expect(screen.queryByText(/D: 0\/18 positiv/i)).toBeNull();
+    expect(screen.queryByText(/M: 16\/18 positiv/i)).toBeNull();
+    expect(screen.queryByText(/Basis-Rang/i)).toBeNull();
     // The old single first-subject panel line is gone
     expect(screen.queryByText(/Kriterien:/)).toBeNull();
   });

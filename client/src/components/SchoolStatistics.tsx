@@ -124,6 +124,8 @@ const computeSegments = (
    count, and a mini meter for the share of all entries.
 --------------------------------------------------------------------------- */
 interface KpiDef {
+  /** Visually emphasized tile (the positive/Grün KPI is the headline metric). */
+  highlight?: boolean;
   key: string;
   emoji: string;
   label: string;
@@ -138,14 +140,20 @@ interface KpiDef {
 const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
   const sharePct = total > 0 ? Math.round((def.count / total) * 100) : 0;
   return (
-    <div className="surface-1 rounded-2xl p-3 shadow-md">
+    <div
+      className={`surface-1 rounded-2xl p-3 shadow-md ${
+        def.highlight ? 'ring-2 ring-positive/50 border-positive/40 shadow-lg' : ''
+      }`}
+    >
       <div className="flex items-center justify-between gap-1 mb-1">
         <span className={`text-sm font-bold ${def.textClass}`}>
           {def.emoji} {def.label}
         </span>
         <Chip tone={def.chipTone}>{def.tag}</Chip>
       </div>
-      <div className={`text-2xl font-black tabular ${def.textClass}`}>{def.count}</div>
+      <div className={`${def.highlight ? 'text-3xl' : 'text-2xl'} font-black tabular ${def.textClass}`}>
+        {def.count}
+      </div>
       <p className="text-2xs text-slate-400 mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
         <Meter track value={sharePct} className={def.colorClass} />
@@ -385,7 +393,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [pupilFilter, setPupilFilter] = useState<'all' | 'has_cards' | 'green' | 'yellow' | 'red' | 'timeout'>('all');
   const [selectedPupilForModal, setSelectedPupilForModal] = useState<number | null>(null);
-  const [sortKey, setSortKey] = useState<PupilSortKey>('total');
+  // Default: pupils with the most positive feedback first — the positive is the
+  // headline of this view, incidents are one click away via the column headers.
+  const [sortKey, setSortKey] = useState<PupilSortKey>('green');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const fetchData = async (cid: string) => {
@@ -501,7 +511,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   const kpiDefs: KpiDef[] = [
-    { key: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-emerald-500', textClass: 'text-emerald-300' },
+    { key: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-emerald-500', textClass: 'text-emerald-300', highlight: true },
     { key: 'yellow', emoji: '🟡', label: 'Gelb', tag: 'Verwarnung', chipTone: 'amber', count: totals.yellow, sub: 'Gelbe Karten', colorClass: 'bg-amber-400', textClass: 'text-amber-300' },
     { key: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-rose-300' },
     { key: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-orange-300' },

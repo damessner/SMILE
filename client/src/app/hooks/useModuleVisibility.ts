@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppTab } from '../types';
+import { isTabVisible, type AppTab } from '../types';
 
 const SHOW_BEWERTUNG_KEY = 'smile_show_bewertung_module_v1';
 const LEGACY_KEY = 'smile_show_all_modules_v2';
@@ -9,7 +9,9 @@ function readTabFromUrl(): AppTab | null {
   if (typeof window === 'undefined') return null;
   try {
     const tab = new URLSearchParams(window.location.search).get('tab');
-    return tab && (VALID_TABS as readonly string[]).includes(tab) ? (tab as AppTab) : null;
+    if (!tab || !(VALID_TABS as readonly string[]).includes(tab)) return null;
+    // Hidden modules are not reachable via URL either (?tab=bewertung falls back).
+    return isTabVisible(tab as AppTab) ? (tab as AppTab) : null;
   } catch {
     return null;
   }
@@ -40,16 +42,22 @@ export function useModuleVisibility() {
     const fromUrl = readTabFromUrl();
     if (fromUrl) return fromUrl;
     try {
-      if (localStorage.getItem(LEGACY_KEY) === 'false') return 'bewertung';
+      // Legacy key used to select the bewertung tab; hidden tabs fall back to
+      // the everyday school view.
+      if (localStorage.getItem(LEGACY_KEY) === 'false') {
+        return isTabVisible('bewertung') ? 'bewertung' : 'schulalltag';
+      }
     } catch {}
     return 'schulalltag';
   });
 
   const setActiveTab = useCallback((nextTab: AppTab) => {
-    setActiveTabState(nextTab);
-    if (nextTab === 'bewertung') {
+    const tab = isTabVisible(nextTab) ? nextTab : 'schulalltag';
+    setActiveTabState(tab);
+    if (tab === 'bewertung') {
       setShowBewertung(true);
     }
+    nextTab = tab;
     if (typeof window === 'undefined') return;
     try {
       const url = new URL(window.location.href);

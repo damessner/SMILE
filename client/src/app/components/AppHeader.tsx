@@ -22,7 +22,7 @@ import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
-import type { AppTab } from '../types';
+import { isTabVisible, type AppTab } from '../types';
 
 export interface AppHeaderProps {
   currentUser: User;
@@ -167,27 +167,31 @@ export function AppHeader({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => navigateModule('bewertung')}
-            aria-current={activeTab === 'bewertung' ? 'true' : undefined}
-            title="Einstufung"
-            className="segmented-item pressable focus-ring lg:px-3.5"
-          >
-            <ClipboardList className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Einstufung</span>
-          </button>
+          {isTabVisible('bewertung') && (
+            <button
+              type="button"
+              onClick={() => navigateModule('bewertung')}
+              aria-current={activeTab === 'bewertung' ? 'true' : undefined}
+              title="Einstufung"
+              className="segmented-item pressable focus-ring lg:px-3.5"
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Einstufung</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => navigateModule('webuntis')}
-            aria-current={activeTab === 'webuntis' ? 'true' : undefined}
-            title="WebUntis"
-            className="segmented-item pressable focus-ring lg:px-3.5"
-          >
-            <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>WebUntis</span>
-          </button>
+          {isTabVisible('webuntis') && (
+            <button
+              type="button"
+              onClick={() => navigateModule('webuntis')}
+              aria-current={activeTab === 'webuntis' ? 'true' : undefined}
+              title="WebUntis"
+              className="segmented-item pressable focus-ring lg:px-3.5"
+            >
+              <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>WebUntis</span>
+            </button>
+          )}
 
           <button
             type="button"

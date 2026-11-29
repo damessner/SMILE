@@ -141,10 +141,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="pupil-profile-modal-title"
-      panelClassName="relative w-full max-w-5xl bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh] print:max-h-none print:border-none print:shadow-none print:text-black"
+      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:max-h-none print:max-w-none print:border-none print:shadow-none print:text-black"
     >
         {/* Top Header Bar */}
-        <div className="bg-slate-900 px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 print:border-b-2 print:border-black">
+        <div className="shrink-0 bg-slate-900 px-4 sm:px-6 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center font-bold text-lg">
               {pupil.fullName.charAt(0)}
@@ -203,7 +203,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="bg-slate-900/60 px-6 py-2 border-b border-slate-800/80 flex items-center gap-2 overflow-x-auto print:hidden">
+        <div className="shrink-0 bg-slate-900/60 px-4 sm:px-6 py-2 border-b border-slate-800/80 flex items-center gap-2 overflow-x-auto print:hidden">
           <button
             onClick={() => setActiveTab('pyramid')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${

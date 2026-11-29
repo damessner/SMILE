@@ -1,6 +1,6 @@
 import { BarChart3, BookOpen, Calendar, ClipboardList, Clock } from 'lucide-react';
 import { withViewTransition } from '../../lib/viewTransition';
-import type { AppTab } from '../types';
+import { isTabVisible, type AppTab } from '../types';
 
 export interface MobileBottomNavProps {
   activeTab: AppTab;
@@ -19,7 +19,7 @@ export function MobileBottomNav({
   lwActiveCount = 0,
   onSelectTab,
 }: MobileBottomNavProps) {
-  const items: Array<{
+  const allItems: Array<{
     key: string;
     label: string;
     tab: AppTab;
@@ -67,6 +67,8 @@ export function MobileBottomNav({
       Icon: BarChart3,
     },
   ];
+  // Modules in HIDDEN_TABS (currently Einstufung & WebUntis) are not shown to teachers.
+  const items = allItems.filter((item) => isTabVisible(item.tab));
 
   return (
     <nav

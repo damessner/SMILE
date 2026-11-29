@@ -1636,11 +1636,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         /* all five card actions always visible                                    */
         /* ===================================================================== */
         <>
-          {/* Column headers (desktop ledger) */}
+          {/* Column headers (desktop ledger). "Schüler*in & Rang" sorts by rank. */}
           <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-variant/70">
-            <div className="col-span-4">Schüler*in &amp; Rang</div>
-            <div className="col-span-3 text-center">Karten &amp; Zähler</div>
-            <div className="col-span-5 text-center">Karten vergeben</div>
+            <div className="col-span-5">
+              <button
+                type="button"
+                onClick={() => setSortMode('rank')}
+                title="Nach Rang sortieren (Meister → Lehrling, Ausstehend zuletzt)"
+                aria-label="Nach Rang sortieren, bester Rang zuerst"
+                className={`pressable focus-ring -ml-1 px-1 rounded-md inline-flex items-center gap-1 uppercase tracking-wider text-2xs font-bold transition-colors ${
+                  sortMode === 'rank' ? 'text-accent' : 'hover:text-on-surface'
+                }`}
+              >
+                <span>Schüler*in &amp; Rang</span>
+                <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="col-span-7 text-center">Karten vergeben</div>
           </div>
 
           <div className="flex flex-col gap-2">
@@ -1689,7 +1701,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? cooldownCards.length
                     : pupilTimeouts.filter((ti) => ti.kind === 'cooldown').length;
 
-                const incidents = yellowCards.length + redCards.length + timeoutCount;
                 const isYellowAlert = yellowCards.length >= 2;
                 const activeTimeoutIncident = activeTimeouts.find((ti) => ti.pupil_id === pupil.id);
                 const currentRank = getDisplayedRank(pupil, subjectResults, demotionSteps);
@@ -1740,19 +1751,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                     : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
-                const counters: Array<{
-                  icon: typeof Plus;
-                  label: string;
-                  count: number;
-                  activeClass: string;
-                }> = [
-                  { icon: Plus, label: 'Grün', count: greenCards.length, activeClass: 'bg-positive/15 text-positive border-positive/30' },
-                  { icon: Plus, label: 'Gelb', count: yellowCards.length, activeClass: 'bg-accent/15 text-accent border-accent/30' },
-                  { icon: ShieldAlertIcon, label: 'Rot', count: redCards.length, activeClass: 'bg-critical/15 text-critical-soft border-critical/30' },
-                  { icon: Clock, label: 'Time-Out', count: timeoutCount, activeClass: 'bg-warning/15 text-warning border-warning/30' },
-                  { icon: Snowflake, label: 'Cool-Down', count: cooldownCount, activeClass: 'bg-info/15 text-info border-info/30' },
-                ];
-
                 return (
                   <div
                     key={pupil.id}
@@ -1769,7 +1767,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       className="cursor-pointer grid grid-cols-1 lg:grid-cols-12 items-center gap-2 p-3 lg:px-4 lg:py-3 min-h-[60px]"
                     >
                       {/* Identity: avatar + rank badge + name + status pills */}
-                      <div className="lg:col-span-4 flex items-center gap-3 min-w-0">
+                      <div className="lg:col-span-5 flex items-center gap-3 min-w-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1832,61 +1830,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="text-2xs text-on-surface-variant mt-0.5 truncate">
-                            {incidents > 0
-                              ? `${incidents} Vorfall${incidents === 1 ? '' : 'e'} heute`
-                              : 'Kein Vorfall'}
-                            {pupil.finalRank && currentRank && currentRank !== pupil.finalRank
-                              ? ` · Konferenz: ${pupil.finalRank}`
-                              : ''}
-                          </p>
+                          {pupil.finalRank && currentRank && currentRank !== pupil.finalRank && (
+                            <p className="text-2xs text-critical-soft font-semibold mt-0.5 truncate">
+                              Konferenzbeschluss: {pupil.finalRank} (herabgestuft auf {currentRank} durch
+                              Karten)
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      {/* Counters — zero values dimmed */}
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="lg:col-span-3 flex items-center justify-start lg:justify-center gap-1.5 flex-wrap"
-                      >
-                        {counters.map(({ icon: Icon, label, count, activeClass }) => (
-                          <span
-                            key={label}
-                            title={`${label}: ${count}`}
-                            className={`flex items-center gap-1 px-2 py-1 rounded-lg border bg-surface-1 text-2xs font-bold tabular ${
-                              count > 0 ? activeClass : 'border-hairline/60 text-on-surface-variant opacity-40'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span aria-hidden="true">{count}</span>
-                            <span className="sr-only">{label}</span>
-                          </span>
-                        ))}
-                      </div>
-
-                      {/* Actions — ALL FIVE card types always visible */}
+                      {/* Actions — ALL FIVE card types always visible (counts are on the buttons) */}
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className="lg:col-span-5 flex flex-wrap sm:flex-nowrap items-center justify-start gap-1.5"
+                        className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5"
                       >
-                        {activeTimeoutIncident && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleResolveTimeout(
-                                activeTimeoutIncident.id,
-                                pupil.fullName,
-                                activeTimeoutIncident.kind,
-                              )
-                            }
-                            className="pressable focus-ring h-11 px-2.5 rounded-xl smile-card-green transition-colors flex items-center justify-center gap-1 text-2xs font-bold shadow-xs"
-                            title="Zurück in die Klasse"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Rückkehr</span>
-                          </button>
-                        )}
-
+                        {/* No "Rückkehr" button here on purpose: it shifted the whole
+                            row. Return from LW happens in the active-intervention bar
+                            above or in the LW view. The LW/CD pill on the row shows
+                            the status. */}
                         <button
                           type="button"
                           onClick={() => {
@@ -2060,25 +2022,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           </div>
                         )}
 
-                        {/* Per-subject & Conference Evidence Summary */}
-                        {(subjectResults.length > 0 || (pupil.finalRank && currentRank && currentRank !== pupil.finalRank)) && (
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-on-surface-variant">
-                            {pupil.finalRank && currentRank && currentRank !== pupil.finalRank && (
-                              <span className="text-critical-soft font-semibold">
-                                Konferenzbeschluss: {pupil.finalRank} (herabgestuft auf {currentRank} durch Karten)
-                              </span>
-                            )}
-                            {subjectResults.map((sr) => (
-                              <span key={sr.subjectCode}>
-                                {sr.subjectCode}: {sr.positiveCount}/{rubricItemKeys.length} positiv · Basis-Rang:{' '}
-                                {sr.baseRank ?? 'Ausstehend'}
-                                {sr.hasRedCardDemotion && ` (herabgestuft auf ${sr.rank} durch Karten)`}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Card & Incident History */}
+                        {/* Card & Incident History — the drawer shows the Verlauf only */}
                         <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-variant">
                           Verlauf
                         </div>

@@ -8,6 +8,7 @@ import { ThemeProvider } from './components/ThemeToggle';
 import { ToastProvider } from './components/Toast';
 import { resetActiveRubricConfig } from './lib/rubricConfig';
 import { scoreSubject } from './lib/pupilItems';
+import { setTabVisibilityOverrideForTests } from './app/types';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
@@ -88,8 +89,10 @@ function renderApp() {
 describe('App session and alert recovery', () => {
   beforeEach(() => {
     // These tests exercise the Bewertung grid; the production default is now
-    // Schulalltag. Preserve the old tab selection for this suite.
+    // Schulalltag and the module is hidden. Preserve the old tab selection for
+    // this suite via the visibility test seam.
     localStorage.setItem('smile_show_all_modules_v2', 'false');
+    setTabVisibilityOverrideForTests(() => true);
     vi.mocked(api.getMe).mockResolvedValue(user as any);
     vi.mocked(api.getClasses).mockResolvedValue([] as any);
     vi.mocked(api.getCurrentTimetable).mockResolvedValue({} as any);
@@ -101,6 +104,7 @@ describe('App session and alert recovery', () => {
     vi.clearAllMocks();
     localStorage.clear();
     window.history.replaceState(null, '', '/');
+    setTabVisibilityOverrideForTests(null);
   });
 
   afterEach(() => resetActiveRubricConfig());
@@ -323,12 +327,16 @@ describe('App session and alert recovery', () => {
     expect(screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' })).not.toBeInTheDocument();
   });
 
-  it('restores active tab from the URL query parameter', async () => {
+  it('falls back to Schulalltag when the URL names a hidden module tab', async () => {
     localStorage.clear();
+    setTabVisibilityOverrideForTests(null); // production default: module hidden
     window.history.replaceState(null, '', '/?tab=bewertung');
     renderApp();
 
-    const bewertungButton = await screen.findByRole('button', { name: 'Einstufung' });
-    expect(bewertungButton).toHaveAttribute('aria-current', 'true');
+    // "bewertung" is in HIDDEN_TABS: no nav button, Schulalltag stays active.
+    const alltagButton = await screen.findByRole('button', { name: 'Schulalltag' });
+    expect(alltagButton).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
   });
 });
