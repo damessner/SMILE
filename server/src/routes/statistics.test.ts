@@ -170,6 +170,12 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(data.pupilCardStats[1].fullName).toBe('Ben Problem');
     expect(data.pupilCardStats[1].yellow).toBe(2);
     expect(data.pupilCardStats[1].timeout).toBe(1);
+
+    // Behavior stage: Ben has timeout 1 (yellow 2, red 0) -> consequence stage -5
+    expect(data.pupilCardStats[1].stage.level).toBe(-5);
+    // Anna has green 1 -> positive stage 1
+    expect(data.pupilCardStats[0].stage.level).toBe(1);
+    expect(data.pupilCardStats[0].stage.title).toBeTruthy();
   });
 
   it('counts Cool-Downs once across totals, breakdown, and pupil stats even when both rows exist', async () => {

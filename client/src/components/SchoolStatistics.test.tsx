@@ -21,6 +21,11 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
   const mockData = {
     classes: [{ id: 10, name: '3a', grade: 3 }],
+    meta: { lastUntisSyncAt: new Date().toISOString() },
+    pupils: [
+      { id: 1, fullName: 'Anna Muster', conferenceDecision: { rank: 'Geselle' } },
+      { id: 2, fullName: 'Ben Problem', conferenceDecision: { rank: 'Lehrling' } },
+    ],
     cardsSummary: {
       totals: {
         green: 5,
@@ -81,6 +86,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
         timeout: 0,
         cooldown: 0,
         total: 5,
+        stage: { level: 5, title: 'Auszeichnung', type: 'green' },
+        trend14d: { prev: 2, curr: 1, delta: -1 },
+        lastAction: null,
       },
       {
         id: 2,
@@ -94,6 +102,15 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
         timeout: 1,
         cooldown: 1,
         total: 5,
+        stage: { level: -5, title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', type: 'red' },
+        trend14d: { prev: 0, curr: 2, delta: 2 },
+        lastAction: {
+          date: new Date().toISOString(),
+          stageLevel: -5,
+          stageTitle: 'Gespräch in der Direktion',
+          status: 'pending',
+          notes: 'Elterngespräch vereinbart',
+        },
       },
     ],
   };
@@ -200,6 +217,89 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     // hotspots panel renders the busiest class
     expect(screen.getByText(/Hotspots/i)).toBeInTheDocument();
     expect(screen.getByText(/Ø 5\.0\/Schüler/)).toBeInTheDocument();
+  });
+
+  it('renders the Untis sync badge from meta.lastUntisSyncAt', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Untis Sync: Heute/i)).toBeInTheDocument();
+    });
+  });
+
+  it('renders the 4:1 positiv/intervention goal line and the Positiv-Anteil KPI', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      // green 5, interventions 2+1+1+1 = 5 -> 1.0 : 1 -> below the 4:1 goal
+      expect(screen.getByText(/Positiv : Intervention = 1\.0 : 1/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Noch unter Ziel/i)).toBeInTheDocument();
+    // Positiv-Anteil KPI: 5 of 10 -> 50% (also appears as the green bar segment)
+    expect(screen.getAllByText('50%').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Positiv-Anteil/)).toBeInTheDocument();
+  });
+
+  it('renders the computed heatmap peak chip (Schwerpunkt)', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      // matrix max is 2 at Di (index 1), period index 2 -> 3. Stunde
+      expect(screen.getByText(/Schwerpunkt: Dienstag · 3\. Std \(2\)/i)).toBeInTheDocument();
+    });
+  });
+
+  it('groups the class overview by Jahrgang with expandable class rows', async () => {
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('3. Jg.')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/1 Klassen · 2 Sch\./i)).toBeInTheDocument();
+    // class row is visible while the grade group is expanded
+    const tables = container.querySelectorAll('table');
+    const classTable = tables[0]!;
+    expect(classTable.textContent).toContain('3a');
+
+    // collapse the grade group -> class row disappears
+    fireEvent.click(screen.getByText('3. Jg.'));
+    expect(classTable.textContent).not.toContain('3a');
+    // expand again
+    fireEvent.click(screen.getByText('3. Jg.'));
+    expect(classTable.textContent).toContain('3a');
+  });
+
+  it('renders Rang, Mahnstufe, Trend 14T and Maßnahme columns in the pupil table', async () => {
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    const pupilTableText = () => {
+      const tables = container.querySelectorAll('table');
+      return tables[tables.length - 1]?.textContent ?? '';
+    };
+
+    await waitFor(() => {
+      expect(pupilTableText()).toContain('Anna Muster');
+    });
+
+    // column headers
+    expect(pupilTableText()).toContain('Rang');
+    expect(pupilTableText()).toContain('Mahnstufe');
+    expect(pupilTableText()).toContain('Trend 14T');
+    expect(pupilTableText()).toContain('Maßnahme');
+
+    // rank chips from pupils[].conferenceDecision
+    expect(pupilTableText()).toContain('Geselle');
+    expect(pupilTableText()).toContain('Lehrling');
+
+    // Ben: stage level -5 -> stage title chip; Anna: level 5 -> no chip
+    expect(pupilTableText()).toContain('Wiedergutmachung, Aufträge f.d. Gemeinschaft');
+
+    // trend deltas: Anna -1, Ben +2
+    expect(pupilTableText()).toContain('-1');
+    expect(pupilTableText()).toContain('+2');
+
+    // lastAction for Ben, none for Anna
+    expect(pupilTableText()).toContain('Gespräch in der Direktion');
   });
 
   it('STRICT CONSTRAINT: no subjective evaluation and no mention of "Konferenz" in UI', async () => {

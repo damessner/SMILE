@@ -16,11 +16,15 @@ import {
   Download,
   Flame,
   CalendarClock,
+  TrendingDown,
+  Minus,
+  ChevronDown,
 } from 'lucide-react';
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
 import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
+import { SCHOOL_NAME } from '../lib/school';
 import type { User } from '../types';
 
 export interface CardsSummaryTotals {
@@ -73,6 +77,8 @@ export interface PupilCardStat {
   total: number;
   /** 14-day trend: incidents in the last 14 days vs. the 14 days before. */
   trend14d?: { prev: number; curr: number; delta: number };
+  /** Behavior stage (Mahnstufe ladder) derived from the counts. */
+  stage?: { level: number; title: string; type: string } | null;
   /** Latest pädagogische Maßnahme (behavior stage action), if any. */
   lastAction?: {
     date: string;
@@ -96,6 +102,8 @@ export interface StatData {
   };
   classBreakdown?: ClassBreakdownItem[];
   pupilCardStats?: PupilCardStat[];
+  /** Confirmed ranks per pupil — feeds the Rang column (display only, no decision text). */
+  pupils?: Array<{ id: number; fullName: string; conferenceDecision?: { rank: string } | null }>;
 }
 
 export interface SchoolStatisticsProps {
@@ -147,6 +155,8 @@ interface KpiDef {
   sub: string;
   colorClass: string;
   textClass: string;
+  /** Optional custom rendering of the big number (e.g. a percentage). */
+  format?: (count: number, total: number) => string;
 }
 
 const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
@@ -164,7 +174,7 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
         <Chip tone={def.chipTone}>{def.tag}</Chip>
       </div>
       <div className={`${def.highlight ? 'text-3xl' : 'text-2xl'} font-black tabular ${def.textClass}`}>
-        {def.count}
+        {def.format ? def.format(def.count, total) : def.count}
       </div>
       <p className="text-2xs text-slate-400 mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
@@ -459,6 +469,108 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     );
   }, [totals]);
 
+  /** Last successful WebUntis sync badge ("Heute 11:42" / "09.11. 09:57"). */
+  const syncBadge = useMemo(() => {
+    const raw = data?.meta?.lastUntisSyncAt;
+    if (!raw) return null;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return null;
+    const time = d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+    const date = d.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' });
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return { label: sameDay ? `Heute ${time}` : `${date} ${time}`, full: `${date} ${time}` };
+  }, [data?.meta?.lastUntisSyncAt]);
+
+  /** Positive-to-intervention ratio vs. the pedagogical 4:1 goal. */
+  const interventions = totals.yellow + totals.red + totals.timeout + totals.cooldown;
+  const ratio = interventions > 0 ? totals.green / interventions : null;
+  const ratioText = ratio === null ? `${totals.green} : 0` : `${ratio.toFixed(1)} : 1`;
+  const goalMet = totals.total > 0 && (interventions === 0 ? totals.green > 0 : ratio! >= 4);
+
+  /** Peak cell of the weekday × period heatmap ("Schwerpunkt"). */
+  const heatPeak = useMemo(() => {
+    const m = data?.cardsSummary?.incidentsByDayPeriod;
+    if (!m || m.length === 0) return null;
+    const days = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
+    let best = 0;
+    let bd = 0;
+    let bp = 0;
+    m.forEach((row, d) =>
+      row.forEach((v, p) => {
+        if (v > best) {
+          best = v;
+          bd = d;
+          bp = p;
+        }
+      }),
+    );
+    if (best === 0) return null;
+    return `${days[bd] ?? '?'} · ${bp + 1}. Std (${best})`;
+  }, [data?.cardsSummary?.incidentsByDayPeriod]);
+
+  /** Class breakdown grouped by grade (Jahrgang) for the comparison table. */
+  const [collapsedGrades, setCollapsedGrades] = useState<Set<number>>(new Set());
+  const gradeGroups = useMemo(() => {
+    const groups = new Map<number, ClassBreakdownItem[]>();
+    for (const cb of data?.classBreakdown ?? []) {
+      const list = groups.get(cb.grade) ?? [];
+      list.push(cb);
+      groups.set(cb.grade, list);
+    }
+    return [...groups.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([grade, items]) => {
+        const agg = items.reduce<ClassBreakdownItem>(
+          (a, c) => ({
+            classId: -grade,
+            className: `${grade}. Jg.`,
+            grade,
+            pupilCount: a.pupilCount + c.pupilCount,
+            green: a.green + c.green,
+            yellow: a.yellow + c.yellow,
+            red: a.red + c.red,
+            timeout: a.timeout + c.timeout,
+            cooldown: a.cooldown + c.cooldown,
+            totalCards: a.totalCards + c.totalCards,
+            totalIncidents: a.totalIncidents + c.totalIncidents,
+          }),
+          {
+            classId: -grade,
+            className: `${grade}. Jg.`,
+            grade,
+            pupilCount: 0,
+            green: 0,
+            yellow: 0,
+            red: 0,
+            timeout: 0,
+            cooldown: 0,
+            totalCards: 0,
+            totalIncidents: 0,
+          },
+        );
+        return {
+          grade,
+          agg,
+          items: [...items].sort((a, b) => a.className.localeCompare(b.className, 'de')),
+        };
+      });
+  }, [data?.classBreakdown]);
+
+  const toggleGrade = (g: number) =>
+    setCollapsedGrades((prev) => {
+      const next = new Set(prev);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      return next;
+    });
+
+  /** Confirmed rank per pupil id (Rang column). */
+  const rankByPupil = useMemo(() => {
+    const m = new Map<number, string | null>();
+    for (const p of data?.pupils ?? []) m.set(p.id, p.conferenceDecision?.rank ?? null);
+    return m;
+  }, [data?.pupils]);
+
   const filteredPupils = useMemo(() => {
     if (!data?.pupilCardStats) return [];
     return data.pupilCardStats.filter((p) => {
@@ -499,16 +611,20 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
   /** CSV export of the currently filtered + sorted pupil table (German Excel dialect: ';'). */
   const exportCsv = () => {
-    const header = ['Klasse', 'Schüler', 'Grün', 'Gelb', 'Rot', 'Time-Out', 'Cool-Down', 'Gesamt'];
+    const header = ['Klasse', 'Schüler', 'Rang', 'Stufe', 'Grün', 'Gelb', 'Rot', 'Time-Out', 'Cool-Down', 'Gesamt', 'Trend 14T', 'Maßnahme'];
     const rows = sortedPupils.map((p) => [
       p.className,
       p.fullName,
+      rankByPupil.get(p.id) ?? '',
+      p.stage && p.stage.level < 0 ? p.stage.title : '',
       p.green,
       p.yellow,
       p.red,
       p.timeout,
       p.cooldown,
       p.total,
+      p.trend14d ? String(p.trend14d.delta) : '',
+      p.lastAction ? p.lastAction.stageTitle : '',
     ]);
     const csv = [header, ...rows]
       .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))
@@ -528,7 +644,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     { key: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-rose-300' },
     { key: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-orange-300' },
     { key: 'cooldown', emoji: '❄️', label: 'Cool-Down', tag: 'Auszeit', chipTone: 'sky', count: totals.cooldown, sub: 'Beruhigungsphasen', colorClass: 'bg-sky-400', textClass: 'text-sky-300' },
-    { key: 'total', emoji: '📊', label: 'Gesamt', tag: 'Total', chipTone: 'neutral', count: totals.total, sub: 'Einträge gesamt', colorClass: 'bg-slate-500', textClass: 'text-slate-100' },
+    { key: 'positiveShare', emoji: '⭐', label: 'Positiv-Anteil', tag: 'Schwerpunkt', chipTone: 'green', count: totals.green, sub: 'Anteil grüner Karten an allen Einträgen', colorClass: 'bg-emerald-500', textClass: 'text-emerald-300', format: (c, total) => (total > 0 ? `${Math.round((c / total) * 100)}%` : '—') },
   ];
 
   if (loadError && !data) {
@@ -640,7 +756,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-50 leading-tight">Schulstatistik</h1>
+              <p className="text-2xs text-slate-500 mb-0.5">
+                Schulverwaltung <span className="text-slate-600">/</span> Analytik &amp; Evaluation{' '}
+                <span className="text-slate-600">/</span>{' '}
+                <span className="text-accent font-bold">{SCHOOL_NAME}</span>
+              </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg font-bold text-slate-50 leading-tight">Schulstatistik</h1>
+                {syncBadge && (
+                  <Chip tone="green" title={`Letzter erfolgreicher WebUntis-Sync: ${syncBadge.full}`}>
+                    ✓ Untis Sync: {syncBadge.label}
+                  </Chip>
+                )}
+              </div>
               <p className="text-2xs text-slate-400">
                 Fakten &amp; Kennzahlen zur Verteilung von Karten und Vorfällen
               </p>
@@ -738,6 +866,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               </div>
             )}
           </div>
+
+          {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
+          {totals.total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+              <span className="text-2xs text-slate-500">
+                Positiv : Intervention = {ratioText} (Ziel: mindestens 4 : 1)
+              </span>
+              <Chip tone={goalMet ? 'green' : 'amber'}>{goalMet ? 'Ziel erreicht' : 'Noch unter Ziel'}</Chip>
+            </div>
+          )}
         </div>
 
         {/* Hotspots: busiest class per pupil + top 3 pupils */}
@@ -756,7 +894,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               </h3>
             </div>
             <span className="text-2xs text-slate-500 hidden sm:inline">
-              Zeile antippen zum Filtern · Farbstreifen für Details
+              Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
             </span>
           </div>
 
@@ -777,65 +915,133 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline/60">
-                {data?.classBreakdown && data.classBreakdown.length > 0 ? (
-                  data.classBreakdown.map((cb) => {
+                {gradeGroups.length > 0 ? (
+                  gradeGroups.map(({ grade, agg, items }) => {
                     const segments = computeSegments(
-                      cb.green,
-                      cb.yellow,
-                      cb.red,
-                      cb.timeout,
-                      cb.cooldown,
+                      agg.green,
+                      agg.yellow,
+                      agg.red,
+                      agg.timeout,
+                      agg.cooldown,
                     );
 
                     const tooltipText = segments.length > 0
-                      ? `Klasse ${cb.className}: ` + segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                      : `Klasse ${cb.className}: Keine Einträge`;
+                      ? `${grade}. Jg.: ` + segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
+                      : `${grade}. Jg.: Keine Einträge`;
+
+                    const collapsed = collapsedGrades.has(grade);
 
                     return (
-                      <tr
-                        key={cb.classId}
-                        onClick={() => selectClass(String(cb.classId))}
-                        title={`Auf Klasse ${cb.className} filtern`}
-                        className="hover:bg-surface-2/40 cursor-pointer transition"
-                      >
-                        <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
-                          <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                            {cb.className}
-                          </span>
-                          <span className="text-slate-400 text-2xs">{cb.grade}. Schulstufe</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                        </td>
-                        <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
-                        <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
-                        <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
-                        <td className="py-2 px-3 text-center font-bold text-rose-400">{cb.red}</td>
-                        <td className="py-2 px-3 text-center font-bold text-orange-400">{cb.timeout}</td>
-                        <td className="py-2 px-3 text-center font-bold text-sky-400">{cb.cooldown}</td>
-                        <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
-                          {cb.totalCards}
-                        </td>
-                        <td className="py-2 px-3 text-center text-slate-400 tabular">
-                          {cb.pupilCount > 0 ? (cb.totalCards / cb.pupilCount).toFixed(1) : '—'}
-                        </td>
-                        <td className="py-2 px-3">
-                          <div
-                            className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                            title={tooltipText}
-                          >
-                            {segments.length > 0 ? (
-                              segments.map((seg) => (
-                                <Meter
-                                  key={seg.key}
-                                  value={seg.pct}
-                                  className={`${seg.colorClass} rounded-sm`}
-                                />
-                              ))
+                      <React.Fragment key={grade}>
+                        {/* Jahrgang summary row: click toggles the class rows */}
+                        <tr
+                          onClick={() => toggleGrade(grade)}
+                          title={`${grade}. Jahrgang ein-/ausklappen`}
+                          className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
+                        >
+                          <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                              {grade}. Jg.
+                            </span>
+                            <span className="text-slate-400 text-2xs">
+                              {items.length} Klassen · {agg.pupilCount} Sch.
+                            </span>
+                            {collapsed ? (
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                             ) : (
-                              <div className="w-full text-center text-2xs text-slate-600">—</div>
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                             )}
-                          </div>
-                        </td>
-                      </tr>
+                          </td>
+                          <td className="py-2 px-3 text-center text-slate-400">{agg.pupilCount}</td>
+                          <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
+                          <td className="py-2 px-3 text-center font-bold text-amber-400">{agg.yellow}</td>
+                          <td className="py-2 px-3 text-center font-bold text-rose-400">{agg.red}</td>
+                          <td className="py-2 px-3 text-center font-bold text-orange-400">{agg.timeout}</td>
+                          <td className="py-2 px-3 text-center font-bold text-sky-400">{agg.cooldown}</td>
+                          <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                            {agg.totalCards}
+                          </td>
+                          <td className="py-2 px-3 text-center text-slate-400 tabular">
+                            {agg.pupilCount > 0 ? (agg.totalCards / agg.pupilCount).toFixed(1) : '—'}
+                          </td>
+                          <td className="py-2 px-3">
+                            <div
+                              className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
+                              title={tooltipText}
+                            >
+                              {segments.length > 0 ? (
+                                segments.map((seg) => (
+                                  <Meter
+                                    key={seg.key}
+                                    value={seg.pct}
+                                    className={`${seg.colorClass} rounded-sm`}
+                                  />
+                                ))
+                              ) : (
+                                <div className="w-full text-center text-2xs text-slate-600">—</div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                        {!collapsed &&
+                          items.map((cb) => {
+                            const segs = computeSegments(
+                              cb.green,
+                              cb.yellow,
+                              cb.red,
+                              cb.timeout,
+                              cb.cooldown,
+                            );
+                            const tip = segs.length > 0
+                              ? `Klasse ${cb.className}: ` + segs.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
+                              : `Klasse ${cb.className}: Keine Einträge`;
+                            return (
+                              <tr
+                                key={cb.classId}
+                                onClick={() => selectClass(String(cb.classId))}
+                                title={`Auf Klasse ${cb.className} filtern`}
+                                className="hover:bg-surface-2/40 cursor-pointer transition"
+                              >
+                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100 flex items-center gap-1.5">
+                                  <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                    {cb.className}
+                                  </span>
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                </td>
+                                <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
+                                <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
+                                <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
+                                <td className="py-2 px-3 text-center font-bold text-rose-400">{cb.red}</td>
+                                <td className="py-2 px-3 text-center font-bold text-orange-400">{cb.timeout}</td>
+                                <td className="py-2 px-3 text-center font-bold text-sky-400">{cb.cooldown}</td>
+                                <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                                  {cb.totalCards}
+                                </td>
+                                <td className="py-2 px-3 text-center text-slate-400 tabular">
+                                  {cb.pupilCount > 0 ? (cb.totalCards / cb.pupilCount).toFixed(1) : '—'}
+                                </td>
+                                <td className="py-2 px-3">
+                                  <div
+                                    className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
+                                    title={tip}
+                                  >
+                                    {segs.length > 0 ? (
+                                      segs.map((seg) => (
+                                        <Meter
+                                          key={seg.key}
+                                          value={seg.pct}
+                                          className={`${seg.colorClass} rounded-sm`}
+                                        />
+                                      ))
+                                    ) : (
+                                      <div className="w-full text-center text-2xs text-slate-600">—</div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </React.Fragment>
                     );
                   })
                 ) : (
@@ -899,7 +1105,10 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   Heatmap: Wochentag × Unterrichtsstunde
                 </h3>
               </div>
-              <span className="text-2xs text-slate-500">Gelbe/rote Karten &amp; Time-Outs</span>
+              <div className="flex items-center gap-2">
+                <span className="text-2xs text-slate-500">Gelbe/rote Karten &amp; Time-Outs</span>
+                {heatPeak && <Chip tone="amber">Schwerpunkt: {heatPeak}</Chip>}
+              </div>
             </div>
             <DayPeriodHeatmap matrix={data.cardsSummary.incidentsByDayPeriod} />
           </div>
@@ -951,12 +1160,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
                   <SortTh label="Klasse" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <SortTh label="Schüler" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
+                  <th className="py-2.5 px-3 text-center" title="Bestätigter SMILE-Rang">Rang</th>
+                  <th className="py-2.5 px-3 text-center" title="Aktuelle Stufe aus Karten & Time-Outs">Mahnstufe</th>
                   <SortTh label="🟢 Grün" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
                   <SortTh label="🟡 Gelb" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
                   <SortTh label="🔴 Rot" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
                   <SortTh label="⏱️ Time-Out" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
                   <SortTh label="❄️ Cool-Down" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
                   <SortTh label="Gesamt" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
+                  <th className="py-2.5 px-3 text-center" title="Trend der letzten 14 Tage vs. die 14 davor">Trend 14T</th>
+                  <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
                   <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
                   <th className="py-2.5 px-3 text-right">Aktion</th>
                 </tr>
@@ -984,12 +1197,72 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           </span>
                         </td>
                         <td className="py-2 px-3 font-bold text-slate-100">{p.fullName}</td>
+                        <td className="py-2 px-3 text-center">
+                          {(() => {
+                            const r = rankByPupil.get(p.id);
+                            if (!r) return <span className="text-slate-600 text-2xs">—</span>;
+                            return (
+                              <Chip tone={r === 'Meister' ? 'green' : r === 'Geselle' ? 'amber' : 'rose'}>
+                                {r}
+                              </Chip>
+                            );
+                          })()}
+                        </td>
+                        <td className="py-2 px-3 text-center">
+                          {p.stage && p.stage.level < 0 ? (
+                            <Chip
+                              tone={p.stage.level <= -5 ? 'rose' : 'amber'}
+                              title={`Stufe ${p.stage.level}: ${p.stage.title}`}
+                            >
+                              {p.stage.title}
+                            </Chip>
+                          ) : (
+                            <span className="text-slate-600 text-2xs">—</span>
+                          )}
+                        </td>
                         <td className="py-2 px-3 text-center font-bold text-emerald-400 tabular">{p.green}</td>
                         <td className="py-2 px-3 text-center font-bold text-amber-400 tabular">{p.yellow}</td>
                         <td className="py-2 px-3 text-center font-bold text-rose-400 tabular">{p.red}</td>
                         <td className="py-2 px-3 text-center font-bold text-orange-400 tabular">{p.timeout}</td>
                         <td className="py-2 px-3 text-center font-bold text-sky-400 tabular">{p.cooldown}</td>
                         <td className="py-2 px-3 text-center font-black text-slate-200 tabular">{p.total}</td>
+                        <td className="py-2 px-3 text-center">
+                          {p.trend14d ? (
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-2xs font-bold tabular ${
+                                p.trend14d.delta > 0
+                                  ? 'text-rose-400'
+                                  : p.trend14d.delta < 0
+                                    ? 'text-emerald-400'
+                                    : 'text-slate-500'
+                              }`}
+                              title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
+                            >
+                              {p.trend14d.delta > 0 ? (
+                                <TrendingUp className="w-3 h-3" />
+                              ) : p.trend14d.delta < 0 ? (
+                                <TrendingDown className="w-3 h-3" />
+                              ) : (
+                                <Minus className="w-3 h-3" />
+                              )}
+                              {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 text-2xs">—</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-center">
+                          {p.lastAction ? (
+                            <span
+                              className="text-2xs text-slate-300"
+                              title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
+                            >
+                              {p.lastAction.stageTitle}
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 text-2xs">—</span>
+                          )}
+                        </td>
                         <td className="py-2 px-3">
                           <div
                             className="w-full h-3.5 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
@@ -1025,7 +1298,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={10} className="py-6 text-center text-slate-500">
+                    <td colSpan={14} className="py-6 text-center text-slate-500">
                       Keine Schüler gefunden.
                     </td>
                   </tr>

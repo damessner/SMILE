@@ -26,6 +26,8 @@ import {
 } from '../lib/guards.js';
 import { config } from '../config.js';
 import { tallyBehaviorCounts } from '../lib/behavior-counts.js';
+
+import { computePupilBehaviorStage } from '../lib/behavior-stages.js';
 import {
   buildSubjectStatistics,
   calculateSubjectDistribution,
@@ -240,6 +242,9 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
       const lastAction = lastActionByPupil.get(p.id);
 
+      // Behavior stage (Mahnstufe ladder) from the same counts — pure function.
+      const stage = computePupilBehaviorStage(green, yellow, red, timeout);
+
       return {
         id: p.id,
         fullName: p.fullName,
@@ -252,6 +257,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         timeout,
         cooldown,
         total,
+        stage: { level: stage.currentStage, title: stage.stageInfo.title, type: stage.stageInfo.type },
         trend14d: computeTrend14d(incidentTimes),
         lastAction: lastAction
           ? {
