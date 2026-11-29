@@ -15,6 +15,7 @@ import {
   teachers,
   teachingAssignments,
   timeoutIncidents,
+  webuntisSyncOutbox,
 } from '../db/schema.js';
 import {
   forbid,
@@ -31,6 +32,18 @@ import {
   type PupilStatisticsSummary,
 } from '../lib/subject-statistics.js';
 import { PERIOD_TIMES } from '../lib/period-times.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 14-day trend: incident count in the last 14 days vs. the 14 days before that.
+ * `delta > 0` means more cards/time-outs accumulated recently.
+ */
+function computeTrend14d(timestamps: number[], now = Date.now()) {
+  const curr = timestamps.filter((t) => t > now - 14 * DAY_MS && t <= now).length;
+  const prev = timestamps.filter((t) => t > now - 28 * DAY_MS && t <= now - 14 * DAY_MS).length;
+  return { prev, curr, delta: curr - prev };
+}
 
 export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
   /**
@@ -53,6 +66,20 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
     }
 
+    // Last successful WebUntis sync, shown as a badge on the dashboard.
+    const doneSyncs = await db
+      .select({ updatedAt: webuntisSyncOutbox.updatedAt, status: webuntisSyncOutbox.status })
+      .from(webuntisSyncOutbox)
+      .where(eq(webuntisSyncOutbox.status, 'done'));
+    let lastUntisSyncAt: Date | null = null;
+    for (const row of doneSyncs) {
+      // Status is filtered in SQL; the JS check keeps the max correct under test mocks too.
+      if (row.status === 'done' && row.updatedAt && (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)) {
+        lastUntisSyncAt = row.updatedAt;
+      }
+    }
+    const statsMeta = { lastUntisSyncAt };
+
     const schoolWide = config.statisticsSchoolWide;
     const global = schoolWide ? { classIds: null } : await getGlobalAccess(user);
 
@@ -74,6 +101,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
+        meta: statsMeta,
       });
     }
 
@@ -121,6 +149,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
+        meta: statsMeta,
       });
     }
 
@@ -162,10 +191,39 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         classId: timeoutIncidents.classId,
         kind: timeoutIncidents.kind,
         sentAt: timeoutIncidents.sentAt,
+        recordedAt: timeoutIncidents.recordedAt,
         status: timeoutIncidents.status,
       })
       .from(timeoutIncidents)
       .where(inArray(timeoutIncidents.classId, targetClassIds));
+
+    // Latest behavior action (pädagogische Maßnahme) per pupil.
+    const behaviorActions = pupilIds.length > 0
+      ? await db
+          .select({
+            pupilId: pupilBehaviorActions.pupilId,
+            stageLevel: pupilBehaviorActions.stageLevel,
+            stageTitle: pupilBehaviorActions.stageTitle,
+            status: pupilBehaviorActions.status,
+            actionDate: pupilBehaviorActions.actionDate,
+            notes: pupilBehaviorActions.notes,
+            createdAt: pupilBehaviorActions.createdAt,
+          })
+          .from(pupilBehaviorActions)
+          .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
+      : [];
+
+    const lastActionByPupil = new Map<number, (typeof behaviorActions)[number]>();
+    for (const action of behaviorActions) {
+      const prev = lastActionByPupil.get(action.pupilId);
+      const actionTime = new Date(action.actionDate).getTime();
+      const prevTime = prev ? new Date(prev.actionDate).getTime() : Number.NEGATIVE_INFINITY;
+      const createdTime = new Date(action.createdAt).getTime();
+      const prevCreated = prev ? new Date(prev.createdAt).getTime() : Number.NEGATIVE_INFINITY;
+      if (!prev || actionTime > prevTime || (actionTime === prevTime && createdTime > prevCreated)) {
+        lastActionByPupil.set(action.pupilId, action);
+      }
+    }
 
     // Calculate individual pupil factual card stats
     const pupilCardStats = classPupils.map((p) => {
@@ -173,6 +231,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       const timeouts = classTimeouts.filter((t) => t.pupilId === p.id);
       const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(cards, timeouts);
       const total = green + yellow + red + cooldown + timeout;
+
+      // 14-day trend over all active cards and time-outs of this pupil.
+      const incidentTimes = [
+        ...cards.map((c) => new Date(c.createdAt).getTime()),
+        ...timeouts.map((t) => new Date(t.recordedAt ?? t.sentAt).getTime()),
+      ];
+
+      const lastAction = lastActionByPupil.get(p.id);
 
       return {
         id: p.id,
@@ -186,6 +252,16 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         timeout,
         cooldown,
         total,
+        trend14d: computeTrend14d(incidentTimes),
+        lastAction: lastAction
+          ? {
+              date: lastAction.actionDate,
+              stageLevel: lastAction.stageLevel,
+              stageTitle: lastAction.stageTitle,
+              status: lastAction.status,
+              notes: lastAction.notes ?? null,
+            }
+          : null,
       };
     });
 
@@ -220,6 +296,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         classBreakdown,
         gradeProgression,
         scope: buildScope(),
+        meta: statsMeta,
       });
     }
 
@@ -315,6 +392,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       classBreakdown,
       gradeProgression,
       scope: buildScope(),
+      meta: statsMeta,
     });
   });
 

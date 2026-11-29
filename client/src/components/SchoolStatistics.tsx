@@ -71,10 +71,22 @@ export interface PupilCardStat {
   timeout: number;
   cooldown: number;
   total: number;
+  /** 14-day trend: incidents in the last 14 days vs. the 14 days before. */
+  trend14d?: { prev: number; curr: number; delta: number };
+  /** Latest pädagogische Maßnahme (behavior stage action), if any. */
+  lastAction?: {
+    date: string;
+    stageLevel: number;
+    stageTitle: string;
+    status: string;
+    notes: string | null;
+  } | null;
 }
 
 export interface StatData {
   classes: Array<{ id: number; name: string; grade: number }>;
+  /** Dashboard metadata, e.g. the last successful WebUntis sync. */
+  meta?: { lastUntisSyncAt: string | null };
   cardsSummary?: {
     totals: CardsSummaryTotals;
     incidentsByDayOfWeek: IncidentByDayOfWeek[];
