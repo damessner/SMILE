@@ -113,6 +113,7 @@ export const PASSTHROUGH_LIVE_SYNC_TYPES = [
   'STATUS_UPDATED',
   'TIMEOUT_ISSUED',
   'TIMEOUT_RESOLVED',
+  'TIMEOUT_DELETED',
   'FINAL_RANK_CONFIRMED',
   'FINAL_RANK_REVOKED',
   'PUPIL_ROSTER_CHANGED',
@@ -503,6 +504,7 @@ export function useLiveSync(
               case 'STATUS_UPDATED':
               case 'TIMEOUT_ISSUED':
               case 'TIMEOUT_RESOLVED':
+              case 'TIMEOUT_DELETED':
               case 'FINAL_RANK_CONFIRMED':
               case 'FINAL_RANK_REVOKED':
               case 'PUPIL_ROSTER_CHANGED': {

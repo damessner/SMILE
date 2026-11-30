@@ -512,6 +512,92 @@ error:
     return reply.send({ success: true, incident: resolved });
   });
 
+  /**
+   * DELETE /api/timeouts/:id — remove a mistaken Time-Out entry (e.g. entered twice).
+   *
+   * Allowed for the issuing teacher, school leadership and admins; active and already
+   * resolved entries can both be removed. The full row is preserved in the audit log
+   * (TIMEOUT_DELETED) inside the same transaction as the delete, so the official record
+   * keeps a trace while counters, statistics and Mahnstufen stop counting the entry.
+   */
+  fastify.delete('/:id', { preValidation: [fastify.authenticate] }, async (request, reply) => {
+    const user = requireAuth(request);
+    if (!assertPasswordCurrent(user, reply)) return;
+
+    const { id } = request.params as { id: string };
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+
+    const [existing] = await db
+      .select()
+      .from(timeoutIncidents)
+      .where(eq(timeoutIncidents.id, id))
+      .limit(1);
+    if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+
+    const isIssuer =
+      hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+    const isLeadership =
+      user.role === 'admin' || isHeadmasterUser(user) || (await isSchoolLeader(user));
+    if (!isIssuer && !isLeadership) {
+      return reply.status(403).send({
+        error:
+          'Nur die ausstellende Lehrkraft, die Schulleitung oder die Administration darf Time-Outs löschen.',
+      });
+    }
+
+    // The incident row alone is not trusted: it must still match a real pupil of its class.
+    const pupil = await findPupilInClass(existing.pupilId, existing.classId);
+    if (!pupil) return reply.status(404).send({ error: 'Schüler nicht in dieser Klasse gefunden' });
+
+    const deleted = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .delete(timeoutIncidents)
+        .where(eq(timeoutIncidents.id, id))
+        .returning();
+      if (!row) return null;
+
+      await tx.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'TIMEOUT_DELETED',
+        entity: 'timeout_incident',
+        entityId: id,
+        payload: {
+          deletedByIssuer: isIssuer,
+          incident: {
+            id: row.id,
+            pupilId: row.pupilId,
+            classId: row.classId,
+            kind: row.kind,
+            status: row.status,
+            sentByTeacherId: row.sentByTeacherId,
+            sentAt: row.sentAt,
+            recordedAt: row.recordedAt,
+            retroactive: row.retroactive,
+            taskAssignment: row.taskAssignment,
+            resolvedAt: row.resolvedAt,
+            resolutionNote: row.resolutionNote,
+          },
+        },
+      });
+
+      return row;
+    });
+
+    if (!deleted) return badRequest(reply, 'Der Time-Out wurde soeben gelöscht.');
+
+    const event = {
+      type: 'TIMEOUT_DELETED',
+      incidentId: id,
+      pupilId: existing.pupilId,
+      classId: existing.classId,
+      kind: existing.kind,
+    };
+    broadcastToClass(existing.classId, event);
+    broadcastToClass(LW_CLASS_ID, event);
+
+    return reply.send({ success: true, id });
+  });
+
   /** GET /api/timeouts/history — recent timeouts, scoped to the caller's classes. */
   fastify.get('/history', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);

@@ -544,6 +544,11 @@ export async function resolveTimeout(id: string, resolutionNote?: string) {
   return unwrap(res);
 }
 
+export async function deleteTimeout(id: string) {
+  const res = await apiFetch(`/timeouts/${id}`, { method: 'DELETE' });
+  return unwrap(res);
+}
+
 export async function getTimeoutHistory() {
   const res = await apiFetch('/timeouts/history');
   return unwrap(res);

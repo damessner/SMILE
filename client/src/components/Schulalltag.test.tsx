@@ -19,6 +19,7 @@ vi.mock('../services/api', () => ({
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
+  deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
 }));
 
@@ -961,5 +962,77 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     });
     // Regression: the timetable effect must not force the LW view on mount.
     expect(onViewModeChange).not.toHaveBeenCalledWith('lw');
+  });
+
+  describe('Time-Out löschen (doppelte/versehentliche Einträge)', () => {
+    const activeItem = (sentBy: number) =>
+      ({
+        id: 't1',
+        pupil_id: 1,
+        class_id: CLASS_ID,
+        sent_by_teacher_id: sentBy,
+        sent_at: new Date().toISOString(),
+        task_assignment: 'Arbeitsblatt',
+        kind: 'timeout',
+        status: 'active',
+        pupil_name: 'Anna Multi',
+        class_name: '3a',
+        sent_by_short: 'TST',
+      }) as any;
+
+    function renderLwView(_sentBy: number) {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+      return render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Multi')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              viewMode="lw"
+              onViewModeChange={vi.fn()}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+    }
+
+    it('shows the delete button to the issuing teacher and deletes after confirm', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderLwView(1);
+
+      const buttons = await screen.findAllByLabelText(/Time-Out von Anna Multi löschen/i);
+      expect(buttons.length).toBeGreaterThanOrEqual(1);
+
+      fireEvent.click(buttons[0]!);
+      const confirmBtn = await screen.findByRole('button', { name: 'Löschen' });
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t1');
+      });
+    });
+
+    it('hides the delete button from teachers who did not issue the entry', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(999)]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderLwView(999);
+
+      await screen.findByText('Anna Multi');
+      await waitFor(() => {
+        expect(vi.mocked(api.getActiveTimeouts)).toHaveBeenCalled();
+      });
+      expect(screen.queryByLabelText(/Time-Out von Anna Multi löschen/i)).toBeNull();
+    });
   });
 });

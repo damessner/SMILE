@@ -35,6 +35,7 @@ export function useAppLiveSync({
       data.type === 'STATUS_UPDATED' ||
       data.type === 'TIMEOUT_ISSUED' ||
       data.type === 'TIMEOUT_RESOLVED' ||
+      data.type === 'TIMEOUT_DELETED' ||
       data.type === 'FINAL_RANK_CONFIRMED' ||
       data.type === 'FINAL_RANK_REVOKED' ||
       data.type === 'PUPIL_ROSTER_CHANGED'
@@ -50,7 +51,11 @@ export function useAppLiveSync({
       ) {
         window.dispatchEvent(new CustomEvent('smile:cards-updated'));
       }
-      if (data.type === 'TIMEOUT_ISSUED' || data.type === 'TIMEOUT_RESOLVED') {
+      if (
+        data.type === 'TIMEOUT_ISSUED' ||
+        data.type === 'TIMEOUT_RESOLVED' ||
+        data.type === 'TIMEOUT_DELETED'
+      ) {
         window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
       }
       return;

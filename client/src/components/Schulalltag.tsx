@@ -21,8 +21,11 @@ import {
   DoorOpen,
   Printer,
   ChevronDown,
+  Trash2,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
+
+import { isSchoolLeadershipUser } from '../app/helpers';
 import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
@@ -45,6 +48,7 @@ import {
   sendToCooldown,
   getActiveTimeouts,
   resolveTimeout,
+  deleteTimeout,
   getTimeoutHistory,
   getBehaviorOverview,
   type BehaviorOverview,
@@ -806,6 +810,33 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
+  /** Only the issuing teacher, school leadership or admin may delete a Time-Out entry. */
+  const canDeleteTimeout = (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) =>
+    !!currentUser &&
+    (item.sent_by_teacher_id === currentUser.teacherId ||
+      isSchoolLeadershipUser(currentUser));
+
+  // Delete a mistaken entry (e.g. Time-Out recorded twice): the row is removed, the
+  // audit log keeps the snapshot, and counters/stages stop counting it.
+  const handleDeleteTimeout = async (id: string, pupilName: string) => {
+    const ok = await confirm({
+      title: 'Time-Out wirklich löschen?',
+      message: `Der Lernwerkstatt-Eintrag für ${pupilName} wird endgültig entfernt und zählt nicht mehr zu Statistik und Mahnstufen. Im Audit-Log bleibt ein Vermerk mit allen Daten.`,
+      confirmLabel: 'Löschen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteTimeout(id);
+      await loadTimeoutsData();
+      onRefreshClassData();
+      toast.success('Time-Out gelöscht.');
+    } catch (e: any) {
+      toast.error(e.message || 'Fehler beim Löschen');
+    }
+  };
+
   // Revoke card
   const handleRevokeCard = async (card: BehaviorCardItem) => {
     const isRed = card.card_type === 'red';
@@ -1311,6 +1342,19 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     >
                       Details
                     </button>
+                    {canDeleteTimeout(activeTimeouts[0]!) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteTimeout(activeTimeouts[0]!.id, activeTimeouts[0]!.pupil_name)
+                        }
+                        className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                        title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
+                        aria-label={`Time-Out von ${activeTimeouts[0]!.pupil_name} löschen`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </>
               ) : (
@@ -1554,18 +1598,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleResolveTimeout(item.id, item.pupil_name, item.kind)}
-                        className="pressable focus-ring w-full py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>
-                          {item.kind === 'cooldown'
-                            ? 'Cool-Down beenden / Zurück in die Klasse'
-                            : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleResolveTimeout(item.id, item.pupil_name, item.kind)}
+                          className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>
+                            {item.kind === 'cooldown'
+                              ? 'Cool-Down beenden / Zurück in die Klasse'
+                              : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
+                          </span>
+                        </button>
+                        {canDeleteTimeout(item) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTimeout(item.id, item.pupil_name)}
+                            className="icon-button pressable focus-ring !min-h-10 !min-w-10 !p-2 text-critical-soft shrink-0"
+                            title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
+                            aria-label={`Time-Out von ${item.pupil_name} löschen`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1606,8 +1663,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       </p>
                     </div>
 
-                    <div className="text-right text-2xs text-positive shrink-0 font-bold">
-                      {h.status === 'resolved' ? 'Erledigt' : 'Aktiv'}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-right text-2xs text-positive font-bold">
+                        {h.status === 'resolved' ? 'Erledigt' : 'Aktiv'}
+                      </span>
+                      {canDeleteTimeout(h) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTimeout(h.id, h.pupil_name)}
+                          className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                          title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
+                          aria-label={`Time-Out von ${h.pupil_name} löschen`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
