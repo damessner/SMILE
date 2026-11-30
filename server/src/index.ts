@@ -9,7 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 
-import { assertServerConfig, config, ConfigError, insecureConfigWarnings, jwtSecret, productionCookieError, webuntisConfigWarnings } from './config.js';
+import { assertServerConfig, config, ConfigError, deadlineWarnings, insecureConfigWarnings, jwtSecret, productionCookieError, webuntisConfigWarnings } from './config.js';
 import { buildAuthenticate, buildRequireAccountAdministrator, buildRequireRole, buildSessionGuard, getTeacher } from './lib/guards.js';
 import type { PersistedUserSessionState } from './lib/session.js';
 import { rateLimitKey } from './lib/rate-limit.js';
@@ -316,6 +316,7 @@ export async function start() {
   // surfaced here rather than silently absorbed.
   for (const warning of insecureConfigWarnings()) fastify.log.warn(warning);
   for (const warning of webuntisConfigWarnings()) fastify.log.warn(warning);
+  for (const warning of deadlineWarnings()) fastify.log.warn(warning);
   const cookieError = productionCookieError();
   if (cookieError) fastify.log.error(cookieError);
 

@@ -14,6 +14,7 @@ import {
   MAX_POSTGRES_INTEGER,
   mayRecordBehaviourSchoolWide,
   parseIdParam,
+  parseUuidParam,
   requireAuth,
   safeTeacherId,
 } from '../lib/guards.js';
@@ -23,7 +24,6 @@ import { queueClassEventNotification } from '../lib/notification-events.js';
 import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
-const UUID_REGEX = /^[0-9a-f-]{36}$/i;
 
 type CardType = 'green' | 'yellow' | 'red';
 
@@ -262,7 +262,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       if (!assertPasswordCurrent(user, reply)) return;
 
       const { id } = request.params as { id: string };
-      if (!id || !UUID_REGEX.test(id)) {
+      if (!parseUuidParam(id)) {
         return badRequest(reply, 'Ungültige Karten-ID.');
       }
 
@@ -357,7 +357,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     if (!assertPasswordCurrent(user, reply)) return;
 
     const { id } = request.params as { id: string };
-    if (!id || !UUID_REGEX.test(id)) {
+    if (!parseUuidParam(id)) {
       return badRequest(reply, 'Ungültige Karten-ID.');
     }
 

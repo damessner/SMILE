@@ -93,6 +93,11 @@ export function invalidateTeacherCache(): void {
 
 export function isHeadmasterUser(user: Identity, teacher?: TeacherRow | null): boolean {
   if (user.role === 'admin') return true;
+  // Pupil logins are not wired up, but the data model allows a `users` row with
+  // role 'pupil' and a teacher_id. Without this guard such a row linked to SLC/MED would
+  // pass every school-wide and account-administration gate before the pupil check in
+  // `getGlobalAccess`/`getClassAccess` ever runs. Fail closed on the role, not on the link.
+  if (user.role === 'pupil') return false;
   const row = teacher ?? undefined;
   return !!row && HEADMASTER_SHORTNAMES.has(row.shortName.trim().toUpperCase());
 }
@@ -651,6 +656,17 @@ export function buildSessionGuard(
       return reply.status(401).send({ error: 'Nicht authentifiziert' });
     }
 
+    // The account-administration gate runs in preValidation and decides on the token's
+    // teacherId (it resolves SLC/MED short names from it), so a re-linked account must
+    // re-authenticate for the same reason a demoted one does. Without this the handlers
+    // below would run with the refreshed teacherId while the gate that admitted them used
+    // the old one - and a credential-minting route would attribute the new credential to
+    // an identity that never passed the check.
+    if (state.teacherId !== undefined && (state.teacherId ?? undefined) !== user.teacherId) {
+      clearSessionCookie(reply);
+      return reply.status(401).send({ error: 'Nicht authentifiziert' });
+    }
+
     // Role and teacher linkage are durable account state, not claims to trust for
     // the whole token lifetime. A reassigned teacher must lose the old assignment
     // on the next request, not after an 8-hour expiry.
@@ -797,6 +813,20 @@ export function parseIdParam(value: string, _fieldName?: string): number | null 
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed > MAX_POSTGRES_INTEGER) return null;
   return parsed;
+}
+
+/** Canonical 8-4-4-4-12 hexadecimal UUID. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Parse a UUID route param.
+ *
+ * The previous check was `/^[0-9a-f-]{36}$/i`, which accepts 36 hyphens (or any string of
+ * hex digits and hyphens of that length). PostgreSQL then rejected the cast with 22P02 and
+ * the handler answered 500 instead of 400, so a malformed id looked like a server fault.
+ */
+export function parseUuidParam(value: unknown): string | null {
+  return typeof value === 'string' && UUID_RE.test(value) ? value : null;
 }
 
 /**

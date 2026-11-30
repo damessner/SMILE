@@ -150,7 +150,16 @@ const activeSoftLocks = new Map<string, ActiveSoftLock>();
 const classAccessCache = new Map<string, { allowed: boolean; expiresAt: number }>();
 const CLASS_ACCESS_CACHE_TTL_MS = 30_000;
 
-async function canStillReadClass(client: ClientConnection, classId: number): Promise<boolean> {
+/**
+ * `true` = read allowed, `false` = access was revoked, `null` = the lookup failed and we do
+ * not know. The third state matters: a transient database error used to be folded into
+ * "revoked", which evicted the teacher from the room (and cached the denial for 30 s) on a
+ * single failed SELECT, while the error frame the client received carried no way back in.
+ */
+async function canStillReadClass(
+  client: ClientConnection,
+  classId: number,
+): Promise<boolean | null> {
   const key = `${client.user.id}:${classId}`;
   const cached = classAccessCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.allowed;
@@ -159,7 +168,8 @@ async function canStillReadClass(client: ClientConnection, classId: number): Pro
   try {
     allowed = (await getClassAccess(client.user, classId)).canRead;
   } catch {
-    allowed = false;
+    // Do not cache and do not decide: skip this one broadcast for this recipient.
+    return null;
   }
   classAccessCache.set(key, { allowed, expiresAt: Date.now() + CLASS_ACCESS_CACHE_TTL_MS });
   return allowed;
@@ -188,7 +198,12 @@ export function broadcastToClass(
   if (!room) return Promise.resolve();
   return Promise.all(Array.from(room).map(async (client) => {
     if (client.ws === excludeClient || client.ws.readyState !== WS_OPEN || !(await ensureLiveSession(client))) return;
-    if (!(await canStillReadClass(client, classId))) {
+    const readable = await canStillReadClass(client, classId);
+    // Unknown (lookup failed): deliver nothing to this recipient this time, but keep the
+    // room membership so live sync recovers on the next event instead of staying dead
+    // until a page reload.
+    if (readable === null) return;
+    if (!readable) {
       leaveRoom(client, classId);
       sendTo(client, {
         type: 'ERROR',
@@ -217,7 +232,19 @@ async function ensureLiveSession(client: ClientConnection, clientMutationId?: st
   // Priority: deactivated > password change required > revoked session.
   const accountDeactivated = state?.teacherActive === false && client.user.role !== 'admin';
   const passwordChangeRequired = Boolean(client.user.mustChangePassword || state?.mustChangePassword);
-  const sessionRevoked = !state || client.user.sessionVersion !== state.sessionVersion;
+  // Durable role/teacher linkage is part of the session, exactly as in `buildSessionGuard`.
+  // A socket keeps the identity frozen at handshake time, so without this comparison an
+  // account demoted by out-of-band SQL (or re-linked to another teacher row) kept its old
+  // class access and attribution for as long as the tab stayed open - the heartbeat keeps
+  // it open indefinitely, not just for the token lifetime.
+  const identityChanged = Boolean(
+    state &&
+      ((state.role !== undefined && state.role !== client.user.role) ||
+        (state.teacherId !== undefined &&
+          (state.teacherId ?? undefined) !== client.user.teacherId)),
+  );
+  const sessionRevoked =
+    !state || client.user.sessionVersion !== state.sessionVersion || identityChanged;
   if (!accountDeactivated && !passwordChangeRequired && !sessionRevoked) return true;
 
   let message = 'Die Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.';
@@ -1005,16 +1032,44 @@ export function closeAllWebSockets(code = CLOSE_GOING_AWAY, reason = 'server shu
   classAccessCache.clear();
 }
 
-/** Immediately terminate this worker's sockets after an administrator password reset. */
-export function closeUserWebSockets(userId: string): void {
+export interface SocketCloseNotice {
+  /** Sent as an `ERROR` frame before the close; skipped when `notify` is false. */
+  message?: string;
+  code?: string;
+  reason: string;
+  closeCode?: number;
+  /**
+   * False for an intentional logout: the user asked to be disconnected, so a red
+   * "please set a new password first" banner is the wrong signal.
+   */
+  notify?: boolean;
+}
+
+/**
+ * Immediately terminate this worker's sockets for one account.
+ *
+ * Defaults to the password-reset notice, which is what an administrator-driven reset,
+ * a forced reset and a re-issued one-time credential all mean. Callers that close for a
+ * different reason (logout) pass their own notice rather than inheriting that wording.
+ */
+export function closeUserWebSockets(
+  userId: string,
+  notice: SocketCloseNotice = {
+    message: 'Bitte setzen Sie zuerst ein neues Passwort.',
+    code: 'PASSWORD_CHANGE_REQUIRED',
+    reason: 'password change required',
+  },
+): void {
   for (const client of Array.from(allClients)) {
     if (client.user.id !== userId) continue;
-    sendTo(client, {
-      type: 'ERROR',
-      message: 'Bitte setzen Sie zuerst ein neues Passwort.',
-      code: 'PASSWORD_CHANGE_REQUIRED',
-    });
-    client.ws.close(CLOSE_POLICY_VIOLATION, 'password change required');
+    if (notice.notify !== false) {
+      sendTo(client, {
+        type: 'ERROR',
+        ...(notice.message ? { message: notice.message } : {}),
+        ...(notice.code ? { code: notice.code } : {}),
+      });
+    }
+    client.ws.close(notice.closeCode ?? CLOSE_POLICY_VIOLATION, notice.reason);
     removeClient(client);
   }
 }

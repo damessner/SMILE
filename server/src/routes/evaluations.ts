@@ -618,13 +618,19 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
     if (!round) return badRequest(reply, 'Kein aktiver Zeitraum');
     if (await rejectIfClassRoundLocked(reply, round.id, classId)) return;
 
+    // An omitted rank means "keep whatever the ballot already says". Writing the neutral
+    // default on every re-submission silently downgraded a stored `Meister` proposal to
+    // `Geselle` for a teacher who sent no rank - a fabricated official record (invariant
+    // E13). A *new* row still needs a value, so the insert keeps the neutral default.
+    const rankWasProvided =
+      proposedStatus !== undefined && proposedStatus !== null && proposedStatus !== '';
     const submitUpdateSet: Record<string, any> = {
       isSubmitted: true,
       submittedAt: new Date(),
       submittedByTeacherId: teacherId,
-      proposedStatus: finalProposedStatus,
       updatedAt: new Date(),
     };
+    if (rankWasProvided) submitUpdateSet.proposedStatus = finalProposedStatus;
     if (nextStep !== undefined) submitUpdateSet.nextStep = nextStep;
     if (comment !== undefined) submitUpdateSet.comment = comment;
 
@@ -775,6 +781,10 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
             eq(evaluations.roundId, round.id),
             eq(evaluations.pupilId, pupilId),
             eq(evaluations.classId, classId),
+            // Without this predicate any evaluation row satisfied the update, so a pupil
+            // who had never submitted still produced a PUPIL_RANKING_REOPENED audit row
+            // and broadcast - an official record of a withdrawal that never happened.
+            eq(evaluations.isSubmitted, true),
             or(
               eq(evaluations.subjectCode, canonicalSubject),
               canonicalSubject === 'D' ? eq(evaluations.subjectCode, 'SD') : sql`false`,

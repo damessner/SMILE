@@ -54,7 +54,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   // Active subject for current teacher (with support for switching if teacher has multiple subjects, or '__ALL__' for unified batch rating)
   const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>(
-    mySubjects.length > 1 ? '__ALL__' : (mySubjects[0]?.code || 'D')
+    mySubjects.length > 1 ? '__ALL__' : (mySubjects[0]?.code ?? '')
   );
 
   // Only a multi-subject class owns an explicit subject selection. A class where
@@ -72,10 +72,19 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // Effective selection: with a single subject there is no choice to store, so the
   // subject is derived while the stored selection stays intact.
   const activeSubjectCode =
-    mySubjects.length > 1 ? selectedSubjectCode : (mySubjects[0]?.code || 'D');
+    mySubjects.length > 1 ? selectedSubjectCode : (mySubjects[0]?.code ?? '');
 
   const isAllSubjectsMode = mySubjects.length > 1 && activeSubjectCode === '__ALL__';
-  const primarySubject = mySubjects[0] || { code: 'D', name: 'Fach', isCoreSmile: true };
+  // No assigned subject in this class: never invent one. The previous fallback was
+  // `{ code: 'D', name: 'Fach' }`, so a leadership account (whose `mySubjects` is empty
+  // because it holds no teaching assignment) silently wrote a Deutsch evaluation into a
+  // class it does not teach - the exact fabricated-subject write Invariant 1 removed from
+  // the server. The grid now stays read-only and names the reason.
+  const primarySubject = mySubjects[0] ?? {
+    code: '',
+    name: 'Kein Fach zugewiesen',
+    isCoreSmile: false,
+  };
   const mySubject = isAllSubjectsMode
     ? {
         code: '__ALL__',
@@ -87,10 +96,11 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   const mySubjectCode = mySubject.code;
   const isSubjectCore = mySubjects.length > 0 ? mySubject.isCoreSmile : canAccessRaster;
   const effectiveCanAccessRaster = isSubjectCore;
-  // A class may be visible to a KV who has no teaching assignment. Class-level
-  // visibility alone does not grant a subject write; administrators/headteachers
-  // receive `canAccessRaster` from the server and retain their explicit exception.
-  const canWrite = canRate && (mySubjects.length > 0 || canAccessRaster);
+  // A class may be visible to a KV who has no teaching assignment. Class-level visibility
+  // alone does not grant a subject write, and neither does the leadership exception: a
+  // rating is always written *into a subject*, so an account without an assigned subject
+  // has nothing to write into and must not fall back to one.
+  const canWrite = canRate && mySubjects.length > 0;
 
   const [showDetailedRaster, setShowDetailedRaster] = useState<boolean>(() => {
     if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {

@@ -34,16 +34,37 @@ const AGENTS = read('AGENTS.md');
 const AI = read('AI.md');
 const SECURITY = read('docs/SECURITY.md');
 
-/** Every `type: '...'` the server actually broadcasts. */
+/**
+ * Every `type: '...'` the server actually broadcasts.
+ *
+ * Derived by scanning **every** source file that calls `broadcastToClass`, not a fixed list
+ * of route files. The previous version read `ws/live-sync.ts` plus `routes/*.ts` only, so
+ * `lib/timeout-sweeper.ts` (TIMEOUT_RESOLVED) was outside the invariant and
+ * `routes/pupils.ts` was outside the sibling test entirely: a new broadcast added there
+ * would have been dropped by the client's `default` branch with both guards still green.
+ */
 function emittedEventNames(): Set<string> {
-  const src = readFileSync(path.join(serverRoot, 'src', 'ws', 'live-sync.ts'), 'utf-8');
-  const routes = readdirSync(path.join(serverRoot, 'src', 'routes'))
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
-    .map((f) => readFileSync(path.join(serverRoot, 'src', 'routes', f), 'utf-8'))
-    .join('\n');
+  const srcRoot = path.join(serverRoot, 'src');
+  const producers: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue;
+      const source = readFileSync(full, 'utf-8');
+      if (entry.name === 'live-sync.ts' || source.includes('broadcastToClass(')) {
+        producers.push(source);
+      }
+    }
+  };
+  walk(srcRoot);
+
   const names = new Set<string>();
-  for (const src2 of [src, routes]) {
-    for (const m of src2.matchAll(/type:\s*'([A-Z][A-Z0-9_]+)'/g)) names.add(m[1]!);
+  for (const src of producers) {
+    for (const m of src.matchAll(/type:\s*'([A-Z][A-Z0-9_]+)'/g)) names.add(m[1]!);
   }
   return names;
 }

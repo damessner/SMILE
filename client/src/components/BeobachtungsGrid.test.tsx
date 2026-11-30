@@ -1099,6 +1099,29 @@ describe('write permission from the server class response', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ranking einreichen/ }));
     expect(onSubmitPupil).not.toHaveBeenCalled();
   });
+
+  /**
+   * A leadership account has `canRate` and `canAccessRaster` from the server but no
+   * teaching assignment, so `mySubjects` is empty. The grid used to fall back to
+   * `{ code: 'D' }`, which meant every cell tap in a class the leader does not teach wrote
+   * a Deutsch evaluation nobody chose - the fabricated-subject write Invariant 1 exists to
+   * prevent, reintroduced on the client.
+   */
+  it('never falls back to Deutsch for a leadership account without an assigned subject', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BEFORE_DEADLINE);
+    const onRate = vi.fn();
+    const onBatchUpdate = vi.fn();
+    renderGrid({ canRate: true, canAccessRaster: true, mySubjects: [], onRate, onBatchUpdate });
+
+    expect(screen.getByText('Kein Fach zugewiesen')).toBeInTheDocument();
+
+    const ratingButton = screen.getByTitle('Gut (😊)');
+    fireEvent.click(ratingButton);
+    expect(onRate).not.toHaveBeenCalled();
+    expect(onBatchUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Ranking einreichen/ })).toBeDisabled();
+  });
 });
 
 describe('server-provided submission deadline', () => {
@@ -1616,5 +1639,4 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
     });
   });
 });
-
 

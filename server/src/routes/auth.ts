@@ -54,10 +54,21 @@ const VIEW_AS_COOKIE_OPTIONS = {
 
 /** Blocked outright regardless of the account state, to blunt username enumeration. */
 const MIN_PASSWORD_LENGTH = 12;
+/**
+ * bcrypt feeds only the first 72 bytes of the password into the key derivation. A longer
+ * password was silently truncated, so two values sharing the first 72 bytes were
+ * interchangeable - including the "must differ from the previous password" check, which a
+ * suffix could defeat. Reject the input instead of accepting a password the hash cannot
+ * represent.
+ */
+export const MAX_PASSWORD_BYTES = 72;
 
 function validateNewPassword(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
     return `Das Passwort muss mindestens ${MIN_PASSWORD_LENGTH} Zeichen lang sein.`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
+    return 'Das Passwort ist zu lang (höchstens 72 Byte; Umlaute zählen doppelt).';
   }
   if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
     return 'Das Passwort muss Groß- und Kleinbuchstaben sowie eine Ziffer enthalten.';
@@ -253,6 +264,10 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         sessionVersion: user.sessionVersion,
       });
 
+      // A previous "view as" session can leave the viewer's token parked in this cookie.
+      // Login never cleared it, so a later logout from a different browser session could
+      // revoke a session that was not the caller's. Clear it on every fresh login.
+      reply.clearCookie(VIEW_AS_BACKUP_COOKIE, { path: '/' });
       setSessionCookie(reply, token);
       request.log.info({ username, role: user.role }, 'Login');
 
@@ -555,15 +570,21 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
     for (const token of tokens) {
       try {
-        const payload = fastify.jwt.verify(token) as { id?: unknown };
+        const payload = fastify.jwt.verify(token) as { id?: unknown; viewAs?: unknown };
         const userId = typeof payload.id === 'string' ? payload.id : null;
         if (!userId) continue;
+        // A "view as" token carries the *observed* account's id. Revoking it here signed
+        // that teacher out of every device because a headmaster closed the read-only view -
+        // the leader's own session is the one parked in the backup cookie and revoked on
+        // the next iteration.
+        if (payload.viewAs === true) continue;
         await db
           .update(users)
           .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
           .where(eq(users.id, userId));
         invalidateSessionStateCache(userId);
-        closeUserWebSockets(userId);
+        // A logout is not a password reset: close without the "set a new password" banner.
+        closeUserWebSockets(userId, { reason: 'logged out', notify: false, closeCode: 1000 });
       } catch {
         // Expired/malformed token: there is nothing to revoke, but the cookie is
         // still cleared below.

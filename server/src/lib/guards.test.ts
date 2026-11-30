@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRateSubject, getGlobalAccess, hasPersistedTeacherActor, kvFieldMatches, mayRecordBehaviourSchoolWide, parseIdParam, parsePositiveInt, safeTeacherId, type ClassAccess } from './guards.js';
+import { buildSessionGuard, canRateSubject, getGlobalAccess, hasPersistedTeacherActor, isHeadmasterUser, kvFieldMatches, mayRecordBehaviourSchoolWide, parseIdParam, parsePositiveInt, parseUuidParam, safeTeacherId, type ClassAccess } from './guards.js';
 
 /**
  * Homeroom matching is a security boundary: it decides who may edit a class roster and
@@ -244,5 +244,131 @@ describe('mayRecordBehaviourSchoolWide', () => {
     for (const role of ['teacher', 'head_teacher', 'admin'] as const) {
       expect(mayRecordBehaviourSchoolWide({ role }, false)).toBe(false);
     }
+  });
+});
+
+describe('parseUuidParam', () => {
+  it('accepts a canonical uuid in either case', () => {
+    expect(parseUuidParam('00000000-0000-0000-0000-000000000000')).toBe(
+      '00000000-0000-0000-0000-000000000000',
+    );
+    expect(parseUuidParam('ABCDEF01-2345-6789-ABCD-EF0123456789')).toBe(
+      'ABCDEF01-2345-6789-ABCD-EF0123456789',
+    );
+  });
+
+  it('rejects the 36-character strings the old length check accepted', () => {
+    // `/^[0-9a-f-]{36}$/i` matched these, PostgreSQL then raised 22P02 and the handler
+    // answered 500 instead of 400.
+    expect(parseUuidParam('-'.repeat(36))).toBeNull();
+    expect(parseUuidParam('abcdef0123456789abcdef0123456789abcd')).toBeNull();
+    expect(parseUuidParam('00000000-0000-0000-0000-00000000000')).toBeNull();
+    expect(parseUuidParam('00000000-0000-0000-0000-0000000000000')).toBeNull();
+    expect(parseUuidParam('zzzzzzzz-0000-0000-0000-000000000000')).toBeNull();
+  });
+
+  it('rejects non-strings', () => {
+    expect(parseUuidParam(undefined)).toBeNull();
+    expect(parseUuidParam(42)).toBeNull();
+  });
+});
+
+describe('isHeadmasterUser fails closed on role', () => {
+  // `isHeadmasterUser` takes the persisted row, not the narrower matching shape.
+  const headmaster = { id: 1, shortName: 'SLC', fullName: 'Schulleitung', active: true };
+
+  it('grants the capability to the administrator and the SLC/MED short names', () => {
+    expect(isHeadmasterUser({ role: 'admin' }, null)).toBe(true);
+    expect(isHeadmasterUser({ role: 'teacher', teacherId: 1 }, headmaster)).toBe(true);
+    expect(isHeadmasterUser({ role: 'head_teacher', teacherId: 1 }, headmaster)).toBe(true);
+  });
+
+  it('never grants it to a pupil account, even when linked to the headmaster row', () => {
+    // The user table allows role 'pupil' with a teacher_id. Before this, the headmaster
+    // branch ran before the pupil rejection, so such a row received school-wide reads,
+    // ratings, conference rights and account administration.
+    expect(isHeadmasterUser({ role: 'pupil', teacherId: 1 }, headmaster)).toBe(false);
+  });
+});
+
+describe('buildSessionGuard durable identity', () => {
+  function fakeReply() {
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status(code: number) {
+        calls.push({ status: code });
+        return reply;
+      },
+      send(body: unknown) {
+        calls.push({ body });
+        return reply;
+      },
+      clearCookie() {
+        return reply;
+      },
+    };
+    return { reply: reply as never, calls };
+  }
+
+  /**
+   * The hook's `this` is bound to the Fastify instance, which these unit tests deliberately
+   * do not build (no database, no routes). Calling through a plain function type keeps the
+   * call site honest about what is exercised: the guard's own decisions.
+   */
+  function runGuard(
+    guard: ReturnType<typeof buildSessionGuard>,
+    request: unknown,
+    reply: unknown,
+  ): Promise<void> {
+    return (
+      guard as unknown as (
+        req: unknown,
+        res: unknown,
+        done: () => void,
+      ) => Promise<void>
+    )(request, reply, () => {});
+  }
+
+  it('ends the session when the durable teacher link differs from the token', async () => {
+    // The account-administration gate runs in preValidation and resolves SLC/MED from the
+    // token's teacherId, so a re-linked account kept that capability for the whole token
+    // lifetime while the handlers used the refreshed id.
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 3,
+      mustChangePassword: false,
+      teacherActive: true,
+      role: 'teacher',
+      teacherId: 77,
+    }));
+    const { reply, calls } = fakeReply();
+    const request = {
+      authUser: { id: 'u1', username: 'u1', role: 'teacher', teacherId: 5, sessionVersion: 3 },
+      method: 'GET',
+      url: '/api/classes',
+    };
+
+    await runGuard(guard, request, reply);
+
+    expect(calls).toContainEqual({ status: 401 });
+  });
+
+  it('lets a matching identity through and refreshes it in place', async () => {
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 3,
+      mustChangePassword: false,
+      teacherActive: true,
+      role: 'teacher',
+      teacherId: 5,
+    }));
+    const { reply, calls } = fakeReply();
+    const request = {
+      authUser: { id: 'u1', username: 'u1', role: 'teacher', teacherId: 5, sessionVersion: 3 },
+      method: 'GET',
+      url: '/api/classes',
+    };
+
+    await runGuard(guard, request, reply);
+
+    expect(calls).toEqual([]);
   });
 });

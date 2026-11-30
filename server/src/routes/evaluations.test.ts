@@ -497,6 +497,31 @@ describe('Class conference lock enforcement on evaluation mutation routes', () =
 });
 
 describe('audit rows commit with the data write they record', () => {
+
+  /**
+   * Both predicates are what stop the official record from claiming something that did not
+   * happen. They are asserted on the route source rather than through a request because the
+   * behavioural cases need PostgreSQL; the integration suite owns those, and
+   * `evaluations.integration.test.ts` covers the write paths when a test database is
+   * available.
+   */
+  it('/reopen only withdraws an evaluation that is actually submitted', () => {
+    // Without `isSubmitted = true` any evaluation row satisfied the UPDATE, so the handler
+    // wrote a PUPIL_RANKING_REOPENED audit row and broadcast a withdrawal for a pupil who
+    // had never submitted.
+    expect(routeCode('/reopen')).toContain('eq(evaluations.isSubmitted, true)');
+  });
+
+  it('/submit keeps a stored rank when the caller omits one', () => {
+    // An omitted `proposedStatus` used to be written as the neutral `Geselle` on every
+    // re-submission, silently downgrading an already recorded `Meister` proposal.
+    const handler = routeCode('/submit');
+    expect(handler).toContain('const rankWasProvided');
+    expect(handler).toContain(
+      'if (rankWasProvided) submitUpdateSet.proposedStatus = finalProposedStatus;',
+    );
+  });
+
   it.each([
     ['/submit', 'PUPIL_RANKING_SUBMITTED'],
     ['/reopen', 'PUPIL_RANKING_REOPENED'],

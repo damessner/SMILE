@@ -398,6 +398,20 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
     expect(sql).not.toMatch(/ti\.status\s*=\s*'active'/i);
   });
 
+  it('groups the milestone total by pupil, not by class', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin' };
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+
+    const [sql] = queryMock.mock.calls[0]!;
+    // The count has to match POST /api/timeouts and the 3/6/9 mail, which are pupil-wide,
+    // and the acknowledge key is (pupil_id, milestone_count). Grouping by the incident's
+    // class hid the milestone for a pupil whose Time-Outs were split across classes: the
+    // mail fired at 3 while this dashboard showed nothing pending in either class.
+    expect(sql).toContain('sc.id = p.class_id');
+    expect(sql).not.toContain('sc.id = ti.class_id');
+  });
+
   it('rejects retroactive duplicate constraint errors (23505) atomically with 409', async () => {
     currentUser = { id: 'u2', username: 'teacher', role: 'teacher', teacherId: 42 };
     dbMock.transaction.mockRejectedValueOnce(

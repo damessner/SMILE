@@ -18,6 +18,7 @@ import {
 } from '../lib/guards.js';
 import { tallyBehaviorCounts } from '../lib/behavior-counts.js';
 import { computePupilBehaviorStage } from '../lib/behavior-stages.js';
+import { isCurrentTimeOut } from '../lib/timeout-activity.js';
 import { effectiveCardDemotionSteps } from '../lib/rank-demotion.js';
 import { demoteBy, isRank } from '../lib/ranking.js';
 import { getLatestRound } from '../lib/rounds.js';
@@ -200,14 +201,13 @@ export const behaviorRoutes: FastifyPluginAsync = async (fastify) => {
       );
 
       // Ignore already-expired rows before the background sweeper closes them, and pick
-      // the newest active incident deterministically.
+      // the newest *current* incident deterministically. `expiresAt == null` used to mean
+      // "still active" unconditionally, so a Time-Out recorded after the last bell stayed
+      // on this overview every following day; `isCurrentTimeOut` bounds that to its own
+      // day. One `now` for the whole roster keeps two pupils from disagreeing mid-request.
       const activeIncident =
         pupilIncidents
-          .filter(
-            (incident) =>
-              incident.status === 'active' &&
-              (incident.expiresAt == null || new Date(incident.expiresAt) > now),
-          )
+          .filter((incident) => isCurrentTimeOut(incident, now))
           .sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())[0] ?? null;
 
       const stageResult = computePupilBehaviorStage(green, yellow, red, timeout);

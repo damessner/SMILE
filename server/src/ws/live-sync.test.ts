@@ -226,16 +226,34 @@ describe('live-sync module source', () => {
 
   it('keeps every server-emitted event in the client handler and omits obsolete aliases', async () => {
     const fs = await import('fs');
-    const producerPaths = [
-      new URL('./live-sync.ts', import.meta.url),
-      new URL('../routes/cards.ts', import.meta.url),
-      new URL('../routes/evaluations.ts', import.meta.url),
-      new URL('../routes/conferences.ts', import.meta.url),
-      new URL('../routes/timeouts.ts', import.meta.url),
-    ];
+    const path = await import('path');
+    const { fileURLToPath } = await import('url');
+
+    // Discover the producers instead of listing them. The hand-written list omitted
+    // `routes/pupils.ts` (six PUPIL_ROSTER_CHANGED broadcasts) and
+    // `lib/timeout-sweeper.ts` (TIMEOUT_RESOLVED), so a new event added there was outside
+    // this guard and would have been dropped silently by the client's `default` branch.
+    const srcRoot = fileURLToPath(new URL('..', import.meta.url));
+    const producerSources: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue;
+        const source = fs.readFileSync(full, 'utf8');
+        if (entry.name === 'live-sync.ts' || source.includes('broadcastToClass(')) {
+          producerSources.push(source);
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(producerSources.length).toBeGreaterThan(4);
+
     const emitted = new Set<string>();
-    for (const path of producerPaths) {
-      const source = fs.readFileSync(path, 'utf8');
+    for (const source of producerSources) {
       for (const match of source.matchAll(/\btype:\s*['"]([A-Z][A-Z0-9_]*)['"]/g)) {
         emitted.add(match[1]);
       }

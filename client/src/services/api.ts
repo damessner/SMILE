@@ -50,7 +50,12 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<Respon
   ) {
     const errorBody = await response.clone().json().catch(() => null) as { code?: unknown } | null;
     const invalidPassword = response.status === 401 && errorBody?.code === 'INVALID_CURRENT_PASSWORD';
-    const resetRequired = response.status === 403 && errorBody?.code === 'PASSWORD_CHANGE_REQUIRED';
+    // Both 403 codes end the session for the user in front of the screen: the account is
+    // disabled, or a password must be set before anything else. Anything else (a class
+    // permission, a locked conference, read-only "view as") is a refusal, not a logout.
+    const resetRequired =
+      response.status === 403 &&
+      (errorBody?.code === 'PASSWORD_CHANGE_REQUIRED' || errorBody?.code === 'ACCOUNT_DEACTIVATED');
     if (!invalidPassword && (response.status === 401 || resetRequired)) {
       window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     }
@@ -103,6 +108,14 @@ export async function login(username: string, password: string) {
 
 export async function logout() {
   const res = await apiFetch('/auth/logout', { method: 'POST' });
+  // A logout that the server refused (a restore holds the gate with 503, or the rate
+  // limiter answers 429) must not be reported as success: the httpOnly cookie is still
+  // valid, so a reload signs the same account back in on a shared staff device. The
+  // caller already keeps the user signed in and toasts the failure - it just never saw
+  // one, because this function discarded the response.
+  if (!res.ok) {
+    await unwrap(res);
+  }
   await res.text().catch(() => '');
 }
 

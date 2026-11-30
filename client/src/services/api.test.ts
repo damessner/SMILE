@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, applyClassDefault, batchUpdateItems, changePassword, getClasses, getYellowCardAlerts, login, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
+import { ApiError, applyClassDefault, batchUpdateItems, changePassword, getClasses, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
 
 function response(status: number, body: unknown): Response {
   const mockedResponse = {
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
+    text: async () => JSON.stringify(body),
     clone: () => mockedResponse,
   };
   return mockedResponse as Response;
@@ -78,6 +79,37 @@ describe('API session and alert errors', () => {
 
     expect(sessionExpired).toHaveBeenCalledTimes(1);
     window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpired);
+  });
+
+  it('reports a refused logout instead of pretending the session ended', async () => {
+    // A restore holds the write gate with 503, and the global limiter answers 429. The
+    // httpOnly cookie is still valid in both cases, so a "successful" logout would leave
+    // the account signed in on a shared staff device while showing the login screen.
+    fetchMock.mockResolvedValue(
+      response(503, { error: 'Wiederherstellung läuft.', code: 'RESTORE_IN_PROGRESS' }),
+    );
+
+    await expect(logout()).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('ends the local session when the account was deactivated', async () => {
+    fetchMock.mockResolvedValue(response(403, {
+      error: 'Dieses Konto wurde deaktiviert.',
+      code: 'ACCOUNT_DEACTIVATED',
+    }));
+
+    await expect(getClasses()).rejects.toBeInstanceOf(ApiError);
+    expect(sessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session for a read-only "view as" refusal', async () => {
+    fetchMock.mockResolvedValue(response(403, {
+      error: 'Ansicht als Lehrkraft ist schreibgeschützt.',
+      code: 'VIEW_AS_READ_ONLY',
+    }));
+
+    await expect(getClasses()).rejects.toBeInstanceOf(ApiError);
+    expect(sessionExpired).not.toHaveBeenCalled();
   });
 
   it('preserves current rating data from an HTTP optimistic-concurrency conflict', async () => {

@@ -114,6 +114,36 @@ describe('timeoutExpiry', () => {
     // Sunday 10:00
     expect(timeoutExpiry(at(7, 10, 0))).toBeNull();
   });
+
+  /**
+   * `currentPeriod` counts the bell minute as part of the lesson (pinned by the test
+   * above), so a release stamped at the same minute is already in the past. The incident
+   * was stored anyway, `/api/timeouts/active` filtered it out (`expires_at > NOW()`) and
+   * the sweeper auto-resolved it within a minute - in the minute after every one of the
+   * ten bells - while it still counted toward the 3/6/9 escalation.
+   */
+  it('never stamps a release that is already in the past at the bell', () => {
+    for (const seconds of [0, 30, 59]) {
+      const now = new Date(2026, 9, 7, 10, 35, seconds, 0); // Wednesday, period 3 ends here
+      const exp = timeoutExpiry(now);
+      expect(exp).not.toBeNull();
+      expect(exp!.getTime()).toBeGreaterThan(now.getTime());
+      // Rolled forward to the end of period 4, the same rule the break case uses.
+      expect(exp!.getHours()).toBe(11);
+      expect(exp!.getMinutes()).toBe(30);
+    }
+  });
+
+  it('keeps the same-day release after the last bell instead of parking the pupil', () => {
+    // 17:00 is the end of period 10 and there is no later release today, so the previous
+    // behaviour (sweep it immediately) is kept rather than returning null, which the
+    // queries treat as "active until a human releases it".
+    const now = new Date(2026, 9, 7, 17, 0, 10, 0);
+    const exp = timeoutExpiry(now);
+    expect(exp).not.toBeNull();
+    expect(exp!.getHours()).toBe(17);
+    expect(exp!.getMinutes()).toBe(0);
+  });
 });
 
 describe('bellScheduleTimezoneWarning', () => {

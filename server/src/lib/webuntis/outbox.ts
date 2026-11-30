@@ -2,6 +2,7 @@ import { and, asc, eq, lt, lte } from 'drizzle-orm';
 import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { webuntisSyncOutbox } from '../../db/schema.js';
+import { isRestoreInProgress } from '../restore-lock.js';
 import { getWebUntisClientForUser } from './client.js';
 import { WebUntisError, isWebUntisError } from './errors.js';
 
@@ -226,6 +227,10 @@ export function registerWebUntisOutboxWorker(options: {
 
   const run = async () => {
     if (stopped || running) return;
+    // The restore gate only covers HTTP requests and WebSocket frames. This timer writes
+    // webuntis_sync_outbox rows, so without its own check it committed progress into the
+    // database that was being replaced or rolled back.
+    if (isRestoreInProgress()) return;
     running = true;
     try {
       await processWebUntisOutbox();

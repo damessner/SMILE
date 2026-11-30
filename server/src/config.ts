@@ -34,6 +34,27 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * Placeholders that ship inside `.env.example`.
+ *
+ * The leaked historical secrets and the shared `smile2026` password are refused, but the
+ * example file's own placeholders were not: `cp .env.example .env` produced a server that
+ * booted happily with a published JWT signing key and a published start password, so the
+ * `admin` account could be taken over from the repository inside the 14-day start-password
+ * window. A placeholder is not a secret; refuse it at boot rather than treat it as
+ * configured.
+ */
+const PLACEHOLDER_SECRET =
+  /CHANGE[_\-\s]?ME|CHANGEME|REPLACE[_\-\s]?ME|YOUR[_\-\s]?SECRET|INSERT[_\-\s]?SECRET/i;
+
+export function isPlaceholderSecret(value: string | null | undefined): boolean {
+  return typeof value === 'string' && PLACEHOLDER_SECRET.test(value);
+}
+
+const PLACEHOLDER_REMEDY =
+  'This value is the placeholder from .env.example, not a secret. Generate a real random value ' +
+  'with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"';
+
 /** True when the variable is present and not blank. */
 export function isEnvSet(name: string): boolean {
   const raw = process.env[name];
@@ -200,6 +221,9 @@ export function jwtSecret(): string {
         'compromised. Generate a new random secret before starting the server.',
     );
   }
+  if (isPlaceholderSecret(secret)) {
+    throw new ConfigError(`JWT_SECRET is still the example placeholder. ${PLACEHOLDER_REMEDY}`);
+  }
   if (secret.length < 32) {
     throw new ConfigError('JWT_SECRET must be at least 32 characters long.');
   }
@@ -217,6 +241,13 @@ export function initialBootstrapPassword(): string {
     throw new ConfigError(
       'INITIAL_USER_PASSWORD is not set. It seeds the first-login password for new accounts.\n' +
         'The old shared default ("smile2026") is banned because every teacher shared it.',
+    );
+  }
+  if (isPlaceholderSecret(pw)) {
+    // The seeded admin/teacher accounts are created with this value. Accepting the example
+    // placeholder hands every fresh account a password that is published in the repository.
+    throw new ConfigError(
+      `INITIAL_USER_PASSWORD is still the example placeholder. ${PLACEHOLDER_REMEDY}`,
     );
   }
   if (pw.length < 12) {
@@ -261,6 +292,9 @@ export function adminBootstrapPassword(): string | undefined {
     throw new ConfigError(
       'ADMIN_PASSWORD matches a value that was previously published in README.md. Choose a new one.',
     );
+  }
+  if (isPlaceholderSecret(pw)) {
+    throw new ConfigError(`ADMIN_PASSWORD is still the example placeholder. ${PLACEHOLDER_REMEDY}`);
   }
   if (pw.length < 12) {
     throw new ConfigError('ADMIN_PASSWORD must be at least 12 characters long.');
@@ -539,6 +573,11 @@ export function assertServerConfig(): void {
     if (credentialKey.length < 32) {
       throw new ConfigError('WEBUNTIS_CREDENTIAL_KEY must be at least 32 characters long.');
     }
+    if (isPlaceholderSecret(credentialKey)) {
+      throw new ConfigError(
+        `WEBUNTIS_CREDENTIAL_KEY is still the example placeholder. ${PLACEHOLDER_REMEDY}`,
+      );
+    }
     if (LEAKED_SECRETS.has(credentialKey)) {
       throw new ConfigError(
         'WEBUNTIS_CREDENTIAL_KEY matches a value that was previously committed to source control. ' +
@@ -601,6 +640,38 @@ export function productionCookieError(
     'Secure flag. Set COOKIE_SECURE=true and TRUST_PROXY=true if TLS terminates in front of the app, ' +
     'or COOKIE_SECURE=false to acknowledge plain-HTTP serving. See docs/SECURITY.md (Known limitations).'
   );
+}
+
+/**
+ * Boot warnings for an assessment window that has already closed.
+ *
+ * `SUBMISSION_DEADLINE` defaults to the 2026 semester date and every rating write
+ * (`/batch-items`, `/status`, `/submit`, `/reopen`, `/batch-default`) fails closed once it
+ * passes - the grid also disables its cells. A deployment that never overrides the default
+ * therefore loses grading silently, and the only signal is a toast when a teacher tries to
+ * rate. Surfacing it at boot separates "the window is intentionally closed" from "nobody
+ * configured the new date".
+ */
+export function deadlineWarnings(
+  cfg: Pick<AppConfig, 'submissionDeadline' | 'officialConferenceDate'> = config,
+  now: number = Date.now(),
+): string[] {
+  const warnings: string[] = [];
+  if (cfg.submissionDeadline.getTime() <= now) {
+    warnings.push(
+      `SUBMISSION_DEADLINE (${cfg.submissionDeadline.toISOString()}) is in the past: every rating ` +
+        'write is refused and the Bewertungsraster renders read-only. Set SUBMISSION_DEADLINE to the ' +
+        'current assessment window unless grading is meant to be closed.',
+    );
+  }
+  if (cfg.officialConferenceDate.getTime() <= now) {
+    warnings.push(
+      `OFFICIAL_CONFERENCE_DATE (${cfg.officialConferenceDate.toISOString()}) is in the past. ` +
+        'Configured dates are informational only, but printed reports will show a stale date ' +
+        'until it is updated.',
+    );
+  }
+  return warnings;
 }
 
 /**

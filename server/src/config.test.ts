@@ -47,6 +47,38 @@ describe('config secret validation', () => {
     expect(() => jwtSecret()).toThrow(/at least 32 characters/);
   });
 
+  /**
+   * `.env.example` is copied verbatim by every operator who follows the README. Its
+   * placeholders are long enough to pass a length check, so before this they were accepted
+   * as real secrets: the server booted with the published signing key and seeded the
+   * `admin` account with the published start password.
+   */
+  it('rejects the shipped JWT placeholder even though it is long enough', async () => {
+    process.env.JWT_SECRET = 'CHANGE_ME_TO_A_RANDOM_VALUE_AT_LEAST_32_CHARS';
+    const { jwtSecret } = await loadConfig();
+    expect(() => jwtSecret()).toThrow(/placeholder/);
+  });
+
+  it('rejects the shipped start-password placeholder', async () => {
+    process.env.INITIAL_USER_PASSWORD = 'CHANGE_ME_START_PASSWORD';
+    const { initialBootstrapPassword } = await loadConfig();
+    expect(() => initialBootstrapPassword()).toThrow(/placeholder/);
+  });
+
+  it('rejects the shipped admin-password placeholder', async () => {
+    process.env.ADMIN_PASSWORD = 'CHANGE_ME_START_PASSWORD';
+    const { adminBootstrapPassword } = await loadConfig();
+    expect(() => adminBootstrapPassword()).toThrow(/placeholder/);
+  });
+
+  it('still accepts a real random secret that merely contains letters of the word', async () => {
+    // Guard against an over-eager pattern: a random value must not be refused for
+    // coincidentally containing "me" or "change" as substrings of other words.
+    process.env.JWT_SECRET = 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo';
+    const { jwtSecret } = await loadConfig();
+    expect(jwtSecret()).toBe('Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo');
+  });
+
   it('accepts a strong random secret', async () => {
     process.env.JWT_SECRET = 'a'.repeat(48);
     const { jwtSecret } = await loadConfig();
@@ -426,5 +458,52 @@ describe('deployment configuration fields', () => {
       const { assertServerConfig } = await import('./config.js');
       expect(() => assertServerConfig()).not.toThrow();
     });
+  });
+});
+
+describe('assessment window warnings', () => {
+  const savedEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.SMILE_ENV_FILE = path.join(os.tmpdir(), 'smile-test-no-such-env-file');
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = { ...savedEnv };
+    delete process.env.SMILE_ENV_FILE;
+    vi.resetModules();
+  });
+
+  /**
+   * The rating routes fail closed after `SUBMISSION_DEADLINE`, and the shipped default is
+   * the 2026 semester date. A deployment that never overrides it loses grading with no
+   * signal beyond a toast when a teacher tries to write, so the closed window is announced
+   * at boot instead.
+   */
+  it('warns when the submission deadline has already passed', async () => {
+    process.env.SUBMISSION_DEADLINE = '2026-10-30T21:59:59.000Z';
+    const { deadlineWarnings } = await import('./config.js');
+    const warnings = deadlineWarnings(
+      {
+        submissionDeadline: new Date('2026-10-30T21:59:59.000Z'),
+        officialConferenceDate: new Date('2026-11-03T21:59:00.000Z'),
+      },
+      new Date('2026-11-30T12:00:00.000Z').getTime(),
+    );
+    expect(warnings.some((w) => /SUBMISSION_DEADLINE.*in the past/.test(w))).toBe(true);
+    expect(warnings.some((w) => /OFFICIAL_CONFERENCE_DATE.*in the past/.test(w))).toBe(true);
+  });
+
+  it('stays silent while the window is open', async () => {
+    const { deadlineWarnings } = await import('./config.js');
+    const warnings = deadlineWarnings(
+      {
+        submissionDeadline: new Date('2027-02-01T21:59:59.000Z'),
+        officialConferenceDate: new Date('2027-02-10T21:59:00.000Z'),
+      },
+      new Date('2026-11-30T12:00:00.000Z').getTime(),
+    );
+    expect(warnings).toEqual([]);
   });
 });

@@ -340,6 +340,11 @@ export const conferenceRoutes: FastifyPluginAsync = async (fastify) => {
         .onConflictDoUpdate({
           target: [finalRanks.roundId, finalRanks.pupilId],
           set: {
+            // The pupil may have been moved to another class since an earlier decision
+            // for this round. The row is unique on (round, pupil), so without refreshing
+            // class_id here the confirmation keeps pointing at the old class and the
+            // chair's `/summary` (which filters class_id) never shows it again.
+            classId: cid,
             rank: confirmationRank,
             overrideReason: reason,
             confirmedBy: safeTeacherId(user.teacherId),
@@ -482,6 +487,9 @@ export const conferenceRoutes: FastifyPluginAsync = async (fastify) => {
         .onConflictDoUpdate({
           target: [finalRanks.roundId, finalRanks.pupilId],
           set: {
+            // Keep class_id in step with the pupil's current class; see the single-pupil
+            // `/vote` upsert above for why a stale class_id hides a confirmed rank.
+            classId: sql`excluded.class_id`,
             rank: sql`excluded.rank`,
             overrideReason: sql`excluded.override_reason`,
             confirmedBy: sql`excluded.confirmed_by`,

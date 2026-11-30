@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, pupils, pupilBehaviorActions, schoolClasses } from '../db/schema.js';
-import { assertPasswordCurrent, badRequest, forbid, getClassAccess, getPupil, hasPersistedTeacherActor, MAX_POSTGRES_INTEGER, parseIdParam, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { assertPasswordCurrent, badRequest, forbid, getClassAccess, getPupil, hasPersistedTeacherActor, LW_CLASS_ID, MAX_POSTGRES_INTEGER, parseIdParam, parseUuidParam, requireAuth, safeTeacherId } from '../lib/guards.js';
 import { BEHAVIOR_STAGES, computePupilBehaviorStage } from '../lib/behavior-stages.js';
 import { effectiveCardDemotionSteps } from '../lib/rank-demotion.js';
 import { demoteBy, isRank, RANKS, type Rank } from '../lib/ranking.js';
@@ -66,6 +66,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
     if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
     if (!access.canManagePupils) {
       return forbid(reply, 'Nur die Schulleitung oder der Klassenvorstand darf Schülerdaten anlegen.');
+    }
+    // `LW` is a real `school_classes` row used as the Lernwerkstatt room, not a roster
+    // class. It is filtered out of every class list, so a pupil created there disappears
+    // from every screen while its rows stay in the card and time-out tables.
+    if (classId === LW_CLASS_ID) {
+      return badRequest(reply, 'In die Lernwerkstatt können keine Schüler aufgenommen werden.');
     }
 
     // Atomic ID allocation. The previous MAX(id)+1 raced under concurrent requests
@@ -145,6 +151,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
 
     // ...and, when moving the pupil, in the destination class too.
     if (classId !== undefined && classId !== existing.classId) {
+      if (classId === LW_CLASS_ID) {
+        // Same reason as the create path: the Lernwerkstatt room is not a roster class, and
+        // a pupil parked there is invisible on every roster but still present in the
+        // behaviour tables.
+        return badRequest(reply, 'In die Lernwerkstatt können keine Schüler verschoben werden.');
+      }
       const targetAccess = await getClassAccess(user, classId);
       if (!targetAccess.exists) return reply.status(404).send({ error: 'Zielklasse nicht gefunden' });
       if (!targetAccess.canManagePupils) {
@@ -483,7 +495,7 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
     const { id, actionId } = request.params as { id: string; actionId: string };
     const pid = parseIdParam(id, 'id');
     if (!pid) return badRequest(reply, 'Ungültige Schüler-ID.');
-    if (!actionId || !/^[0-9a-f-]{36}$/i.test(actionId)) {
+    if (!parseUuidParam(actionId)) {
       return badRequest(reply, 'Ungültige Maßnahmen-ID.');
     }
 

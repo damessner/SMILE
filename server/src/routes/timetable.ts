@@ -17,14 +17,36 @@ return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchool
 return currentPeriod(new Date());
 }
 
+/** Weekday as `timetable_lessons.day_of_week` stores it (1=Mo … 5=Fr). */
+const MIN_DAY_OF_WEEK = 1;
+const MAX_DAY_OF_WEEK = 5;
+
 export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
   /** GET /api/timetable/current — the caller's own lesson right now. */
   fastify.get('/current', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
     const query = request.query as { day?: string; period?: string };
 
-    const customDay = query.day ? Number.parseInt(query.day, 10) : undefined;
-    const customPeriod = query.period ? Number.parseInt(query.period, 10) : undefined;
+    // Strict parsing. `Number.parseInt` accepted "1junk", let an overflow-sized day reach
+    // an integer column (500), and reported `day=6` (Saturday) as `isSchoolHours: true`.
+    let customDay: number | undefined;
+    if (query.day !== undefined && query.day !== '') {
+      const parsed = parseIdParam(query.day);
+      if (parsed === null || parsed < MIN_DAY_OF_WEEK || parsed > MAX_DAY_OF_WEEK) {
+        return badRequest(reply, 'Ungültiger Wochentag (1–5).');
+      }
+      customDay = parsed;
+    }
+
+    let customPeriod: number | undefined;
+    if (query.period !== undefined && query.period !== '') {
+      const parsed = parseIdParam(query.period);
+      const maxPeriod = PERIOD_TIMES[PERIOD_TIMES.length - 1]!.period;
+      if (parsed === null || parsed > maxPeriod) {
+        return badRequest(reply, `Ungültige Stunde (1–${maxPeriod}).`);
+      }
+      customPeriod = parsed;
+    }
 
     const { dayOfWeek, period, periodInfo, isSchoolHours } = determinePeriodAndDay(customDay, customPeriod);
 

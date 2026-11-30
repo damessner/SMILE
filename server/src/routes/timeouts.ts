@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
 import { config } from '../config.js';
@@ -19,6 +19,7 @@ mayRecordBehaviourSchoolWide,
 LW_CLASS_ID,
 MAX_POSTGRES_INTEGER,
 parseIdParam,
+parseUuidParam,
 requireAuth,
 safeTeacherId,
 type Identity,
@@ -415,9 +416,14 @@ FROM timeout_incidents ti
 JOIN pupils p         ON p.id  = ti.pupil_id
 JOIN school_classes sc ON sc.id = ti.class_id
 LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
-WHERE ti.status = 'active'
-AND (ti.expires_at IS NULL OR ti.expires_at > NOW())
-AND ($1::bool OR sc.id = ANY($2::int[]))
+ WHERE ti.status = 'active'
+ -- A bell release is bounded by expires_at. A Time-Out recorded outside the bell schedule
+ -- has no expiry (manual release), and that state used to be unbounded: the pupil stayed
+ -- on this board every following day. It is now current for the rest of its own calendar
+ -- day only. this date_trunc call mirrors currentTimeOutCutoff() in
+ -- lib/timeout-activity.ts, which the Alle-Klassen overview uses for the same decision.
+ AND (ti.expires_at > NOW() OR (ti.expires_at IS NULL AND ti.sent_at >= date_trunc('day', NOW())))
+ AND ($1::bool OR sc.id = ANY($2::int[]))
 ORDER BY ti.sent_at DESC
 LIMIT 100`,
 [scope.onDuty, scope.classIds],
@@ -453,7 +459,7 @@ return reply.send(rows.rows);
     if (!assertPasswordCurrent(user, reply)) return;
 
     const { id } = request.params as { id: string };
-    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+    if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
     const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string };
     const cleanNote = resolutionNote?.trim();
@@ -525,7 +531,7 @@ error:
     if (!assertPasswordCurrent(user, reply)) return;
 
     const { id } = request.params as { id: string };
-    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+    if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
     const [existing] = await db
       .select()
@@ -689,15 +695,28 @@ error:
       return reply.status(403).send({ error: 'Nur die Schulleitung darf die Eskalationsübersicht einsehen.' });
     }
 
+    // The escalation is a property of the PUPIL, not of one class.
+    //
+    // `POST /api/timeouts` counts every Time-Out a pupil has, across all classes, and fires
+    // the 3/6/9 mail from that total; `timeout_escalations` is unique on
+    // (pupil_id, milestone_count) and `/acknowledge` validates against the same pupil-wide
+    // count. Only this overview grouped by class, so a pupil with 2 Time-Outs in 2A and 1
+    // in 2B received the milestone-3 mail while the dashboard showed nothing pending in
+    // either class - and once both classes individually reached 3, the same pupil produced
+    // two "pending" rows for one milestone that share a single acknowledge key.
+    //
+    // The class shown is the pupil's CURRENT class (`pupils.class_id`), which is where the
+    // follow-up happens after a move; the count is deliberately school-wide.
     const candidates = await getPool().query(
       `SELECT p.id AS pupil_id,
               p.full_name AS pupil_name,
               sc.id AS class_id,
               sc.name AS class_name,
-              COUNT(ti.id)::int AS total_timeouts
+              COUNT(ti.id)::int AS total_timeouts,
+              MAX(ti.sent_at) AS last_timeout_at
          FROM timeout_incidents ti
          JOIN pupils p          ON p.id  = ti.pupil_id
-         JOIN school_classes sc ON sc.id = ti.class_id
+         JOIN school_classes sc ON sc.id = p.class_id
         WHERE ti.kind = 'timeout'
         GROUP BY p.id, p.full_name, sc.id, sc.name
        HAVING COUNT(ti.id) >= $1
@@ -705,27 +724,43 @@ error:
       [config.escalationStep],
     );
 
-    const [allEscalations, allTimeouts] = await Promise.all([
-      db
-        .select({
-          pupilId: timeoutEscalations.pupilId,
-          milestoneCount: timeoutEscalations.milestoneCount,
-          handledAt: timeoutEscalations.handledAt,
-          notes: timeoutEscalations.notes,
-        })
-        .from(timeoutEscalations),
-      db
-        .select({
-          id: timeoutIncidents.id,
-          pupilId: timeoutIncidents.pupilId,
-          sentAt: timeoutIncidents.sentAt,
-          taskAssignment: timeoutIncidents.taskAssignment,
-          status: timeoutIncidents.status,
-          resolvedAt: timeoutIncidents.resolvedAt,
-        })
-        .from(timeoutIncidents)
-        .orderBy(desc(timeoutIncidents.sentAt)),
-    ]);
+    const candidatePupilIds = candidates.rows.map((candidate) => candidate.pupil_id);
+
+    // Bounded to the candidates. These two reads used to load the entire incident and
+    // escalation history for the school and filter it in Node for every candidate.
+    const allEscalations = candidatePupilIds.length === 0
+      ? []
+      : await db
+          .select({
+            pupilId: timeoutEscalations.pupilId,
+            milestoneCount: timeoutEscalations.milestoneCount,
+            handledAt: timeoutEscalations.handledAt,
+            notes: timeoutEscalations.notes,
+          })
+          .from(timeoutEscalations)
+          .where(inArray(timeoutEscalations.pupilId, candidatePupilIds));
+
+    // Only disciplinary Time-Outs belong in the history a milestone is about; a Cool-Down
+    // is deliberately consequence-free and must not appear as one of the "3".
+    const allTimeouts = candidatePupilIds.length === 0
+      ? []
+      : await db
+          .select({
+            id: timeoutIncidents.id,
+            pupilId: timeoutIncidents.pupilId,
+            sentAt: timeoutIncidents.sentAt,
+            taskAssignment: timeoutIncidents.taskAssignment,
+            status: timeoutIncidents.status,
+            resolvedAt: timeoutIncidents.resolvedAt,
+          })
+          .from(timeoutIncidents)
+          .where(
+            and(
+              inArray(timeoutIncidents.pupilId, candidatePupilIds),
+              eq(timeoutIncidents.kind, 'timeout'),
+            ),
+          )
+          .orderBy(desc(timeoutIncidents.sentAt));
 
     const pendingEscalations: unknown[] = [];
     const handledEscalations: unknown[] = [];

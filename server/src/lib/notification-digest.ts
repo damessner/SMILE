@@ -2,6 +2,7 @@ import { db, getPool } from '../db/index.js';
 import { config } from '../config.js';
 import { notificationDigestLog } from '../db/schema.js';
 import { escapeHtml, isSmtpConfigured, renderEmailCard, sendMail } from './email.js';
+import { isRestoreInProgress } from './restore-lock.js';
 
 /**
  * Weekly per-class digest for teachers who ticked "Wochenübersicht".
@@ -275,6 +276,11 @@ export function startWeeklyDigestScheduler(log?: { info: (msg: string) => void; 
 
   const tick = async () => {
     if (running) return;
+    // Sending the digest writes a notification_digest_log row. The restore gate covers
+    // HTTP and WebSocket traffic only, so this timer has to skip its own turn while the
+    // database is being replaced - otherwise the row it commits belongs to a database
+    // that is about to be rolled back.
+    if (isRestoreInProgress()) return;
     running = true;
     try {
       const sent = await sendDueWeeklyDigests();

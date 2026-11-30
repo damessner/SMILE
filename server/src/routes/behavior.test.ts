@@ -145,7 +145,10 @@ afterEach(() => {
     { pupilId: 22, cardType: 'yellow' },
   ];
   state.incidents = [
-    { id: 't-active', pupilId: 11, kind: 'timeout', status: 'active', sentAt: new Date('2026-11-12T08:00:00Z'), taskAssignment: 'Arbeitsblatt' },
+    // `expiresAt` is explicit and in the future: an `active` row with no expiry is only
+    // "current" for the rest of its own day (lib/timeout-activity.ts), so a fixed past
+    // `sentAt` would model a stale incident rather than a pupil who is in the room now.
+    { id: 't-active', pupilId: 11, kind: 'timeout', status: 'active', sentAt: new Date(), expiresAt: new Date(Date.now() + 60 * 60 * 1000), taskAssignment: 'Arbeitsblatt' },
     { id: 't-done', pupilId: 11, kind: 'timeout', status: 'resolved', sentAt: new Date('2026-11-10T08:00:00Z'), taskAssignment: 'Arbeitsblatt' },
     { id: 'c-done', pupilId: 22, kind: 'cooldown', status: 'resolved', sentAt: new Date('2026-11-11T08:00:00Z'), taskAssignment: 'Pause' },
   ];
@@ -237,6 +240,39 @@ describe('GET /api/behavior/overview', () => {
     expect(body.pupils.map((p: { id: number }) => p.id)).toEqual([11]);
     // The per-class gate decides here; class 1 grants canRecord.
     expect(body.pupils[0].canRecord).toBe(true);
+  });
+
+  /**
+   * A Time-Out recorded after the last bell has no `expires_at` ("manual release"). The
+   * overview read that as "still active" with no age check, so the pupil was shown as
+   * sitting in the Lernwerkstatt on every following day until somebody released them.
+   */
+  it('does not report a Time-Out recorded on an earlier day as currently active', async () => {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    state.incidents = [
+      { id: 't-stale', pupilId: 11, kind: 'timeout', status: 'active', sentAt: yesterday, expiresAt: null, taskAssignment: 'Gestern' },
+    ];
+
+    const res = await fetchOverview();
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+
+    const anna = body.pupils.find((p: { id: number }) => p.id === 11);
+    // Still counted as a Time-Out in the tally - only the "currently in the room" flag clears.
+    expect(anna.counts.timeout).toBe(1);
+    expect(anna.activeIncident).toBeNull();
+  });
+
+  it('keeps a Time-Out without an expiry that was recorded today', async () => {
+    state.incidents = [
+      { id: 't-today', pupilId: 11, kind: 'timeout', status: 'active', sentAt: new Date(), expiresAt: null, taskAssignment: 'Heute' },
+    ];
+
+    const res = await fetchOverview();
+    const anna = res.json().pupils.find((p: { id: number }) => p.id === 11);
+    expect(anna.activeIncident).toMatchObject({ id: 't-today' });
   });
 
   it('honours a leadership scope in restricted mode', async () => {

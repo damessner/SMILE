@@ -50,6 +50,16 @@ deliberate copy of the alias table, because the client cannot import the server 
 dropped from the copy makes `isSubjectMatch` return false, and the subject renders empty with no
 error. Regenerate the copy whenever `CANONICAL_MAP` changes.
 
+**The fabricated `D` came back on the client (fixed 2026-11-30).** Removing the server-side
+`= 'D'` fallbacks was not enough. `BeobachtungsGrid.tsx` defaulted `activeSubjectCode` to `'D'`
+and `helpers.ts` `getActiveSubjectCode()` did the same, so a leadership account - which gets
+`canRate` and `canAccessRaster` from the server but holds no teaching assignment, hence an empty
+`mySubjects` - wrote a Deutsch evaluation into any class it opened. Every cell tap was a
+fabricated subject nobody chose. There is no honest fallback here: a rating belongs to a
+subject, so the grid is now read-only without an assigned subject and names the reason
+(`Kein Fach zugewiesen`). A subject picker fed by the class's own subjects is the follow-up, not
+a default.
+
 ---
 
 ## Invariant 2: Natural keys and OCC concurrency
@@ -108,6 +118,15 @@ symmetry assertions in
 
 **Presence.** `USER_JOINED` and `USER_LEFT` are no longer emitted. Presence indicators were removed
 deliberately rather than left broken. Older references to `live-sync.ts:196` and `:102` were stale.
+
+**The recurrence guards did not scan every producer (fixed 2026-11-30).** Both guards read a
+hand-written list of files: `live-sync.test.ts` named five producers and omitted
+`routes/pupils.ts` (six `PUPIL_ROSTER_CHANGED` broadcasts), while `docs/contract.test.ts`
+read `ws/live-sync.ts` plus `routes/*.ts` only and so missed `lib/timeout-sweeper.ts`
+(`TIMEOUT_RESOLVED`). Both passed only because the missing emitters duplicated a type that
+was already in the set, which is precisely the silent-drop the invariant exists to prevent.
+Each guard now discovers producers by walking `server/src` and selecting the files that call
+`broadcastToClass(`, so a new event type cannot be added outside them.
 
 ---
 

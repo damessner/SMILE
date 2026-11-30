@@ -197,7 +197,7 @@ Current state, verified against the code:
 2. **Class-scoped for other teachers**: Teachers not on duty see only active timeouts for their own assigned classes, filtered in SQL before `LIMIT 100` (`($1::bool OR sc.id = ANY($2::int[]))`). Teachers with no classes receive `[]` immediately without querying. Pupils are refused with 403.
 3. **Resolve parity**: Resolving an incident uses the identical predicate (`canActOnTimeout`), eliminating the previous 403 defect that prevented the on-duty supervisor from releasing pupils from other classes.
 4. **LiveSync room 999 symmetry**: `getClassAccess(user, 999).canRead` is true for the duty teacher and leadership. `useLiveSync` supports room arrays (`[selectedClassId, 999]`), enabling live updates for the duty supervisor. Non-duty teachers attempting room 999 are safely ignored rather than disconnected.
-5. **Release at the bell**: Timeouts receive an `expires_at` timestamp (end of current period, or end of next period if issued during a break; `null` outside school hours). A background sweeper (`lib/timeout-sweeper.ts`) auto-resolves expired timeouts with `resolved_by = null` and audit action `TIME_OUT_AUTO_RESOLVED`. The `/active` query additionally filters `(expires_at IS NULL OR expires_at > NOW())` to eliminate ghost entries across missed ticks. Auto-resolved timeouts continue to count toward milestone escalations (milestones 3, 6, 9...).
+5. **Release at the bell**: Timeouts receive an `expires_at` timestamp (end of current period, or end of next period if issued during a break, or the next period's end when the computed one is already past; `null` outside school hours). A background sweeper (`lib/timeout-sweeper.ts`) auto-resolves expired timeouts with `resolved_by = null` and audit action `TIME_OUT_AUTO_RESOLVED`. The `/active` query additionally filters `(expires_at IS NULL OR expires_at > NOW())`, which drops stale *expired* rows after a missed tick. It does **not** drop `null`-expiry rows: an incident recorded outside the bell schedule has no automatic release and stays "active" until a human resolves it (see the 2026-11-30 open item below). Auto-resolved timeouts continue to count toward milestone escalations (milestones 3, 6, 9...).
 
 ### Confirmed functional bug
 
@@ -213,15 +213,19 @@ eq(col, null)  ->  where  = $1   [ null ]      # never matches
 isNull(col)    ->  where  is null              # correct
 ```
 
-Now uses `isNull()`. Cards filed by the admin (no `teacher_id`) were additionally dropped
-by an `INNER JOIN teachers`; that is now a `LEFT JOIN`.
+Now uses `isNull()`. An earlier revision of this note also claimed cards filed by the
+administrator (with no `teacher_id`) were dropped by an `INNER JOIN teachers`. That part was
+wrong: `behavior_cards.teacher_id` is `NOT NULL`, so no card can exist without one. The join
+is a `LEFT JOIN` and the only real cause of the always-empty array was `eq(..., null)`. The
+wrong half is recorded here rather than deleted because a future reader has already been told
+to look for it.
 
 ### Medium
 
 | Issue | Fix |
 |---|---|
 | `authenticate` decorator typed `any`; every handler cast `request.user as {...}` | Typed `preHandler`, `request.authUser` populated in one place, `requireAuth()` helper |
-| No rate limiting on login | `@fastify/rate-limit`, per-IP on login, per-user globally (so a school behind one NAT does not share a bucket) |
+| No rate limiting on login | `@fastify/rate-limit`, **per username + IP** on login (so one shared NAT does not exhaust the school's budget), per-user globally. The route-level bucket replaces the global one for that route, so there is no aggregate per-IP ceiling across distinct usernames |
 | JWT in `localStorage`, no CSP | httpOnly `SameSite=Strict` cookie; strict CSP; `X-Frame-Options: DENY`; `nosniff`; CSRF Origin check on state-changing requests |
 | `POST /evaluations/batch-default` only broadcast a message and returned success — it **never wrote anything** | Now a transactional bulk upsert; returns the number of items written |
 | `api.ts` `conferenceOverride()` posted to `/api/conferences/:id/override`, which does not exist | Repointed to the real `/vote` endpoint |
@@ -257,8 +261,11 @@ The following were changed and covered by the local suite:
   row as a deactivated account. Migration `0009` moves old placeholders (the live
   database had `ADM-315`) into the reserved `9,000,000+` range and repoints every
   foreign key.
-- Logout now revokes the presented session (and the parked view-as session) by
-  incrementing `session_version`, invalidating caches and closing WebSockets.
+- Logout revokes the caller's own session by
+  incrementing `session_version`, invalidating caches and closing WebSockets. It does not
+  revoke the *observed* account when the caller is inside read-only "Ansehen als": that
+  token carries the target's id, so revoking it would sign the teacher out of every device.
+  The parked viewer token is revoked instead (2026-11-30).
 - The session guard resolves role/teacher/pupil identity from the durable user row,
   so a demotion or reassignment takes effect on the next request.
 - A headmaster can no longer mint credentials for, or force-reset, the `admin`
@@ -353,6 +360,115 @@ Verification: `npm run typecheck` clean (server + client); server suite 818
 passed / 32 skipped and client suite 317 passed under
 `SKIP_POSTGRES_INTEGRATION=true` (the skipped set is the PostgreSQL integration
 suite, still owed a CI run with `TEST_DATABASE_URL`).
+
+## 2026-11-30 critical review pass
+
+Full re-review of `main` after the 2026-11-24 pass, covering the auth/session surface, the
+evaluation and conference write paths, behaviour/time-outs, WebSocket live-sync, the client
+API layer and deployment configuration. Fixed in this pass:
+
+- **Shipped placeholder secrets were accepted as real ones.** `jwtSecret()`,
+  `initialBootstrapPassword()`, `adminBootstrapPassword()` and the WebUntis credential key
+  rejected the historical leaked values and short strings, but not the placeholders in
+  `.env.example`. `cp .env.example .env && npm run seed` therefore booted with a published
+  signing key and created accounts - the `admin` account included - on a published start
+  password, which is a full takeover inside the 14-day start-password window. Any value
+  still matching the placeholder pattern is now refused at boot. `config.test.ts` pins all
+  four entries and that a real random value is still accepted.
+- **A Time-Out issued in a bell minute was born expired.** `currentPeriod` counts the end
+  minute as part of the lesson, so `timeoutExpiry` stamped a release equal to the current
+  minute: `/api/timeouts/active` filtered the pupil out immediately and the sweeper
+  auto-resolved the incident within a minute, after every one of the ten bells, while it
+  still counted toward the 3/6/9 escalation. A release that is not in the future now rolls
+  forward to the next period's end, the same rule the break case already used.
+- **`/reopen` withdrew nothing but audited everything.** The UPDATE had no `isSubmitted`
+  predicate, so any evaluation row satisfied it and the handler wrote a
+  `PUPIL_RANKING_REOPENED` row and broadcast for a pupil who had never submitted.
+- **`/submit` overwrote a stored rank with a fabricated one.** An omitted `proposedStatus`
+  was written as the neutral `Geselle` on every re-submission, silently downgrading an
+  already recorded `Meister` proposal (invariant E13).
+- **A confirmed conference rank could disappear after a pupil moved class.**
+  `final_ranks` is unique on `(round, pupil)` but `/summary` filters `class_id`, and the
+  upsert never refreshed `class_id` on conflict; the confirmation stayed attached to the old
+  class and the chair's screen showed the pupil as unconfirmed for ever.
+- **WebSocket sessions never re-checked the durable role or teacher link.**
+  `ensureLiveSession` compared only the deactivation flag, the password flag and the
+  session version, so a socket kept the identity frozen at handshake time and went on
+  authorizing `SUBSCRIBE_CLASS` / `UPDATE_RATING` from it. The HTTP guard already ended the
+  session on a role mismatch; the socket now does the same.
+- **A re-linked teacher kept the account-administration capability.** That gate runs in
+  `preValidation` and resolves SLC/MED from the token's `teacherId`; the session guard only
+  401'd on a role mismatch and refreshed `teacherId` in place. A `teacherId` mismatch now
+  ends the session as well, so the handlers and the gate always agree on one identity.
+- **A pupil account linked to an SLC/MED teacher row was school leadership.** The
+  leadership branch ran before the pupil rejection in `getGlobalAccess`/`getClassAccess`,
+  so such a row received school-wide reads, ratings, conference rights and credential
+  minting. `isHeadmasterUser()` now fails closed on `role === 'pupil'`.
+- **A refused logout was reported as success.** `logout()` discarded the response, so the
+  protective "keep the user signed in" path never ran for the 503 a restore returns (or the
+  429 the limiter returns) and the still-valid cookie signed the same account back in on
+  reload. A deactivated account also never ended the SPA session: neither the WebSocket
+  close reason (`account deactivated`) nor the HTTP `ACCOUNT_DEACTIVATED` code was handled.
+- **Logging out of "Ansehen als" revoked the observed teacher's session.** The view-as token
+  carries the target's `id`, and `/logout` revoked every presented token, so a headmaster
+  closing the read-only view signed that teacher out of every device. View-as tokens are now
+  skipped and the parked viewer token is revoked instead; login clears a stale backup cookie.
+- **The live-sync contract guards did not scan every producer.** The sibling test listed
+  five producer files by hand (`routes/pupils.ts` missing, six broadcasts) and the doc
+  contract read only `ws/live-sync.ts` plus `routes/*.ts` (`lib/timeout-sweeper.ts`
+  missing). Both now discover producers by scanning the server tree for
+  `broadcastToClass(`, so a new event cannot be added outside the invariant.
+- **Smaller correctness fixes.** A roster write could place a pupil in class `999`
+  (`LW`), where it disappears from every roster while keeping its card and time-out rows.
+  The card/time-out/behaviour-action UUID checks accepted 36 hyphens, which PostgreSQL
+  rejected with a 500 instead of a 400. `/api/timetable/current` parsed `day`/`period` with
+  `Number.parseInt`, so `day=6` reported `isSchoolHours: true` and an oversized value
+  reached an integer column. The login password schema allowed 256 characters although
+  bcrypt truncates at 72 bytes. The WebUntis outbox and the weekly digest ignored the
+  restore gate and committed rows into a database being replaced.
+- **Visibility.** Boot now warns when `SUBMISSION_DEADLINE` is already in the past, because
+  every rating route fails closed after it and the shipped default is the 2026 semester
+  date: a deployment that never overrides it loses grading with no signal beyond a toast.
+- **A Time-Out recorded outside the bell schedule was "current" for ever.** Such an incident
+  has no `expires_at` on purpose (no lesson end can release it), but both read paths
+  (`GET /api/timeouts/active` and the Alle-Klassen overview) treated a missing expiry as
+  "still in the room" without any age check, so a pupil recorded at 17:10 stayed on the
+  board every following day until somebody remembered to release them. A null-expiry
+  incident is now current only for the rest of its own local calendar day
+  ([`lib/timeout-activity.ts`](../server/src/lib/timeout-activity.ts), mirrored by
+  `date_trunc('day', NOW())` in the SQL). The row itself stays `status = 'active'`: clearing
+  it is a human decision on the official record, and the sweeper deliberately does not
+  invent a `TIME_OUT_AUTO_RESOLVED` for a release nobody observed.
+- **The 3/6/9 escalation was counted pupil-wide but displayed per class.** `POST
+  /api/timeouts`, the escalation mail and the `timeout_escalations` key
+  `(pupil_id, milestone_count)` are all pupil-wide, while `GET /api/timeouts/escalations`
+  grouped by `pupils × class`. A pupil with 2 Time-Outs in 2A and 1 in 2B therefore
+  triggered the milestone-3 mail while the leadership dashboard showed nothing pending; once
+  both classes individually reached 3, one milestone produced two "pending" rows that share
+  a single acknowledge key. The overview now groups pupil-wide and shows the pupil's current
+  class for context, and its history reads are bounded to the candidate pupils instead of
+  loading the whole school's incident table.
+
+Behaviour left unchanged deliberately, because it is a product decision rather than a
+defect:
+
+- **A submitted ballot can be re-submitted.** `/submit` upserts without an `isSubmitted`
+  predicate and the grid offers "Erneut einreichen", while `/status` and `/batch-items`
+  refuse a submitted ballot. Re-submission is therefore last-writer-wins on an official
+  rank, with a second `PUPIL_RANKING_SUBMITTED` audit row. If the rank should be immutable
+  until `/reopen`, the upsert needs `setWhere: eq(evaluations.isSubmitted, false)` and the
+  button has to go; that changes a workflow and needs the school's decision.
+- **A leadership account cannot rate in the grid without an assigned subject.** The grid no
+  longer invents `D` for it. A leader who genuinely needs to rate a class they do not teach
+  needs a subject picker fed by the class's subjects, which the roster endpoint does not
+  deliver yet.
+- **`STATISTICS_SHOW_FOREIGN_COMMENTS` blanks evaluation comments but not behaviour-card
+  notes.** Whether a colleague's card note is part of the shared professional record is a
+  school decision.
+- **The login limiter is per username+IP, not per IP.** `@fastify/rate-limit` applies the
+  route-level bucket *instead of* the global one, so one address can spray many usernames;
+  the in-memory per-username lockout is the only aggregate bound. A second per-IP bucket is
+  the fix if password spraying becomes a concern.
 
 ## Known limitations
 

@@ -346,8 +346,22 @@ export function useLiveSync(
       rejectPendingRatingWrites(pendingRatingWritesRef.current, 'Live-Verbindung unterbrochen.');
 
       if (code === 1008) {
+        // The server refuses the handshake outright for a read-only "Ansehen als" session
+        // (index.ts). That is the mode working as designed, not a fault: showing a
+        // connection error there made the promised read-only view look broken.
+        if (reason.startsWith('Ansicht ist schreibgeschützt')) {
+          setConnectionError(null);
+          return;
+        }
         setConnectionError(reason || 'Live-Verbindung abgelehnt. Bitte melden Sie sich erneut an.');
-        if (['session expired', 'unauthenticated', 'password change required'].includes(reason)) {
+        // Keep this list in step with the 1008 reasons `index.ts` and `ensureLiveSession`
+        // send. 'account deactivated' was missing, so a teacher deactivated mid-session
+        // kept a dead socket and a stale identity in the SPA until a manual reload.
+        if (
+          ['session expired', 'unauthenticated', 'password change required', 'account deactivated'].includes(
+            reason,
+          )
+        ) {
           window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
         }
         return;

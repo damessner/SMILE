@@ -51,7 +51,11 @@ export function isSchoolLeadershipUser(user: User | null): boolean {
 }
 
 export function getActiveSubjectCode(currentClass: SchoolClass | null): string {
-  return currentClass?.mySubjects?.[0]?.code || 'D';
+  // Deliberately empty, not 'D'. A caller without a teaching assignment in this class has
+  // no subject to write into, and the old `|| 'D'` fallback turned "no subject" into a
+  // Deutsch evaluation that nobody chose. Callers must handle the empty string as
+  // "cannot write" rather than as a licence to guess.
+  return currentClass?.mySubjects?.[0]?.code || '';
 }
 
 /**
@@ -65,8 +69,11 @@ export function canWriteSubjectInClass(
   subjectCode?: string,
 ): boolean {
   if (!canRateCurrentClass) return false;
-  if (isHeadmaster) return true;
   const requestedSubject = subjectCode || getActiveSubjectCode(currentClass);
+  // Every rating belongs to a subject. Without one there is nothing to authorise, whoever
+  // the caller is, so refuse before the leadership exception can answer "yes".
+  if (!requestedSubject) return false;
+  if (isHeadmaster) return true;
   return currentClass?.mySubjects?.some((subject) => subject.code === requestedSubject) === true;
 }
 

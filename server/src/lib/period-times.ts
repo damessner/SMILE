@@ -132,11 +132,27 @@ export function endOfPeriod(period: number, now: Date): Date | null {
  * - During a lesson -> end of the current period.
  * - During a break -> end of the next period.
  * - Outside school hours or on weekends -> null (requires manual release).
+ *
+ * The lesson window is end-inclusive (`currentPeriod` counts the bell minute as part of the
+ * lesson), so a time-out issued at 10:35:00 has a computed release of 10:35:00 - already
+ * past. `POST /api/timeouts` stored it, `/active` filtered it out (`expires_at > NOW()`) and
+ * the sweeper auto-resolved it within a minute, while the incident still counted toward the
+ * 3/6/9 escalation. That happened in the minute after every one of the ten bells. A release
+ * that is not in the future is therefore rolled forward to the next period's end, which is
+ * the same rule the break case already uses.
  */
 export function timeoutExpiry(now: Date = new Date()): Date | null {
   const cur = currentPeriod(now);
   if (!cur.isSchoolHours) return null;
   const expiry = new Date(now);
   expiry.setHours(Math.floor(cur.periodInfo.endMin / 60), cur.periodInfo.endMin % 60, 0, 0);
+  if (expiry.getTime() <= now.getTime()) {
+    const next = PERIOD_TIMES.find((p) => p.period === cur.periodInfo.period + 1);
+    // After the last bell there is no later release today; leaving the past instant here
+    // matches the previous behaviour (the record is swept immediately) instead of parking
+    // the pupil in Lernwerkstatt indefinitely.
+    if (!next) return expiry;
+    expiry.setHours(Math.floor(next.endMin / 60), next.endMin % 60, 0, 0);
+  }
   return expiry;
 }
