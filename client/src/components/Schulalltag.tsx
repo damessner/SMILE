@@ -830,6 +830,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     try {
       await deleteTimeout(id);
       await loadTimeoutsData();
+      if (currentClass) await loadClassCards(currentClass.id);
       onRefreshClassData();
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
@@ -2179,6 +2180,67 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           <p className="text-2xs text-on-surface-variant italic">
                             Noch keine Verhaltenskarten erfasst.
                           </p>
+                        )}
+
+                        {/* Time-Out entries (active + resolved; cooldowns are already
+                            listed as cards above, so they are not repeated here) */}
+                        {pupilTimeouts.some((ti) => ti.kind !== 'cooldown') && (
+                          <div className="space-y-1.5">
+                            {pupilTimeouts
+                              .filter((ti) => ti.kind !== 'cooldown')
+                              .map((ti) => (
+                                <div
+                                  key={ti.id}
+                                  className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-critical/40 bg-critical/5"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 text-2xs flex-wrap">
+                                      <span className="font-bold">Time-Out</span>
+                                      <span
+                                        className={`rounded-full px-1.5 py-0.5 font-bold ${
+                                          ti.status === 'active'
+                                            ? 'bg-critical/20 text-critical-soft'
+                                            : 'bg-surface-3 text-on-surface-variant'
+                                        }`}
+                                      >
+                                        {ti.status === 'active' ? 'Aktiv' : 'Erledigt'}
+                                      </span>
+                                      {ti.retroactive && (
+                                        <span className="rounded-full bg-surface-3 px-1.5 py-0.5 font-bold text-on-surface-variant">
+                                          Nachtrag
+                                        </span>
+                                      )}
+                                      <span className="opacity-80 tabular">
+                                        {ti.sent_by_short ?? 'SL'} ·{' '}
+                                        {new Date(ti.sent_at).toLocaleDateString('de-AT')}{' '}
+                                        {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })}
+                                      </span>
+                                    </div>
+                                    <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate selectable">
+                                      &bdquo;{ti.task_assignment}&ldquo;
+                                    </p>
+                                  </div>
+                                  {canDeleteTimeout(ti) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteTimeout(ti.id, pupil.fullName);
+                                      }}
+                                      className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                      title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
+                                      aria-label={`Time-Out vom ${new Date(ti.sent_at).toLocaleDateString('de-AT')} löschen`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span className="text-2xs font-bold">Löschen</span>
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                          </div>
                         )}
 
                         {/* Quick Observation Note Bar */}

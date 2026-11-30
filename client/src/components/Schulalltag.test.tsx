@@ -1034,5 +1034,39 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
       expect(screen.queryByLabelText(/Time-Out von Anna Multi löschen/i)).toBeNull();
     });
+
+    it('lists Time-Out entries in the pupil drawer Verlauf with a delete button for the issuer', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([
+        {
+          id: 't9',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Arbeitsblatt',
+          kind: 'timeout',
+          status: 'resolved',
+          sent_by_short: 'TST',
+        } as any,
+      ]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
+
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row);
+
+      // resolved Time-Out shows in the Verlauf with a delete button for the issuer
+      const delBtn = await screen.findByRole('button', { name: /Time-Out vom .* löschen/i });
+      fireEvent.click(delBtn);
+      const confirmBtn = await screen.findByRole('button', { name: 'Löschen' });
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t9');
+      });
+    });
   });
 });
