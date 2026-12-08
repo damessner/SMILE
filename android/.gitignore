@@ -1,0 +1,19 @@
+# Local SDK path and build output
+local.properties
+.gradle/
+build/
+*/build/
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# The bundled school root CA is part of the app bundle on purpose
+# (same file as ios/SMILE/Resources/smile-internal-ca.cer).
+!app/src/main/assets/smile-internal-ca.cer
+
+# Keystores must never be committed
+*.jks
+*.keystore
+keystore.properties

@@ -1,0 +1,296 @@
+package at.ac.mstelfs.smile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.CredentialsStore
+import at.ac.mstelfs.smile.data.ReleaseNotesStore
+import at.ac.mstelfs.smile.data.User
+import at.ac.mstelfs.smile.ui.theme.SmileBackground
+import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Schulalltag("Schulalltag", Icons.Default.Groups),
+    Lernwerkstatt("Lernwerkstatt", Icons.Default.CleaningServices),
+    Statistik("Schulstatistik", Icons.Default.BarChart),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(api: ApiClient, user: User) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var selectedTab by remember { mutableStateOf(AppTab.Schulalltag) }
+    var activeTimeoutCount by remember { mutableIntStateOf(0) }
+    var showAccountSheet by remember { mutableStateOf(false) }
+    var showWhatsNew by remember { mutableStateOf(false) }
+
+    val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
+
+    suspend fun refreshActiveBadge() {
+        try {
+            activeTimeoutCount = api.getActiveTimeouts().size
+        } catch (_: Exception) { /* keep old badge on transient errors */ }
+    }
+
+    LaunchedEffect(Unit) {
+        if (user.viewAs != true && !ReleaseNotesStore.hasSeen(context, user.username)) {
+            ReleaseNotesStore.markSeen(context, user.username)
+            showWhatsNew = true
+        }
+        refreshActiveBadge()
+        while (isActive) {
+            delay(30_000)
+            if (!isActive) break
+            refreshActiveBadge()
+        }
+    }
+
+    Scaffold(
+        containerColor = SmileBackground,
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text(selectedTab.label) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = SmileSurfaceCard,
+                    titleContentColor = Color.White,
+                ),
+                navigationIcon = {
+                    IconButton(onClick = { scope.launch { refreshActiveBadge() } }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                    }
+                },
+                actions = {
+                    // Account chip
+                    Row(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                                .padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                user.shortBadge.take(3),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF60A5FA),
+                            )
+                        }
+                        Box(modifier = Modifier.clickable { showAccountSheet = true }) {
+                            Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = SmileSurfaceCard) {
+                AppTab.entries.forEach { tab ->
+                    if (tab == AppTab.Lernwerkstatt) {
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = {
+                                BadgedBox(badge = {
+                                    if (activeTimeoutCount > 0) Badge { Text(activeTimeoutCount.toString()) }
+                                }) {
+                                    Icon(tab.icon, contentDescription = tab.label)
+                                }
+                            },
+                            label = { Text(tab.label) },
+                        )
+                    } else {
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding)) {
+            // "Ansicht als" banner (read-only view-as sessions)
+            if (user.viewAs == true) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFB923C).copy(alpha = 0.30f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.padding(0.dp))
+                    Text(
+                        "Ansicht als ${user.actUsername ?: user.username} — schreibgeschützt.",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            when (selectedTab) {
+                AppTab.Schulalltag -> SchulalltagScreen(api, user, onActiveCountChanged)
+                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, onActiveCountChanged)
+                AppTab.Statistik -> StatisticsScreen(api, user)
+            }
+        }
+    }
+
+    if (showAccountSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAccountSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileSurfaceCard,
+        ) {
+            AccountSheetContent(
+                api = api,
+                user = user,
+                onDismiss = { showAccountSheet = false },
+                onLogout = {
+                    scope.launch {
+                        api.logout()
+                        showAccountSheet = false
+                    }
+                },
+            )
+        }
+    }
+
+    if (showWhatsNew) {
+        ModalBottomSheet(
+            onDismissRequest = { showWhatsNew = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileBackground,
+        ) {
+            WhatsNewContent(onDismiss = { showWhatsNew = false })
+        }
+    }
+}
+
+@Composable
+private fun AccountSheetContent(
+    api: ApiClient,
+    user: User,
+    onDismiss: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var showHistory by remember { mutableStateOf(false) }
+
+    if (showHistory) {
+        ReleaseHistoryContent(onBack = { showHistory = false })
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Konto", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        AccountRow("Name", user.displayName)
+        AccountRow("Kürzel / Login", user.shortBadge)
+        AccountRow("Rolle", roleLabel(user.role))
+        AccountRow("Server", if (api.isDemoMode.value) "Demo-Modus (Offline)" else api.baseURL)
+        AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
+        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(vertical = 8.dp))
+        androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
+            Icon(Icons.Default.Refresh, contentDescription = null)
+            Text("Versionsverlauf")
+        }
+        if (CredentialsStore.hasSavedCredentials(context)) {
+            androidx.compose.material3.TextButton(onClick = {
+                CredentialsStore.clear(context)
+                Haptics.run { view.notify(false) }
+            }) {
+                Icon(Icons.Default.Face, contentDescription = null)
+                Text("Gespeicherte biometrische Daten löschen")
+            }
+        }
+        androidx.compose.material3.TextButton(onClick = onLogout) {
+            Icon(Icons.Default.Cancel, contentDescription = null)
+            Text("Abmelden", fontWeight = FontWeight.Bold)
+        }
+        androidx.compose.material3.TextButton(onClick = onDismiss) {
+            Text("Fertig")
+        }
+    }
+}
+
+@Composable
+private fun AccountRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun roleLabel(role: String): String = when (role) {
+    "admin" -> "Administrator"
+    "head_teacher" -> "Schulleitung"
+    "teacher" -> "Lehrperson"
+    else -> role
+}

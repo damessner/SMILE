@@ -1,0 +1,417 @@
+package at.ac.mstelfs.smile.data
+
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/**
+ * Interactive in-memory backend used exclusively when an app reviewer signs in
+ * with the dedicated demo credentials. Normal teacher accounts always
+ * authenticate against the school server. Direct port of the iOS
+ * `DemoReviewService`.
+ */
+class DemoReviewService {
+
+    companion object {
+        const val DEMO_USERNAME = "apple-review"
+        const val DEMO_PASSWORD = "SmileReview2026!"
+
+        fun matchesCredentials(username: String, password: String): Boolean =
+            username.trim().lowercase() == DEMO_USERNAME && password == DEMO_PASSWORD
+    }
+
+    val demoUser = User(
+        id = "demo-review-user",
+        username = DEMO_USERNAME,
+        role = "teacher",
+        teacherId = 1,
+        teacher = TeacherInfo(id = 1, shortName = "MES", fullName = "Demo Lehrperson"),
+        mustChangePassword = false,
+        viewAs = false,
+        actUsername = null,
+        schoolWideBehaviour = true,
+    )
+
+    private data class DemoPupilSeed(val id: Int, val classId: Int, val fullName: String, val baseRank: String)
+
+    private val classes = listOf(
+        SchoolClass(
+            id = 1, name = "3a", grade = 7, headTeacher1 = "MES", headTeacher2 = "HUB",
+            canAccessRaster = true, canRate = true, isKv = true,
+            mySubjects = listOf(
+                SubjectAssignment(code = "D", name = "Deutsch", isCoreSmile = true, hours = 4),
+                SubjectAssignment(code = "M", name = "Mathematik", isCoreSmile = true, hours = 4),
+            ),
+        ),
+        SchoolClass(
+            id = 2, name = "3b", grade = 7, headTeacher1 = "SCH", headTeacher2 = "MAY",
+            canAccessRaster = true, canRate = true, isKv = false,
+            mySubjects = listOf(SubjectAssignment(code = "D", name = "Deutsch", isCoreSmile = true, hours = 4)),
+        ),
+    )
+
+    private val pupilSeeds = listOf(
+        DemoPupilSeed(id = 101, classId = 1, fullName = "Muster Anna", baseRank = "Meister"),
+        DemoPupilSeed(id = 102, classId = 1, fullName = "Beispiel Lukas", baseRank = "Geselle"),
+        DemoPupilSeed(id = 103, classId = 1, fullName = "Demo Sophie", baseRank = "Meister"),
+        DemoPupilSeed(id = 104, classId = 1, fullName = "Probe Noah", baseRank = "Lehrling"),
+        DemoPupilSeed(id = 201, classId = 2, fullName = "Vorlage Mia", baseRank = "Meister"),
+        DemoPupilSeed(id = 202, classId = 2, fullName = "Test Jonas", baseRank = "Geselle"),
+    )
+
+    private val cards = mutableListOf<ClassCardItem>()
+    private val timeouts = mutableListOf<TimeoutIncident>()
+    private val evaluations = mutableListOf<Evaluation>()
+    private var nextIdCounter = 100
+
+    init {
+        reset()
+    }
+
+    fun reset() {
+        val now = isoString(Instant.now())
+        val earlier = isoString(Instant.now().minus(1, ChronoUnit.HOURS))
+        val yesterday = isoString(Instant.now().minus(1, ChronoUnit.DAYS))
+
+        cards.clear()
+        cards.addAll(
+            listOf(
+                ClassCardItem("demo-c-1", 101, 1, 1, "MES", "Demo Lehrperson", "green", "Sehr hilfsbereit in der Gruppenarbeit", yesterday),
+                ClassCardItem("demo-c-2", 101, 1, 1, "MES", "Demo Lehrperson", "green", "Vorbildliche Mitarbeit im Unterricht", earlier),
+                ClassCardItem("demo-c-3", 102, 1, 1, "MES", "Demo Lehrperson", "yellow", "Arbeitsmaterial vergessen", yesterday),
+                ClassCardItem("demo-c-4", 201, 2, 1, "MES", "Demo Lehrperson", "green", "Referat sauber vorbereitet", now),
+            )
+        )
+
+        timeouts.clear()
+        timeouts.addAll(
+            listOf(
+                TimeoutIncident(
+                    id = "demo-to-1", pupilId = 104, classId = 1, sentByTeacherId = 1,
+                    sentAt = earlier, recordedAt = null, retroactive = false,
+                    taskAssignment = "Arbeitsauftrag S. 42 Nr. 1–4 selbstständig fertigstellen",
+                    kind = "timeout", status = "active",
+                    pupilName = "Probe Noah", className = "3a", sentByShort = "MES", sentByName = "Demo Lehrperson",
+                    resolvedAt = null, resolutionNote = null,
+                ),
+                TimeoutIncident(
+                    id = "demo-to-2", pupilId = 202, classId = 2, sentByTeacherId = 1,
+                    sentAt = yesterday, recordedAt = null, retroactive = false,
+                    taskAssignment = "Reflexionsbogen ausgefüllt",
+                    kind = "timeout", status = "resolved",
+                    pupilName = "Test Jonas", className = "3b", sentByShort = "MES", sentByName = "Demo Lehrperson",
+                    resolvedAt = earlier, resolutionNote = "Aufgabe vollständig erledigt",
+                ),
+            )
+        )
+
+        evaluations.clear()
+        evaluations.addAll(
+            listOf(
+                Evaluation("demo-e-101-d", "demo-r1", 101, 1, "D", 1, "Meister", null, null, true, emptyList()),
+                Evaluation("demo-e-101-m", "demo-r1", 101, 1, "M", 1, "Meister", null, null, true, emptyList()),
+                Evaluation("demo-e-102-d", "demo-r1", 102, 1, "D", 1, "Geselle", null, null, false, emptyList()),
+                Evaluation("demo-e-103-d", "demo-r1", 103, 1, "D", 1, "Meister", null, null, false, emptyList()),
+                Evaluation("demo-e-201-d", "demo-r1", 201, 2, "D", 1, "Meister", null, null, true, emptyList()),
+            )
+        )
+
+        nextIdCounter = 100
+    }
+
+    // MARK: - Queries
+
+    fun getCurrentTimetable(): TimetableResponse {
+        val current = TimetableLesson(
+            id = 1, classId = 1, className = "3a", teacherId = 1, teacherShort = "MES",
+            subjectCode = "D", subjectName = "Deutsch", room = "R204", dayOfWeek = 2, period = 3,
+        )
+        return TimetableResponse(
+            isTeacher = true, dayOfWeek = 2, period = 3,
+            periodInfo = PeriodInfo(period = 3, start = "09:50", end = "10:40", label = "3. Stunde"),
+            isSchoolHours = true, currentLesson = current, nextLesson = null,
+            todayLessons = listOf(current), weekLessonsCount = 22,
+        )
+    }
+
+    fun getClasses(): List<SchoolClass> = classes
+
+    fun getClassPupils(classId: Int): ClassPupilsResponse {
+        val schoolClass = classes.firstOrNull { it.id == classId } ?: classes[0]
+        val list = pupilSeeds.filter { it.classId == classId }.map { buildPupilWithData(it) }
+        return ClassPupilsResponse(
+            pupils = list,
+            canAccessRaster = schoolClass.canAccessRaster,
+            canRate = schoolClass.canRate,
+            isKv = schoolClass.isKv,
+            mySubjects = schoolClass.mySubjects,
+            submissionDeadline = "2026-12-18T12:00:00.000Z",
+            isLockedByConference = false,
+        )
+    }
+
+    fun getClassCards(classId: Int): List<ClassCardItem> = cards.filter { it.classId == classId }
+
+    fun getClassTimeouts(classId: Int): List<TimeoutIncident> = timeouts.filter { it.classId == classId }
+
+    fun getActiveTimeouts(): List<TimeoutIncident> = timeouts.filter { it.status == "active" }
+
+    fun getTimeoutHistory(): List<TimeoutIncident> = timeouts.filter { it.status == "resolved" }
+
+    fun getStatistics(classId: String): StatisticsResponse {
+        val filterClassId = classId.toIntOrNull()
+        val scopedCards = if (filterClassId == null) cards else cards.filter { it.classId == filterClassId }
+        val scopedTimeouts = if (filterClassId == null) timeouts else timeouts.filter { it.classId == filterClassId }
+
+        val green = scopedCards.count { it.cardType == "green" }
+        val yellow = scopedCards.count { it.cardType == "yellow" }
+        val red = scopedCards.count { it.cardType == "red" }
+        val cooldown = scopedCards.count { it.cardType == "cooldown" } + scopedTimeouts.count { it.kind == "cooldown" }
+        val timeout = scopedTimeouts.count { it.kind != "cooldown" }
+
+        val summary = CardsSummary(
+            totals = CardsSummaryTotals(
+                green = green, yellow = yellow, red = red, cooldown = cooldown, timeout = timeout,
+                total = green + yellow + red + cooldown + timeout,
+            ),
+            incidentsByDayOfWeek = listOf(
+                IncidentByDayOfWeek(1, "Mo", maxOf(1, yellow)),
+                IncidentByDayOfWeek(2, "Di", maxOf(1, timeout)),
+                IncidentByDayOfWeek(3, "Mi", maxOf(1, green / 2)),
+                IncidentByDayOfWeek(4, "Do", 1),
+                IncidentByDayOfWeek(5, "Fr", 1),
+            ),
+            incidentsByPeriod = listOf(
+                IncidentByPeriod(1, "1. Std", "07:50", 1),
+                IncidentByPeriod(2, "2. Std", "08:45", 2),
+                IncidentByPeriod(3, "3. Std", "09:50", maxOf(1, timeout)),
+            ),
+        )
+
+        val breakdown = classes.map { cls ->
+            val cCards = cards.filter { it.classId == cls.id }
+            val cTos = timeouts.filter { it.classId == cls.id }
+            val g = cCards.count { it.cardType == "green" }
+            val y = cCards.count { it.cardType == "yellow" }
+            val r = cCards.count { it.cardType == "red" }
+            val cd = cCards.count { it.cardType == "cooldown" } + cTos.count { it.kind == "cooldown" }
+            val to = cTos.count { it.kind != "cooldown" }
+            ClassBreakdownItem(
+                classId = cls.id, className = cls.name, grade = cls.grade ?: 7,
+                pupilCount = pupilSeeds.count { it.classId == cls.id },
+                green = g, yellow = y, red = r, cooldown = cd, timeout = to,
+                totalCards = g + y + r, totalIncidents = to + cd,
+            )
+        }
+
+        val pupilStats = pupilSeeds
+            .filter { filterClassId == null || it.classId == filterClassId }
+            .map { seed ->
+                val pCards = cards.filter { it.pupilId == seed.id }
+                val pTos = timeouts.filter { it.pupilId == seed.id }
+                val cls = classes.firstOrNull { it.id == seed.classId }
+                val g = pCards.count { it.cardType == "green" }
+                val y = pCards.count { it.cardType == "yellow" }
+                val r = pCards.count { it.cardType == "red" }
+                val cd = pCards.count { it.cardType == "cooldown" } + pTos.count { it.kind == "cooldown" }
+                val to = pTos.count { it.kind != "cooldown" }
+                PupilCardStat(
+                    id = seed.id, fullName = seed.fullName, classId = seed.classId,
+                    className = cls?.name ?: "3a", grade = cls?.grade ?: 7,
+                    green = g, yellow = y, red = r, timeout = to, cooldown = cd,
+                    total = g + y + r + to + cd,
+                )
+            }
+
+        return StatisticsResponse(
+            classes = classes.map { StatClassOption(it.id, it.name, it.grade ?: 7) },
+            cardsSummary = summary,
+            classBreakdown = breakdown,
+            pupilCardStats = pupilStats,
+        )
+    }
+
+    fun getBehaviorOverview(): BehaviorOverview {
+        val overviewPupils = pupilSeeds.map { seed ->
+            val cls = classes.firstOrNull { it.id == seed.classId }
+            val pCards = cards.filter { it.pupilId == seed.id }
+            val pTos = timeouts.filter { it.pupilId == seed.id }
+            val active = pTos.firstOrNull { it.status == "active" }
+            val g = pCards.count { it.cardType == "green" }
+            val y = pCards.count { it.cardType == "yellow" }
+            val r = pCards.count { it.cardType == "red" }
+            val cd = pCards.count { it.cardType == "cooldown" } + pTos.count { it.kind == "cooldown" }
+            val to = pTos.count { it.kind != "cooldown" }
+            val stage = computeStage(g, y, r, to)
+            BehaviorOverviewPupil(
+                id = seed.id, fullName = seed.fullName, classId = seed.classId,
+                className = cls?.name ?: "3a", grade = cls?.grade ?: 7,
+                rank = buildPupilWithData(seed).effectiveRank().value,
+                stage = BehaviorOverviewStage(stage.currentStage, stage.stageInfo.title, stage.stageInfo.type, stage.behaviorGrade),
+                counts = BehaviorOverviewCounts(g, y, r, to, cd),
+                activeIncident = active?.let {
+                    BehaviorOverviewIncident(it.id, it.kind ?: "timeout", it.sentAt, it.taskAssignment)
+                },
+                canRecord = true,
+            )
+        }
+        return BehaviorOverview(
+            schoolWide = true,
+            classes = classes.map { StatClassOption(it.id, it.name, it.grade ?: 7) },
+            pupils = overviewPupils,
+        )
+    }
+
+    fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
+        val seed = pupilSeeds.firstOrNull { it.id == pupilId } ?: pupilSeeds[0]
+        val cls = classes.firstOrNull { it.id == seed.classId }
+        val pCards = cards.filter { it.pupilId == seed.id }
+        val pTos = timeouts.filter { it.pupilId == seed.id }
+
+        val g = pCards.count { it.cardType == "green" }
+        val y = pCards.count { it.cardType == "yellow" }
+        val r = pCards.count { it.cardType == "red" }
+        val to = pTos.count { it.kind != "cooldown" }
+        val calculation = computeStage(g, y, r, to)
+        val effective = buildPupilWithData(seed).effectiveRank().value
+
+        return PupilBehaviorProfile(
+            pupil = PupilBehaviorProfileSummary(seed.id, seed.fullName, seed.classId, cls?.name ?: "3a", effective),
+            calculation = calculation,
+            actions = listOf(
+                PupilBehaviorActionItem(
+                    id = "demo-act-${seed.id}",
+                    stageLevel = calculation.currentStage,
+                    stageTitle = calculation.stageInfo.title,
+                    status = "documented",
+                    actionDate = "2026-11-15",
+                    notes = "Beispiel-Maßnahme im Demo-Modus",
+                    teacherShort = "MES",
+                    teacherName = "Demo Lehrperson",
+                    createdAt = isoString(Instant.now()),
+                )
+            ),
+        )
+    }
+
+    // MARK: - Mutations
+
+    fun issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+        nextIdCounter += 1
+        cards.add(
+            0,
+            ClassCardItem(
+                id = "demo-c-$nextIdCounter", pupilId = pupilId, classId = classId,
+                teacherId = 1, teacherShort = "MES", teacherName = "Demo Lehrperson",
+                cardType = cardType, note = note, createdAt = isoString(Instant.now()),
+            )
+        )
+    }
+
+    fun revokeCard(cardId: String) {
+        cards.removeAll { it.id == cardId }
+    }
+
+    fun sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String) {
+        nextIdCounter += 1
+        val seed = pupilSeeds.firstOrNull { it.id == pupilId }
+        val cls = classes.firstOrNull { it.id == classId }
+        timeouts.add(
+            0,
+            TimeoutIncident(
+                id = "demo-to-$nextIdCounter", pupilId = pupilId, classId = classId,
+                sentByTeacherId = 1, sentAt = isoString(Instant.now()), recordedAt = null,
+                retroactive = false, taskAssignment = taskAssignment, kind = kind, status = "active",
+                pupilName = seed?.fullName ?: "Schüler*in", className = cls?.name ?: "3a",
+                sentByShort = "MES", sentByName = "Demo Lehrperson", resolvedAt = null, resolutionNote = null,
+            )
+        )
+    }
+
+    fun resolveTimeout(id: String, resolutionNote: String?) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        timeouts[idx] = old.copy(
+            status = "resolved",
+            resolvedAt = isoString(Instant.now()),
+            resolutionNote = resolutionNote,
+        )
+    }
+
+    fun saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Boolean) {
+        val idx = evaluations.indexOfFirst {
+            it.pupilId == pupilId && it.subjectCode.equals(subjectCode, ignoreCase = true)
+        }
+        if (idx >= 0) {
+            val old = evaluations[idx]
+            evaluations[idx] = old.copy(
+                classId = classId,
+                proposedStatus = rank,
+                isSubmitted = if (submit) true else old.isSubmitted,
+            )
+        } else {
+            nextIdCounter += 1
+            evaluations.add(
+                Evaluation(
+                    id = "demo-e-$nextIdCounter", roundId = "demo-r1", pupilId = pupilId,
+                    classId = classId, subjectCode = subjectCode, teacherId = 1,
+                    proposedStatus = rank, nextStep = null, comment = null,
+                    isSubmitted = submit, items = emptyList(),
+                )
+            )
+        }
+    }
+
+    fun reopenEvaluation(pupilId: Int, subjectCode: String) {
+        val idx = evaluations.indexOfFirst {
+            it.pupilId == pupilId && it.subjectCode.equals(subjectCode, ignoreCase = true)
+        }
+        if (idx >= 0) {
+            evaluations[idx] = evaluations[idx].copy(isSubmitted = false)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private fun buildPupilWithData(seed: DemoPupilSeed): PupilWithData {
+        val pCards = cards.filter { it.pupilId == seed.id }
+        val g = pCards.count { it.cardType == "green" }
+        val y = pCards.count { it.cardType == "yellow" }
+        val r = pCards.count { it.cardType == "red" }
+        val demotions = r + (y / 3)
+        val pEvals = evaluations.filter { it.pupilId == seed.id }
+        return PupilWithData(
+            id = seed.id, classId = seed.classId, fullName = seed.fullName, isArchived = false,
+            evaluations = pEvals, cards = null,
+            greenCardCount = g, yellowCardCount = y, redCardCount = r,
+            rankDemotionSteps = demotions, finalRank = seed.baseRank,
+        )
+    }
+
+    private fun computeStage(green: Int, yellow: Int, red: Int, timeout: Int): PupilStageCalculation {
+        val consequence = minOf(4, red + timeout + (if (yellow >= 3) 1 else 0))
+        val positive = if (green >= 3) 1 else 0
+        val level = if (consequence > 0) consequence else positive
+        val title = if (level > 0 && consequence > 0) "Stufe $level (Rückmeldung)" else if (positive > 0) "Auszeichnung" else "Regelkonform"
+        val grade = if (level >= 3) "Wenig zufriedenstellend" else if (level >= 1) "Zufriedenstellend" else "Sehr zufriedenstellend"
+        return PupilStageCalculation(
+            currentStage = level,
+            positiveStage = positive,
+            consequenceStage = consequence,
+            stageInfo = BehaviorStageInfo(
+                level = level, title = title,
+                type = if (consequence > 0) "consequence" else "positive",
+                description = "Demo-Verhaltensstufe für die Überprüfung im Schulalltag.",
+                thresholdLabel = "Demo", defaultGrade = grade,
+            ),
+            behaviorGrade = grade,
+            stats = BehaviorStageStats(green, yellow, red, timeout),
+        )
+    }
+
+    private fun isoString(instant: Instant): String {
+        // ISO-8601 with milliseconds, like ISO8601DateFormatter [.withInternetDateTime, .withFractionalSeconds]
+        val base = instant.truncatedTo(ChronoUnit.MILLIS).toString()
+        return base
+    }
+}

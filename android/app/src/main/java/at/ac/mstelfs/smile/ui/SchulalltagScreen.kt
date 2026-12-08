@@ -1,0 +1,923 @@
+package at.ac.mstelfs.smile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.ClassCardItem
+import at.ac.mstelfs.smile.data.PupilBehaviorProfile
+import at.ac.mstelfs.smile.data.PupilWithData
+import at.ac.mstelfs.smile.data.SchoolClass
+import at.ac.mstelfs.smile.data.TimeoutIncident
+import at.ac.mstelfs.smile.data.TimetableResponse
+import at.ac.mstelfs.smile.data.User
+import at.ac.mstelfs.smile.ui.theme.SmileBackground
+import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+// MARK: - Rank & card colors (mirror the iOS palette)
+
+fun rankColor(rank: AssessmentRank): Color = when (rank) {
+    AssessmentRank.Meister -> Color(0xFFF59E0B)   // Amber
+    AssessmentRank.Geselle -> Color(0xFF3B82F6)   // Blue
+    AssessmentRank.Lehrling -> Color(0xFFF43F5E)  // Rose
+    AssessmentRank.Ausstehend -> Color(0xFF738094) // Slate
+}
+
+val Green = Color(0xFF22C55E)
+val Yellow = Color(0xFFEAB308)
+val Red = Color(0xFFEF4444)
+val Orange = Color(0xFFFB923C)
+val Cyan = Color(0xFF22D3EE)
+
+fun cardColor(type: String): Color = when (type) {
+    "green" -> Green
+    "yellow" -> Yellow
+    "red" -> Red
+    else -> Cyan
+}
+
+fun cardLabel(type: String): String = when (type) {
+    "green" -> "Grüne Karte"
+    "yellow" -> "Gelbe Karte"
+    "red" -> "Rote Karte"
+    else -> "Cool-Down"
+}
+
+// MARK: - Pending action model
+
+data class PendingPupilAction(val pupil: PupilWithData, val kind: ActionKind) {
+    enum class ActionKind(val title: String, val subtitle: String, val accent: Color) {
+        GreenCard("Grüne Karte vergeben", "Positive Anerkennung für besonderes Engagement oder Verhalten.", Green),
+        YellowCard("Gelbe Karte vergeben", "Verwarnung im Unterricht (3 aktive Gelbe Karten = Rangabstufung).", Yellow),
+        RedCard("Rote Karte vergeben", "Disziplinarkarte mit direkter Rangabstufung.", Red),
+        Timeout("Time-Out (Lernwerkstatt)", "Schüler*in mit Arbeitsauftrag in die Lernwerkstatt schicken.", Orange),
+        Cooldown("Cool-Down (Beruhigungsphase)", "Kurze Auszeit ohne Rangverlust oder Disziplinarfolge.", Cyan),
+    }
+}
+
+// MARK: - Schulalltag screen
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SchulalltagScreen(
+    api: ApiClient,
+    user: User,
+    onActiveCountChanged: (Int) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var classes by remember { mutableStateOf<List<SchoolClass>>(emptyList()) }
+    var selectedClassId by remember { mutableStateOf<Int?>(null) }
+    var pupils by remember { mutableStateOf<List<PupilWithData>>(emptyList()) }
+    var classCards by remember { mutableStateOf<List<ClassCardItem>>(emptyList()) }
+    var classTimeouts by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
+    var timetable by remember { mutableStateOf<TimetableResponse?>(null) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedRankFilter by remember { mutableStateOf<AssessmentRank?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
+    var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+
+    val currentClass = classes.firstOrNull { it.id == selectedClassId }
+    val displayedSubjectCode: String? =
+        timetable?.currentLesson?.takeIf { it.classId == selectedClassId }?.subjectCode
+
+    val filteredPupils = pupils.filter { p ->
+        val matchesSearch = searchQuery.isEmpty() || p.fullName.contains(searchQuery, ignoreCase = true)
+        val matchesRank = selectedRankFilter == null || p.effectiveRank(displayedSubjectCode) == selectedRankFilter
+        matchesSearch && matchesRank
+    }
+
+    suspend fun loadClassDetails(classId: Int) {
+        try {
+            val pData = api.getClassPupils(classId)
+            val cData = api.getClassCards(classId)
+            val tData = api.getClassTimeouts(classId)
+            val active = try { api.getActiveTimeouts() } catch (_: Exception) { null }
+            pupils = pData.pupils
+            classCards = cData
+            classTimeouts = tData
+            active?.let { onActiveCountChanged(it.size) }
+        } catch (e: Exception) {
+            errorMessage = e.localizedMessage
+        }
+    }
+
+    suspend fun loadInitialData() {
+        isLoading = true
+        errorMessage = null
+        try {
+            val loadedClasses = api.getClasses()
+            val loadedTimetable = try { api.getCurrentTimetable() } catch (_: Exception) { null }
+            val activeTimeouts = try { api.getActiveTimeouts() } catch (_: Exception) { null }
+
+            classes = loadedClasses.filter { it.id != 999 }
+            timetable = loadedTimetable
+            activeTimeouts?.let { onActiveCountChanged(it.size) }
+
+            // Default to the teacher's current lesson class if available
+            val hadSelection = selectedClassId != null
+            val lessonClassId = loadedTimetable?.currentLesson?.classId
+            if (lessonClassId != null && classes.any { it.id == lessonClassId }) {
+                selectedClassId = lessonClassId
+            } else if (selectedClassId == null) {
+                selectedClassId = classes.firstOrNull()?.id
+            }
+            if (hadSelection && selectedClassId != null) {
+                loadClassDetails(selectedClassId!!)
+            }
+        } catch (e: Exception) {
+            errorMessage = e.localizedMessage
+        } finally {
+            isLoading = false
+        }
+    }
+
+    suspend fun refreshFromServer() {
+        timetable = try { api.getCurrentTimetable() } catch (_: Exception) { timetable }
+        try {
+            onActiveCountChanged(api.getActiveTimeouts().size)
+        } catch (_: Exception) { }
+        selectedClassId?.let { loadClassDetails(it) }
+    }
+
+    var initialLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { loadInitialData(); initialLoaded = true }
+    LaunchedEffect(selectedClassId) {
+        // loadInitialData already loads the first selection; this covers later changes.
+        if (initialLoaded && selectedClassId != null) loadClassDetails(selectedClassId!!)
+    }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(30_000)
+            if (!isActive) break
+            refreshFromServer()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+        // Header: lesson banner + class picker + rank filters + search
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SmileSurfaceCard)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            timetable?.currentLesson?.let { lesson ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF3B82F6).copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF60A5FA))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "${lesson.period}. Stunde · Klasse ${lesson.className} · ${lesson.subjectCode}",
+                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        )
+                        val pInfo = timetable?.periodInfo
+                        Text(
+                            "${pInfo?.start ?: ""}–${pInfo?.end ?: ""} Uhr${lesson.room?.let { " · Raum $it" } ?: ""}".trim(),
+                            color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp,
+                        )
+                    }
+                    if (selectedClassId != lesson.classId) {
+                        Button(
+                            onClick = { selectedClassId = lesson.classId },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                var classMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                            .clickable { classMenuExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Klasse ${currentClass?.name ?: "–"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    }
+                    DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
+                        classes.forEach { cls ->
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Klasse ${cls.name}")
+                                        if (cls.id == selectedClassId) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    classMenuExpanded = false
+                                    selectedClassId = cls.id
+                                },
+                            )
+                        }
+                    }
+                }
+
+                RankChip(title = "Alle", rank = null, selected = selectedRankFilter, onClick = {
+                    Haptics.run { view.impact() }
+                    selectedRankFilter = if (selectedRankFilter == null) null else null
+                })
+                RankChip("Meister", AssessmentRank.Meister, selectedRankFilter) {
+                    Haptics.run { view.impact() }
+                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Meister)
+                }
+                RankChip("Geselle", AssessmentRank.Geselle, selectedRankFilter) {
+                    Haptics.run { view.impact() }
+                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Geselle)
+                }
+                RankChip("Lehrling", AssessmentRank.Lehrling, selectedRankFilter) {
+                    Haptics.run { view.impact() }
+                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Lehrling)
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Schüler*in suchen…", fontSize = 13.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+        }
+
+        errorMessage?.let { error ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { scope.launch { loadInitialData() } }) {
+                    Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        if (isLoading && pupils.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator()
+                    Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                }
+            }
+        } else if (filteredPupils.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
+                    Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
+                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                    }
+                }
+                items(filteredPupils, key = { it.id }) { pupil ->
+                    PupilRow(
+                        pupil = pupil,
+                        subjectCode = displayedSubjectCode,
+                        cards = classCards,
+                        timeouts = classTimeouts,
+                        onOpenHistory = { historyPupil = pupil },
+                        onAction = { kind -> pendingAction = PendingPupilAction(pupil, kind) },
+                    )
+                }
+            }
+        }
+    }
+
+    // Action confirmation sheet
+    pendingAction?.let { action ->
+        val classId = selectedClassId
+        if (classId != null) {
+            ModalBottomSheet(
+                onDismissRequest = { pendingAction = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SmileSurfaceCard,
+            ) {
+                ActionConfirmContent(
+                    api = api,
+                    action = action,
+                    classId = classId,
+                    onSuccess = {
+                        pendingAction = null
+                        scope.launch { selectedClassId?.let { loadClassDetails(it) } }
+                    },
+                    onDismiss = { pendingAction = null },
+                )
+            }
+        }
+    }
+
+    // Pupil history sheet
+    historyPupil?.let { pupil ->
+        ModalBottomSheet(
+            onDismissRequest = { historyPupil = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileSurfaceCard,
+        ) {
+            PupilHistoryContent(
+                api = api,
+                pupil = pupil,
+                cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
+                timeouts = classTimeouts.filter { it.pupilId == pupil.id },
+                onRevokeCard = { cardId ->
+                    scope.launch {
+                        try {
+                            api.revokeCard(cardId)
+                            Haptics.run { view.notify(true) }
+                            historyPupil = null
+                            selectedClassId?.let { loadClassDetails(it) }
+                        } catch (_: Exception) { }
+                    }
+                },
+                onDismiss = { historyPupil = null },
+            )
+        }
+    }
+}
+
+private fun toggleRank(current: AssessmentRank?, rank: AssessmentRank): AssessmentRank? =
+    if (current == rank) null else rank
+
+@Composable
+private fun RankChip(
+    title: String,
+    rank: AssessmentRank?,
+    selected: AssessmentRank?,
+    onClick: () -> Unit,
+) {
+    val isSelected = selected == rank
+    Row(
+        modifier = Modifier
+            .background(
+                if (isSelected) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (rank != null) {
+            Box(modifier = Modifier.size(7.dp).background(rankColor(rank), CircleShape))
+        }
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f))
+    }
+}
+
+// MARK: - Pupil row
+
+@Composable
+private fun PupilRow(
+    pupil: PupilWithData,
+    subjectCode: String?,
+    cards: List<ClassCardItem>,
+    timeouts: List<TimeoutIncident>,
+    onOpenHistory: () -> Unit,
+    onAction: (PendingPupilAction.ActionKind) -> Unit,
+) {
+    val view = LocalView.current
+    val rank = pupil.effectiveRank(subjectCode)
+    val greenCount = cards.count { it.pupilId == pupil.id && it.cardType == "green" }
+    val yellowCount = cards.count { it.pupilId == pupil.id && it.cardType == "yellow" }
+    val redCount = cards.count { it.pupilId == pupil.id && it.cardType == "red" }
+    val timeoutCount = timeouts.count { it.pupilId == pupil.id && !it.isCooldown }
+    val cooldownCount = timeouts.count { it.pupilId == pupil.id && it.isCooldown }
+    val activeIncident = timeouts.firstOrNull { it.pupilId == pupil.id && it.status == "active" }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Name tile (tap opens history)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenHistory),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
+                Column {
+                    Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(rank.value, color = rankColor(rank), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        activeIncident?.let { active ->
+                            Text(
+                                if (active.isCooldown) "❄️ Im Cool-Down" else "⏱️ Im Time-Out",
+                                color = if (active.isCooldown) Cyan else Orange,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background((if (active.isCooldown) Cyan else Orange).copy(alpha = 0.2f), CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            CountersBlock(greenCount, yellowCount, redCount, timeoutCount, cooldownCount)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            ActionButtonsBlock(activeIncident != null) { kind ->
+                when (kind) {
+                    PendingPupilAction.ActionKind.GreenCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                    PendingPupilAction.ActionKind.YellowCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                    PendingPupilAction.ActionKind.RedCard -> { Haptics.run { view.impact(heavy = true) }; onAction(kind) }
+                    PendingPupilAction.ActionKind.Timeout -> { Haptics.run { view.impact() }; onAction(kind) }
+                    PendingPupilAction.ActionKind.Cooldown -> { Haptics.run { view.impact() }; onAction(kind) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountersBlock(green: Int, yellow: Int, red: Int, timeout: Int, cooldown: Int) {
+    Row(
+        modifier = Modifier
+            .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        CounterPill(green, Green, null)
+        CounterPill(yellow, Yellow, null)
+        CounterPill(red, Red, null)
+        CounterPill(timeout, Orange, Icons.Default.Schedule)
+        CounterPill(cooldown, Cyan, Icons.Default.AcUnit)
+    }
+}
+
+@Composable
+private fun CounterPill(count: Int, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector?) {
+    Row(
+        modifier = Modifier
+            .background(if (count > 0) color.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.03f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(9.dp), tint = if (count > 0) color else Color.White.copy(alpha = 0.5f))
+        } else {
+            Box(modifier = Modifier.size(6.dp).background(if (count > 0) color else Color.Gray.copy(alpha = 0.35f), CircleShape))
+        }
+        Text(count.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (count > 0) color else Color.White.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
+private fun ActionButtonsBlock(disabled: Boolean, onAction: (PendingPupilAction.ActionKind) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ActionButton("Grün", Green, Icons.Default.ThumbUp, enabled = true) { onAction(PendingPupilAction.ActionKind.GreenCard) }
+        ActionButton("Gelb", Yellow, Icons.Default.Warning, enabled = true) { onAction(PendingPupilAction.ActionKind.YellowCard) }
+        ActionButton("Rot", Red, Icons.Default.Circle, enabled = true) { onAction(PendingPupilAction.ActionKind.RedCard) }
+        ActionButton("Time-Out", Orange, Icons.Default.Schedule, enabled = !disabled) { onAction(PendingPupilAction.ActionKind.Timeout) }
+        ActionButton("Cool-Down", Cyan, Icons.Default.AcUnit, enabled = !disabled) { onAction(PendingPupilAction.ActionKind.Cooldown) }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    title: String,
+    color: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .background(if (enabled) color.copy(alpha = 0.18f) else color.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = if (enabled) color else Color.Gray)
+        Text(title, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (enabled) color else Color.Gray, maxLines = 1)
+    }
+}
+
+// MARK: - Action confirmation sheet
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ActionConfirmContent(
+    api: ApiClient,
+    action: PendingPupilAction,
+    classId: Int,
+    onSuccess: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val view = LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var note by remember { mutableStateOf("") }
+    var isRetroactive by remember { mutableStateOf(false) }
+    var retroactiveDate by remember { mutableStateOf(LocalDate.now()) }
+    var retroactivePeriod by remember { mutableStateOf(1) }
+    var periodMenuExpanded by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
+    val canSave = !isSubmitting && (!isTimeout || note.trim().isNotEmpty())
+
+    fun submit() {
+        isSubmitting = true
+        errorMessage = null
+        scope.launch {
+            try {
+                when (action.kind) {
+                    PendingPupilAction.ActionKind.GreenCard ->
+                        api.issueCard(action.pupil.id, classId, "green", note)
+                    PendingPupilAction.ActionKind.YellowCard ->
+                        api.issueCard(action.pupil.id, classId, "yellow", note)
+                    PendingPupilAction.ActionKind.RedCard ->
+                        api.issueCard(action.pupil.id, classId, "red", note)
+                    PendingPupilAction.ActionKind.Timeout -> {
+                        val dateKey = if (isRetroactive) {
+                            retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
+                        } else null
+                        val periodVal = if (isRetroactive) retroactivePeriod else null
+                        api.sendToTimeout(
+                            action.pupil.id, classId, note.trim(),
+                            retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                        )
+                    }
+                    PendingPupilAction.ActionKind.Cooldown ->
+                        api.sendToCooldown(action.pupil.id, classId, note)
+                }
+                Haptics.run { view.notify(true) }
+                onSuccess()
+            } catch (e: Exception) {
+                Haptics.run { view.notify(false) }
+                errorMessage = e.localizedMessage
+                isSubmitting = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(action.kind.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(action.kind.accent.copy(alpha = 0.2f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Person, contentDescription = null, tint = action.kind.accent)
+            }
+            Column {
+                Text(action.pupil.fullName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(action.kind.subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            }
+        }
+
+        errorMessage?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(if (isTimeout) "Arbeitsauftrag für die Lernwerkstatt (Pflichtfeld)" else "Notiz / Begründung (optional)") },
+            placeholder = { Text(if (isTimeout) "z. B. Buch S. 42 Nr. 1–4 fertigstellen" else "Kurze Notiz zum Vorfall…") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            maxLines = 5,
+        )
+
+        if (isTimeout) {
+            Text("Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(
+                    checked = isRetroactive,
+                    onCheckedChange = { isRetroactive = it },
+                )
+                Text("Nachtrag für vergangene Stunde", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+            }
+            if (isRetroactive) {
+                OutlinedButton(onClick = {
+                    val cal = java.util.Calendar.getInstance().apply {
+                        set(retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth)
+                    }
+                    android.app.DatePickerDialog(
+                        context,
+                        { _, y, m, d -> retroactiveDate = LocalDate.of(y, m + 1, d) },
+                        retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth,
+                    ).apply {
+                        datePicker.maxDate = System.currentTimeMillis()
+                        datePicker.minDate = System.currentTimeMillis() - 6L * 24 * 60 * 60 * 1000
+                    }.show()
+                }) {
+                    Text("Datum: ${retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}", fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Box {
+                    OutlinedButton(onClick = { periodMenuExpanded = true }) {
+                        Text("${retroactivePeriod}. Stunde", fontSize = 13.sp)
+                        Icon(Icons.Default.ExpandMore, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = periodMenuExpanded, onDismissRequest = { periodMenuExpanded = false }) {
+                        (1..10).forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text("$p. Stunde") },
+                                onClick = { retroactivePeriod = p; periodMenuExpanded = false },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Abbrechen") }
+            Button(
+                onClick = { submit() },
+                enabled = canSave,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = action.kind.accent),
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text("Speichern", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Pupil history sheet
+
+@Composable
+private fun PupilHistoryContent(
+    api: ApiClient,
+    pupil: PupilWithData,
+    cards: List<ClassCardItem>,
+    timeouts: List<TimeoutIncident>,
+    onRevokeCard: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
+    LaunchedEffect(pupil.id) {
+        behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(pupil.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            TextButton(onClick = onDismiss) { Text("Fertig", fontWeight = FontWeight.Bold) }
+        }
+
+        behaviorProfile?.let { profile ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "Stufe ${profile.calculation.currentStage}: ${profile.calculation.stageInfo.title}",
+                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        profile.pupil.currentRank,
+                        color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                val actions = profile.actions.orEmpty()
+                if (actions.isEmpty()) {
+                    Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                } else {
+                    actions.forEach { a ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(a.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                            }
+                            if (!a.notes.isNullOrEmpty()) {
+                                Text(a.notes, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                            (a.actionDate ?: a.createdAt)?.let {
+                                Text(formatIso(it), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cards
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            if (cards.isEmpty()) {
+                Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            } else {
+                cards.forEach { card ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (!card.note.isNullOrEmpty()) {
+                                Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                            Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onRevokeCard(card.id) }) {
+                            Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Timeouts
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            if (timeouts.isEmpty()) {
+                Text("Keine Lernwerkstatt-Einträge.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            } else {
+                timeouts.forEach { item ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
+                                color = if (item.isCooldown) Cyan else Orange,
+                                fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            )
+                            Text(
+                                if (item.status == "active") "Aktiv" else "Erledigt",
+                                color = if (item.status == "active") Orange else Green,
+                                fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (item.taskAssignment.isNotEmpty()) {
+                            Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        }
+                        Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}

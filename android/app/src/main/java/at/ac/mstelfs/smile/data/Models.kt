@@ -1,0 +1,442 @@
+package at.ac.mstelfs.smile.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// MARK: - Auth & User
+
+@Serializable
+data class User(
+    val id: String,
+    val username: String,
+    val role: String,
+    val teacherId: Int? = null,
+    val teacher: TeacherInfo? = null,
+    val mustChangePassword: Boolean? = null,
+    val viewAs: Boolean? = null,
+    val actUsername: String? = null,
+    /// True when the server allows the school-wide "Alle Klassen" behaviour view.
+    val schoolWideBehaviour: Boolean? = null,
+) {
+    val displayName: String get() = teacher?.fullName ?: username
+    val shortBadge: String get() = teacher?.shortName ?: username.uppercase()
+}
+
+@Serializable
+data class TeacherInfo(
+    val id: Int,
+    val shortName: String,
+    val fullName: String,
+)
+
+@Serializable
+data class LoginResponse(
+    val user: User,
+    val expiresAt: String? = null,
+)
+
+@Serializable
+data class PasswordChangeResponse(
+    val success: Boolean,
+    val user: User? = null,
+)
+
+@Serializable
+data class APIErrorPayload(
+    val error: String? = null,
+    val code: String? = null,
+)
+
+// MARK: - Classes & Timetable
+
+@Serializable
+data class SubjectAssignment(
+    val code: String,
+    val name: String,
+    val isCoreSmile: Boolean? = null,
+    val hours: Int? = null,
+)
+
+@Serializable
+data class SchoolClass(
+    val id: Int,
+    val name: String,
+    val grade: Int? = null,
+    val headTeacher1: String? = null,
+    val headTeacher2: String? = null,
+    val canAccessRaster: Boolean? = null,
+    val canRate: Boolean? = null,
+    val isKv: Boolean? = null,
+    val mySubjects: List<SubjectAssignment>? = null,
+)
+
+@Serializable
+data class PeriodInfo(
+    val period: Int,
+    val start: String,
+    val end: String,
+    val label: String? = null,
+)
+
+@Serializable
+data class TimetableLesson(
+    val id: Int,
+    val classId: Int,
+    val className: String,
+    val teacherId: Int,
+    val teacherShort: String,
+    val subjectCode: String,
+    val subjectName: String,
+    val room: String? = null,
+    val dayOfWeek: Int,
+    val period: Int,
+)
+
+@Serializable
+data class TimetableResponse(
+    val isTeacher: Boolean,
+    val dayOfWeek: Int,
+    val period: Int,
+    val periodInfo: PeriodInfo? = null,
+    val isSchoolHours: Boolean,
+    val currentLesson: TimetableLesson? = null,
+    val nextLesson: TimetableLesson? = null,
+    val todayLessons: List<TimetableLesson> = emptyList(),
+    val weekLessonsCount: Int,
+)
+
+// MARK: - Pupils, Evaluations & Cards
+
+@Serializable
+enum class AssessmentRank(val value: String) {
+    @SerialName("Meister") Meister("Meister"),
+    @SerialName("Geselle") Geselle("Geselle"),
+    @SerialName("Lehrling") Lehrling("Lehrling"),
+    @SerialName("Ausstehend") Ausstehend("Ausstehend");
+
+    fun demoted(by: Int): AssessmentRank {
+        if (by <= 0) return this
+        return when (this) {
+            Meister -> if (by == 1) Geselle else Lehrling
+            Geselle -> Lehrling
+            Lehrling, Ausstehend -> this
+        }
+    }
+
+    companion object {
+        fun fromValue(v: String?): AssessmentRank? =
+            entries.firstOrNull { it.value.equals(v, ignoreCase = true) }
+    }
+}
+
+@Serializable
+data class EvaluationItem(
+    val id: String,
+    val evaluationId: String,
+    val criterionId: String,
+    val itemKey: String,
+    val rating: String,
+    val version: Int,
+)
+
+@Serializable
+data class Evaluation(
+    val id: String,
+    val roundId: String,
+    val pupilId: Int,
+    val classId: Int,
+    val subjectCode: String,
+    val teacherId: Int,
+    val proposedStatus: String? = null,
+    val nextStep: String? = null,
+    val comment: String? = null,
+    val isSubmitted: Boolean? = null,
+    val items: List<EvaluationItem>? = null,
+)
+
+@Serializable
+data class BehaviorCard(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val teacherId: Int,
+    val cardType: String,
+    val note: String? = null,
+    val createdAt: String,
+    val revokedAt: String? = null,
+)
+
+@Serializable
+data class PupilWithData(
+    val id: Int,
+    val classId: Int,
+    val fullName: String,
+    val isArchived: Boolean? = null,
+    val evaluations: List<Evaluation>? = null,
+    val cards: List<BehaviorCard>? = null,
+    val greenCardCount: Int? = null,
+    val yellowCardCount: Int? = null,
+    val redCardCount: Int? = null,
+    val rankDemotionSteps: Int? = null,
+    val finalRank: String? = null,
+) {
+    /// Computes the pupil's effective competence rank (finalRank or majority vote,
+    /// with card demotions applied).
+    fun effectiveRank(subjectCode: String? = null): AssessmentRank {
+        val demotions = rankDemotionSteps ?: 0
+
+        if (!subjectCode.isNullOrEmpty()) {
+            evaluations?.firstOrNull {
+                it.subjectCode.uppercase() == subjectCode.uppercase()
+            }?.proposedStatus?.let { status ->
+                AssessmentRank.fromValue(status)?.let { return it.demoted(demotions) }
+            }
+        }
+
+        finalRank?.let { fr ->
+            AssessmentRank.fromValue(fr)?.let { return it.demoted(demotions) }
+        }
+
+        val votes = evaluations.orEmpty().mapNotNull { it.proposedStatus }
+        if (votes.isEmpty()) return AssessmentRank.Ausstehend
+
+        val best = votes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        return AssessmentRank.fromValue(best)?.demoted(demotions) ?: AssessmentRank.Ausstehend
+    }
+}
+
+@Serializable
+data class ClassPupilsResponse(
+    val pupils: List<PupilWithData>,
+    val canAccessRaster: Boolean? = null,
+    val canRate: Boolean? = null,
+    val isKv: Boolean? = null,
+    val mySubjects: List<SubjectAssignment>? = null,
+    val submissionDeadline: String? = null,
+    val isLockedByConference: Boolean? = null,
+)
+
+// MARK: - School-wide Behaviour Overview ("Alle Klassen")
+
+@Serializable
+data class BehaviorOverviewCounts(
+    val green: Int,
+    val yellow: Int,
+    val red: Int,
+    val timeout: Int,
+    val cooldown: Int,
+)
+
+@Serializable
+data class BehaviorOverviewStage(
+    val level: Int,
+    val title: String,
+    val type: String,
+    val behaviorGrade: String,
+)
+
+@Serializable
+data class BehaviorOverviewIncident(
+    val id: String,
+    val kind: String,
+    val sentAt: String,
+    val taskAssignment: String,
+) {
+    val isCooldown: Boolean get() = kind == "cooldown"
+}
+
+@Serializable
+data class BehaviorOverviewPupil(
+    val id: Int,
+    val fullName: String,
+    val classId: Int,
+    val className: String,
+    val grade: Int,
+    val rank: String? = null,
+    val stage: BehaviorOverviewStage? = null,
+    val counts: BehaviorOverviewCounts,
+    val activeIncident: BehaviorOverviewIncident? = null,
+    val canRecord: Boolean,
+)
+
+@Serializable
+data class BehaviorOverview(
+    val schoolWide: Boolean,
+    val classes: List<StatClassOption>,
+    val pupils: List<BehaviorOverviewPupil>,
+)
+
+// MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
+
+@Serializable
+data class ClassCardItem(
+    val id: String,
+    @SerialName("pupil_id") val pupilId: Int,
+    @SerialName("class_id") val classId: Int,
+    @SerialName("teacher_id") val teacherId: Int? = null,
+    @SerialName("teacher_short") val teacherShort: String? = null,
+    @SerialName("teacher_name") val teacherName: String? = null,
+    @SerialName("card_type") val cardType: String, // "green" | "yellow" | "red" | "cooldown"
+    val note: String? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class TimeoutIncident(
+    val id: String,
+    @SerialName("pupil_id") val pupilId: Int,
+    @SerialName("class_id") val classId: Int,
+    @SerialName("sent_by_teacher_id") val sentByTeacherId: Int? = null,
+    @SerialName("sent_at") val sentAt: String,
+    @SerialName("recorded_at") val recordedAt: String? = null,
+    val retroactive: Boolean? = null,
+    @SerialName("task_assignment") val taskAssignment: String,
+    val kind: String? = null, // "timeout" | "cooldown"
+    val status: String, // "active" | "resolved"
+    @SerialName("pupil_name") val pupilName: String? = null,
+    @SerialName("class_name") val className: String? = null,
+    @SerialName("sent_by_short") val sentByShort: String? = null,
+    @SerialName("sent_by_name") val sentByName: String? = null,
+    @SerialName("resolved_at") val resolvedAt: String? = null,
+    @SerialName("resolution_note") val resolutionNote: String? = null,
+) {
+    val isCooldown: Boolean get() = kind == "cooldown"
+}
+
+// MARK: - Schulstatistik
+
+@Serializable
+data class CardsSummaryTotals(
+    val green: Int,
+    val yellow: Int,
+    val red: Int,
+    val cooldown: Int,
+    val timeout: Int,
+    val total: Int,
+)
+
+@Serializable
+data class IncidentByDayOfWeek(
+    val day: Int,
+    val dayName: String,
+    val count: Int,
+)
+
+@Serializable
+data class IncidentByPeriod(
+    val period: Int,
+    val label: String,
+    val time: String,
+    val count: Int,
+)
+
+@Serializable
+data class CardsSummary(
+    val totals: CardsSummaryTotals,
+    val incidentsByDayOfWeek: List<IncidentByDayOfWeek>,
+    val incidentsByPeriod: List<IncidentByPeriod>,
+)
+
+@Serializable
+data class ClassBreakdownItem(
+    val classId: Int,
+    val className: String,
+    val grade: Int,
+    val pupilCount: Int,
+    val green: Int,
+    val yellow: Int,
+    val red: Int,
+    val cooldown: Int,
+    val timeout: Int,
+    val totalCards: Int,
+    val totalIncidents: Int,
+)
+
+@Serializable
+data class PupilCardStat(
+    val id: Int,
+    val fullName: String,
+    val classId: Int,
+    val className: String,
+    val grade: Int,
+    val green: Int,
+    val yellow: Int,
+    val red: Int,
+    val timeout: Int,
+    val cooldown: Int,
+    val total: Int,
+)
+
+@Serializable
+data class StatClassOption(
+    val id: Int,
+    val name: String,
+    val grade: Int,
+)
+
+@Serializable
+data class StatisticsResponse(
+    val classes: List<StatClassOption>,
+    val cardsSummary: CardsSummary? = null,
+    val classBreakdown: List<ClassBreakdownItem>? = null,
+    val pupilCardStats: List<PupilCardStat>? = null,
+)
+
+// MARK: - Pupil Behavior Profile
+
+@Serializable
+data class BehaviorStageInfo(
+    val level: Int,
+    val title: String,
+    val type: String,
+    val description: String,
+    val thresholdLabel: String,
+    val defaultGrade: String,
+)
+
+@Serializable
+data class BehaviorStageStats(
+    val greenCount: Int,
+    val yellowCount: Int,
+    val redCount: Int,
+    val timeoutCount: Int,
+)
+
+@Serializable
+data class PupilStageCalculation(
+    val currentStage: Int,
+    val positiveStage: Int,
+    val consequenceStage: Int,
+    val stageInfo: BehaviorStageInfo,
+    val behaviorGrade: String,
+    val stats: BehaviorStageStats,
+)
+
+@Serializable
+data class PupilBehaviorActionItem(
+    val id: String,
+    @SerialName("stage_level") val stageLevel: Int,
+    @SerialName("stage_title") val stageTitle: String,
+    val status: String,
+    @SerialName("action_date") val actionDate: String? = null,
+    val notes: String? = null,
+    @SerialName("teacher_short") val teacherShort: String? = null,
+    @SerialName("teacher_name") val teacherName: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class PupilBehaviorProfileSummary(
+    val id: Int,
+    val fullName: String,
+    val classId: Int,
+    val className: String,
+    val currentRank: String,
+)
+
+@Serializable
+data class PupilBehaviorProfile(
+    val pupil: PupilBehaviorProfileSummary,
+    val calculation: PupilStageCalculation,
+    val actions: List<PupilBehaviorActionItem>? = null,
+)

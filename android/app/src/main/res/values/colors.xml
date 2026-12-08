@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors the iOS dark palette (SwiftUI Color(red:green:blue:) values). -->
+    <color name="background">#FF070B13</color>
+    <color name="surface_card">#FF0D1220</color>
+    <color name="surface_row">#FF10141F</color>
+    <color name="white_06">#0FFFFFFF</color>
+    <color name="white_08">#14FFFFFF</color>
+    <color name="white_12">#1EFFFFFF</color>
+</resources>

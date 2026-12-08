@@ -22,7 +22,8 @@ coverage/
 *.tsbuildinfo
 
 # Live pupil/staff data must never be committed
-data/
+/data/
+/server/data/
 reports/
 antigravity-report/
 pupil_group_mappings.json
