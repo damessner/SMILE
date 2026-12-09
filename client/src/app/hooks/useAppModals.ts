@@ -1,11 +1,7 @@
 import { useCallback, useState } from 'react';
-import type { PupilWithData } from '../../types';
-import type { CardDrawerTarget } from '../types';
 
-/** Open/close state for every modal and drawer the shell can show. */
+/** Open/close state for every modal the shell can show. */
 export function useAppModals() {
-  const [activeCardDrawer, setActiveCardDrawer] = useState<CardDrawerTarget | null>(null);
-  const [activeKelPupil, setActiveKelPupil] = useState<PupilWithData | null>(null);
   const [pupilManagerOpen, setPupilManagerOpen] = useState(false);
   const [conferenceModalOpen, setConferenceModalOpen] = useState(false);
   const [teacherReportModalOpen, setTeacherReportModalOpen] = useState(false);
@@ -24,8 +20,6 @@ export function useAppModals() {
    * logout/login would show the previous user's pupil on a shared staff device.
    */
   const resetModals = useCallback(() => {
-    setActiveCardDrawer(null);
-    setActiveKelPupil(null);
     setPupilManagerOpen(false);
     setConferenceModalOpen(false);
     setTeacherReportModalOpen(false);
@@ -41,10 +35,6 @@ export function useAppModals() {
 
   return {
     resetModals,
-    activeCardDrawer,
-    setActiveCardDrawer,
-    activeKelPupil,
-    setActiveKelPupil,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,

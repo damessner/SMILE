@@ -9,12 +9,6 @@ const AdminAccountsModal = lazy(() =>
 const AdminRestoreModal = lazy(() =>
   import('../../components/AdminRestoreModal').then((m) => ({ default: m.AdminRestoreModal })),
 );
-const CardDrawer = lazy(() =>
-  import('../../components/CardDrawer').then((m) => ({ default: m.CardDrawer })),
-);
-const KelPdfModal = lazy(() =>
-  import('../../components/KelPdfModal').then((m) => ({ default: m.KelPdfModal })),
-);
 const PupilManagerModal = lazy(() =>
   import('../../components/PupilManagerModal').then((m) => ({ default: m.PupilManagerModal })),
 );
@@ -82,10 +76,6 @@ export function AppModals({
   onReloadSelectedClass,
 }: AppModalsProps) {
   const {
-    activeCardDrawer,
-    setActiveCardDrawer,
-    activeKelPupil,
-    setActiveKelPupil,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,
@@ -147,26 +137,6 @@ export function AppModals({
 
       {adminRestoreOpen && isSystemAdministrator && (
         <AdminRestoreModal onClose={() => setAdminRestoreOpen(false)} />
-      )}
-
-      {activeCardDrawer && selectedClassId && (
-        <CardDrawer
-          pupilId={activeCardDrawer.pupilId}
-          pupilName={activeCardDrawer.name}
-          classId={selectedClassId}
-          onCardUpdated={() => loadClassData(selectedClassId)}
-          onClose={() => setActiveCardDrawer(null)}
-        />
-      )}
-
-      {activeKelPupil && currentClass && (
-        <KelPdfModal
-          pupil={activeKelPupil}
-          className={currentClass.name}
-          criteria={criteria}
-          subjects={currentClass.mySubjects}
-          onClose={() => setActiveKelPupil(null)}
-        />
       )}
 
       {pupilManagerOpen && currentClass && (

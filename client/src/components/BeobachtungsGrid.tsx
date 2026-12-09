@@ -30,8 +30,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   onSendFocus,
   onSendBlur,
   onRate,
-  onOpenCardDrawer,
-  onOpenKelReport,
   isLockedByConference,
   canRate = true,
   canAccessRaster = true,

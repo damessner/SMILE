@@ -111,8 +111,6 @@ function renderGrid({
     onSendFocus: vi.fn(),
     onSendBlur: vi.fn(),
     onRate,
-    onOpenCardDrawer: vi.fn(),
-    onOpenKelReport: vi.fn(),
     isLockedByConference,
     canRate,
     canAccessRaster,
