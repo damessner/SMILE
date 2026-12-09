@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Printer, Award, FileText, CheckCircle2, Clock } from 'lucide-react';
+import { X, Printer, FileText } from 'lucide-react';
 import { PupilWithData, RubricCriterion, User, SchoolClass } from '../types';
 import { hasSubmittedForSubject, isSubjectMatch, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { Meter } from './ui';

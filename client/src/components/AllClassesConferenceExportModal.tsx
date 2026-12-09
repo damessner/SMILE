@@ -2,21 +2,12 @@ import React, { useState, useEffect } from 'react';
 import {
   X,
   Printer,
-  FileText,
   RefreshCw,
-  Award,
-  Users,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  ChevronDown,
   Layers,
   Download,
-  Filter,
 } from 'lucide-react';
-import { SchoolClass, User } from '../types';
+import { SchoolClass } from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
-import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
 import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
 import { Meter } from './ui';
@@ -95,13 +86,11 @@ function participationLabel(p: ConferencePupilSummary, classTotalTeachers: numbe
 
 interface AllClassesConferenceExportModalProps {
   classes: SchoolClass[];
-  currentUser: User;
   onClose: () => void;
 }
 
 export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExportModalProps> = ({
   classes,
-  currentUser,
   onClose,
 }) => {
   const [dataMap, setDataMap] = useState<Map<number, ClassConferenceData>>(new Map());

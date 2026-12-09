@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
+import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
 import { Dialog } from './ui';
 import { useToast } from './Toast';

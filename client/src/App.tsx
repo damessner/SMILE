@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { LoginModal } from './components/LoginModal';
@@ -275,7 +275,6 @@ export function App() {
           currentUser={currentUser}
           pupils={pupils}
           criteria={criteria}
-          selectedClassId={selectedClassId}
           classListError={classListError}
           classLoadError={classLoadError}
           submissionDeadline={submissionDeadline}
@@ -294,7 +293,6 @@ export function App() {
             onRate: live.sendRating,
           }}
           modals={modals}
-          onSelectClass={classData.setSelectedClassId}
           onReloadClass={reloadSelectedClass}
           onRetryClassList={() => currentUser && void loadClasses(currentUser)}
           onRetryClass={() => {

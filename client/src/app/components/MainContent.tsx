@@ -29,7 +29,6 @@ export interface MainContentProps {
   currentUser: User;
   pupils: PupilWithData[];
   criteria: RubricCriterion[];
-  selectedClassId: number | null;
   classListError: string | null;
   classLoadError: string | null;
   submissionDeadline: string | null;
@@ -41,7 +40,6 @@ export interface MainContentProps {
   onLwActiveCountChange?: (count: number) => void;
   grid: GridLiveProps;
   modals: AppModals;
-  onSelectClass: (classId: number) => void;
   onReloadClass: () => void;
   onRetryClassList: () => void;
   onRetryClass: () => void;
@@ -59,7 +57,6 @@ export function MainContent({
   currentUser,
   pupils,
   criteria,
-  selectedClassId,
   classListError,
   classLoadError,
   submissionDeadline,
@@ -71,7 +68,6 @@ export function MainContent({
   onLwActiveCountChange,
   grid,
   modals,
-  onSelectClass,
   onReloadClass,
   onRetryClassList,
   onRetryClass,
@@ -94,7 +90,6 @@ export function MainContent({
         <WebUntisView
           currentClass={currentClass}
           classes={classes}
-          currentUser={currentUser}
           pupils={pupils}
         />
       </Suspense>
@@ -159,10 +154,8 @@ export function MainContent({
       return (
         <Schulalltag
           currentClass={currentClass}
-          classes={classes}
           pupils={pupils}
           currentUser={currentUser}
-          onSelectClass={(cid) => onSelectClass(cid)}
           onRefreshClassData={onReloadClass}
           criteria={criteria}
           viewMode={schulalltagView}
@@ -242,7 +235,6 @@ export function MainContent({
         onSubmitPupil={onSubmitPupil}
         onReopenPupil={onReopenPupil}
         onBatchUpdate={onBatchUpdate}
-        onOpenReportModal={() => setTeacherReportModalOpen(true)}
         currentTeacherId={currentUser.teacherId}
         />
       </div>

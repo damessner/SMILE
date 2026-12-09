@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';

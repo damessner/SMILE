@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Unlock, Gavel, X, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Lock, Unlock, Gavel, X, CheckCircle2, RefreshCw } from 'lucide-react';
 import { getConferenceSummary, lockVoting, conferenceOverride } from '../services/api';
 import { useToast } from './Toast';
 import { formatSubjectEvidence } from '../lib/conferenceEvidence';

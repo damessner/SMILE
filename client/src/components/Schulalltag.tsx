@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Users,
   Clock,
   Search,
   Plus,
@@ -34,9 +33,6 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import {
   SchulalltagActionSheets,
   localDateKey,
-  type ActiveCardModalState,
-  type RedCardTargetState,
-  type TimeoutTargetState,
 } from './schulalltag/SchulalltagActionSheets';
 import {
   issueCard,
@@ -108,10 +104,8 @@ interface TimeoutItem {
 
 interface SchulalltagProps {
   currentClass: SchoolClass;
-  classes: SchoolClass[];
   pupils: PupilWithData[];
   currentUser: User;
-  onSelectClass: (classId: number) => void;
   onRefreshClassData: () => void | Promise<void>;
   criteria: RubricCriterion[];
   viewMode?: 'class' | 'lw' | 'all';
@@ -137,10 +131,8 @@ function formatElapsedMinutes(isoDate: string): string {
 
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
-  classes,
   pupils,
   currentUser,
-  onSelectClass,
   onRefreshClassData,
   criteria,
   viewMode,
@@ -150,7 +142,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 }) => {
   const [cards, setCards] = useState<BehaviorCardItem[]>([]);
   const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
-  const [, setLoadingCards] = useState(false);
   const [timetableData, setTimetableData] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -247,7 +238,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   // Load cards & class timeouts for current class
   const loadClassCards = async (cid: number) => {
-    setLoadingCards(true);
     try {
       const [cardsRes, timeoutsRes] = await Promise.all([
         getClassCards(cid),
@@ -257,8 +247,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
     } catch (e) {
       console.error('Error fetching cards/timeouts:', e);
-    } finally {
-      setLoadingCards(false);
     }
   };
 
@@ -1208,9 +1196,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     currentClass?.mySubjects,
     lessonSubjectCode,
   ]);
-
-  // Day names helper
-  const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
 
   return (
     <div className="max-w-5xl mx-auto space-y-2.5">

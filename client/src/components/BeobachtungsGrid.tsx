@@ -30,8 +30,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   onSendFocus,
   onSendBlur,
   onRate,
-  onOpenCardDrawer,
-  onOpenKelReport,
   isLockedByConference,
   canRate = true,
   canAccessRaster = true,
@@ -41,7 +39,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   onSubmitPupil,
   onReopenPupil,
   onBatchUpdate,
-  onOpenReportModal,
   currentTeacherId,
 }) => {
   const confirm = useConfirm();
@@ -110,7 +107,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   });
   const [votedRank, setVotedRank] = useState<'Lehrling' | 'Geselle' | 'Meister' | null>(null);
   const [votedComment, setVotedComment] = useState<string>('');
-  const [isSavingVote, setIsSavingVote] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [autoAdvanceQuickGrade, setAutoAdvanceQuickGrade] = useState(false);
 
@@ -497,14 +493,11 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     );
   }
 
-  const { rank, color: rankColor, pos: positiveTicks } = calculateRank(selectedPupil);
+  const { rank, color: rankColor } = calculateRank(selectedPupil);
   const myEval = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, mySubjectCode));
   const isSubmitted = isAllSubjectsMode
     ? mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
     : Boolean(myEval?.isSubmitted);
-  const submittedAt = isAllSubjectsMode
-    ? selectedPupil.evaluations.find((e) => mySubjects.some((s) => isSubjectMatch(s.code, e.subjectCode)) && e.isSubmitted)?.submittedAt
-    : myEval?.submittedAt;
 
   const writeBlocked = !canWrite || isLockedByConference || isPastDeadline || isSubmitted;
   const sendItemFocus = (itemKey: string) =>

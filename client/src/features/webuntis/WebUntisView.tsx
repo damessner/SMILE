@@ -22,7 +22,7 @@ import {
   Info,
   ExternalLink,
 } from 'lucide-react';
-import type { SchoolClass, User, PupilWithData } from '../../types';
+import type { SchoolClass, PupilWithData } from '../../types';
 import {
   getWebUntisStatus,
   getWebUntisAccount,
@@ -45,7 +45,6 @@ import {
 interface WebUntisViewProps {
   currentClass: SchoolClass | null;
   classes: SchoolClass[];
-  currentUser: User;
   pupils: PupilWithData[];
 }
 
@@ -178,7 +177,7 @@ export function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonI
   return result;
 }
 
-export function WebUntisView({ currentClass, classes, currentUser, pupils }: WebUntisViewProps) {
+export function WebUntisView({ currentClass, classes, pupils }: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
   const [timetableMode, setTimetableMode] = useState<TimetableMode>('calendar');
@@ -195,7 +194,6 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
   // Personal WebUntis Account
   const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
-  const [loadingAccount, setLoadingAccount] = useState<boolean>(true);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState<boolean>(false);
 
   // Timetable & Teaching Content
@@ -311,13 +309,10 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   // Load Personal WebUntis Account
   const loadAccount = async () => {
     try {
-      setLoadingAccount(true);
       const acc = await getWebUntisAccount();
       setAccountStatus(acc);
     } catch {
       setAccountStatus(null);
-    } finally {
-      setLoadingAccount(false);
     }
   };
 

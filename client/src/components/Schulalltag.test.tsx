@@ -1,4 +1,3 @@
-import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -82,11 +81,9 @@ function renderSchulalltag(
       <ConfirmProvider>
         <Schulalltag
           currentClass={currentClass}
-          classes={[currentClass]}
           pupils={pupils}
           currentUser={currentUser}
           criteria={criteria}
-          onSelectClass={vi.fn()}
           onRefreshClassData={vi.fn()}
         />
       </ConfirmProvider>
@@ -607,11 +604,9 @@ describe('live timeout refresh after a class switch', () => {
         <ConfirmProvider>
           <Schulalltag
             currentClass={cls}
-            classes={[classA, classB]}
             pupils={[]}
             currentUser={currentUser}
             criteria={CRITERIA}
-            onSelectClass={vi.fn()}
             onRefreshClassData={vi.fn()}
           />
         </ConfirmProvider>
@@ -943,13 +938,11 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         <ConfirmProvider>
           <Schulalltag
             currentClass={currentClass}
-            classes={[currentClass]}
             pupils={[pupil(1, 'Anna Multi')]}
             currentUser={currentUser}
             criteria={CRITERIA}
             viewMode="class"
             onViewModeChange={onViewModeChange}
-            onSelectClass={vi.fn()}
             onRefreshClassData={vi.fn()}
           />
         </ConfirmProvider>
@@ -988,13 +981,11 @@ describe('Schulalltag streamlined rows and quick filters', () => {
           <ConfirmProvider>
             <Schulalltag
               currentClass={currentClass}
-              classes={[currentClass]}
               pupils={[pupil(1, 'Anna Multi')]}
               currentUser={currentUser}
               criteria={CRITERIA}
               viewMode="lw"
               onViewModeChange={vi.fn()}
-              onSelectClass={vi.fn()}
               onRefreshClassData={vi.fn()}
             />
           </ConfirmProvider>

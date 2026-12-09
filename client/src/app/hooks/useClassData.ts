@@ -125,7 +125,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     }
   }, [selectedClassId, loadClassData]);
 
-  const loadClasses = async (user: User) => {
+  const loadClasses = async (_user: User) => {
     try {
       setClassListError(null);
       const cls = await getClasses();

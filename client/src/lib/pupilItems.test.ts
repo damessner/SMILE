@@ -6,7 +6,6 @@ import {
   isSubjectMatch,
   itemVersionForSubject,
   scoreSubject,
-  type AssessmentRank,
 } from './pupilItems';
 import type { Evaluation } from '../types';
 

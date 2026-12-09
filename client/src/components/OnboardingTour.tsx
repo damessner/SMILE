@@ -1,21 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Sparkles,
-  Award,
-  Calendar,
-  ClipboardList,
-  Scale,
   CheckCircle2,
   ChevronRight,
   ChevronLeft,
   X,
-  Clock,
-  HelpCircle,
-  BookOpen,
-  Users,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
   MousePointerClick,
 } from 'lucide-react';
 import { User } from '../types';
