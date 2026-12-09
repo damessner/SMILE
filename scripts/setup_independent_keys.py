@@ -17,37 +17,35 @@ import base64
 sys.path.insert(0, os.path.dirname(__file__))
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    exec_ssh_command,
+    load_proxmox_config,
+)
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
+config = load_proxmox_config()
+CID = config.container_id
 
 def run_host(client, cmd):
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
+    rc, raw_out, raw_err = exec_ssh_command(client, cmd, timeout=30)
+    out = raw_out.strip()
+    err = raw_err.strip()
     if rc != 0:
         raise RuntimeError(f"Host command failed ({rc}): {cmd}\n{err or out}")
     return out
 
 def run_lxc(client, script):
-    b64 = base64.b64encode(script.encode()).decode()
-    cmd = f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"'
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
+    rc, raw_out, raw_err = exec_lxc_script(client, CID, script, timeout=30)
+    out = raw_out.strip()
+    err = raw_err.strip()
     if rc != 0:
         raise RuntimeError(f"LXC command failed ({rc}):\n{err or out}")
     return out
 
 def main():
     print("Setting up asymmetric key isolation for independent backups...")
-    client = create_ssh_client()
-    client.connect(HOST, username=USER, password=PASSWORD, timeout=15)
+    client = connect_proxmox_ssh(config)
 
     try:
         # Step 1: Ensure directory on Proxmox host

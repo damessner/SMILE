@@ -13,21 +13,25 @@ Usage:
 import os
 import sys
 import time
-import base64
-import getpass
 import paramiko
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
-
 sys.path.insert(0, os.path.dirname(__file__))
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    SSHConfigurationError,
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    exec_ssh_command,
+    load_proxmox_config,
+)
+
+config = load_proxmox_config()
+HOST = config.host
+USER = config.user
+CID = config.container_id
 
 if '--yes' not in sys.argv:
     print(
@@ -38,33 +42,21 @@ if '--yes' not in sys.argv:
     )
     sys.exit(2)
 
-key_file = os.path.expanduser('~/.ssh/id_ed25519')
-ssh = create_ssh_client()
-connect_kwargs = {'timeout': 20}
-if PASSWORD:
-    connect_kwargs['password'] = PASSWORD
-elif os.path.exists(key_file):
-    connect_kwargs['key_filename'] = key_file
-
 try:
-    ssh.connect(HOST, username=USER, **connect_kwargs)
-except (paramiko.AuthenticationException, paramiko.SSHException):
-    # Only interactive password fallback when a key is present but rejected;
-    # otherwise a non-interactive run would hang on getpass.getpass().
-    if PASSWORD or not os.path.exists(key_file):
-        raise SystemExit(
-            f"SSH authentication to {USER}@{HOST} failed. Set PROXMOX_PASSWORD or "
-            f"install the SSH key at {key_file}."
-        )
-    PASSWORD = getpass.getpass(f"Enter SSH password for {USER}@{HOST}: ")
-    ssh.connect(HOST, username=USER, password=PASSWORD, timeout=20)
+    ssh = connect_proxmox_ssh(config, interactive_fallback=True)
+except (SSHConfigurationError, paramiko.AuthenticationException, paramiko.SSHException):
+    raise SystemExit(
+        f"SSH authentication to {USER}@{HOST} failed. Set PROXMOX_PASSWORD or "
+        f"install the SSH key at {config.key_file}."
+    )
 
 def run(cmd, timeout=60):
-    stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
-    return rc, out, err
+    rc, out, err = exec_ssh_command(ssh, cmd, timeout=timeout)
+    return rc, out.strip(), err.strip()
+
+def run_lxc(script, timeout=60):
+    rc, out, err = exec_lxc_script(ssh, CID, script, timeout=timeout)
+    return rc, out.strip(), err.strip()
 
 try:
     print(f"=== SMILE LXC {CID} Reset to Default ===")
@@ -169,8 +161,7 @@ async function reset() {
 reset();
 '
 """
-    b64 = base64.b64encode(reset_script.encode()).decode()
-    rc, out, err = run(f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"')
+    rc, out, err = run_lxc(reset_script)
     if rc != 0:
         print(f"Error executing reset:\n{out}\n{err}")
         sys.exit(1)
@@ -201,8 +192,7 @@ SELECT
   (SELECT count(*) FROM school_classes) AS classes;
 "'
 """
-    verify_b64 = base64.b64encode(verify_script.encode()).decode()
-    rc, out, err = run(f'pct exec {CID} -- bash -c "echo {verify_b64} | base64 -d | bash"')
+    rc, out, err = run_lxc(verify_script)
     if rc == 0 and out:
         parts = [p.strip() for p in out.split('|')]
         if len(parts) >= 8:
