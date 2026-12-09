@@ -11,6 +11,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { getClassRoundLockState } from '../lib/class-round-lock.js';
 import { getLatestRound } from '../lib/rounds.js';
 import {
+  BatchItemVersionConflict,
+  prepareBatchItemWrites,
   rejectIfClassRoundLocked,
   requireEvaluationActor,
   resolveProposedRank,
@@ -258,12 +260,18 @@ describe('the item-key forgery fix is wired into /batch-items', () => {
     expect(handler).toMatch(/if \(!validation\.ok\) return badRequest\(reply, validation\.error\)/);
   });
 
-  it('iterates the validated items, not the raw body', () => {
-    // The write loop is the second half of the fix: writing the request's own
+  it('passes validated items into the write planner and never iterates the raw body', () => {
+    // The write path is the second half of the fix: writing the request's own
     // `criterionId` is what made a forged batch inflate a rank.
-    expect(handler).toMatch(/for \(const it of validation\.items\)/);
-    expect(handler).toMatch(/criterionId: it\.criterionId/);
+    expect(handler).toMatch(/prepareBatchItemWrites\(\s*validation\.items,\s*existingVersions,?\s*\)/);
+    expect(handler).toMatch(/criterionId: row\.criterionId/);
     expect(handler).not.toMatch(/for \(const it of items/);
+  });
+
+  it('batches evaluation_items reads and upserts with no awaited tx query inside a loop', () => {
+    expect(handler).toMatch(/inArray\(evaluationItems\.itemKey,\s*uniqueItemKeys\)/);
+    expect(handler).toMatch(/values\(rowsToWrite\)/);
+    expect(handler).not.toMatch(/for\s*\([\s\S]*?await\s+tx\./);
   });
 
   it('rejects the batch before opening a transaction', () => {
@@ -278,6 +286,140 @@ describe('the item-key forgery fix is wired into /batch-items', () => {
     const validation = handler.indexOf('validateBatchItems(');
     expect(access).toBeGreaterThan(-1);
     expect(access).toBeLessThan(validation);
+  });
+});
+
+describe('prepareBatchItemWrites', () => {
+  const critA = '00000000-0000-0000-0000-00000000000a';
+  const critB = '00000000-0000-0000-0000-00000000000b';
+
+  it('plans fresh writes (version 0 -> 1) in request order when absent', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        { itemKey: 'k1', rating: '++', criterionId: critA, version: 0 },
+      ],
+      new Map(),
+    );
+
+    expect(plan.allKeysUnique).toBe(true);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k2', rating: '+', criterionId: critB, version: 1 },
+      { itemKey: 'k1', rating: '++', criterionId: critA, version: 1 },
+    ]);
+  });
+
+  it('plans mixed updates and fresh writes, incrementing versions by 1', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k1', rating: '-', criterionId: critA, version: 2 },
+        { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        { itemKey: 'k3', rating: 'o', criterionId: critA, version: 1 },
+      ],
+      new Map([
+        ['k1', 2],
+        ['k3', 1],
+      ]),
+    );
+
+    expect(plan.allKeysUnique).toBe(true);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k1', rating: '-', criterionId: critA, version: 3 },
+      { itemKey: 'k2', rating: '+', criterionId: critB, version: 1 },
+      { itemKey: 'k3', rating: 'o', criterionId: critA, version: 2 },
+    ]);
+  });
+
+  it('throws BatchItemVersionConflict when a fresh write (version 0) hits an existing row', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+          { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        ],
+        new Map([['k2', 1]]),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('k2');
+  });
+
+  it('throws BatchItemVersionConflict when an update targets a missing row', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [{ itemKey: 'missing_key', rating: '+', criterionId: critA, version: 1 }],
+        new Map(),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('missing_key');
+  });
+
+  it('throws BatchItemVersionConflict for the first stale version in request order', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'ok_key', rating: '+', criterionId: critA, version: 1 },
+          { itemKey: 'stale_first', rating: '-', criterionId: critA, version: 1 },
+          { itemKey: 'stale_second', rating: '-', criterionId: critB, version: 1 },
+        ],
+        new Map([
+          ['ok_key', 1],
+          ['stale_first', 2],
+          ['stale_second', 3],
+        ]),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('stale_first');
+  });
+
+  it('collapses valid chained duplicate keys into one final row with allKeysUnique=false', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+        { itemKey: 'k2', rating: 'o', criterionId: critB, version: 1 },
+        { itemKey: 'k1', rating: '++', criterionId: critA, version: 1 },
+        { itemKey: 'k2', rating: '-', criterionId: critB, version: 2 },
+      ],
+      new Map([['k2', 1]]),
+    );
+
+    expect(plan.allKeysUnique).toBe(false);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k1', rating: '++', criterionId: critA, version: 2 },
+      { itemKey: 'k2', rating: '-', criterionId: critB, version: 3 },
+    ]);
+  });
+
+  it('rejects conflicting duplicate keys in the same request', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+          { itemKey: 'k1', rating: '++', criterionId: critA, version: 0 },
+        ],
+        new Map(),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('k1');
   });
 });
 

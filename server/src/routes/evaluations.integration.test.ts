@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
+import pg from 'pg';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../db/schema.js';
 import {
@@ -665,6 +666,292 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         subjectCode: 'D',
         currentRating: '-',
         currentVersion: 2,
+      });
+    });
+  });
+
+  describe('Batched OCC & Multi-Row Upsert Behavior', () => {
+    const EIGHTEEN_ITEMS = Array.from({ length: 18 }, (_, i) => ({
+      key: `batch_raster_item_${String(i + 1).padStart(2, '0')}`,
+      desc: `Raster Item ${i + 1}`,
+    }));
+
+    async function withEighteenItemCriterion<T>(fn: (criterionId: string) => Promise<T>): Promise<T> {
+      const [criterion] = await db
+        .insert(schema.rubricCriteria)
+        .values({
+          rubricId: testRubricId!,
+          name: 'Batched OCC Test Criterion',
+          position: 99,
+          items: EIGHTEEN_ITEMS,
+        })
+        .returning();
+      invalidateRubricCache();
+      try {
+        return await fn(criterion.id);
+      } finally {
+        const [evaluation] = await db
+          .select()
+          .from(schema.evaluations)
+          .where(and(
+            eq(schema.evaluations.pupilId, 7002),
+            eq(schema.evaluations.classId, 502),
+            eq(schema.evaluations.subjectCode, 'D'),
+          ));
+        if (evaluation) {
+          await db.delete(schema.evaluationItems).where(eq(schema.evaluationItems.evaluationId, evaluation.id));
+          await db.delete(schema.evaluations).where(eq(schema.evaluations.id, evaluation.id));
+        }
+        await db.delete(schema.rubricCriteria).where(eq(schema.rubricCriteria.id, criterion.id));
+        invalidateRubricCache();
+      }
+    }
+
+    it('handles an 18-item mixed insert and update batch in request order with <= 2 evaluation_items queries', async () => {
+      await withEighteenItemCriterion(async (criterionId) => {
+        // Seed the first 9 items at version 1.
+        const seedRes = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: EIGHTEEN_ITEMS.slice(0, 9).map((it) => ({
+              itemKey: it.key,
+              rating: '+',
+              version: 0,
+            })),
+          },
+        });
+        expect(seedRes.statusCode).toBe(200);
+
+        // Interleave 9 updates (version 1 -> 2) and 9 fresh inserts (version 0 -> 1)
+        // in reverse-interleaved order to verify request-order preservation.
+        const mixedPayload = [
+          ...EIGHTEEN_ITEMS.slice(9, 18).reverse().map((it) => ({
+            itemKey: it.key,
+            rating: '++',
+            version: 0,
+          })),
+          ...EIGHTEEN_ITEMS.slice(0, 9).reverse().map((it) => ({
+            itemKey: it.key,
+            rating: '-',
+            version: 1,
+          })),
+        ];
+
+        let evalItemQueryCount = 0;
+        const origQuery = pg.Client.prototype.query;
+        (pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown }).query = function (...args: unknown[]) {
+          const text = typeof args[0] === 'string'
+            ? args[0]
+            : (args[0] as { text?: string } | undefined)?.text ?? '';
+          if (typeof text === 'string' && text.includes('evaluation_items')) {
+            evalItemQueryCount++;
+          }
+          return (origQuery as (...a: unknown[]) => unknown).apply(this, args);
+        };
+
+        let res;
+        try {
+          res = await app!.inject({
+            method: 'POST',
+            url: '/api/evaluations/batch-items',
+            headers: { cookie: `smile_session=${sessionCookie(102)}` },
+            payload: {
+              pupilId: 7002,
+              classId: 502,
+              subjectCode: 'D',
+              items: mixedPayload,
+            },
+          });
+        } finally {
+          pg.Client.prototype.query = origQuery;
+        }
+
+        expect(res.statusCode).toBe(200);
+        // 1 batched SELECT + 1 multi-row INSERT ... ON CONFLICT DO UPDATE
+        expect(evalItemQueryCount).toBeLessThanOrEqual(2);
+
+        const body = res.json();
+        expect(body.success).toBe(true);
+        expect(body.items).toHaveLength(18);
+        expect(body.items.map((row: { itemKey: string }) => row.itemKey)).toEqual(
+          mixedPayload.map((it) => it.itemKey),
+        );
+        for (let i = 0; i < 9; i++) {
+          expect(body.items[i]).toMatchObject({
+            criterionId,
+            rating: '++',
+            version: 1,
+          });
+        }
+        for (let i = 9; i < 18; i++) {
+          expect(body.items[i]).toMatchObject({
+            criterionId,
+            rating: '-',
+            version: 2,
+          });
+        }
+      });
+    });
+
+    it('rolls back the entire batch on a mid-batch conflict and returns exact 409 CONFLICT fields', async () => {
+      await withEighteenItemCriterion(async () => {
+        const first = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: 'o', version: 0 },
+            ],
+          },
+        });
+        expect(first.statusCode).toBe(200);
+        const evaluationId = first.json().items[0].evaluationId as string;
+
+        // Advance item 1 to version 2 so version 1 is stale.
+        const second = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [{ itemKey: EIGHTEEN_ITEMS[1].key, rating: '++', version: 1 }],
+          },
+        });
+        expect(second.statusCode).toBe(200);
+
+        const conflict = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '-', version: 1 },
+              { itemKey: EIGHTEEN_ITEMS[2].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: 'sad', version: 1 },
+              { itemKey: EIGHTEEN_ITEMS[3].key, rating: '+', version: 0 },
+            ],
+          },
+        });
+
+        expect(conflict.statusCode).toBe(409);
+        const conflictJson = conflict.json();
+        expect(conflictJson).toMatchObject({
+          error: 'Bewertung wurde zwischenzeitlich geändert.',
+          code: 'CONFLICT',
+          evaluationId,
+          pupilId: 7002,
+          classId: 502,
+          subjectCode: 'D',
+          itemKey: EIGHTEEN_ITEMS[1].key,
+          currentRating: '++',
+          currentVersion: 2,
+        });
+        expect(typeof conflictJson.updatedAt).toBe('string');
+
+        // Verify zero partial writes occurred for earlier or later items in the batch.
+        const rows = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.evaluationId, evaluationId));
+        const byKey = new Map(rows.map((r) => [r.itemKey, r]));
+        expect(byKey.size).toBe(2);
+        expect(byKey.get(EIGHTEEN_ITEMS[0].key)).toMatchObject({ rating: '+', version: 1 });
+        expect(byKey.get(EIGHTEEN_ITEMS[1].key)).toMatchObject({ rating: '++', version: 2 });
+        expect(byKey.has(EIGHTEEN_ITEMS[2].key)).toBe(false);
+        expect(byKey.has(EIGHTEEN_ITEMS[3].key)).toBe(false);
+      });
+    });
+
+    it('collapses valid chained duplicate itemKeys without PG 21000 and rejects conflicting duplicates', async () => {
+      await withEighteenItemCriterion(async () => {
+        const chained = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '++', version: 1 },
+            ],
+          },
+        });
+
+        expect(chained.statusCode).toBe(200);
+        expect(chained.json().items).toHaveLength(1);
+        expect(chained.json().items[0]).toMatchObject({
+          itemKey: EIGHTEEN_ITEMS[0].key,
+          rating: '++',
+          version: 2,
+        });
+
+        // Chained update on an already existing row (2 -> 3 -> 4).
+        const chainedExisting = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: 'o', version: 2 },
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '-', version: 3 },
+            ],
+          },
+        });
+
+        expect(chainedExisting.statusCode).toBe(200);
+        expect(chainedExisting.json().items[0]).toMatchObject({
+          itemKey: EIGHTEEN_ITEMS[0].key,
+          rating: '-',
+          version: 4,
+        });
+
+        // Conflicting duplicate keys (two version: 0 entries for an absent item) must return 409.
+        const conflicting = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: '-', version: 0 },
+            ],
+          },
+        });
+
+        expect(conflicting.statusCode).toBe(409);
+        expect(conflicting.json()).toMatchObject({
+          code: 'CONFLICT',
+          itemKey: EIGHTEEN_ITEMS[1].key,
+        });
+
+        const stored = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.itemKey, EIGHTEEN_ITEMS[1].key));
+        expect(stored).toHaveLength(0);
       });
     });
   });
