@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { normalizeKnownSubject, normalizeSubject } from './subject.js';
 
 describe('normalizeSubject', () => {
@@ -92,6 +92,53 @@ describe('normalizeSubject', () => {
       name: 'constructor',
       isCoreSmile: false,
     });
+  });
+
+  it('memoizes repeated lookups and avoids redundant regex work on cache hits', () => {
+    const first = normalizeSubject('CacheTestFach');
+    const replaceSpy = vi.spyOn(String.prototype, 'replace');
+    try {
+      const second = normalizeSubject('CacheTestFach');
+      expect(second).toBe(first);
+      expect(replaceSpy).not.toHaveBeenCalled();
+
+      // Repeated known subject lookup also hits cache without regex work
+      const knownFirst = normalizeSubject('SMILE Deutsch');
+      replaceSpy.mockClear();
+      const knownSecond = normalizeSubject('SMILE Deutsch');
+      expect(knownSecond).toBe(knownFirst);
+      expect(replaceSpy).not.toHaveBeenCalled();
+
+      // Object.prototype keys remain safe on both miss and cache hit
+      const protoFirst = normalizeSubject('__proto__');
+      const protoSecond = normalizeSubject('__proto__');
+      expect(protoSecond).toBe(protoFirst);
+      expect(protoFirst).toEqual({ code: '__PROTO__', name: '__proto__', isCoreSmile: false });
+    } finally {
+      replaceSpy.mockRestore();
+    }
+  });
+
+  it('bounds the memoization cache size to prevent unbounded memory growth', () => {
+    const oldestKey = 'BoundedCacheSubject_0';
+    const firstResult = normalizeSubject(oldestKey);
+    expect(normalizeSubject(oldestKey)).toBe(firstResult);
+
+    // Insert 512 distinct keys to evict oldestKey (cache capacity is 512)
+    let newestKey = '';
+    let newestResult = firstResult;
+    for (let i = 1; i <= 512; i++) {
+      newestKey = `BoundedCacheSubject_${i}`;
+      newestResult = normalizeSubject(newestKey);
+    }
+
+    // Most recent entry is still cached
+    expect(normalizeSubject(newestKey)).toBe(newestResult);
+
+    // Oldest entry was evicted and is recomputed into a new object with identical value
+    const recomputedOldest = normalizeSubject(oldestKey);
+    expect(recomputedOldest).toEqual(firstResult);
+    expect(recomputedOldest).not.toBe(firstResult);
   });
 });
 
