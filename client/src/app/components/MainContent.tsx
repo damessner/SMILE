@@ -2,11 +2,14 @@ import { lazy, Suspense } from 'react';
 import { AlertTriangle, Users } from 'lucide-react';
 import { Button, EmptyState, Skeleton } from '../../components/ui';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import { BeobachtungsGrid } from '../../components/BeobachtungsGrid';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
 import type { AppTab } from '../types';
+
+const BeobachtungsGrid = lazy(() =>
+  import('../../components/BeobachtungsGrid').then((m) => ({ default: m.BeobachtungsGrid })),
+);
 
 const SchoolStatistics = lazy(() =>
   import('../../components/SchoolStatistics').then((m) => ({ default: m.SchoolStatistics })),
@@ -222,29 +225,31 @@ export function MainContent({
             </button>
           </div>
         )}
-        <BeobachtungsGrid
-        pupils={pupils}
-        criteria={criteria}
-        softLocks={grid.softLocks}
-        conflict={grid.conflict}
-        onClearConflict={grid.onClearConflict}
-        onSendFocus={grid.onSendFocus}
-        onSendBlur={grid.onSendBlur}
-        onRate={grid.onRate}
-        onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
-        onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
-        isLockedByConference={isLockedByConference}
-        canRate={canRateCurrentClass}
-        canAccessRaster={currentClass?.canAccessRaster}
-        submissionDeadline={submissionDeadline}
-        mySubjects={currentClass?.mySubjects}
-        selectedPupilIdProp={ratingPupilId}
-        onSubmitPupil={onSubmitPupil}
-        onReopenPupil={onReopenPupil}
-        onBatchUpdate={onBatchUpdate}
-        onOpenReportModal={() => setTeacherReportModalOpen(true)}
-        currentTeacherId={currentUser.teacherId}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Bewertungsraster wird geladen...</div>}>
+          <BeobachtungsGrid
+            pupils={pupils}
+            criteria={criteria}
+            softLocks={grid.softLocks}
+            conflict={grid.conflict}
+            onClearConflict={grid.onClearConflict}
+            onSendFocus={grid.onSendFocus}
+            onSendBlur={grid.onSendBlur}
+            onRate={grid.onRate}
+            onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
+            onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
+            isLockedByConference={isLockedByConference}
+            canRate={canRateCurrentClass}
+            canAccessRaster={currentClass?.canAccessRaster}
+            submissionDeadline={submissionDeadline}
+            mySubjects={currentClass?.mySubjects}
+            selectedPupilIdProp={ratingPupilId}
+            onSubmitPupil={onSubmitPupil}
+            onReopenPupil={onReopenPupil}
+            onBatchUpdate={onBatchUpdate}
+            onOpenReportModal={() => setTeacherReportModalOpen(true)}
+            currentTeacherId={currentUser.teacherId}
+          />
+        </Suspense>
       </div>
     );
   }
