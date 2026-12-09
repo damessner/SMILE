@@ -84,7 +84,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
         onClose();
       }, 1200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verbindung fehlgeschlagen. Bitte Zugangsdaten prüfen.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Verbindung fehlgeschlagen. Bitte Zugangsdaten prüfen.',
+      );
     } finally {
       setLoading(false);
     }
@@ -132,6 +136,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
             aria-label="Schließen"
@@ -162,7 +167,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                 disabled={disconnecting}
                 className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold transition shrink-0 flex items-center gap-1.5"
               >
-                {disconnecting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <LogOut className="w-3 h-3" />}
+                {disconnecting ? (
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                ) : (
+                  <LogOut className="w-3 h-3" />
+                )}
                 <span>Konto trennen</span>
               </button>
             </div>
@@ -170,17 +179,18 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
           {/* Intro Explanation */}
           <p className="text-sm text-slate-300 leading-relaxed">
-            Verbinden Sie Ihren persönlichen WebUntis-Zugang, damit SMILE automatisch Ihre Stunden abgleicht,
-            Sie an fehlenden Lehrstoff und nicht geprüfte Anwesenheiten erinnert und Vorfälle direkt in Ihrem Namen erfasst.
+            Verbinden Sie Ihren persönlichen WebUntis-Zugang, damit SMILE automatisch Ihre Stunden
+            abgleicht, Sie an fehlenden Lehrstoff und nicht geprüfte Anwesenheiten erinnert und
+            Vorfälle direkt in Ihrem Namen erfasst.
           </p>
 
           <form onSubmit={handleConnect} className="space-y-4">
             {/* Server & School Preset Chips */}
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-400 flex items-center justify-between">
+              <div className="text-sm font-semibold text-slate-400 flex items-center justify-between">
                 <span>Schul-Server</span>
                 <span className="text-2xs text-slate-500">Schnellauswahl:</span>
-              </label>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -212,8 +222,14 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             {/* Server Host & School Identifier */}
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Server Host</label>
+                <label
+                  htmlFor="webuntis-server-host"
+                  className="block text-2xs font-semibold text-slate-400 mb-1"
+                >
+                  Server Host
+                </label>
                 <input
+                  id="webuntis-server-host"
                   type="text"
                   value={server}
                   onChange={(e) => setServer(e.target.value)}
@@ -223,8 +239,14 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Schulname / ID</label>
+                <label
+                  htmlFor="webuntis-school-id"
+                  className="block text-2xs font-semibold text-slate-400 mb-1"
+                >
+                  Schulname / ID
+                </label>
                 <input
+                  id="webuntis-school-id"
                   type="text"
                   value={school}
                   onChange={(e) => setSchool(e.target.value)}
@@ -238,25 +260,34 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             {/* Username & Secret */}
             <div className="space-y-3">
               <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
+                <label
+                  htmlFor="webuntis-username"
+                  className="block text-sm font-semibold text-slate-300 mb-1"
+                >
                   WebUntis Benutzername
                 </label>
                 <input
+                  id="webuntis-username"
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
                   required
+                  // biome-ignore lint/a11y/noAutofocus: Connect modal focuses username input on open.
                   autoFocus
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
+                <label
+                  htmlFor="webuntis-password"
+                  className="block text-sm font-semibold text-slate-300 mb-1"
+                >
                   WebUntis Passwort
                 </label>
                 <input
+                  id="webuntis-password"
                   type="password"
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
@@ -286,8 +317,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-2xs text-slate-400 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
               <span>
-                Ihre Anmeldedaten werden mit AES-256-GCM verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
-                Echtzeit-Synchronisierung Ihres Klassenbuchs.
+                Ihre Anmeldedaten werden mit AES-256-GCM verschlüsselt auf dem Server gespeichert
+                und dienen ausschließlich der Echtzeit-Synchronisierung Ihres Klassenbuchs.
               </span>
             </div>
 

@@ -19,10 +19,10 @@ const KIND_META: Record<ReleaseNoteKind, { label: string; className: string }> =
 
 const ReleaseNoteList: React.FC<{ release: Release; dense?: boolean }> = ({ release, dense }) => (
   <ul className={dense ? 'space-y-1.5' : 'space-y-2.5'}>
-    {release.notes.map((note, index) => {
+    {release.notes.map((note) => {
       const meta = KIND_META[note.kind];
       return (
-        <li key={`${release.version}-${index}`} className="flex items-start gap-2.5">
+        <li key={`${release.version}-${note.title}`} className="flex items-start gap-2.5">
           <span
             className={`mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wide ${meta.className}`}
           >
@@ -91,9 +91,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <p className="text-sm leading-relaxed text-slate-300">
-          Hallo {displayName},
-        </p>
+        <p className="text-sm leading-relaxed text-slate-300">Hallo {displayName},</p>
         <p className="text-sm leading-relaxed text-slate-300">{release.summary}</p>
         <ReleaseNoteList release={release} />
         <p className="text-2xs leading-relaxed text-slate-500">
@@ -177,9 +175,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
           key={release.version}
           aria-label={`Version ${release.version}`}
           className={`rounded-2xl border p-4 ${
-            index === 0
-              ? 'border-amber-500/35 bg-amber-500/5'
-              : 'border-slate-800 bg-slate-950/40'
+            index === 0 ? 'border-amber-500/35 bg-amber-500/5' : 'border-slate-800 bg-slate-950/40'
           }`}
         >
           <div className="mb-2 flex flex-wrap items-center gap-2">

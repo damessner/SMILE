@@ -84,9 +84,11 @@ export function App() {
   // Modal state can hold a full pupil snapshot. Never carry it across a login,
   // logout or session-expiry transition on a shared device.
   const resetModals = modals.resetModals;
+  const currentUserId = currentUser?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: currentUserId is an intentional trigger to reset modal state on account switch.
   useEffect(() => {
     resetModals();
-  }, [currentUser?.id, resetModals]);
+  }, [currentUserId, resetModals]);
 
   /*
     The "Was ist neu?" notice is a one-shot: it appears once per teacher and
@@ -94,12 +96,13 @@ export function App() {
     opens, so a reload while it is on screen cannot bring it back. A read-only
     "view as" session must not consume the shown teacher's notice.
   */
+  const setWhatsNewOpen = modals.setWhatsNewOpen;
   useEffect(() => {
     if (!currentUser || currentUser.viewAs) return;
     if (hasSeenLatestRelease(currentUser.username)) return;
     markLatestReleaseSeen(currentUser.username);
-    modals.setWhatsNewOpen(true);
-  }, [currentUser?.username, currentUser?.viewAs]);
+    setWhatsNewOpen(true);
+  }, [currentUser, setWhatsNewOpen]);
 
   const live = useAppLiveSync({
     selectedClassId,
@@ -128,7 +131,9 @@ export function App() {
   const currentLessonLabel = currentLesson
     ? `${classData.timetableSnapshot?.period ?? ''}. Std · ${
         currentLesson.subjectCode || currentLesson.subject_code || ''
-      } ${currentLesson.className || currentLesson.class_name || ''}`.replace(/\s+/g, ' ').trim()
+      } ${currentLesson.className || currentLesson.class_name || ''}`
+        .replace(/\s+/g, ' ')
+        .trim()
     : null;
   // `live.canRate === null` means "no verdict yet" — treat it as read-only, not
   // writable: the server has not confirmed the caller may write this class, and
@@ -137,13 +142,14 @@ export function App() {
   const canRateCurrentClass = currentClass?.canRate === true && live.canRate === true;
   const canWriteSubject = (subjectCode?: string) =>
     canWriteSubjectInClass(currentClass, canRateCurrentClass, isSchoolLeadership, subjectCode);
-  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } = createRatingWriteHandlers({
-    selectedClassId,
-    currentClass,
-    canWriteSubject,
-    loadClassData,
-    toast,
-  });
+  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } =
+    createRatingWriteHandlers({
+      selectedClassId,
+      currentClass,
+      canWriteSubject,
+      loadClassData,
+      toast,
+    });
 
   const reloadSelectedClass = () => {
     if (selectedClassId) loadClassData(selectedClassId);
@@ -254,12 +260,14 @@ export function App() {
 
       <AppBanners
         yellowAlertError={yellowAlertError}
-        yellowAlerts={yellowAlerts as Array<{
-          pupil_id: number;
-          pupil_name: string;
-          class_name: string;
-          yellow_count: number;
-        }>}
+        yellowAlerts={
+          yellowAlerts as Array<{
+            pupil_id: number;
+            pupil_name: string;
+            class_name: string;
+            yellow_count: number;
+          }>
+        }
         onRetryAlerts={() => void refreshYellowCardAlerts()}
         isLockedByConference={live.isLockedByConference}
       />

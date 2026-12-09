@@ -128,20 +128,18 @@ describe('validateBatchItems', () => {
   });
 
   it('preserves a valid expected item version for optimistic HTTP fallback writes', () => {
-    const result = validateBatchItems(
-      [{ itemKey: 'org_1', rating: '+', version: 7 }],
-      index,
-      200,
-    );
+    const result = validateBatchItems([{ itemKey: 'org_1', rating: '+', version: 7 }], index, 200);
 
     expect(result).toEqual({
       ok: true,
       items: [{ itemKey: 'org_1', rating: '+', criterionId: 'crit-1', version: 7 }],
     });
-    expect(validateBatchItems([{ itemKey: 'org_1', rating: '+', version: 1.5 }], index, 200).ok)
-      .toBe(false);
-    expect(validateBatchItems([{ itemKey: 'org_1', rating: '+', version: -1 }], index, 200).ok)
-      .toBe(false);
+    expect(
+      validateBatchItems([{ itemKey: 'org_1', rating: '+', version: 1.5 }], index, 200).ok,
+    ).toBe(false);
+    expect(
+      validateBatchItems([{ itemKey: 'org_1', rating: '+', version: -1 }], index, 200).ok,
+    ).toBe(false);
   });
 
   it('rejects an item with no optimistic-concurrency version', () => {
@@ -157,7 +155,11 @@ describe('validateBatchItems', () => {
   });
 
   it('rejects a rating outside the allowlist', () => {
-    const result = validateBatchItems([{ itemKey: 'org_1', rating: 'excellent', version: 0 }], index, 200);
+    const result = validateBatchItems(
+      [{ itemKey: 'org_1', rating: 'excellent', version: 0 }],
+      index,
+      200,
+    );
 
     expect(rejectionMessage(result)).toContain('Unbekanntes Beobachtungsmerkmal');
   });
@@ -249,7 +251,11 @@ describe('validateBatchItems', () => {
     const withBlankKey = buildRubricIndex([{ id: 'crit-1', items: [{ key: '' }] }]);
     expect(resolveCriterionId(withBlankKey, '')).toBe('crit-1');
 
-    const result = validateBatchItems([{ itemKey: '', rating: '+', version: 0 }], withBlankKey, 200);
+    const result = validateBatchItems(
+      [{ itemKey: '', rating: '+', version: 0 }],
+      withBlankKey,
+      200,
+    );
 
     expect(rejectionMessage(result)).toContain('Unbekanntes Beobachtungsmerkmal');
   });
@@ -261,8 +267,12 @@ describe('validateBatchItems', () => {
   });
 
   it('rejects a non-string rating rather than coercing it', () => {
-    expect(validateBatchItems([{ itemKey: 'org_1', rating: 1, version: 0 }], index, 200).ok).toBe(false);
-    expect(validateBatchItems([{ itemKey: 'org_1', rating: null, version: 0 }], index, 200).ok).toBe(false);
+    expect(validateBatchItems([{ itemKey: 'org_1', rating: 1, version: 0 }], index, 200).ok).toBe(
+      false,
+    );
+    expect(
+      validateBatchItems([{ itemKey: 'org_1', rating: null, version: 0 }], index, 200).ok,
+    ).toBe(false);
   });
 
   it('accepts the empty rating, which clears a cell', () => {

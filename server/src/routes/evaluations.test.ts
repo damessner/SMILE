@@ -75,7 +75,11 @@ beforeAll(async () => {
 
   const { buildServer } = await import('../index.js');
   try {
-    app = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    app = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
   } finally {
     // Restore immediately; the modules have already captured what they need.
     for (const key of Object.keys(process.env)) {
@@ -254,7 +258,9 @@ describe('the item-key forgery fix is wired into /batch-items', () => {
   it('validates the untrusted body through the shared validator', () => {
     // `items` arrives as `unknown` and is narrowed by the validator; a route that
     // re-implemented the loop would not call it at all.
-    expect(handler).toMatch(/const validation = validateBatchItems\(\s*items,\s*rubricIndex,\s*MAX_BATCH_ITEMS,?\s*\)/);
+    expect(handler).toMatch(
+      /const validation = validateBatchItems\(\s*items,\s*rubricIndex,\s*MAX_BATCH_ITEMS,?\s*\)/,
+    );
     expect(handler).toMatch(/if \(!validation\.ok\) return badRequest\(reply, validation\.error\)/);
   });
 
@@ -309,7 +315,9 @@ describe('/batch-default', () => {
   });
 
   it('matches the returned evaluation ids back to pupils instead of trusting row order', () => {
-    expect(handler).toMatch(/returning\(\{ id: evaluations\.id, pupilId: evaluations\.pupilId \}\)/);
+    expect(handler).toMatch(
+      /returning\(\{ id: evaluations\.id, pupilId: evaluations\.pupilId \}\)/,
+    );
     expect(handler).toContain('evaluationIdByPupil');
   });
 
@@ -342,8 +350,11 @@ describe('a comment-only /status write is not broadcast', () => {
     // `comment` is not part of the decision at all: the call site passes only
     // `{ proposedStatus, nextStep }`. A comment that rides along with a rank is
     // broadcast because of the rank, not in spite of the comment.
-    const predicate: (payload: { proposedStatus?: string | null; nextStep?: string | null; comment?: string }) => boolean =
-      shouldBroadcastStatusUpdate;
+    const predicate: (payload: {
+      proposedStatus?: string | null;
+      nextStep?: string | null;
+      comment?: string;
+    }) => boolean = shouldBroadcastStatusUpdate;
     expect(predicate({ comment: 'Sehr motiviert' })).toBe(false);
     expect(predicate({ proposedStatus: 'Geselle', comment: 'Sehr motiviert' })).toBe(true);
   });
@@ -374,7 +385,15 @@ describe('resolveProposedRank', () => {
   it('rejects a present-but-invalid rank instead of silently recording Geselle', () => {
     // The old code mapped every unknown value to 'Geselle', so a mistyped rank or a
     // value from a newer client schema downgraded the pupil without any signal.
-    for (const bogus of ['geselle', 'GESELLE', 'Meisterin', 'Meister ', 'Lehrling\n', '0', 'Geselle2']) {
+    for (const bogus of [
+      'geselle',
+      'GESELLE',
+      'Meisterin',
+      'Meister ',
+      'Lehrling\n',
+      '0',
+      'Geselle2',
+    ]) {
       expect(resolveProposedRank(bogus)).toEqual({ ok: false });
     }
   });
@@ -497,7 +516,6 @@ describe('Class conference lock enforcement on evaluation mutation routes', () =
 });
 
 describe('audit rows commit with the data write they record', () => {
-
   /**
    * Both predicates are what stop the official record from claiming something that did not
    * happen. They are asserted on the route source rather than through a request because the
@@ -533,7 +551,9 @@ describe('audit rows commit with the data write they record', () => {
     // A bare `db.insert(auditLogs)` would run on a separate connection after the data
     // write committed, which is exactly the audit/data split this guards against.
     expect(handler).not.toContain('db.insert(auditLogs)');
-    expect(handler.indexOf(`action: '${action}'`)).toBeGreaterThan(handler.indexOf('tx.insert(auditLogs)'));
+    expect(handler.indexOf(`action: '${action}'`)).toBeGreaterThan(
+      handler.indexOf('tx.insert(auditLogs)'),
+    );
   });
 
   it('/reopen only audits a submission it actually withdrew', () => {
@@ -561,7 +581,11 @@ describe('getOpenRound resolution policy', () => {
 
   it('returns the latest round when it is not locked', async () => {
     const { getOpenRound } = await import('./evaluations.js');
-    const open = { id: 'round-2', isLocked: false, createdAt: new Date('2026-02-01T00:00:00.000Z') };
+    const open = {
+      id: 'round-2',
+      isLocked: false,
+      createdAt: new Date('2026-02-01T00:00:00.000Z'),
+    };
     vi.mocked(getLatestRound).mockResolvedValueOnce(open as never);
 
     expect(await getOpenRound()).toBe(open);

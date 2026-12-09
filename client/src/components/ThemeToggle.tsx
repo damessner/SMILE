@@ -112,6 +112,7 @@ export const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }
 
   return (
     <button
+      type="button"
       onClick={() => withViewTransition(toggle)}
       title={nextLabel}
       aria-label={nextLabel}

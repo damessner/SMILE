@@ -42,6 +42,9 @@ jobs:
           GRANT USAGE, CREATE ON SCHEMA public TO smile_test;
           SQL
       - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run lint:design --workspace=client
       - run: npm run typecheck
       - name: Shell syntax
         run: |

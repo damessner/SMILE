@@ -101,7 +101,11 @@ export function AppHeader({
 
   const userShort =
     currentUser.teacher?.shortName ||
-    currentUser.teacher?.fullName?.split(' ').map((w) => w[0]).join('').slice(0, 3) ||
+    currentUser.teacher?.fullName
+      ?.split(' ')
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 3) ||
     currentUser.username;
 
   const navigateModule = (tab: AppTab, subView?: 'class' | 'lw') => {
@@ -143,7 +147,9 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => navigateModule('schulalltag', 'class')}
-            aria-current={activeTab === 'schulalltag' && schulalltagView !== 'lw' ? 'true' : undefined}
+            aria-current={
+              activeTab === 'schulalltag' && schulalltagView !== 'lw' ? 'true' : undefined
+            }
             title="Schulalltag"
             className="segmented-item pressable focus-ring lg:px-3.5"
           >
@@ -154,7 +160,9 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => navigateModule('schulalltag', 'lw')}
-            aria-current={activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined}
+            aria-current={
+              activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined
+            }
             title="Lernwerkstatt (LW)"
             className="segmented-item pressable focus-ring lg:px-3.5"
           >
@@ -214,8 +222,8 @@ export function AppHeader({
             connectionError
               ? 'bg-critical/20 text-critical-soft'
               : isConnected
-              ? 'bg-positive-dim/20 text-positive'
-              : 'bg-accent-dim/20 text-accent'
+                ? 'bg-positive-dim/20 text-positive'
+                : 'bg-accent-dim/20 text-accent'
           }`}
           title={connectionError || (isConnected ? 'Live Sync aktiv' : 'Verbinde...')}
         >
@@ -224,8 +232,8 @@ export function AppHeader({
               connectionError
                 ? 'bg-critical'
                 : isConnected
-                ? 'bg-positive animate-pulse-soft'
-                : 'bg-accent animate-pulse-soft'
+                  ? 'bg-positive animate-pulse-soft'
+                  : 'bg-accent animate-pulse-soft'
             }`}
           />
           <span>{connectionError ? 'Störung' : isConnected ? 'Live' : 'Sync'}</span>

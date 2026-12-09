@@ -7,6 +7,12 @@ function Probe() {
   return <p role="status">harness ok</p>;
 }
 
+function ContextConsumer() {
+  useToast();
+  useConfirm();
+  return <p role="status">providers ok</p>;
+}
+
 describe('client test harness', () => {
   it('renders a React component with testing-library matchers', () => {
     render(<Probe />);
@@ -17,11 +23,6 @@ describe('client test harness', () => {
   // `useConfirm()`, and each hook throws outside its provider. Prove the nesting
   // works here so a later test does not have to discover it by crashing.
   it('renders a component that uses both context hooks', () => {
-    function ContextConsumer() {
-      useToast();
-      useConfirm();
-      return <p role="status">providers ok</p>;
-    }
     render(
       <ToastProvider>
         <ConfirmProvider>

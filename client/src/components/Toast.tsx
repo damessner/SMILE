@@ -137,19 +137,18 @@ function ToastViewport({
   onDismiss: (id: number) => void;
 }) {
   return (
-    <div
+    <section
       // Bottom-centre: reachable with a thumb on a held iPad, and clear of the
       // pupil rows in the middle of the screen.
       className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
                  items-center w-[min(28rem,calc(100vw-2rem))] pointer-events-none"
-      role="region"
       aria-label="Benachrichtigungen"
       aria-live="off"
     >
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} onDismiss={onDismiss} />
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -206,6 +205,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
 
       {toast.action && (
         <button
+          type="button"
           onClick={handleAction}
           className="pressable focus-ring shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl
                      bg-slate-800/10 hover:bg-slate-800/20 text-sm font-bold transition"
@@ -222,6 +222,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       )}
 
       <button
+        type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
         className="pressable focus-ring shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg

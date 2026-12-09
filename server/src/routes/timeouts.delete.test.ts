@@ -80,7 +80,12 @@ vi.mock('../ws/live-sync.js', () => ({
 }));
 
 let app: FastifyInstance | null = null;
-let currentUser: { id: string; username: string; role: 'admin' | 'teacher' | 'pupil'; teacherId?: number } = {
+let currentUser: {
+  id: string;
+  username: string;
+  role: 'admin' | 'teacher' | 'pupil';
+  teacherId?: number;
+} = {
   id: 'u1',
   username: 'tester',
   role: 'teacher',
@@ -175,7 +180,10 @@ describe('DELETE /api/timeouts/:id — mistaken Time-Out entries', () => {
     // WS event reaches the class room and the LW room
     const types = broadcastMock.mock.calls.map((c) => (c[1] as any)?.type);
     expect(types).toContain('TIMEOUT_DELETED');
-    expect(broadcastMock).toHaveBeenCalledWith(430, expect.objectContaining({ incidentId: INCIDENT_ID }));
+    expect(broadcastMock).toHaveBeenCalledWith(
+      430,
+      expect.objectContaining({ incidentId: INCIDENT_ID }),
+    );
   });
 
   it('lets an admin delete any entry', async () => {

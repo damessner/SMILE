@@ -189,7 +189,9 @@ describe('WebUntisView', () => {
 
     expect(await screen.findByText('WebUntis: OFJ')).toBeInTheDocument();
     // Banner should not be shown when connected
-    expect(screen.queryByText('Eigenes WebUntis-Konto noch nicht verknüpft')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Eigenes WebUntis-Konto noch nicht verknüpft'),
+    ).not.toBeInTheDocument();
   });
 
   it('displays status badges for missing Lehrstoff and missing attendance', async () => {
@@ -234,7 +236,9 @@ describe('WebUntisView', () => {
 
     // Clicking missing attendance navigates to absences tab
     fireEvent.click(missingAttendanceBadge);
-    expect(await screen.findByText(new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`))).toBeInTheDocument();
+    expect(
+      await screen.findByText(new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`)),
+    ).toBeInTheDocument();
   });
 
   it('switches to absences tab and displays absent pupils', async () => {
@@ -361,7 +365,9 @@ describe('WebUntisView', () => {
     );
 
     expect(await screen.findByText('WebUntis ist nicht erreichbar.')).toBeInTheDocument();
-    expect(screen.queryByText('Keine Stunden für diesen Zeitraum gefunden.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Keine Stunden für diesen Zeitraum gefunden.'),
+    ).not.toBeInTheDocument();
   });
 
   it('renders duty slots (SPR, Aufsicht) with badges and no Lehrstoff input, collapsing coincident slots', async () => {
@@ -404,14 +410,7 @@ describe('WebUntisView', () => {
       ],
     });
 
-    render(
-      <WebUntisView
-        currentClass={null}
-        classes={[]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={null} classes={[]} currentUser={mockUser} pupils={[]} />);
 
     // Shows duty badge
     expect(await screen.findByText('Sprechstunde')).toBeInTheDocument();
@@ -440,14 +439,7 @@ describe('WebUntisView', () => {
       ],
     });
 
-    render(
-      <WebUntisView
-        currentClass={null}
-        classes={[]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={null} classes={[]} currentUser={mockUser} pupils={[]} />);
 
     // MM is not displayed anywhere in the timetable
     expect(screen.queryByText('MM')).not.toBeInTheDocument();
@@ -473,7 +465,15 @@ describe('WebUntisView', () => {
         currentClass={mockClass}
         classes={[mockClass, class2A]}
         currentUser={mockUser}
-        pupils={[{ id: 77, classId: 430, fullName: 'Max Mustermann', isSubmitted: false, ratings: {} } as any]}
+        pupils={[
+          {
+            id: 77,
+            classId: 430,
+            fullName: 'Max Mustermann',
+            isSubmitted: false,
+            ratings: {},
+          } as any,
+        ]}
       />,
     );
 

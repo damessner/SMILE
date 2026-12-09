@@ -86,9 +86,7 @@ export function MobileBottomNav({
               withViewTransition(() => onSelectTab(tab, subView));
             }}
             className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 rounded-xl transition-colors focus-ring ${
-              active
-                ? 'text-accent font-semibold'
-                : 'text-on-surface-variant hover:text-on-surface'
+              active ? 'text-accent font-semibold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <span className="relative">

@@ -229,7 +229,10 @@ function settleRatingWrite(
   else pending.resolve();
 }
 
-function rejectPendingRatingWrites(pendingWrites: Map<string, PendingRatingWrite>, message: string): void {
+function rejectPendingRatingWrites(
+  pendingWrites: Map<string, PendingRatingWrite>,
+  message: string,
+): void {
   for (const [clientMutationId] of pendingWrites) {
     settleRatingWrite(pendingWrites, clientMutationId, new Error(message));
   }
@@ -248,7 +251,7 @@ export interface ClassSyncState {
 export function useLiveSync(
   classId: number | number[] | null,
   user: User | null,
-  onRatingUpdated?: (data: LiveSyncEvent) => void
+  onRatingUpdated?: (data: LiveSyncEvent) => void,
 ) {
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRatingWritesRef = useRef(new Map<string, PendingRatingWrite>());
@@ -266,7 +269,8 @@ export function useLiveSync(
   const primaryClassId = classIds[0] ?? null;
   const classIdKey = classIds.join(',');
 
-  const isLockedByConference = primaryClassId != null ? (classSyncState.get(primaryClassId)?.isLocked ?? false) : false;
+  const isLockedByConference =
+    primaryClassId != null ? (classSyncState.get(primaryClassId)?.isLocked ?? false) : false;
 
   // Derived per-subscription: each class keeps its own verdict, and the selected
   // class reads only its own entry. A late SYNCED for a room the teacher reads
@@ -275,7 +279,8 @@ export function useLiveSync(
     () => new Map(Array.from(classSyncState, ([cid, state]) => [cid, state.isLocked] as const)),
     [classSyncState],
   );
-  const canRate = primaryClassId != null ? (classSyncState.get(primaryClassId)?.canRate ?? null) : null;
+  const canRate =
+    primaryClassId != null ? (classSyncState.get(primaryClassId)?.canRate ?? null) : null;
 
   // Merge a patch into one class's entry. Used by the message handlers and by the
   // class loader, which seeds the roster's verdict before the first SYNCED so a
@@ -289,6 +294,7 @@ export function useLiveSync(
     });
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reconnect socket only when classIdKey or user auth/password-change state changes.
   useEffect(() => {
     setIsConnected(false);
     setConnectionError(null);
@@ -358,9 +364,12 @@ export function useLiveSync(
         // send. 'account deactivated' was missing, so a teacher deactivated mid-session
         // kept a dead socket and a stale identity in the SPA until a manual reload.
         if (
-          ['session expired', 'unauthenticated', 'password change required', 'account deactivated'].includes(
-            reason,
-          )
+          [
+            'session expired',
+            'unauthenticated',
+            'password change required',
+            'account deactivated',
+          ].includes(reason)
         ) {
           window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
         }
@@ -390,7 +399,10 @@ export function useLiveSync(
             const parsed: unknown = JSON.parse(String(event.data));
             if (!isLiveSyncInbound(parsed)) {
               // Unknown or malformed envelope: log and drop, never dispatch.
-              console.warn('Unknown live sync message type:', isRecord(parsed) ? parsed.type : undefined);
+              console.warn(
+                'Unknown live sync message type:',
+                isRecord(parsed) ? parsed.type : undefined,
+              );
               return;
             }
             const msg = parsed;
@@ -533,7 +545,9 @@ export function useLiveSync(
                   new Error(msg.message || 'Die Bewertung konnte nicht gespeichert werden.'),
                 );
                 if (typeof msg.clientMutationId !== 'string') {
-                  setConnectionError(msg.message || 'Live-Sync-Anfrage konnte nicht verarbeitet werden.');
+                  setConnectionError(
+                    msg.message || 'Live-Sync-Anfrage konnte nicht verarbeitet werden.',
+                  );
                   if (msg.code === 'PASSWORD_CHANGE_REQUIRED') {
                     window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
                     ws.close(1008, 'password change required');
@@ -546,7 +560,10 @@ export function useLiveSync(
               default: {
                 // Unreachable: isLiveSyncInbound admits only the types handled above.
                 const unhandled: never = msg;
-                console.warn('Unknown live sync message type:', (unhandled as { type?: unknown }).type);
+                console.warn(
+                  'Unknown live sync message type:',
+                  (unhandled as { type?: unknown }).type,
+                );
                 break;
               }
             }
@@ -587,22 +604,28 @@ export function useLiveSync(
     (pupilId: number, itemKey: string, subjectCode: string) => {
       if (wsRef.current?.readyState === WebSocket.OPEN && primaryClassId) {
         wsRef.current.send(
-          JSON.stringify({ type: 'CELL_FOCUS', payload: { classId: primaryClassId, pupilId, itemKey, subjectCode } })
+          JSON.stringify({
+            type: 'CELL_FOCUS',
+            payload: { classId: primaryClassId, pupilId, itemKey, subjectCode },
+          }),
         );
       }
     },
-    [primaryClassId]
+    [primaryClassId],
   );
 
   const sendBlur = useCallback(
     (pupilId: number, itemKey: string, subjectCode: string) => {
       if (wsRef.current?.readyState === WebSocket.OPEN && primaryClassId) {
         wsRef.current.send(
-          JSON.stringify({ type: 'CELL_BLUR', payload: { classId: primaryClassId, pupilId, itemKey, subjectCode } })
+          JSON.stringify({
+            type: 'CELL_BLUR',
+            payload: { classId: primaryClassId, pupilId, itemKey, subjectCode },
+          }),
         );
       }
     },
-    [primaryClassId]
+    [primaryClassId],
   );
 
   const sendRating = useCallback(
@@ -612,9 +635,10 @@ export function useLiveSync(
       itemKey: string,
       rating: string,
       expectedVersion: number,
-      subjectCode: string
+      subjectCode: string,
     ): Promise<void> => {
-      if (!primaryClassId) return Promise.reject(new Error('Keine Klasse für die Bewertung ausgewählt.'));
+      if (!primaryClassId)
+        return Promise.reject(new Error('Keine Klasse für die Bewertung ausgewählt.'));
 
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
@@ -657,66 +681,73 @@ export function useLiveSync(
 
       return batchUpdateItems(pupilId, primaryClassId, subjectCode, [
         { criterionId, itemKey, rating, version: expectedVersion },
-      ]).then((result: BatchItemsResponse) => {
-        const items = result?.items;
-        const updatedItem = Array.isArray(items)
-          ? items.find((item) => item?.itemKey === itemKey)
-          : undefined;
-        if (updatedItem) {
-          onRatingUpdated?.({
-            type: 'RATING_UPDATED',
-            evaluationId: updatedItem.evaluationId,
-            pupilId,
-            // The subscribed class, not the hook argument (which may be an array of rooms).
-            classId: primaryClassId,
-            itemId: updatedItem.id,
-            itemKey: updatedItem.itemKey,
-            rating: updatedItem.rating,
-            version: updatedItem.version,
-            updatedAt: updatedItem.updatedAt,
-            subjectCode,
-          });
-        } else {
-          // Keep the disconnected client consistent even if a compatible server
-          // responds without the newer item representation.
-          onRatingUpdated?.({ type: 'BATCH_ITEMS_UPDATED', classId: primaryClassId, pupilId, subjectCode });
-        }
-      }).catch((error: unknown) => {
-        const conflict = error as { code?: unknown; details?: BatchConflictDetails };
-        const details = conflict?.details;
-        if (conflict?.code === 'CONFLICT' && typeof details?.subjectCode === 'string') {
-          if (
-            typeof details.evaluationId === 'string' &&
-            typeof details.currentRating === 'string' &&
-            typeof details.currentVersion === 'number'
-          ) {
+      ])
+        .then((result: BatchItemsResponse) => {
+          const items = result?.items;
+          const updatedItem = Array.isArray(items)
+            ? items.find((item) => item?.itemKey === itemKey)
+            : undefined;
+          if (updatedItem) {
             onRatingUpdated?.({
               type: 'RATING_UPDATED',
-              evaluationId: details.evaluationId,
-              pupilId: details.pupilId,
-              itemKey: details.itemKey,
-              rating: details.currentRating,
-              version: details.currentVersion,
-              updatedAt: details.updatedAt,
-              updatedBy: details.updatedBy,
-              subjectCode: details.subjectCode,
+              evaluationId: updatedItem.evaluationId,
+              pupilId,
+              // The subscribed class, not the hook argument (which may be an array of rooms).
+              classId: primaryClassId,
+              itemId: updatedItem.id,
+              itemKey: updatedItem.itemKey,
+              rating: updatedItem.rating,
+              version: updatedItem.version,
+              updatedAt: updatedItem.updatedAt,
+              subjectCode,
             });
-          } else if (typeof details.classId === 'number' && typeof details.pupilId === 'number') {
-            // Either the item row vanished or the server reported no current version.
-            // Guessing a cell value here would overwrite a colleague's work in the UI
-            // only, so the class is reloaded from the server instead.
+          } else {
+            // Keep the disconnected client consistent even if a compatible server
+            // responds without the newer item representation.
             onRatingUpdated?.({
               type: 'BATCH_ITEMS_UPDATED',
-              classId: details.classId,
-              pupilId: details.pupilId,
-              subjectCode: details.subjectCode,
+              classId: primaryClassId,
+              pupilId,
+              subjectCode,
             });
           }
-        }
-        throw error;
-      });
+        })
+        .catch((error: unknown) => {
+          const conflict = error as { code?: unknown; details?: BatchConflictDetails };
+          const details = conflict?.details;
+          if (conflict?.code === 'CONFLICT' && typeof details?.subjectCode === 'string') {
+            if (
+              typeof details.evaluationId === 'string' &&
+              typeof details.currentRating === 'string' &&
+              typeof details.currentVersion === 'number'
+            ) {
+              onRatingUpdated?.({
+                type: 'RATING_UPDATED',
+                evaluationId: details.evaluationId,
+                pupilId: details.pupilId,
+                itemKey: details.itemKey,
+                rating: details.currentRating,
+                version: details.currentVersion,
+                updatedAt: details.updatedAt,
+                updatedBy: details.updatedBy,
+                subjectCode: details.subjectCode,
+              });
+            } else if (typeof details.classId === 'number' && typeof details.pupilId === 'number') {
+              // Either the item row vanished or the server reported no current version.
+              // Guessing a cell value here would overwrite a colleague's work in the UI
+              // only, so the class is reloaded from the server instead.
+              onRatingUpdated?.({
+                type: 'BATCH_ITEMS_UPDATED',
+                classId: details.classId,
+                pupilId: details.pupilId,
+                subjectCode: details.subjectCode,
+              });
+            }
+          }
+          throw error;
+        });
     },
-    [primaryClassId, onRatingUpdated]
+    [primaryClassId, onRatingUpdated],
   );
 
   return {

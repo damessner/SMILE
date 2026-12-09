@@ -337,7 +337,9 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       const scope = await buildWebUntisScope(user);
       const classes = await resolved.client.getClasses();
       const visible =
-        scope.classIds === null ? classes : classes.filter((cls) => scope.classIds!.includes(cls.id));
+        scope.classIds === null
+          ? classes
+          : classes.filter((cls) => scope.classIds!.includes(cls.id));
 
       return reply.send({ classes: visible });
     }),
@@ -416,7 +418,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         requestedClassId = parsed;
       }
 
-      const start = query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
+      const start =
+        query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
       const end = query.endDate || query.date ? parseDateOnly(query.endDate ?? query.date!) : start;
       if (!start || !end) return badRequest(reply, 'Ungültiges Datum.');
 
@@ -583,7 +586,10 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         if (isWebUntisError(err) && err.code === 'WEBUNTIS_PERMISSION_DENIED') {
           // Standard teacher accounts in WebUntis do not have permission to read getClassregEvents JSON-RPC.
           // They can still create events via dialogs. Return empty events rather than blocking the UI.
-          request.log.info({ userId: user.id }, 'WebUntis account lacks permission for getClassregEvents; returning empty list');
+          request.log.info(
+            { userId: user.id },
+            'WebUntis account lacks permission for getClassregEvents; returning empty list',
+          );
           return reply.send({ events: [] });
         }
         throw err;
@@ -638,7 +644,10 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
       }
       if (pupil.isArchived) {
-        return badRequest(reply, 'Für archivierte Schüler*innen können keine Einträge erstellt werden.');
+        return badRequest(
+          reply,
+          'Für archivierte Schüler*innen können keine Einträge erstellt werden.',
+        );
       }
 
       const resolvedCategoryId = categoryId ?? 2;
@@ -669,7 +678,9 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       });
 
       if (!res.success) {
-        return reply.status(502).send({ error: 'Klassenbucheintrag konnte nicht in WebUntis angelegt werden.' });
+        return reply
+          .status(502)
+          .send({ error: 'Klassenbucheintrag konnte nicht in WebUntis angelegt werden.' });
       }
 
       await db.insert(auditLogs).values({
@@ -743,7 +754,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
 
       return reply.send({
         items,
-        pendingCount: items.filter((i) => i.status === 'pending' || i.status === 'processing').length,
+        pendingCount: items.filter((i) => i.status === 'pending' || i.status === 'processing')
+          .length,
         failedCount: items.filter((i) => i.status === 'failed').length,
       });
     }),
@@ -775,15 +787,13 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           nextAttemptAt: now,
           updatedAt: now,
         })
-        .where(
-          and(
-            eq(webuntisSyncOutbox.userId, user.id),
-            eq(webuntisSyncOutbox.status, 'failed'),
-          ),
-        )
+        .where(and(eq(webuntisSyncOutbox.userId, user.id), eq(webuntisSyncOutbox.status, 'failed')))
         .returning({ id: webuntisSyncOutbox.id });
 
-      const result = updated.length > 0 ? await processWebUntisOutbox({ limit: 50, now }) : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+      const result =
+        updated.length > 0
+          ? await processWebUntisOutbox({ limit: 50, now })
+          : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
 
       return reply.send({
         success: true,

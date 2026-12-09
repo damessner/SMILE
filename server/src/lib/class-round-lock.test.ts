@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isClassRoundLocked,
-} from './class-round-lock.js';
+import { isClassRoundLocked } from './class-round-lock.js';
 
 describe('isClassRoundLocked OR truth table', () => {
   it('returns false when neither global round nor class is locked', () => {

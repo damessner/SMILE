@@ -8,7 +8,11 @@ import {
   classifyDutySlot,
   isMiddleManagement,
 } from './client.js';
-import { classregText, queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from './sync.js';
+import {
+  classregText,
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregEvent,
+} from './sync.js';
 import { isWebUntisError } from './errors.js';
 
 const enqueued = vi.hoisted(() => [] as Array<Record<string, unknown>>);

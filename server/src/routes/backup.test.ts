@@ -28,6 +28,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
       select: () => ({
         from: () => ({
           limit: async () => [],
+          // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock is intentionally thenable.
           then: (fn: any) => Promise.resolve([]).then(fn),
         }),
       }),
@@ -60,7 +61,11 @@ beforeAll(async () => {
 
   const { buildServer } = await import('../index.js');
   try {
-    app = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    app = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     await app.ready();
   } finally {
     for (const key of Object.keys(process.env)) {

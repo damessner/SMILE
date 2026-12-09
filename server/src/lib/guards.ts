@@ -1,4 +1,9 @@
-import type { FastifyReply, FastifyRequest, preHandlerHookHandler, preValidationHookHandler } from 'fastify';
+import type {
+  FastifyReply,
+  FastifyRequest,
+  preHandlerHookHandler,
+  preValidationHookHandler,
+} from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
@@ -9,9 +14,17 @@ import {
   teachers,
   timetableLessons,
 } from '../db/schema.js';
-import { normalizeKnownSubject, normalizeSubject, type NormalizedSubject } from '../utils/subject.js';
+import {
+  normalizeKnownSubject,
+  normalizeSubject,
+  type NormalizedSubject,
+} from '../utils/subject.js';
 import { currentPeriod } from './period-times.js';
-import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword } from './session.js';
+import {
+  clearSessionCookie,
+  getPersistedUserSessionState,
+  isUserForcedToChangePassword,
+} from './session.js';
 
 export type Role = 'admin' | 'head_teacher' | 'teacher' | 'pupil';
 
@@ -58,7 +71,9 @@ export const HEADMASTER_SHORTNAMES = new Set(['SLC', 'MED']);
  */
 export function requireAuth(request: FastifyRequest): AuthUser {
   if (!request.authUser) {
-    throw new Error('requireAuth() called on an unauthenticated route — add fastify.authenticate to preHandler.');
+    throw new Error(
+      'requireAuth() called on an unauthenticated route — add fastify.authenticate to preHandler.',
+    );
   }
   return request.authUser;
 }
@@ -136,7 +151,10 @@ export function kvFieldMatches(
   if (short && parenCodes.includes(short)) return true;
 
   // Several teachers in one field, separated by /, ; or |.
-  const parts = raw.split(/[/;,|]/).map((p) => p.trim().toUpperCase()).filter(Boolean);
+  const parts = raw
+    .split(/[/;,|]/)
+    .map((p) => p.trim().toUpperCase())
+    .filter(Boolean);
   if (parts.some((p) => p === short || p === full)) return true;
 
   // "Alfred Zimmermann ZIA" — trailing token is the short code.
@@ -178,48 +196,47 @@ export interface GlobalAccess {
   isHeadmaster: boolean;
   teacherId?: number;
   /** null = unrestricted (admin/headmaster); otherwise the explicit allowlist. */
-classIds: number[] | null;
+  classIds: number[] | null;
 }
 
 /**
-* The Lernwerkstatt "class" — a real `school_classes` row (name `LW`, `grade` 0) that is
-* filtered out of the normal class lists in `routes/classes.ts` and used instead as the
-* WebSocket room of the Lernwerkstatt. Pupils are never members of it; it exists so the
-* duty teacher has one place to be sent live updates.
-*/
+ * The Lernwerkstatt "class" — a real `school_classes` row (name `LW`, `grade` 0) that is
+ * filtered out of the normal class lists in `routes/classes.ts` and used instead as the
+ * WebSocket room of the Lernwerkstatt. Pupils are never members of it; it exists so the
+ * duty teacher has one place to be sent live updates.
+ */
 export const LW_CLASS_ID = 999;
 
 /** True for the administrator and the headmasters (SLC, MED). */
 export async function isSchoolLeader(user: Identity): Promise<boolean> {
-if (user.role === 'admin') return true;
-if (!user.teacherId) return false;
-return isHeadmasterUser(user, await getTeacher(user.teacherId));
+  if (user.role === 'admin') return true;
+  if (!user.teacherId) return false;
+  return isHeadmasterUser(user, await getTeacher(user.teacherId));
 }
 
-
 /**
-* Does this teacher hold the Lernwerkstatt slot in the period that is running right now?
-*
-* The duty roster is the timetable itself: `timetable_lessons` carries one LW lesson per
-* period (class 999), so "who is in the room" is a lookup rather than a separate table that
-* could fall out of step with the plan. Outside the bell schedule this is always false —
-* reading a roster at 22:00 must not match Monday's period 10.
-*/
+ * Does this teacher hold the Lernwerkstatt slot in the period that is running right now?
+ *
+ * The duty roster is the timetable itself: `timetable_lessons` carries one LW lesson per
+ * period (class 999), so "who is in the room" is a lookup rather than a separate table that
+ * could fall out of step with the plan. Outside the bell schedule this is always false —
+ * reading a roster at 22:00 must not match Monday's period 10.
+ */
 export async function hasLwDutySlot(teacherId: number, now: Date = new Date()): Promise<boolean> {
-const { dayOfWeek, period, isSchoolHours } = currentPeriod(now);
-if (!isSchoolHours) return false;
-const rows = await db
-.select({ teacherId: timetableLessons.teacherId })
-.from(timetableLessons)
-.where(
-and(
-eq(timetableLessons.classId, LW_CLASS_ID),
-eq(timetableLessons.dayOfWeek, dayOfWeek),
-eq(timetableLessons.period, period),
-),
-)
-.limit(1);
-return rows[0]?.teacherId === teacherId;
+  const { dayOfWeek, period, isSchoolHours } = currentPeriod(now);
+  if (!isSchoolHours) return false;
+  const rows = await db
+    .select({ teacherId: timetableLessons.teacherId })
+    .from(timetableLessons)
+    .where(
+      and(
+        eq(timetableLessons.classId, LW_CLASS_ID),
+        eq(timetableLessons.dayOfWeek, dayOfWeek),
+        eq(timetableLessons.period, period),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.teacherId === teacherId;
 }
 
 export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
@@ -295,7 +312,16 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   base.exists = true;
   base.isAdmin = user.role === 'admin';
   if (base.isAdmin) {
-    return { ...base, isHeadmaster: true, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canManagePupils: true, canRunConference: true };
+    return {
+      ...base,
+      isHeadmaster: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: true,
+    };
   }
 
   const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
@@ -320,10 +346,12 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
       );
     base.teaches = assignments.length > 0;
     base.subjects = Array.from(
-      new Map(assignments.map((a) => {
-        const n = normalizeSubject(a.subjectCode || a.subjectName);
-        return [n.code, n];
-      })).values(),
+      new Map(
+        assignments.map((a) => {
+          const n = normalizeSubject(a.subjectCode || a.subjectName);
+          return [n.code, n];
+        }),
+      ).values(),
     );
     base.isCoreTeacher = base.subjects.some((s) => s.isCoreSmile);
   }
@@ -331,7 +359,14 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   // Headmasters see and may rate every class; homeroom heads and assigned teachers
   // are scoped to the classes they are actually responsible for.
   if (base.isHeadmaster) {
-    return { ...base, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canRunConference: true };
+    return {
+      ...base,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canRunConference: true,
+    };
   }
   if (user.role === 'pupil') return base; // pupil logins are not wired up yet
 
@@ -485,11 +520,15 @@ export async function visibleClassIds(user: Identity): Promise<number[] | null> 
 // ---------------------------------------------------------------------------
 
 /** The canonical `authenticate` preValidation hook. Populates `request.authUser`. */
-export function buildAuthenticate(jwtVerify: (request: FastifyRequest) => Promise<unknown>): preValidationHookHandler {
+export function buildAuthenticate(
+  jwtVerify: (request: FastifyRequest) => Promise<unknown>,
+): preValidationHookHandler {
   const handler: preValidationHookHandler = async function authenticate(request, reply) {
     try {
       const payload = (await jwtVerify(request)) as AuthUser;
-      const mustChange = Boolean(payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)));
+      const mustChange = Boolean(
+        payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)),
+      );
       request.authUser = {
         id: String(payload.id),
         username: payload.username,
@@ -497,15 +536,17 @@ export function buildAuthenticate(jwtVerify: (request: FastifyRequest) => Promis
         teacherId: payload.teacherId,
         pupilId: payload.pupilId,
         mustChangePassword: mustChange,
-        sessionVersion: Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
-          ? payload.sessionVersion
-          : 0,
+        sessionVersion:
+          Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
+            ? payload.sessionVersion
+            : 0,
         viewAs: payload.viewAs === true,
         act: typeof payload.act === 'string' ? payload.act : undefined,
         actUsername: typeof payload.actUsername === 'string' ? payload.actUsername : undefined,
-        actSessionVersion: Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
-          ? payload.actSessionVersion
-          : undefined,
+        actSessionVersion:
+          Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
+            ? payload.actSessionVersion
+            : undefined,
       };
     } catch {
       await reply.status(401).send({ error: 'Nicht authentifiziert' });
@@ -527,23 +568,27 @@ export function buildRequireRole(
       // that can populate `request.authUser`.
       try {
         const payload = (await jwtVerify(request)) as AuthUser;
-        const mustChange = Boolean(payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)));
+        const mustChange = Boolean(
+          payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)),
+        );
         request.authUser = {
           id: String(payload.id),
           username: payload.username,
           role: payload.role,
-        teacherId: payload.teacherId,
-        pupilId: payload.pupilId,
-        mustChangePassword: mustChange,
-        sessionVersion: Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
-          ? payload.sessionVersion
-          : 0,
-        viewAs: payload.viewAs === true,
-        act: typeof payload.act === 'string' ? payload.act : undefined,
-        actUsername: typeof payload.actUsername === 'string' ? payload.actUsername : undefined,
-        actSessionVersion: Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
-          ? payload.actSessionVersion
-          : undefined,
+          teacherId: payload.teacherId,
+          pupilId: payload.pupilId,
+          mustChangePassword: mustChange,
+          sessionVersion:
+            Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
+              ? payload.sessionVersion
+              : 0,
+          viewAs: payload.viewAs === true,
+          act: typeof payload.act === 'string' ? payload.act : undefined,
+          actUsername: typeof payload.actUsername === 'string' ? payload.actUsername : undefined,
+          actSessionVersion:
+            Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
+              ? payload.actSessionVersion
+              : undefined,
         };
       } catch {
         await reply.status(401).send({ error: 'Nicht authentifiziert' });
@@ -570,12 +615,17 @@ export function buildRequireAccountAdministrator(
   jwtVerify: (request: FastifyRequest) => Promise<unknown>,
   lookupTeacher: typeof getTeacher = getTeacher,
 ): preValidationHookHandler {
-  const handler: preValidationHookHandler = async function requireAccountAdministrator(request, reply) {
+  const handler: preValidationHookHandler = async function requireAccountAdministrator(
+    request,
+    reply,
+  ) {
     // Authenticate inline rather than composing handlers, so there is one code path
     // that can populate `request.authUser`.
     try {
       const payload = (await jwtVerify(request)) as AuthUser;
-      const mustChange = Boolean(payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)));
+      const mustChange = Boolean(
+        payload.mustChangePassword || isUserForcedToChangePassword(String(payload.id)),
+      );
       request.authUser = {
         id: String(payload.id),
         username: payload.username,
@@ -583,15 +633,17 @@ export function buildRequireAccountAdministrator(
         teacherId: payload.teacherId,
         pupilId: payload.pupilId,
         mustChangePassword: mustChange,
-        sessionVersion: Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
-          ? payload.sessionVersion
-          : 0,
+        sessionVersion:
+          Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion ?? 0) >= 0
+            ? payload.sessionVersion
+            : 0,
         viewAs: payload.viewAs === true,
         act: typeof payload.act === 'string' ? payload.act : undefined,
         actUsername: typeof payload.actUsername === 'string' ? payload.actUsername : undefined,
-        actSessionVersion: Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
-          ? payload.actSessionVersion
-          : undefined,
+        actSessionVersion:
+          Number.isSafeInteger(payload.actSessionVersion) && (payload.actSessionVersion ?? 0) >= 0
+            ? payload.actSessionVersion
+            : undefined,
       };
     } catch {
       await reply.status(401).send({ error: 'Nicht authentifiziert' });
@@ -710,11 +762,7 @@ export function buildSessionGuard(
       }
       const actorState = await readSessionState(user.act);
       const actorDeactivated = actorState?.teacherActive === false && actorState?.role !== 'admin';
-      if (
-        !actorState ||
-        actorState.sessionVersion !== user.actSessionVersion ||
-        actorDeactivated
-      ) {
+      if (!actorState || actorState.sessionVersion !== user.actSessionVersion || actorDeactivated) {
         clearSessionCookie(reply);
         return reply.status(401).send({ error: 'Nicht authentifiziert' });
       }
@@ -735,10 +783,10 @@ export function buildSessionGuard(
 
     if (state.mustChangePassword) {
       const pathname = (request.url ?? '').split('?', 1)[0];
-      const isPasswordChangeRoute =
-        request.method === 'POST' && pathname === '/api/auth/password';
+      const isPasswordChangeRoute = request.method === 'POST' && pathname === '/api/auth/password';
       const isAuthStatusRoute =
-        (request.method === 'GET' && (pathname === '/api/auth/me' || pathname === '/api/auth/session')) ||
+        (request.method === 'GET' &&
+          (pathname === '/api/auth/me' || pathname === '/api/auth/session')) ||
         (request.method === 'POST' && pathname === '/api/auth/logout');
 
       if (isPasswordChangeRoute) {
@@ -785,10 +833,15 @@ export {
 export { isRank } from './ranking.js';
 
 export async function forbid(reply: FastifyReply, message?: string): Promise<FastifyReply> {
-  return reply.status(403).send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
+  return reply
+    .status(403)
+    .send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
 }
 
-export async function notFound(reply: FastifyReply, message = 'Datensatz nicht gefunden'): Promise<FastifyReply> {
+export async function notFound(
+  reply: FastifyReply,
+  message = 'Datensatz nicht gefunden',
+): Promise<FastifyReply> {
   return reply.status(404).send({ error: message });
 }
 
@@ -858,7 +911,9 @@ export function mayRecordBehaviourSchoolWide(
  * would attach ratings/ownership to a phantom teacher row instead of failing. Every
  * actor check funnels through here so the HTTP route and the WebSocket path agree.
  */
-export function hasPersistedTeacherActor(teacherId: number | null | undefined): teacherId is number {
+export function hasPersistedTeacherActor(
+  teacherId: number | null | undefined,
+): teacherId is number {
   return typeof teacherId === 'number' && Number.isSafeInteger(teacherId) && teacherId > 0;
 }
 

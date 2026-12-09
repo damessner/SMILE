@@ -227,7 +227,9 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Re
         { cause: err },
       );
     }
-    throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', { cause: err });
+    throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', {
+      cause: err,
+    });
   }
 }
 
@@ -235,7 +237,10 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Re
 function readSetCookies(response: Response): string[] {
   const withGetSetCookie = response.headers as Headers & { getSetCookie?: () => string[] };
   if (typeof withGetSetCookie.getSetCookie === 'function') {
-    return withGetSetCookie.getSetCookie().map((cookie) => cookie.split(';')[0]!.trim()).filter(Boolean);
+    return withGetSetCookie
+      .getSetCookie()
+      .map((cookie) => cookie.split(';')[0]!.trim())
+      .filter(Boolean);
   }
   const raw = response.headers.get('set-cookie') ?? '';
   if (!raw) return [];
@@ -265,7 +270,9 @@ function looksLikeWriteError(body: string): boolean {
 
 function describeRpcError(code: number | undefined, message: string): WebUntisError {
   if (code === -8520 || /not authenticated/i.test(message)) {
-    return new WebUntisError('WEBUNTIS_AUTH_FAILED', 'WebUntis-Sitzung ist abgelaufen.', { retryable: true });
+    return new WebUntisError('WEBUNTIS_AUTH_FAILED', 'WebUntis-Sitzung ist abgelaufen.', {
+      retryable: true,
+    });
   }
   if (code === -8509 || code === -8507 || /no right|not allowed|permission/i.test(message)) {
     return new WebUntisError(
@@ -273,7 +280,9 @@ function describeRpcError(code: number | undefined, message: string): WebUntisEr
       'Das WebUntis-Konto hat keine Berechtigung für diese Abfrage.',
     );
   }
-  return new WebUntisError('WEBUNTIS_UNAVAILABLE', `WebUntis-Fehler: ${message}`, { retryable: true });
+  return new WebUntisError('WEBUNTIS_UNAVAILABLE', `WebUntis-Fehler: ${message}`, {
+    retryable: true,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -355,17 +364,12 @@ export class WebUntisClient {
       return {
         server:
           this.customOptions.server ||
-          (isService && isPlayground
-            ? config.webuntis.playgroundServer
-            : config.webuntis.server),
+          (isService && isPlayground ? config.webuntis.playgroundServer : config.webuntis.server),
         school:
           this.customOptions.school ||
-          (isService && isPlayground
-            ? config.webuntis.playgroundSchool
-            : config.webuntis.school),
+          (isService && isPlayground ? config.webuntis.playgroundSchool : config.webuntis.school),
         user: this.customOptions.user || (isService ? config.webuntis.user : ''),
-        password:
-          this.customOptions.password ?? (isService ? config.webuntis.password : ''),
+        password: this.customOptions.password ?? (isService ? config.webuntis.password : ''),
         personId: this.customOptions.personId,
         env: this.currentEnv,
         serviceAccount: isService,
@@ -397,7 +401,9 @@ export class WebUntisClient {
     for (const nameVal of readSetCookies(response)) {
       const name = nameVal.split('=')[0];
       if (!name) continue;
-      this.session.cookies = this.session.cookies.filter((cookie) => !cookie.startsWith(`${name}=`));
+      this.session.cookies = this.session.cookies.filter(
+        (cookie) => !cookie.startsWith(`${name}=`),
+      );
       this.session.cookies.push(nameVal);
     }
   }
@@ -447,9 +453,13 @@ export class WebUntisClient {
     });
 
     if (!res.ok) {
-      throw new WebUntisError('WEBUNTIS_AUTH_FAILED', `WebUntis-Anmeldung fehlgeschlagen (HTTP ${res.status}).`, {
-        retryable: res.status >= 500,
-      });
+      throw new WebUntisError(
+        'WEBUNTIS_AUTH_FAILED',
+        `WebUntis-Anmeldung fehlgeschlagen (HTTP ${res.status}).`,
+        {
+          retryable: res.status >= 500,
+        },
+      );
     }
 
     const data = (await res.json().catch(() => null)) as {
@@ -516,9 +526,13 @@ export class WebUntisClient {
         body,
       });
       if (!res.ok) {
-        throw new WebUntisError('WEBUNTIS_UNAVAILABLE', `WebUntis antwortete mit HTTP ${res.status}.`, {
-          retryable: res.status >= 500 || res.status === 429,
-        });
+        throw new WebUntisError(
+          'WEBUNTIS_UNAVAILABLE',
+          `WebUntis antwortete mit HTTP ${res.status}.`,
+          {
+            retryable: res.status >= 500 || res.status === 429,
+          },
+        );
       }
       return (await res.json().catch(() => ({}))) as {
         result?: T;
@@ -528,7 +542,10 @@ export class WebUntisClient {
 
     let data = await call();
 
-    if (data.error && (data.error.code === -8520 || /not authenticated/i.test(data.error.message))) {
+    if (
+      data.error &&
+      (data.error.code === -8520 || /not authenticated/i.test(data.error.message))
+    ) {
       await this.authenticate(true);
       data = await call();
     }
@@ -564,7 +581,8 @@ export class WebUntisClient {
       });
       if (dlgRes.ok) {
         const html = await dlgRes.text();
-        const match = html.match(/name="_csrf"\s+value="([^"]+)"/i) || html.match(/"csrfToken":\s*"([^"]+)"/i);
+        const match =
+          html.match(/name="_csrf"\s+value="([^"]+)"/i) || html.match(/"csrfToken":\s*"([^"]+)"/i);
         if (match?.[1]) {
           this.csrfToken = match[1];
           return this.csrfToken;
@@ -585,7 +603,12 @@ export class WebUntisClient {
       await fetchWithTimeout(rpcUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: this.getCookieHeader() },
-        body: JSON.stringify({ id: `logout_${Date.now()}`, method: 'logout', params: {}, jsonrpc: '2.0' }),
+        body: JSON.stringify({
+          id: `logout_${Date.now()}`,
+          method: 'logout',
+          params: {},
+          jsonrpc: '2.0',
+        }),
       });
     } catch {
       // Best effort: the local session is discarded either way.
@@ -692,7 +715,10 @@ export class WebUntisClient {
   public async getClasses(): Promise<Array<{ id: number; name: string; longName: string }>> {
     const res = await this.rpc<Array<{ id: number; name: string; longName: string }>>('getKlassen');
     if (!Array.isArray(res)) {
-      throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis lieferte eine ungültige Klassenliste.');
+      throw new WebUntisError(
+        'WEBUNTIS_UNAVAILABLE',
+        'WebUntis lieferte eine ungültige Klassenliste.',
+      );
     }
     return res;
   }
@@ -742,28 +768,33 @@ export class WebUntisClient {
     options.element = { id: targetId, type: targetType };
 
     const [raw, masterData] = await Promise.all([
-      this.rpc<Array<{
-        id: number;
-        date: number;
-        startTime: number;
-        endTime: number;
-        kl?: Array<{ id: number; name?: string }>;
-        te?: Array<{ id: number; name?: string }>;
-        su?: Array<{ id: number; name?: string }>;
-        ro?: Array<{ id: number; name?: string }>;
-        activityType?: string;
-        lstype?: string;
-        code?: string;
-        sg?: string;
-        lstext?: string;
-        attendanceChecked?: boolean;
-        isAttendanceChecked?: boolean;
-      }>>('getTimetable', { options }),
+      this.rpc<
+        Array<{
+          id: number;
+          date: number;
+          startTime: number;
+          endTime: number;
+          kl?: Array<{ id: number; name?: string }>;
+          te?: Array<{ id: number; name?: string }>;
+          su?: Array<{ id: number; name?: string }>;
+          ro?: Array<{ id: number; name?: string }>;
+          activityType?: string;
+          lstype?: string;
+          code?: string;
+          sg?: string;
+          lstext?: string;
+          attendanceChecked?: boolean;
+          isAttendanceChecked?: boolean;
+        }>
+      >('getTimetable', { options }),
       this.getMasterData(),
     ]);
 
     if (!Array.isArray(raw)) {
-      throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis lieferte einen ungültigen Stundenplan.');
+      throw new WebUntisError(
+        'WEBUNTIS_UNAVAILABLE',
+        'WebUntis lieferte einen ungültigen Stundenplan.',
+      );
     }
 
     const now = new Date();
@@ -773,75 +804,76 @@ export class WebUntisClient {
     return raw
       .filter((lesson) => !isMiddleManagement(lesson, masterData.subjects))
       .map((lesson) => {
-      let subjects = (lesson.su || []).map((s) => ({
-        id: s.id,
-        name: s.name || masterData.subjects.get(s.id) || '',
-      }));
+        let subjects = (lesson.su || []).map((s) => ({
+          id: s.id,
+          name: s.name || masterData.subjects.get(s.id) || '',
+        }));
 
-      if (subjects.length === 0 || subjects.every((s) => !s.name)) {
-        if (lesson.lstype === 'bs') {
-          subjects = [{ id: 0, name: 'Aufsicht' }];
-        } else if (lesson.activityType) {
-          subjects = [{ id: 0, name: lesson.activityType }];
-        } else if (lesson.sg) {
-          subjects = [{ id: 0, name: lesson.sg }];
+        if (subjects.length === 0 || subjects.every((s) => !s.name)) {
+          if (lesson.lstype === 'bs') {
+            subjects = [{ id: 0, name: 'Aufsicht' }];
+          } else if (lesson.activityType) {
+            subjects = [{ id: 0, name: lesson.activityType }];
+          } else if (lesson.sg) {
+            subjects = [{ id: 0, name: lesson.sg }];
+          }
         }
-      }
 
-      const duty = classifyDutySlot({
-        lstype: lesson.lstype,
-        activityType: lesson.activityType,
-        sg: lesson.sg,
-        subjects,
+        const duty = classifyDutySlot({
+          lstype: lesson.lstype,
+          activityType: lesson.activityType,
+          sg: lesson.sg,
+          subjects,
+        });
+
+        const hasContent = Boolean(lesson.lstext && lesson.lstext.trim().length > 0);
+        // A lesson is only "missing" once it has ended. Comparing startTime
+        // flagged the lesson currently in progress.
+        const isFinished =
+          lesson.date < currentDateInt ||
+          (lesson.date === currentDateInt && lesson.endTime <= currentTimeInt);
+        const isCancelled = lesson.code === 'cancelled';
+
+        const rawAttendance = lesson.attendanceChecked ?? lesson.isAttendanceChecked;
+        const attendanceKnown = rawAttendance !== undefined && rawAttendance !== null;
+        const attendanceChecked = attendanceKnown ? Boolean(rawAttendance) : null;
+        // Unknown is not a violation. The classic API often omits this field, and
+        // treating that as `false` turned every past lesson into an alarm.
+        // Furthermore, duty slots (MM, SPR, Aufsicht) do not expect attendance checks.
+        const missingAttendance =
+          !duty.isDuty && attendanceKnown && !isCancelled && isFinished && !attendanceChecked;
+        const missingTeachingContent = !duty.isDuty && !isCancelled && isFinished && !hasContent;
+
+        const classes = (lesson.kl || []).map((k) => ({
+          id: k.id,
+          name: k.name || masterData.classes.get(k.id) || '',
+        }));
+
+        return {
+          id: lesson.id,
+          date: lesson.date,
+          startTime: lesson.startTime,
+          endTime: lesson.endTime,
+          classes,
+          teachers: (lesson.te || []).map((t) => ({
+            id: t.id,
+            name: t.name || (this.customOptions?.teacherShort ?? ''),
+          })),
+          subjects,
+          rooms: (lesson.ro || []).map((r) => ({
+            id: r.id,
+            name: r.name || masterData.rooms.get(r.id) || '',
+          })),
+          lessonText: lesson.lstext || '',
+          status: isCancelled ? 'cancelled' : 'regular',
+          hasTeachingContent: hasContent,
+          missingTeachingContent,
+          attendanceChecked,
+          missingAttendance,
+          isDuty: duty.isDuty,
+          dutyType: duty.dutyType,
+        };
       });
-
-      const hasContent = Boolean(lesson.lstext && lesson.lstext.trim().length > 0);
-      // A lesson is only "missing" once it has ended. Comparing startTime
-      // flagged the lesson currently in progress.
-      const isFinished =
-        lesson.date < currentDateInt ||
-        (lesson.date === currentDateInt && lesson.endTime <= currentTimeInt);
-      const isCancelled = lesson.code === 'cancelled';
-
-      const rawAttendance = lesson.attendanceChecked ?? lesson.isAttendanceChecked;
-      const attendanceKnown = rawAttendance !== undefined && rawAttendance !== null;
-      const attendanceChecked = attendanceKnown ? Boolean(rawAttendance) : null;
-      // Unknown is not a violation. The classic API often omits this field, and
-      // treating that as `false` turned every past lesson into an alarm.
-      // Furthermore, duty slots (MM, SPR, Aufsicht) do not expect attendance checks.
-      const missingAttendance = !duty.isDuty && attendanceKnown && !isCancelled && isFinished && !attendanceChecked;
-      const missingTeachingContent = !duty.isDuty && !isCancelled && isFinished && !hasContent;
-
-      const classes = (lesson.kl || []).map((k) => ({
-        id: k.id,
-        name: k.name || masterData.classes.get(k.id) || '',
-      }));
-
-      return {
-        id: lesson.id,
-        date: lesson.date,
-        startTime: lesson.startTime,
-        endTime: lesson.endTime,
-        classes,
-        teachers: (lesson.te || []).map((t) => ({
-          id: t.id,
-          name: t.name || (this.customOptions?.teacherShort ?? ''),
-        })),
-        subjects,
-        rooms: (lesson.ro || []).map((r) => ({
-          id: r.id,
-          name: r.name || masterData.rooms.get(r.id) || '',
-        })),
-        lessonText: lesson.lstext || '',
-        status: isCancelled ? 'cancelled' : 'regular',
-        hasTeachingContent: hasContent,
-        missingTeachingContent,
-        attendanceChecked,
-        missingAttendance,
-        isDuty: duty.isDuty,
-        dutyType: duty.dutyType,
-      };
-    });
   }
 
   public async getDailyTimetable(
@@ -892,22 +924,24 @@ export class WebUntisClient {
       });
 
       if (rpcData?.periodsWithAbsences && Array.isArray(rpcData.periodsWithAbsences)) {
-        return rpcData.periodsWithAbsences
-          // The RPC payload may omit classId. Never widen a filtered request:
-          // if the record cannot be attributed to the requested class, drop it
-          // and let the caller fall back to its own pupil scope.
-          .filter((absence) => !classId || absence.classId === classId)
-          .map((absence) => ({
-            id: absence.id,
-            studentId: absence.studentId,
-            classId: absence.classId,
-            startTime: String(absence.startTime).padStart(4, '0'),
-            endTime: String(absence.endTime).padStart(4, '0'),
-            startDate: dateStr,
-            endDate: dateStr,
-            reason: absence.reason,
-            excused: absence.isExcused ?? false,
-          }));
+        return (
+          rpcData.periodsWithAbsences
+            // The RPC payload may omit classId. Never widen a filtered request:
+            // if the record cannot be attributed to the requested class, drop it
+            // and let the caller fall back to its own pupil scope.
+            .filter((absence) => !classId || absence.classId === classId)
+            .map((absence) => ({
+              id: absence.id,
+              studentId: absence.studentId,
+              classId: absence.classId,
+              startTime: String(absence.startTime).padStart(4, '0'),
+              endTime: String(absence.endTime).padStart(4, '0'),
+              startDate: dateStr,
+              endDate: dateStr,
+              reason: absence.reason,
+              excused: absence.isExcused ?? false,
+            }))
+        );
       }
     } catch (err) {
       throw asWebUntisError(err);
@@ -923,7 +957,10 @@ export class WebUntisClient {
    * Returns `null` when the REST view is unavailable so the caller can fall back
    * to JSON-RPC. An empty array is a real "no absences" answer.
    */
-  private async getAbsencesFromRest(dateStr: string, classId?: number): Promise<WebUntisAbsence[] | null> {
+  private async getAbsencesFromRest(
+    dateStr: string,
+    classId?: number,
+  ): Promise<WebUntisAbsence[] | null> {
     const headers: Record<string, string> = {
       Cookie: this.getCookieHeader(),
       'X-Requested-With': 'XMLHttpRequest',
@@ -986,18 +1023,20 @@ export class WebUntisClient {
     const defaultStart = new Date(today);
     defaultStart.setDate(defaultStart.getDate() - 14);
 
-    const raw = await this.rpc<Array<{
-      id: number;
-      date: number;
-      time: number;
-      studentId: number;
-      classId?: number;
-      categoryId: number;
-      category?: string;
-      teacherId?: number;
-      teacher?: string;
-      text?: string;
-    }>>('getClassregEvents', {
+    const raw = await this.rpc<
+      Array<{
+        id: number;
+        date: number;
+        time: number;
+        studentId: number;
+        classId?: number;
+        categoryId: number;
+        category?: string;
+        teacherId?: number;
+        teacher?: string;
+        text?: string;
+      }>
+    >('getClassregEvents', {
       options: {
         startDate: formatDateInt(startDate ?? defaultStart),
         endDate: formatDateInt(endDate ?? today),
@@ -1005,7 +1044,10 @@ export class WebUntisClient {
     });
 
     if (!Array.isArray(raw)) {
-      throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis lieferte ungültige Klassenbucheinträge.');
+      throw new WebUntisError(
+        'WEBUNTIS_UNAVAILABLE',
+        'WebUntis lieferte ungültige Klassenbucheinträge.',
+      );
     }
 
     return raw
@@ -1040,7 +1082,9 @@ export class WebUntisClient {
    * login page: a Struts validation page answers 200 and used to be recorded as
    * a successful write.
    */
-  public async createKlassenbuchEntry(params: CreateEventParams): Promise<{ success: boolean; eventId?: number }> {
+  public async createKlassenbuchEntry(
+    params: CreateEventParams,
+  ): Promise<{ success: boolean; eventId?: number }> {
     await this.authenticate();
     const csrf = await this.getCsrfToken();
 
@@ -1053,15 +1097,19 @@ export class WebUntisClient {
           ? (parseDateOnly(params.date) ?? new Date(params.date))
           : new Date();
     if (Number.isNaN(incidentDate.getTime())) {
-      throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültiges Datum für den Klassenbucheintrag.');
+      throw new WebUntisError(
+        'WEBUNTIS_INVALID_REQUEST',
+        'Ungültiges Datum für den Klassenbucheintrag.',
+      );
     }
 
     const dateInt = dateIntFromDate(incidentDate);
-    const timeInt = params.time
-      ? Number(params.time.replace(':', ''))
-      : formatTimeInt(new Date());
+    const timeInt = params.time ? Number(params.time.replace(':', '')) : formatTimeInt(new Date());
     if (!Number.isFinite(timeInt) || timeInt < 0 || timeInt > 2359) {
-      throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültige Uhrzeit für den Klassenbucheintrag.');
+      throw new WebUntisError(
+        'WEBUNTIS_INVALID_REQUEST',
+        'Ungültige Uhrzeit für den Klassenbucheintrag.',
+      );
     }
 
     const categoryId = params.categoryId ?? 2;
@@ -1105,9 +1153,13 @@ export class WebUntisClient {
         return { success: true, eventId };
       }
       if (restRes.status >= 500 || restRes.status === 429) {
-        throw new WebUntisError('WEBUNTIS_UNAVAILABLE', `WebUntis antwortete mit HTTP ${restRes.status}.`, {
-          retryable: true,
-        });
+        throw new WebUntisError(
+          'WEBUNTIS_UNAVAILABLE',
+          `WebUntis antwortete mit HTTP ${restRes.status}.`,
+          {
+            retryable: true,
+          },
+        );
       }
     } catch (err) {
       if (err instanceof WebUntisError && err.retryable) throw err;
@@ -1208,7 +1260,12 @@ export class WebUntisClient {
     const secret = params.secret;
 
     if (!cleanSchool || !cleanUser || !secret) {
-      return { valid: false, personId: 0, personType: 0, error: 'Alle Felder müssen ausgefüllt sein.' };
+      return {
+        valid: false,
+        personId: 0,
+        personType: 0,
+        error: 'Alle Felder müssen ausgefüllt sein.',
+      };
     }
 
     const rpcUrl = `https://${cleanServer}/WebUntis/jsonrpc.do?school=${encodeURIComponent(cleanSchool)}`;
@@ -1226,7 +1283,12 @@ export class WebUntisClient {
       });
 
       if (!res.ok) {
-        return { valid: false, personId: 0, personType: 0, error: `Verbindungsfehler: HTTP ${res.status}` };
+        return {
+          valid: false,
+          personId: 0,
+          personType: 0,
+          error: `Verbindungsfehler: HTTP ${res.status}`,
+        };
       }
 
       const data = (await res.json()) as {

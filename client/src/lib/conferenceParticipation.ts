@@ -42,7 +42,7 @@ export interface ParticipationSummary {
 
 export function describeParticipation(
   participation: ParticipationLike | undefined,
-  voteStats: VoteStatLike | undefined
+  voteStats: VoteStatLike | undefined,
 ): ParticipationSummary {
   const submitted = participation?.submittedTeachers ?? 0;
   const eligible = participation?.eligibleTeachers ?? 0;

@@ -40,7 +40,9 @@ class IntegrationSocket {
 // Silent fallback to scratch files is disabled to avoid accidental target selection.
 const integrationMode = getIntegrationTestMode({
   testDatabaseUrl: process.env.TEST_DATABASE_URL,
-  skipRequested: process.env.SKIP_POSTGRES_INTEGRATION === 'true' || (!process.env.TEST_DATABASE_URL && process.env.CI !== 'true'),
+  skipRequested:
+    process.env.SKIP_POSTGRES_INTEGRATION === 'true' ||
+    (!process.env.TEST_DATABASE_URL && process.env.CI !== 'true'),
   ci: process.env.CI === 'true',
 });
 const testDbUrl = integrationMode.run ? integrationMode.url : null;
@@ -52,23 +54,25 @@ if (integrationMode.run) {
     await probeTestDatabaseConnection(integrationMode.url);
   } catch {
     throw new Error(
-      'Integration database probe failed. Verify the disposable target and least-privilege role; connection details are redacted.'
+      'Integration database probe failed. Verify the disposable target and least-privilege role; connection details are redacted.',
     );
   }
 } else {
-  console.warn(`[evaluations.integration.test] Skipping PostgreSQL tests: ${integrationMode.reason}.`);
+  console.warn(
+    `[evaluations.integration.test] Skipping PostgreSQL tests: ${integrationMode.reason}.`,
+  );
 }
 
 // Safety unit tests running unconditionally
 describe('Database Target Safety Guard', () => {
   it('rejects a non-test database name before connecting', () => {
-    expect(() =>
-      validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/smile_db')
-    ).toThrow("Refusing target database: 'smile_db'");
+    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/smile_db')).toThrow(
+      "Refusing target database: 'smile_db'",
+    );
 
-    expect(() =>
-      validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/postgres')
-    ).toThrow("Refusing target database: 'postgres'");
+    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/postgres')).toThrow(
+      "Refusing target database: 'postgres'",
+    );
   });
 });
 
@@ -100,35 +104,62 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     await verifyConfiguredTestPool(false);
     await db.execute(sql`
       DELETE FROM pupil_behavior_actions
-      WHERE pupil_id IN (${sql.join(FIXTURE_PUPIL_IDS.map((id) => sql`${id}`), sql`, `)})
+      WHERE pupil_id IN (${sql.join(
+        FIXTURE_PUPIL_IDS.map((id) => sql`${id}`),
+        sql`, `,
+      )})
     `);
     await db.execute(sql`
       DELETE FROM evaluation_items
       WHERE evaluation_id IN (
-        SELECT id FROM evaluations WHERE pupil_id IN (${sql.join(FIXTURE_PUPIL_IDS.map((id) => sql`${id}`), sql`, `)})
+        SELECT id FROM evaluations WHERE pupil_id IN (${sql.join(
+          FIXTURE_PUPIL_IDS.map((id) => sql`${id}`),
+          sql`, `,
+        )})
       )
     `);
-    await db.delete(schema.evaluations).where(inArray(schema.evaluations.pupilId, FIXTURE_PUPIL_IDS));
-    await db.delete(schema.passwordResets).where(inArray(schema.passwordResets.userId, FIXTURE_USER_IDS));
+    await db
+      .delete(schema.evaluations)
+      .where(inArray(schema.evaluations.pupilId, FIXTURE_PUPIL_IDS));
+    await db
+      .delete(schema.passwordResets)
+      .where(inArray(schema.passwordResets.userId, FIXTURE_USER_IDS));
     await db.delete(schema.users).where(inArray(schema.users.id, FIXTURE_USER_IDS));
-    await db.delete(schema.teachingAssignments).where(inArray(schema.teachingAssignments.id, FIXTURE_ASSIGNMENT_IDS));
+    await db
+      .delete(schema.teachingAssignments)
+      .where(inArray(schema.teachingAssignments.id, FIXTURE_ASSIGNMENT_IDS));
     await db.delete(schema.pupils).where(inArray(schema.pupils.id, FIXTURE_PUPIL_IDS));
-    await db.delete(schema.schoolClasses).where(inArray(schema.schoolClasses.id, FIXTURE_CLASS_IDS));
+    await db
+      .delete(schema.schoolClasses)
+      .where(inArray(schema.schoolClasses.id, FIXTURE_CLASS_IDS));
     for (const tid of FIXTURE_TEACHER_IDS) {
       await db.delete(schema.teachers).where(eq(schema.teachers.id, tid));
     }
-    await db.delete(schema.classRoundLocks).where(inArray(schema.classRoundLocks.classId, FIXTURE_CLASS_IDS));
+    await db
+      .delete(schema.classRoundLocks)
+      .where(inArray(schema.classRoundLocks.classId, FIXTURE_CLASS_IDS));
     if (testRubricId) {
-      await db.delete(schema.rubricCriteria).where(eq(schema.rubricCriteria.rubricId, testRubricId));
-      await db.delete(schema.assessmentRubrics).where(eq(schema.assessmentRubrics.id, testRubricId));
+      await db
+        .delete(schema.rubricCriteria)
+        .where(eq(schema.rubricCriteria.rubricId, testRubricId));
+      await db
+        .delete(schema.assessmentRubrics)
+        .where(eq(schema.assessmentRubrics.id, testRubricId));
     }
     if (testRoundId) {
       await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, testRoundId));
     }
-    await db.delete(schema.auditLogs).where(and(
-      inArray(schema.auditLogs.entity, ['pupil', 'class']),
-      inArray(schema.auditLogs.entityId, [...FIXTURE_PUPIL_IDS, ...FIXTURE_CLASS_IDS].map(String)),
-    ));
+    await db
+      .delete(schema.auditLogs)
+      .where(
+        and(
+          inArray(schema.auditLogs.entity, ['pupil', 'class']),
+          inArray(
+            schema.auditLogs.entityId,
+            [...FIXTURE_PUPIL_IDS, ...FIXTURE_CLASS_IDS].map(String),
+          ),
+        ),
+      );
   }
 
   const TEST_ENV: Record<string, string> = {
@@ -153,7 +184,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     // raw URL after checking a separate probe socket.
     const configModule = await import('../config.js');
     if (configModule.databaseUrl() !== testDbUrl) {
-      throw new Error('Integration database configuration does not match the validated test target.');
+      throw new Error(
+        'Integration database configuration does not match the validated test target.',
+      );
     }
     const dbModule = await import('../db/index.js');
     dbModule.configureIntegrationTestPool(createTestDatabaseClientConfig(testDbUrl));
@@ -313,7 +346,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
 
   describe('WebSocket strict payload behavior (Task 5.1)', () => {
     it('rejects invalid rating values without writing and does not lock malformed focus ids', async () => {
-      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import(
+        '../ws/live-sync.js'
+      );
       resetLiveSyncForTests();
 
       const first = new IntegrationSocket();
@@ -356,12 +391,18 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
             expectedVersion: 1,
           },
         });
-        expect(first.messages).toContainEqual({ type: 'ERROR', message: 'Unbekannter Bewertungswert.' });
+        expect(first.messages).toContainEqual({
+          type: 'ERROR',
+          message: 'Unbekannter Bewertungswert.',
+        });
 
         const writtenItems = await db
           .select()
           .from(schema.evaluationItems)
-          .innerJoin(schema.evaluations, eq(schema.evaluationItems.evaluationId, schema.evaluations.id))
+          .innerJoin(
+            schema.evaluations,
+            eq(schema.evaluationItems.evaluationId, schema.evaluations.id),
+          )
           .where(eq(schema.evaluations.pupilId, 7001));
         expect(writtenItems).toHaveLength(0);
       } finally {
@@ -372,7 +413,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     });
 
     it('acknowledges a persisted WebSocket rating write to its originating client', async () => {
-      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import(
+        '../ws/live-sync.js'
+      );
       resetLiveSyncForTests();
 
       const sender = new IntegrationSocket();
@@ -417,18 +460,19 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         const [createdEvaluation] = await db
           .select()
           .from(schema.evaluations)
-          .where(and(
-            eq(schema.evaluations.pupilId, 7001),
-            eq(schema.evaluations.subjectCode, 'D'),
-          ));
+          .where(
+            and(eq(schema.evaluations.pupilId, 7001), eq(schema.evaluations.subjectCode, 'D')),
+          );
         createdEvaluationId = createdEvaluation?.id;
         const persisted = await db
           .select()
           .from(schema.evaluationItems)
-          .where(and(
-            eq(schema.evaluationItems.evaluationId, createdEvaluationId!),
-            eq(schema.evaluationItems.itemKey, 'arb_selbstaendig'),
-          ));
+          .where(
+            and(
+              eq(schema.evaluationItems.evaluationId, createdEvaluationId!),
+              eq(schema.evaluationItems.itemKey, 'arb_selbstaendig'),
+            ),
+          );
         expect(persisted).toHaveLength(1);
         expect(persisted[0].rating).toBe('+');
 
@@ -444,20 +488,26 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
             clientMutationId: 'ws-conflict-test-1',
           },
         });
-        expect(sender.messages).toContainEqual(expect.objectContaining({
-          type: 'CONFLICT',
-          clientMutationId: 'ws-conflict-test-1',
-          evaluationId: createdEvaluationId,
-          subjectCode: 'D',
-          currentRating: '+',
-          currentVersion: 1,
-        }));
+        expect(sender.messages).toContainEqual(
+          expect.objectContaining({
+            type: 'CONFLICT',
+            clientMutationId: 'ws-conflict-test-1',
+            evaluationId: createdEvaluationId,
+            subjectCode: 'D',
+            currentRating: '+',
+            currentVersion: 1,
+          }),
+        );
       } finally {
         if (createdEvaluationId) {
-          await db.delete(schema.evaluationItems).where(and(
-            eq(schema.evaluationItems.evaluationId, createdEvaluationId),
-            eq(schema.evaluationItems.itemKey, 'arb_selbstaendig'),
-          ));
+          await db
+            .delete(schema.evaluationItems)
+            .where(
+              and(
+                eq(schema.evaluationItems.evaluationId, createdEvaluationId),
+                eq(schema.evaluationItems.itemKey, 'arb_selbstaendig'),
+              ),
+            );
           await db.delete(schema.evaluations).where(eq(schema.evaluations.id, createdEvaluationId));
         }
         sender.close();
@@ -506,13 +556,17 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         const [evaluation] = await db
           .select()
           .from(schema.evaluations)
-          .where(and(
-            eq(schema.evaluations.pupilId, 7002),
-            eq(schema.evaluations.classId, 502),
-            eq(schema.evaluations.subjectCode, 'D'),
-          ));
+          .where(
+            and(
+              eq(schema.evaluations.pupilId, 7002),
+              eq(schema.evaluations.classId, 502),
+              eq(schema.evaluations.subjectCode, 'D'),
+            ),
+          );
         if (evaluation) {
-          await db.delete(schema.evaluationItems).where(eq(schema.evaluationItems.evaluationId, evaluation.id));
+          await db
+            .delete(schema.evaluationItems)
+            .where(eq(schema.evaluationItems.evaluationId, evaluation.id));
           await db.delete(schema.evaluations).where(eq(schema.evaluations.id, evaluation.id));
         }
       }
@@ -539,12 +593,17 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       });
 
       expect(res.statusCode).toBe(400);
-      expect(res.json().error).toBe('Unbekanntes Beobachtungsmerkmal oder ungültiger Bewertungswert.');
+      expect(res.json().error).toBe(
+        'Unbekanntes Beobachtungsmerkmal oder ungültiger Bewertungswert.',
+      );
 
       const writtenItems = await db
         .select()
         .from(schema.evaluationItems)
-        .innerJoin(schema.evaluations, eq(schema.evaluationItems.evaluationId, schema.evaluations.id))
+        .innerJoin(
+          schema.evaluations,
+          eq(schema.evaluationItems.evaluationId, schema.evaluations.id),
+        )
         .where(eq(schema.evaluations.pupilId, 7001));
 
       expect(writtenItems).toHaveLength(0);
@@ -569,7 +628,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       });
 
       expect(res.statusCode).toBe(400);
-      expect(res.json().error).toBe('Unbekanntes Beobachtungsmerkmal oder ungültiger Bewertungswert.');
+      expect(res.json().error).toBe(
+        'Unbekanntes Beobachtungsmerkmal oder ungültiger Bewertungswert.',
+      );
 
       const writtenItems = await db.select().from(schema.evaluationItems);
       expect(writtenItems).toHaveLength(0);
@@ -604,7 +665,10 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       const savedItems = await db
         .select()
         .from(schema.evaluationItems)
-        .innerJoin(schema.evaluations, eq(schema.evaluationItems.evaluationId, schema.evaluations.id))
+        .innerJoin(
+          schema.evaluations,
+          eq(schema.evaluationItems.evaluationId, schema.evaluations.id),
+        )
         .where(eq(schema.evaluations.pupilId, 7001));
 
       expect(savedItems).toHaveLength(2);
@@ -616,9 +680,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     });
 
     it('subsequent batch update modifies rating and increments OCC version to 2', async () => {
-      const updatePayload = [
-        { itemKey: 'arb_selbstaendig', rating: '-', version: 1 },
-      ];
+      const updatePayload = [{ itemKey: 'arb_selbstaendig', rating: '-', version: 1 }];
 
       const res = await app!.inject({
         method: 'POST',
@@ -637,7 +699,10 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       const items = await db
         .select()
         .from(schema.evaluationItems)
-        .innerJoin(schema.evaluations, eq(schema.evaluationItems.evaluationId, schema.evaluations.id))
+        .innerJoin(
+          schema.evaluations,
+          eq(schema.evaluationItems.evaluationId, schema.evaluations.id),
+        )
         .where(eq(schema.evaluationItems.itemKey, 'arb_selbstaendig'));
 
       expect(items).toHaveLength(1);
@@ -728,7 +793,10 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       const items = await db
         .select()
         .from(schema.evaluationItems)
-        .innerJoin(schema.evaluations, eq(schema.evaluationItems.evaluationId, schema.evaluations.id))
+        .innerJoin(
+          schema.evaluations,
+          eq(schema.evaluationItems.evaluationId, schema.evaluations.id),
+        )
         .where(eq(schema.evaluations.pupilId, 7001));
 
       expect(items).toHaveLength(2);
@@ -798,7 +866,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       expect(check).toHaveLength(1);
 
       // Clean up action
-      await db.delete(schema.pupilBehaviorActions).where(eq(schema.pupilBehaviorActions.id, actionB.id));
+      await db
+        .delete(schema.pupilBehaviorActions)
+        .where(eq(schema.pupilBehaviorActions.id, actionB.id));
     });
 
     it('refuses unauthorized teacher attempting to delete action on pupil in different class (403)', async () => {
@@ -829,7 +899,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       expect(check).toHaveLength(1);
 
       // Clean up action
-      await db.delete(schema.pupilBehaviorActions).where(eq(schema.pupilBehaviorActions.id, actionB.id));
+      await db
+        .delete(schema.pupilBehaviorActions)
+        .where(eq(schema.pupilBehaviorActions.id, actionB.id));
     });
 
     it('allows author/KV to delete action in own class and records audit log', async () => {
@@ -900,7 +972,13 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
 
     it('refuses an administrator rating until a non-sentinel actor FK is configured', async () => {
       const adminCookie = app!.jwt.sign(
-        { id: TEST_USER_IDS.admin, username: 'test-admin', role: 'admin', mustChangePassword: false, sessionVersion: 0 },
+        {
+          id: TEST_USER_IDS.admin,
+          username: 'test-admin',
+          role: 'admin',
+          mustChangePassword: false,
+          sessionVersion: 0,
+        },
         { expiresIn: '1h' },
       );
 
@@ -921,18 +999,22 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       const rows = await db
         .select()
         .from(schema.evaluations)
-        .where(and(
-          eq(schema.evaluations.pupilId, 7001),
-          eq(schema.evaluations.classId, 501),
-          eq(schema.evaluations.subjectCode, 'M'),
-        ));
+        .where(
+          and(
+            eq(schema.evaluations.pupilId, 7001),
+            eq(schema.evaluations.classId, 501),
+            eq(schema.evaluations.subjectCode, 'M'),
+          ),
+        );
       expect(rows).toHaveLength(0);
     });
   });
 
   describe('Live presence policy (Task 4.1)', () => {
     it('does not broadcast unused USER_JOINED/USER_LEFT events', async () => {
-      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import(
+        '../ws/live-sync.js'
+      );
 
       class TestSocket {
         readyState = 1;
@@ -1002,13 +1084,16 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
   describe('Persisted session revocation (Task 2.5)', () => {
     it('forces an existing session through reset and revokes it after password change', async () => {
       const oldTeacherCookie = `smile_session=${sessionCookie(101)}`;
-      const adminToken = app!.jwt.sign({
-        id: TEST_USER_IDS.admin,
-        username: 'test-admin',
-        role: 'admin',
-        sessionVersion: 0,
-        mustChangePassword: false,
-      }, { expiresIn: '1h' });
+      const adminToken = app!.jwt.sign(
+        {
+          id: TEST_USER_IDS.admin,
+          username: 'test-admin',
+          role: 'admin',
+          sessionVersion: 0,
+          mustChangePassword: false,
+        },
+        { expiresIn: '1h' },
+      );
 
       const reset = await app!.inject({
         method: 'POST',
@@ -1072,34 +1157,44 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
 
       // Restore the fixture so later tests can keep signing sessionVersion 0.
       const { invalidateSessionStateCache } = await import('../lib/session.js');
-      await db.update(schema.users)
+      await db
+        .update(schema.users)
         .set({ mustChangePassword: false, sessionVersion: 0 })
         .where(eq(schema.users.id, TEST_USER_IDS.teacher101));
       invalidateSessionStateCache(TEST_USER_IDS.teacher101);
     });
 
     it('closes an already-open WebSocket after an administrator reset', async () => {
-      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import(
+        '../ws/live-sync.js'
+      );
       resetLiveSyncForTests();
       const socket = new IntegrationSocket();
-      handleWebSocketConnection(socket, {
-        id: TEST_USER_IDS.teacher102,
-        username: 'teacher102',
-        role: 'teacher',
-        teacherId: 102,
-        sessionVersion: 0,
-        mustChangePassword: false,
-      }, 'Unauthorized Teacher');
+      handleWebSocketConnection(
+        socket,
+        {
+          id: TEST_USER_IDS.teacher102,
+          username: 'teacher102',
+          role: 'teacher',
+          teacherId: 102,
+          sessionVersion: 0,
+          mustChangePassword: false,
+        },
+        'Unauthorized Teacher',
+      );
 
       try {
         await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 502 } });
-        const adminToken = app!.jwt.sign({
-          id: TEST_USER_IDS.admin,
-          username: 'test-admin',
-          role: 'admin',
-          sessionVersion: 0,
-          mustChangePassword: false,
-        }, { expiresIn: '1h' });
+        const adminToken = app!.jwt.sign(
+          {
+            id: TEST_USER_IDS.admin,
+            username: 'test-admin',
+            role: 'admin',
+            sessionVersion: 0,
+            mustChangePassword: false,
+          },
+          { expiresIn: '1h' },
+        );
         const reset = await app!.inject({
           method: 'POST',
           url: '/api/auth/request-reset',
@@ -1122,11 +1217,13 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         });
         // The reset pushes this ERROR from closeUserWebSockets, which is not tied
         // to a client mutation, so no clientMutationId is attached.
-        expect(socket.messages).toContainEqual(expect.objectContaining({
-          type: 'ERROR',
-          code: 'PASSWORD_CHANGE_REQUIRED',
-          message: 'Bitte setzen Sie zuerst ein neues Passwort.',
-        }));
+        expect(socket.messages).toContainEqual(
+          expect.objectContaining({
+            type: 'ERROR',
+            code: 'PASSWORD_CHANGE_REQUIRED',
+            message: 'Bitte setzen Sie zuerst ein neues Passwort.',
+          }),
+        );
         expect(socket.closeCode).toBe(1008);
 
         const evaluationsAfterRejectedWrite = await db
@@ -1138,7 +1235,8 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         socket.close();
         resetLiveSyncForTests();
         const { invalidateSessionStateCache } = await import('../lib/session.js');
-        await db.update(schema.users)
+        await db
+          .update(schema.users)
           .set({ mustChangePassword: false, sessionVersion: 0 })
           .where(eq(schema.users.id, TEST_USER_IDS.teacher102));
         invalidateSessionStateCache(TEST_USER_IDS.teacher102);
@@ -1146,7 +1244,8 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     });
 
     it('does not let an administrator with a pending reset issue another reset', async () => {
-      await db.update(schema.users)
+      await db
+        .update(schema.users)
         .set({
           mustChangePassword: true,
           sessionVersion: sql`${schema.users.sessionVersion} + 1`,
@@ -1156,13 +1255,16 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       // cached admin state before the request reads it.
       const { invalidateSessionStateCache } = await import('../lib/session.js');
       invalidateSessionStateCache(TEST_USER_IDS.admin);
-      const staleAdminToken = app!.jwt.sign({
-        id: TEST_USER_IDS.admin,
-        username: 'test-admin',
-        role: 'admin',
-        sessionVersion: 0,
-        mustChangePassword: false,
-      }, { expiresIn: '1h' });
+      const staleAdminToken = app!.jwt.sign(
+        {
+          id: TEST_USER_IDS.admin,
+          username: 'test-admin',
+          role: 'admin',
+          sessionVersion: 0,
+          mustChangePassword: false,
+        },
+        { expiresIn: '1h' },
+      );
 
       try {
         const res = await app!.inject({
@@ -1175,7 +1277,8 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(res.statusCode).toBe(403);
         expect(res.json().code).toBe('PASSWORD_CHANGE_REQUIRED');
       } finally {
-        await db.update(schema.users)
+        await db
+          .update(schema.users)
           .set({ mustChangePassword: false, sessionVersion: 0 })
           .where(eq(schema.users.id, TEST_USER_IDS.admin));
         invalidateSessionStateCache(TEST_USER_IDS.admin);
@@ -1187,16 +1290,19 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     it('returns subject-scoped results and keeps conference decision separate', async () => {
       // Seed assignment for second subject M on class 501
       const SECOND_ASSIGNMENT_ID = 903;
-      await db.insert(schema.teachingAssignments).values({
-        id: SECOND_ASSIGNMENT_ID,
-        teacherId: 101,
-        classId: 501,
-        subjectCode: 'M',
-        subjectName: 'Mathematik',
-      }).onConflictDoUpdate({
-        target: schema.teachingAssignments.id,
-        set: { teacherId: 101, classId: 501, subjectCode: 'M', subjectName: 'Mathematik' },
-      });
+      await db
+        .insert(schema.teachingAssignments)
+        .values({
+          id: SECOND_ASSIGNMENT_ID,
+          teacherId: 101,
+          classId: 501,
+          subjectCode: 'M',
+          subjectName: 'Mathematik',
+        })
+        .onConflictDoUpdate({
+          target: schema.teachingAssignments.id,
+          set: { teacherId: 101, classId: 501, subjectCode: 'M', subjectName: 'Mathematik' },
+        });
 
       // Earlier legitimate-write tests may already have created this exact
       // evaluation (round, pupil, class, subject). Reset it so the seeded item is
@@ -1204,29 +1310,34 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       const existingEvalD = await db
         .select({ id: schema.evaluations.id })
         .from(schema.evaluations)
-        .where(and(
-          eq(schema.evaluations.roundId, testRoundId!),
-          eq(schema.evaluations.pupilId, 7001),
-          eq(schema.evaluations.classId, 501),
-          eq(schema.evaluations.subjectCode, 'D'),
-        ))
+        .where(
+          and(
+            eq(schema.evaluations.roundId, testRoundId!),
+            eq(schema.evaluations.pupilId, 7001),
+            eq(schema.evaluations.classId, 501),
+            eq(schema.evaluations.subjectCode, 'D'),
+          ),
+        )
         .limit(1);
       if (existingEvalD[0]) {
-        await db.delete(schema.evaluationItems)
+        await db
+          .delete(schema.evaluationItems)
           .where(eq(schema.evaluationItems.evaluationId, existingEvalD[0].id));
-        await db.delete(schema.evaluations)
-          .where(eq(schema.evaluations.id, existingEvalD[0].id));
+        await db.delete(schema.evaluations).where(eq(schema.evaluations.id, existingEvalD[0].id));
       }
 
       // Seed an evaluation for pupil 7001 in D
-      const [evalD] = await db.insert(schema.evaluations).values({
-        roundId: testRoundId!,
-        pupilId: 7001,
-        classId: 501,
-        subjectCode: 'D',
-        teacherId: 101,
-        proposedStatus: 'Geselle',
-      }).returning();
+      const [evalD] = await db
+        .insert(schema.evaluations)
+        .values({
+          roundId: testRoundId!,
+          pupilId: 7001,
+          classId: 501,
+          subjectCode: 'D',
+          teacherId: 101,
+          proposedStatus: 'Geselle',
+        })
+        .returning();
 
       // Seed an evaluation item in D
       await db.insert(schema.evaluationItems).values({
@@ -1239,10 +1350,11 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       });
 
       // Seed a confirmed conference decision (Meister) for pupil 7001
-      await db.delete(schema.finalRanks).where(and(
-        eq(schema.finalRanks.pupilId, 7001),
-        eq(schema.finalRanks.roundId, testRoundId!),
-      ));
+      await db
+        .delete(schema.finalRanks)
+        .where(
+          and(eq(schema.finalRanks.pupilId, 7001), eq(schema.finalRanks.roundId, testRoundId!)),
+        );
       await db.insert(schema.finalRanks).values({
         roundId: testRoundId!,
         pupilId: 7001,
@@ -1292,13 +1404,18 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(body.distribution.total).toBe(1);
         expect(body.distribution.lehrling).toBe(1);
       } finally {
-        await db.delete(schema.finalRanks).where(and(
-          eq(schema.finalRanks.pupilId, 7001),
-          eq(schema.finalRanks.roundId, testRoundId!),
-        ));
-        await db.delete(schema.evaluationItems).where(eq(schema.evaluationItems.evaluationId, evalD.id));
+        await db
+          .delete(schema.finalRanks)
+          .where(
+            and(eq(schema.finalRanks.pupilId, 7001), eq(schema.finalRanks.roundId, testRoundId!)),
+          );
+        await db
+          .delete(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.evaluationId, evalD.id));
         await db.delete(schema.evaluations).where(eq(schema.evaluations.id, evalD.id));
-        await db.delete(schema.teachingAssignments).where(eq(schema.teachingAssignments.id, SECOND_ASSIGNMENT_ID));
+        await db
+          .delete(schema.teachingAssignments)
+          .where(eq(schema.teachingAssignments.id, SECOND_ASSIGNMENT_ID));
       }
     });
   });
@@ -1306,14 +1423,17 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
   describe('Class Conference Lock Enforcement (Task 8)', () => {
     it('rejects all evaluation mutations with 423 CLASS_CONFERENCE_LOCKED when class is locked', async () => {
       // Lock class 501
-      await db.insert(schema.classRoundLocks).values({
-        roundId: testRoundId!,
-        classId: 501,
-        isLocked: true,
-      }).onConflictDoUpdate({
-        target: [schema.classRoundLocks.roundId, schema.classRoundLocks.classId],
-        set: { isLocked: true },
-      });
+      await db
+        .insert(schema.classRoundLocks)
+        .values({
+          roundId: testRoundId!,
+          classId: 501,
+          isLocked: true,
+        })
+        .onConflictDoUpdate({
+          target: [schema.classRoundLocks.roundId, schema.classRoundLocks.classId],
+          set: { isLocked: true },
+        });
 
       try {
         // 1. /batch-default
@@ -1389,13 +1509,16 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         // usable under lock" property had no working guard at all.
         // Conference decisions are restricted to the Schulleitung, so the
         // "still usable under lock" steps use an admin token.
-        const leadershipToken = app!.jwt.sign({
-          id: TEST_USER_IDS.admin,
-          username: 'test-admin',
-          role: 'admin',
-          sessionVersion: 0,
-          mustChangePassword: false,
-        }, { expiresIn: '1h' });
+        const leadershipToken = app!.jwt.sign(
+          {
+            id: TEST_USER_IDS.admin,
+            username: 'test-admin',
+            role: 'admin',
+            sessionVersion: 0,
+            mustChangePassword: false,
+          },
+          { expiresIn: '1h' },
+        );
         const resConfirm = await app!.inject({
           method: 'POST',
           url: '/api/conferences/501/vote',
@@ -1429,24 +1552,32 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(resVoteAll.statusCode).toBe(200);
         expect(resVoteAll.json().count).toBe(1);
       } finally {
-        await db.delete(schema.classRoundLocks).where(and(
-          eq(schema.classRoundLocks.roundId, testRoundId!),
-          eq(schema.classRoundLocks.classId, 501),
-        ));
-        await db.delete(schema.finalRanks).where(and(
-          eq(schema.finalRanks.pupilId, 7001),
-          eq(schema.finalRanks.roundId, testRoundId!),
-        ));
+        await db
+          .delete(schema.classRoundLocks)
+          .where(
+            and(
+              eq(schema.classRoundLocks.roundId, testRoundId!),
+              eq(schema.classRoundLocks.classId, 501),
+            ),
+          );
+        await db
+          .delete(schema.finalRanks)
+          .where(
+            and(eq(schema.finalRanks.pupilId, 7001), eq(schema.finalRanks.roundId, testRoundId!)),
+          );
       }
     });
 
     it('refuses writes when latest round is globally locked and does not fall back to older unlocked round', async () => {
       // Create a newer observation round that is locked
-      const [newerLockedRound] = await db.insert(schema.observationRounds).values({
-        name: 'Newer Locked Period',
-        isLocked: true,
-        createdAt: new Date(Date.now() + 10000),
-      }).returning();
+      const [newerLockedRound] = await db
+        .insert(schema.observationRounds)
+        .values({
+          name: 'Newer Locked Period',
+          isLocked: true,
+          createdAt: new Date(Date.now() + 10000),
+        })
+        .returning();
 
       try {
         const res = await app!.inject({
@@ -1458,7 +1589,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(res.statusCode).toBe(400);
         expect(res.json().error).toBe('Kein aktiver Zeitraum');
       } finally {
-        await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, newerLockedRound.id));
+        await db
+          .delete(schema.observationRounds)
+          .where(eq(schema.observationRounds.id, newerLockedRound.id));
       }
     });
   });
@@ -1466,15 +1599,21 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
   describe('Fixture Isolation', () => {
     it('cleans only its own fixture rows', async () => {
       const EXTERNAL_TEACHER_ID = 9998;
-      const [externalRubric] = await db.insert(schema.assessmentRubrics).values({
-        title: 'SMILE Test Rubric',
-        mode: 'rubric_levels',
-        isDefault: false,
-      }).returning();
-      const [externalRound] = await db.insert(schema.observationRounds).values({
-        name: 'Integration Test Period',
-        isLocked: false,
-      }).returning();
+      const [externalRubric] = await db
+        .insert(schema.assessmentRubrics)
+        .values({
+          title: 'SMILE Test Rubric',
+          mode: 'rubric_levels',
+          isDefault: false,
+        })
+        .returning();
+      const [externalRound] = await db
+        .insert(schema.observationRounds)
+        .values({
+          name: 'Integration Test Period',
+          isLocked: false,
+        })
+        .returning();
       await db.insert(schema.teachers).values({
         id: EXTERNAL_TEACHER_ID,
         shortName: 'EXT',
@@ -1512,8 +1651,12 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(fixtureFound).toHaveLength(0);
       } finally {
         await db.delete(schema.teachers).where(eq(schema.teachers.id, EXTERNAL_TEACHER_ID));
-        await db.delete(schema.assessmentRubrics).where(eq(schema.assessmentRubrics.id, externalRubric.id));
-        await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, externalRound.id));
+        await db
+          .delete(schema.assessmentRubrics)
+          .where(eq(schema.assessmentRubrics.id, externalRubric.id));
+        await db
+          .delete(schema.observationRounds)
+          .where(eq(schema.observationRounds.id, externalRound.id));
       }
     });
   });

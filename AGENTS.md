@@ -11,9 +11,14 @@ Run commands from the repository root:
 
 ```bash
 npm install
+npm run lint
+npm run format:check
+npm run lint:design
 npm run typecheck
 npm test
 ```
+
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` forwards to `npm run lint:design --workspace=client` to match CI.
 
 Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config.
 

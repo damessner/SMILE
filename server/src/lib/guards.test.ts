@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { buildSessionGuard, canRateSubject, getGlobalAccess, hasPersistedTeacherActor, isHeadmasterUser, kvFieldMatches, mayRecordBehaviourSchoolWide, parseIdParam, parsePositiveInt, parseUuidParam, safeTeacherId, type ClassAccess } from './guards.js';
+import {
+  buildSessionGuard,
+  canRateSubject,
+  getGlobalAccess,
+  hasPersistedTeacherActor,
+  isHeadmasterUser,
+  kvFieldMatches,
+  mayRecordBehaviourSchoolWide,
+  parseIdParam,
+  parsePositiveInt,
+  parseUuidParam,
+  safeTeacherId,
+  type ClassAccess,
+} from './guards.js';
 
 /**
  * Homeroom matching is a security boundary: it decides who may edit a class roster and
@@ -320,13 +333,11 @@ describe('buildSessionGuard durable identity', () => {
     request: unknown,
     reply: unknown,
   ): Promise<void> {
-    return (
-      guard as unknown as (
-        req: unknown,
-        res: unknown,
-        done: () => void,
-      ) => Promise<void>
-    )(request, reply, () => {});
+    return (guard as unknown as (req: unknown, res: unknown, done: () => void) => Promise<void>)(
+      request,
+      reply,
+      () => {},
+    );
   }
 
   it('ends the session when the durable teacher link differs from the token', async () => {

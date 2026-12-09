@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PERIOD_TIMES, bellScheduleTimezoneWarning, currentPeriod, timeoutExpiry } from './period-times.js';
+import {
+  PERIOD_TIMES,
+  bellScheduleTimezoneWarning,
+  currentPeriod,
+  timeoutExpiry,
+} from './period-times.js';
 
 /**
  * These tests pin the one clock the whole Lernwerkstatt duty decision rests on: if
@@ -10,11 +15,11 @@ import { PERIOD_TIMES, bellScheduleTimezoneWarning, currentPeriod, timeoutExpiry
  */
 
 /**
-* Local-time Date for an ISO weekday (1=Mo … 7=Sun) in October 2026, where Oct 1 is a
-* Thursday — so Oct 5 is the Monday this suite anchors on.
-*/
+ * Local-time Date for an ISO weekday (1=Mo … 7=Sun) in October 2026, where Oct 1 is a
+ * Thursday — so Oct 5 is the Monday this suite anchors on.
+ */
 function at(isoDay: number, hours: number, minutes: number): Date {
-return new Date(2026, 9, 4 + isoDay, hours, minutes, 0, 0);
+  return new Date(2026, 9, 4 + isoDay, hours, minutes, 0, 0);
 }
 
 describe('PERIOD_TIMES', () => {
@@ -49,12 +54,12 @@ describe('currentPeriod', () => {
   });
 
   it('looks ahead to the next period during the break between two lessons', () => {
-// 09:38 is the 09:30–09:45 break between P2 and P3, so the next lesson is P3.
-const r = currentPeriod(at(3, 9, 38));
-expect(r.period).toBe(3);
-expect(r.isSchoolHours).toBe(true);
-// 10:38 is the 10:35–10:40 break between P3 and P4, so the next lesson is P4.
-expect(currentPeriod(at(3, 10, 38)).period).toBe(4);
+    // 09:38 is the 09:30–09:45 break between P2 and P3, so the next lesson is P3.
+    const r = currentPeriod(at(3, 9, 38));
+    expect(r.period).toBe(3);
+    expect(r.isSchoolHours).toBe(true);
+    // 10:38 is the 10:35–10:40 break between P3 and P4, so the next lesson is P4.
+    expect(currentPeriod(at(3, 10, 38)).period).toBe(4);
   });
 
   it('reports the first period before the school day but is not school hours', () => {
@@ -82,7 +87,13 @@ expect(currentPeriod(at(3, 10, 38)).period).toBe(4);
   });
 
   it('uses the ISO weekday numbering the timetable stores (1=Mo … 5=Fr)', () => {
-    for (const [day, iso] of [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]] as const) {
+    for (const [day, iso] of [
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+      [5, 5],
+    ] as const) {
       expect(currentPeriod(at(day, 9, 0)).dayOfWeek).toBe(iso);
     }
   });

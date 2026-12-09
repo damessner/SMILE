@@ -37,7 +37,14 @@ describe('PupilSelector search and keyboard navigation', () => {
         activeSubjectCode="E"
         onSelectFolder={vi.fn()}
         onSelectPupil={onSelectPupil}
-        calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+        calculateRank={() => ({
+          rank: null,
+          totalPoints: 0,
+          ratedCount: 0,
+          color: '',
+          barColor: '',
+          pos: 0,
+        })}
       />,
     );
 

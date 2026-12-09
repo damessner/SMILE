@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConferenceVotingModal } from './ConferenceVotingModal';
 import { ConfirmProvider } from './ConfirmDialog';
-import {
-  getConferenceSummary,
-  voteConference,
-  voteAllConference,
-} from '../services/api';
+import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { dissentingVotes, describeDissent } from './ConferenceVotingModal';
 import type { SchoolClass, User } from '../types';
 
@@ -44,7 +40,9 @@ function pupil(overrides: Record<string, unknown> = {}) {
   return {
     id: 10,
     fullName: 'Anna Muster',
-    subjectEvidence: [{ subjectCode: 'D', subjectName: 'Deutsch', positiveCount: 10, totalRated: 18 }],
+    subjectEvidence: [
+      { subjectCode: 'D', subjectName: 'Deutsch', positiveCount: 10, totalRated: 18 },
+    ],
     suggestedRank: 'Meister',
     finalRank: null,
     hasRedCardDemotion: false,
@@ -166,7 +164,10 @@ describe('ConferenceVotingModal', () => {
   });
 
   it('navigates to the next pupil with the arrow keys', async () => {
-    mockSummary([pupil({ id: 10, fullName: 'Anna Muster' }), pupil({ id: 11, fullName: 'Bernd Berger' })]);
+    mockSummary([
+      pupil({ id: 10, fullName: 'Anna Muster' }),
+      pupil({ id: 11, fullName: 'Bernd Berger' }),
+    ]);
 
     renderModal();
 
@@ -306,7 +307,8 @@ describe('ConferenceVotingModal', () => {
 });
 
 describe('ConferenceVotingModal dissent indicator (Decision 0.3)', () => {
-  it('counts the teachers whose proposal differs from the rank the board picked', async () => {    // Anna is decided as Meister, but Schmidt proposed Lehrling for Mathe.
+  it('counts the teachers whose proposal differs from the rank the board picked', async () => {
+    // Anna is decided as Meister, but Schmidt proposed Lehrling for Mathe.
     mockSummary([pupil({ isConfirmed: true, finalRank: 'Meister' })]);
     renderModal();
 
@@ -358,7 +360,12 @@ describe('dissentingVotes', () => {
     expect(dissentingVotes([withdrawn], 'Meister')).toEqual([]);
   });
 
-  const vote = (teacherShort: string, proposedStatus: string, hours: number, isSubmitted = true) => ({
+  const vote = (
+    teacherShort: string,
+    proposedStatus: string,
+    hours: number,
+    isSubmitted = true,
+  ) => ({
     teacherId: 1,
     teacherShort,
     teacherName: teacherShort,
@@ -386,38 +393,42 @@ describe('dissentingVotes', () => {
   });
 
   it('renders an unsubmitted teacher evaluation as pending rather than an active rank', async () => {
-    mockSummary([pupil({
-      teacherVotes: [
-        {
-          teacherId: 2,
-          teacherShort: 'SCH',
-          teacherName: 'Stefan Schmidt',
-          subjectCode: 'M',
-          proposedStatus: 'Lehrling',
-          isSubmitted: false,
-          positiveCount: 3,
-          totalRated: 18,
-          hours: 2,
-          comment: 'veralteter Kommentar',
+    mockSummary([
+      pupil({
+        teacherVotes: [
+          {
+            teacherId: 2,
+            teacherShort: 'SCH',
+            teacherName: 'Stefan Schmidt',
+            subjectCode: 'M',
+            proposedStatus: 'Lehrling',
+            isSubmitted: false,
+            positiveCount: 3,
+            totalRated: 18,
+            hours: 2,
+            comment: 'veralteter Kommentar',
+          },
+        ],
+        voteStats: {
+          Lehrling: 0,
+          Geselle: 0,
+          Meister: 0,
+          hoursLehrling: 0,
+          hoursGeselle: 0,
+          hoursMeister: 0,
+          totalVotedHours: 0,
+          pctLehrling: 0,
+          pctGeselle: 0,
+          pctMeister: 0,
         },
-      ],
-      voteStats: {
-        Lehrling: 0,
-        Geselle: 0,
-        Meister: 0,
-        hoursLehrling: 0,
-        hoursGeselle: 0,
-        hoursMeister: 0,
-        totalVotedHours: 0,
-        pctLehrling: 0,
-        pctGeselle: 0,
-        pctMeister: 0,
-      },
-    })]);
+      }),
+    ]);
     renderModal();
 
     await waitFor(() => {
-      expect(screen.getByText('Lehrer-Votings & Vorschläge (1 Rückmeldung · 0h gewichtet)')).toBeInTheDocument();
+      expect(
+        screen.getByText('Lehrer-Votings & Vorschläge (1 Rückmeldung · 0h gewichtet)'),
+      ).toBeInTheDocument();
     });
     const pendingVote = within(screen.getByRole('article', { name: 'M · SCH' }));
     expect(pendingVote.getByText('Ausstehend')).toBeInTheDocument();

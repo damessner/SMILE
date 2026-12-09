@@ -19,7 +19,11 @@ const TEST_ENV: Record<string, string> = {
 
 let app: FastifyInstance | null = null;
 let ajvStrictWarnings: string[] = [];
-const sessionStateReader = vi.fn(async (_userId: string) => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+const sessionStateReader = vi.fn(async (_userId: string) => ({
+  sessionVersion: 0,
+  mustChangePassword: false,
+  teacherActive: true,
+}));
 
 beforeAll(async () => {
   const saved = { ...process.env };
@@ -166,7 +170,11 @@ describe('durable session guard ordering', () => {
       expect(res.statusCode).toBe(401);
       expect(res.json().error).toBe('Nicht authentifiziert');
     } finally {
-      sessionStateReader.mockImplementation(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+      sessionStateReader.mockImplementation(async () => ({
+        sessionVersion: 0,
+        mustChangePassword: false,
+        teacherActive: true,
+      }));
     }
   });
 
@@ -194,7 +202,11 @@ describe('durable session guard ordering', () => {
       expect(res.statusCode).toBe(403);
       expect(res.json().error).toContain('Passwort');
     } finally {
-      sessionStateReader.mockImplementation(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+      sessionStateReader.mockImplementation(async () => ({
+        sessionVersion: 0,
+        mustChangePassword: false,
+        teacherActive: true,
+      }));
     }
   });
 
@@ -222,7 +234,11 @@ describe('durable session guard ordering', () => {
       expect(res.statusCode).toBe(403);
       expect(res.json().code).toBe('PASSWORD_CHANGE_REQUIRED');
     } finally {
-      sessionStateReader.mockImplementation(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+      sessionStateReader.mockImplementation(async () => ({
+        sessionVersion: 0,
+        mustChangePassword: false,
+        teacherActive: true,
+      }));
     }
   });
 });
@@ -365,7 +381,9 @@ describe('isAllowedOrigin policy', () => {
     expect(isAllowedOrigin('http://smile.school.local:3000', fakeReq, [])).toBe(false);
     expect(isAllowedOrigin('https://smile.school.local:3000', fakeReq, [])).toBe(true);
     // A split-origin allowlist adds origins; it must not disable the server's own origin.
-    expect(isAllowedOrigin('https://smile.school.local:3000', fakeReq, ['http://localhost:5173'])).toBe(true);
+    expect(
+      isAllowedOrigin('https://smile.school.local:3000', fakeReq, ['http://localhost:5173']),
+    ).toBe(true);
   });
 
   it('does not trust X-Forwarded-Host unless the trusted-proxy option is enabled', async () => {
@@ -410,10 +428,11 @@ describe('login validation', () => {
 });
 
 describe('conference request body validation (Task 2.4)', () => {
-  const adminToken = () => app!.jwt.sign(
-    { id: 'admin-validation', username: 'admin', role: 'admin', mustChangePassword: false },
-    { expiresIn: '1h' },
-  );
+  const adminToken = () =>
+    app!.jwt.sign(
+      { id: 'admin-validation', username: 'admin', role: 'admin', mustChangePassword: false },
+      { expiresIn: '1h' },
+    );
 
   it('rejects a string pupilId on /vote before querying the database', async () => {
     const res = await app!.inject({
@@ -424,7 +443,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('rejects malformed batch item ids on /vote-all before querying the database', async () => {
@@ -436,7 +458,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('rejects unexpected properties on /lock instead of ignoring them', async () => {
@@ -448,7 +473,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('does not coerce a JSON string id into an integer', async () => {
@@ -460,7 +488,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('rejects integer ids outside the PostgreSQL integer range', async () => {
@@ -472,7 +503,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('rejects an oversized comment before the database write path', async () => {
@@ -489,7 +523,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 
   it('bounds the ignored client criterionId kept for rollout compatibility', async () => {
@@ -506,7 +543,10 @@ describe('conference request body validation (Task 2.4)', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'Ungültige Eingabedaten.', code: 'VALIDATION_ERROR' });
+    expect(res.json()).toMatchObject({
+      error: 'Ungültige Eingabedaten.',
+      code: 'VALIDATION_ERROR',
+    });
   });
 });
 

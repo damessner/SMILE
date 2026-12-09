@@ -12,11 +12,7 @@ const SIX_CRITERIA: RubricCriterion[] = Array.from({ length: 6 }, (_, i) => ({
   id: `crit_${i + 1}`,
   name: `Dimension ${i + 1}`,
   position: i + 1,
-  items: [
-    { key: `item_${i * 3 + 1}` },
-    { key: `item_${i * 3 + 2}` },
-    { key: `item_${i * 3 + 3}` },
-  ],
+  items: [{ key: `item_${i * 3 + 1}` }, { key: `item_${i * 3 + 2}` }, { key: `item_${i * 3 + 3}` }],
 }));
 
 const ONE_ITEM_CRITERIA: RubricCriterion[] = Array.from({ length: 6 }, (_, i) => ({

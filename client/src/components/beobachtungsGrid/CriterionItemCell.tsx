@@ -11,42 +11,49 @@ const RATING_BUTTONS = [
         <span className="text-sm leading-none">😊</span>
       </div>
     ),
-    activeBg: 'bg-amber-400 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
+    activeBg:
+      'bg-amber-400 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
     title: 'Hervorragend (Krone)',
   },
   {
     val: 'smile',
     label: <span className="text-lg leading-none">😊</span>,
-    activeBg: 'bg-emerald-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
+    activeBg:
+      'bg-emerald-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
     title: 'Gut (😊)',
   },
   {
     val: 'struggle',
     label: <span className="text-lg leading-none">😖</span>,
-    activeBg: 'bg-amber-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
+    activeBg:
+      'bg-amber-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
     title: 'Mit Mühe (😖)',
   },
   {
     val: 'sad',
     label: <span className="text-lg leading-none">😢</span>,
-    activeBg: 'bg-rose-500 text-slate-50 font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
+    activeBg:
+      'bg-rose-500 text-slate-50 font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
     title: 'Traurig (😢)',
   },
   {
     val: 'newstart',
     label: <span className="text-lg leading-none">🔄</span>,
-    activeBg: 'bg-sky-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
+    activeBg:
+      'bg-sky-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
     title: 'Neustart (🔄)',
   },
 ];
 
 function isRatingActive(val: string, currentRating: string | undefined): boolean {
-  return currentRating === val ||
+  return (
+    currentRating === val ||
     (val === 'crown' && currentRating === '++') ||
     (val === 'smile' && currentRating === '+') ||
     (val === 'struggle' && (currentRating === 'strain' || currentRating === 'o')) ||
     (val === 'sad' && currentRating === '-') ||
-    (val === 'newstart' && currentRating === 'restart');
+    (val === 'newstart' && currentRating === 'restart')
+  );
 }
 
 interface CriterionItemCellProps {
@@ -92,6 +99,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Focusable grid cell supports keyboard rating shortcuts alongside inner rating buttons.
     <div
       tabIndex={isLocked ? -1 : 0}
       onKeyDown={handleKeyDown}
@@ -131,7 +139,9 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
               key={btn.val}
               type="button"
               disabled={isLocked}
-              title={btn.title} aria-label={btn.title} aria-pressed={isActive}
+              title={btn.title}
+              aria-label={btn.title}
+              aria-pressed={isActive}
               onFocus={onFocus}
               onBlur={onBlur}
               onClick={() => {
@@ -155,7 +165,8 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
           <button
             type="button"
             disabled={isLocked}
-            title="Bewertung löschen (Leer)" aria-label="Bewertung löschen"
+            title="Bewertung löschen (Leer)"
+            aria-label="Bewertung löschen"
             onClick={() => onSelectRating('')}
             className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-slate-800/40 hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 border border-slate-700/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
           >

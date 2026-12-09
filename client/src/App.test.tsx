@@ -105,9 +105,8 @@ describe('App session and alert recovery', () => {
     localStorage.clear();
     window.history.replaceState(null, '', '/');
     setTabVisibilityOverrideForTests(null);
+    resetActiveRubricConfig();
   });
-
-  afterEach(() => resetActiveRubricConfig());
 
   it('shows an alert-load error and a retry action instead of an empty-state silence', async () => {
     vi.mocked(api.getYellowCardAlerts).mockRejectedValue(new Error('Alerts unavailable'));
@@ -151,32 +150,55 @@ describe('App session and alert recovery', () => {
       canAccessRaster: true,
       mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
     };
-    const initialPupils = [{
-      id: 7,
-      classId: 1,
-      fullName: 'Anna Muster',
-      isArchived: false,
-      evaluations: [{
-        id: 'eval-d', roundId: 'round-1', pupilId: 7, classId: 1, subjectCode: 'D',
-        teacherId: 1, isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'sad', version: 1 }],
-      }],
-      cards: [],
-      greenCardCount: 0,
-      yellowCardCount: 0,
-      redCardCount: 0,
-    }];
-    const refreshedPupils = [{
-      ...initialPupils[0],
-      evaluations: [{
-        ...initialPupils[0].evaluations[0],
-        items: [{ itemKey: 'org_1', rating: 'smile', version: 2 }],
-      }],
-    }];
+    const initialPupils = [
+      {
+        id: 7,
+        classId: 1,
+        fullName: 'Anna Muster',
+        isArchived: false,
+        evaluations: [
+          {
+            id: 'eval-d',
+            roundId: 'round-1',
+            pupilId: 7,
+            classId: 1,
+            subjectCode: 'D',
+            teacherId: 1,
+            isSubmitted: false,
+            items: [{ itemKey: 'org_1', rating: 'sad', version: 1 }],
+          },
+        ],
+        cards: [],
+        greenCardCount: 0,
+        yellowCardCount: 0,
+        redCardCount: 0,
+      },
+    ];
+    const refreshedPupils = [
+      {
+        ...initialPupils[0],
+        evaluations: [
+          {
+            ...initialPupils[0].evaluations[0],
+            items: [{ itemKey: 'org_1', rating: 'smile', version: 2 }],
+          },
+        ],
+      },
+    ];
     vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
     vi.mocked(api.getClassPupils)
-      .mockResolvedValueOnce({ pupils: initialPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any)
-      .mockResolvedValueOnce({ pupils: refreshedPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any)
-      .mockResolvedValue({ pupils: refreshedPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any);
+      .mockResolvedValueOnce({
+        pupils: initialPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any)
+      .mockResolvedValueOnce({
+        pupils: refreshedPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any)
+      .mockResolvedValue({
+        pupils: refreshedPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any);
     vi.mocked(api.getClassRubric).mockResolvedValue({
       criteria: [{ id: 'org', name: 'Organisation', position: 1, items: [{ key: 'org_1' }] }],
     } as any);
@@ -287,17 +309,19 @@ describe('App session and alert recovery', () => {
     };
     vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
     vi.mocked(api.getClassPupils).mockResolvedValue({
-      pupils: [{
-        id: 7,
-        classId: 1,
-        fullName: 'Anna Muster',
-        isArchived: false,
-        evaluations: [],
-        cards: [],
-        greenCardCount: 0,
-        yellowCardCount: 0,
-        redCardCount: 0,
-      }],
+      pupils: [
+        {
+          id: 7,
+          classId: 1,
+          fullName: 'Anna Muster',
+          isArchived: false,
+          evaluations: [],
+          cards: [],
+          greenCardCount: 0,
+          yellowCardCount: 0,
+          redCardCount: 0,
+        },
+      ],
       submissionDeadline: '2099-01-01T00:00:00.000Z',
       roundId: 'round-1',
       isLockedByConference: false,
@@ -324,7 +348,9 @@ describe('App session and alert recovery', () => {
     expect(screen.getByRole('menuitem', { name: 'Abmelden' })).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' }),
+    ).not.toBeInTheDocument();
   });
 
   it('falls back to Schulalltag when the URL names a hidden module tab', async () => {

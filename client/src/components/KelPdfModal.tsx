@@ -73,6 +73,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handlePrint}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow transition"
             >
@@ -80,6 +81,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
               <span>Drucken / PDF</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition"
             >
@@ -97,33 +99,50 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
                 MS Weissenbach
               </span>
               <h1 className="text-2xl font-bold text-slate-900">SMILE Entwicklungsübersicht</h1>
-              <p className="text-sm text-slate-600">Beobachtungsraster & KEL-Gesprächsbeiblatt · {roundName}</p>
+              <p className="text-sm text-slate-600">
+                Beobachtungsraster & KEL-Gesprächsbeiblatt · {roundName}
+              </p>
             </div>
             <div className="text-right">
-              <span className="text-sm text-slate-500 block">Klasse: <b>{className}</b></span>
-              <span className="text-sm text-slate-500 block">Datum: {new Date().toLocaleDateString('de-AT')}</span>
+              <span className="text-sm text-slate-500 block">
+                Klasse: <b>{className}</b>
+              </span>
+              <span className="text-sm text-slate-500 block">
+                Datum: {new Date().toLocaleDateString('de-AT')}
+              </span>
             </div>
           </div>
 
           {/* Pupil Info */}
           <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-6">
             <div>
-              <span className="text-sm uppercase font-bold text-slate-500">Schülerin / Schüler</span>
+              <span className="text-sm uppercase font-bold text-slate-500">
+                Schülerin / Schüler
+              </span>
               <h2 className="text-xl font-bold text-slate-900">{pupil.fullName}</h2>
             </div>
             <div className="text-right">
-              <span className="text-sm uppercase font-bold text-slate-500 block">Klasse {className}</span>
-              <span className="text-sm text-slate-600 font-semibold">{subjectResults.map(s => `${s.subject.code}: ${s.rank}`).join(' · ')}</span>
+              <span className="text-sm uppercase font-bold text-slate-500 block">
+                Klasse {className}
+              </span>
+              <span className="text-sm text-slate-600 font-semibold">
+                {subjectResults.map((s) => `${s.subject.code}: ${s.rank}`).join(' · ')}
+              </span>
             </div>
           </div>
 
           {/* Subject Sections */}
           {subjectResults.map((sr) => (
-            <div key={sr.subject.code} className="mb-6 pb-6 border-b border-slate-200 last:border-b-0">
+            <div
+              key={sr.subject.code}
+              className="mb-6 pb-6 border-b border-slate-200 last:border-b-0"
+            >
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-100 border border-slate-200 mb-4">
                 <div>
                   <span className="text-2xs uppercase font-bold text-slate-500">Fach</span>
-                  <h2 className="text-base font-bold text-slate-900">{sr.subject.name} ({sr.subject.code})</h2>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {sr.subject.name} ({sr.subject.code})
+                  </h2>
                 </div>
                 <div className="text-right">
                   <span className="text-2xs uppercase font-bold text-slate-500 block">
@@ -131,7 +150,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
                       ? 'Status: nicht bewertet'
                       : `Status: ${sr.scored.positiveCount} positiv · ${sr.scored.totalRated} bewertet`}
                   </span>
-                  <span className={`inline-block px-3 py-1 rounded-xl text-sm font-bold uppercase tracking-wider shadow-sm ${sr.rankBadgeStyle}`}>
+                  <span
+                    className={`inline-block px-3 py-1 rounded-xl text-sm font-bold uppercase tracking-wider shadow-sm ${sr.rankBadgeStyle}`}
+                  >
                     {sr.rank}
                   </span>
                 </div>
@@ -155,7 +176,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
                         className="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between"
                       >
                         <div>
-                          <span className="font-bold text-sm text-slate-900 block">{crit.name}</span>
+                          <span className="font-bold text-sm text-slate-900 block">
+                            {crit.name}
+                          </span>
                           <span className="text-2xs text-slate-500">
                             {critScore.totalRated === 0
                               ? 'Nicht bewertet'
@@ -188,10 +211,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
                 </h3>
                 <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 min-h-[50px]">
                   <p className="text-sm text-slate-700 italic">
-                    {sr.evalRecord?.nextStep ||
-                      sr.evalRecord?.comment || (
-                        <span className="text-slate-400">Noch keine Eintragung.</span>
-                      )}
+                    {sr.evalRecord?.nextStep || sr.evalRecord?.comment || (
+                      <span className="text-slate-400">Noch keine Eintragung.</span>
+                    )}
                   </p>
                 </div>
               </div>

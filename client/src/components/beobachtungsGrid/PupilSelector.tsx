@@ -61,9 +61,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
     const currentIdx = filteredList.findIndex((p) => p.id === selectedPupilId);
     const delta = event.key === 'ArrowDown' ? 1 : -1;
     const nextIdx =
-      currentIdx < 0
-        ? 0
-        : (currentIdx + delta + filteredList.length) % filteredList.length;
+      currentIdx < 0 ? 0 : (currentIdx + delta + filteredList.length) % filteredList.length;
     onSelectPupil(filteredList[nextIdx]!.id);
   };
 
@@ -72,6 +70,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
       {/* Folder Tabs (Offen vs Bewertet) */}
       <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-950/80 rounded-2xl border border-slate-800 mb-3">
         <button
+          type="button"
           onClick={() => onSelectFolder('offen')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'offen'
@@ -83,7 +82,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           <span>Offen</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'offen' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'offen'
+                ? 'bg-slate-950/20 text-slate-950'
+                : 'bg-slate-800 text-slate-400'
             }`}
           >
             {openCount}
@@ -91,6 +92,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
         </button>
 
         <button
+          type="button"
           onClick={() => onSelectFolder('bewertet')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'bewertet'
@@ -102,7 +104,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           <span>Bewertet</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'bewertet' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'bewertet'
+                ? 'bg-slate-950/20 text-slate-950'
+                : 'bg-slate-800 text-slate-400'
             }`}
           >
             {submittedCount}
@@ -111,47 +115,54 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
       </div>
 
       {/* Subject Group Filter (Meine Schüler vs Ganze Klasse) when subject is split */}
-      {isSubjectGrouped && totalPupilCount && myPupilCount !== undefined && myPupilCount < totalPupilCount && (
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/80 rounded-2xl border border-slate-800 mb-2.5">
-          <button
-            type="button"
-            onClick={() => onToggleGroupFilter?.('my_pupils')}
-            className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
-              groupFilterMode === 'my_pupils'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Meine Schüler</span>
-            <span
-              className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'my_pupils' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+      {isSubjectGrouped &&
+        totalPupilCount &&
+        myPupilCount !== undefined &&
+        myPupilCount < totalPupilCount && (
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/80 rounded-2xl border border-slate-800 mb-2.5">
+            <button
+              type="button"
+              onClick={() => onToggleGroupFilter?.('my_pupils')}
+              className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
+                groupFilterMode === 'my_pupils'
+                  ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              {myPupilCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onToggleGroupFilter?.('all')}
-            className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
-              groupFilterMode === 'all'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <span>Ganze Klasse</span>
-            <span
-              className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'all' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              <Users className="w-3.5 h-3.5" />
+              <span>Meine Schüler</span>
+              <span
+                className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
+                  groupFilterMode === 'my_pupils'
+                    ? 'bg-slate-950/20 text-slate-950'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {myPupilCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleGroupFilter?.('all')}
+              className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
+                groupFilterMode === 'all'
+                  ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              {totalPupilCount}
-            </span>
-          </button>
-        </div>
-      )}
+              <span>Ganze Klasse</span>
+              <span
+                className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
+                  groupFilterMode === 'all'
+                    ? 'bg-slate-950/20 text-slate-950'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {totalPupilCount}
+              </span>
+            </button>
+          </div>
+        )}
 
       {/* Quick Pupil Filter */}
       {currentList.length > 0 && (
@@ -190,19 +201,29 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             {currentList.length > 0 ? (
               <div>
                 <strong className="text-slate-50 block mb-1">Keine Treffer</strong>
-                <span>Keine Schüler*innen passen zum Filter &bdquo;{searchQuery.trim()}&ldquo;.</span>
+                <span>
+                  Keine Schüler*innen passen zum Filter &bdquo;{searchQuery.trim()}&ldquo;.
+                </span>
               </div>
             ) : folderTab === 'offen' ? (
               <div>
                 <span className="text-2xl block mb-2">🎉</span>
                 <strong className="text-slate-50 block mb-1">Alle Schüler bewertet!</strong>
-                <span>Alle Schüler dieser Klasse wurden bereits eingereicht. Sie finden diese im Ordner &bdquo;Bewertet&ldquo;.</span>
+                <span>
+                  Alle Schüler dieser Klasse wurden bereits eingereicht. Sie finden diese im Ordner
+                  &bdquo;Bewertet&ldquo;.
+                </span>
               </div>
             ) : (
               <div>
-                <ClipboardList className="w-8 h-8 block mb-2 mx-auto opacity-60" aria-hidden="true" />
+                <ClipboardList
+                  className="w-8 h-8 block mb-2 mx-auto opacity-60"
+                  aria-hidden="true"
+                />
                 <strong className="text-slate-50 block mb-1">Noch keine Einreichungen</strong>
-                <span>Bewerten Sie einen Schüler und klicken Sie auf &bdquo;Ranking einreichen&ldquo;.</span>
+                <span>
+                  Bewerten Sie einen Schüler und klicken Sie auf &bdquo;Ranking einreichen&ldquo;.
+                </span>
               </div>
             )}
           </div>
@@ -214,6 +235,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
 
             return (
               <button
+                type="button"
                 key={p.id}
                 onClick={() => onSelectPupil(p.id)}
                 className={`w-full p-3 rounded-2xl flex items-center justify-between text-left transition min-h-[48px] ${
@@ -226,8 +248,12 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
               >
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-sm truncate block leading-tight">{p.fullName}</span>
-                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />}
+                    <span className="font-semibold text-sm truncate block leading-tight">
+                      {p.fullName}
+                    </span>
+                    {pDone && (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                    )}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
                     {activeSubjectCode && p.assignedGroups?.[activeSubjectCode] && (

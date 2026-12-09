@@ -122,7 +122,11 @@ describe('findItemForSubjects', () => {
     // pupil who has only a Deutsch evaluation. D owns org_1, so the deleted
     // fallback would hand D's rating to M.
     const deutschOnly: TestEvaluation[] = [
-      { subjectCode: 'D', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'crown', version: 7 }] },
+      {
+        subjectCode: 'D',
+        isSubmitted: false,
+        items: [{ itemKey: 'org_1', rating: 'crown', version: 7 }],
+      },
     ];
     expect(findItemForSubjects(deutschOnly, ['M'], 'org_1')).toBeNull();
   });
@@ -162,7 +166,11 @@ describe('findItemForSubjects', () => {
 
   it('resolves the subject through the alias table', () => {
     const legacy: TestEvaluation[] = [
-      { subjectCode: 'SM', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'crown', version: 4 }] },
+      {
+        subjectCode: 'SM',
+        isSubmitted: false,
+        items: [{ itemKey: 'org_1', rating: 'crown', version: 4 }],
+      },
     ];
     expect(findItemForSubjects(legacy, ['M'], 'org_1')?.rating).toBe('crown');
   });
@@ -176,12 +184,16 @@ describe('findItemForSubjects', () => {
       {
         subjectCode: 'SD',
         id: 'eval-old',
-        items: [{ itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z', version: 4 }],
+        items: [
+          { itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z', version: 4 },
+        ],
       },
       {
         subjectCode: 'D',
         id: 'eval-new',
-        items: [{ itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-02T10:00:00Z', version: 5 }],
+        items: [
+          { itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-02T10:00:00Z', version: 5 },
+        ],
       },
     ];
     expect(findItemForSubjects(duplicateAlias, ['D'], 'item_1')?.rating).toBe('struggle');
@@ -193,12 +205,16 @@ describe('findItemForSubjects', () => {
       {
         subjectCode: 'SD',
         id: 'eval-1',
-        items: [{ itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z', version: 4 }],
+        items: [
+          { itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z', version: 4 },
+        ],
       },
       {
         subjectCode: 'D',
         id: 'eval-2',
-        items: [{ itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-01T10:00:00Z', version: 5 }],
+        items: [
+          { itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-01T10:00:00Z', version: 5 },
+        ],
       },
     ];
     expect(findItemForSubjects(tieBreak, ['D'], 'item_1')?.rating).toBe('struggle');
@@ -210,11 +226,19 @@ describe('itemVersionForSubject', () => {
   // carry that subject's own version or the server's
   // `UPDATE ... WHERE version = $4` matches zero rows and reports a CONFLICT.
   const versions: TestEvaluation[] = [
-    { subjectCode: 'D', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'crown', version: 7 }] },
-    { subjectCode: 'M', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'smile', version: 3 }] },
+    {
+      subjectCode: 'D',
+      isSubmitted: false,
+      items: [{ itemKey: 'org_1', rating: 'crown', version: 7 }],
+    },
+    {
+      subjectCode: 'M',
+      isSubmitted: false,
+      items: [{ itemKey: 'org_1', rating: 'smile', version: 3 }],
+    },
   ];
 
-  it('returns each subject\'s own version for the same item key', () => {
+  it("returns each subject's own version for the same item key", () => {
     expect(itemVersionForSubject(versions, 'D', 'org_1')).toBe(7);
     expect(itemVersionForSubject(versions, 'M', 'org_1')).toBe(3);
   });
@@ -236,14 +260,22 @@ describe('itemVersionForSubject', () => {
   it('returns a version of 0 unchanged rather than substituting 1', () => {
     // `||` would turn 0 into 1 and miss the row; 0 is a value that would match it.
     const zeroed: TestEvaluation[] = [
-      { subjectCode: 'D', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'smile', version: 0 }] },
+      {
+        subjectCode: 'D',
+        isSubmitted: false,
+        items: [{ itemKey: 'org_1', rating: 'smile', version: 0 }],
+      },
     ];
     expect(itemVersionForSubject(zeroed, 'D', 'org_1')).toBe(0);
   });
 
   it('resolves the subject through the alias table', () => {
     const legacy: TestEvaluation[] = [
-      { subjectCode: 'SM', isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'smile', version: 4 }] },
+      {
+        subjectCode: 'SM',
+        isSubmitted: false,
+        items: [{ itemKey: 'org_1', rating: 'smile', version: 4 }],
+      },
     ];
     expect(itemVersionForSubject(legacy, 'M', 'org_1')).toBe(4);
   });
@@ -287,9 +319,9 @@ describe('hasSubmittedForSubject', () => {
     // can reach this helper without the flag set.
     const noFlag: Array<{ subjectCode: string }> = [{ subjectCode: 'D' }];
     expect(hasSubmittedForSubject(noFlag, 'D')).toBe(false);
-    expect(hasSubmittedForSubject([{ subjectCode: 'D' }, { subjectCode: 'M', isSubmitted: true }], 'D')).toBe(
-      false
-    );
+    expect(
+      hasSubmittedForSubject([{ subjectCode: 'D' }, { subjectCode: 'M', isSubmitted: true }], 'D'),
+    ).toBe(false);
   });
 
   it('accepts Evaluation[] as-is, which is what the call sites pass', () => {
@@ -315,7 +347,9 @@ describe('isPupilFullySubmitted', () => {
     // unscoped `evaluations.some(e => e.isSubmitted)` reported them as done
     // while their Mathematik evaluation was untouched and the teacher skipped
     // them.
-    expect(isPupilFullySubmitted([{ subjectCode: 'D', isSubmitted: true }], ['D', 'M'])).toBe(false);
+    expect(isPupilFullySubmitted([{ subjectCode: 'D', isSubmitted: true }], ['D', 'M'])).toBe(
+      false,
+    );
   });
 
   it('is true only when every subject in scope is submitted', () => {
@@ -340,7 +374,9 @@ describe('isPupilFullySubmitted', () => {
 
   it('is false when a subject in scope has no evaluation at all', () => {
     expect(isPupilFullySubmitted([], ['D', 'M'])).toBe(false);
-    expect(isPupilFullySubmitted([{ subjectCode: 'D', isSubmitted: true }], ['D', 'BO'])).toBe(false);
+    expect(isPupilFullySubmitted([{ subjectCode: 'D', isSubmitted: true }], ['D', 'BO'])).toBe(
+      false,
+    );
   });
 
   it('is not satisfied by a submission outside the scope', () => {
@@ -369,10 +405,10 @@ describe('isPupilFullySubmitted', () => {
     // helper without the flag set.
     expect(isPupilFullySubmitted([{ subjectCode: 'D' }], ['D'])).toBe(false);
     expect(
-      isPupilFullySubmitted([{ subjectCode: 'D' }, { subjectCode: 'M', isSubmitted: true }], [
-        'D',
-        'M',
-      ])
+      isPupilFullySubmitted(
+        [{ subjectCode: 'D' }, { subjectCode: 'M', isSubmitted: true }],
+        ['D', 'M'],
+      ),
     ).toBe(false);
   });
 
@@ -458,16 +494,12 @@ describe('scoreSubject', () => {
       {
         id: 'eval-old',
         subjectCode: 'D',
-        items: [
-          { itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z' },
-        ],
+        items: [{ itemKey: 'item_1', rating: 'crown', updatedAt: '2026-10-01T10:00:00Z' }],
       },
       {
         id: 'eval-new',
         subjectCode: 'D',
-        items: [
-          { itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-02T10:00:00Z' },
-        ],
+        items: [{ itemKey: 'item_1', rating: 'struggle', updatedAt: '2026-10-02T10:00:00Z' }],
       },
     ];
 
@@ -549,4 +581,3 @@ describe('scoreSubject', () => {
     expect(scoreSubject(evals, 'SD', RUBRIC_KEYS).subjectCode).toBe('D');
   });
 });
-

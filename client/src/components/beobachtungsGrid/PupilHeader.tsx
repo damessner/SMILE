@@ -55,7 +55,10 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
       {/* Row 1: Identity & Primary Actions */}
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-50 truncate" title={pupil.fullName}>
+          <h2
+            className="text-lg sm:text-xl md:text-2xl font-bold text-slate-50 truncate"
+            title={pupil.fullName}
+          >
             {pupil.fullName}
           </h2>
           {isAllSubjectsMode ? (
@@ -75,7 +78,9 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               })}
             </div>
           ) : (
-            <span className={`px-2.5 py-0.5 rounded-lg text-sm font-bold uppercase tracking-wider border shrink-0 ${rankColor}`}>
+            <span
+              className={`px-2.5 py-0.5 rounded-lg text-sm font-bold uppercase tracking-wider border shrink-0 ${rankColor}`}
+            >
               {rank ?? 'Ausstehend'}
             </span>
           )}
@@ -88,6 +93,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               </span>
               {showReopen && (
                 <button
+                  type="button"
                   onClick={onReopen}
                   className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border border-slate-700 text-2xs font-bold transition flex items-center gap-1"
                   title="Einreichung zurücknehmen und Bewertung weiter bearbeiten"
@@ -104,6 +110,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {/* Submit Ranking Button */}
           <button
+            type="button"
             onClick={onSubmit}
             disabled={!canWrite || isLockedByConference || isPastDeadline}
             title="Ranking einreichen und zum nächsten Schüler wechseln"
@@ -129,8 +136,8 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               isAllSubjectsMode
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                 : mySubject.isCoreSmile
-                ? 'bg-amber-400/15 text-amber-300 border-amber-400/30'
-                : 'bg-sky-400/15 text-sky-300 border-sky-400/30'
+                  ? 'bg-amber-400/15 text-amber-300 border-amber-400/30'
+                  : 'bg-sky-400/15 text-sky-300 border-sky-400/30'
             }`}
             title={
               isAllSubjectsMode
@@ -138,7 +145,11 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 : `Aktuelles Bewertungsfach: ${mySubject.name} (${mySubject.code})`
             }
           >
-            {isAllSubjectsMode ? <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" /> : <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />}
+            {isAllSubjectsMode ? (
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            ) : (
+              <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />
+            )}
             <span>{isAllSubjectsMode ? '🌟 Gesamtbewertung' : mySubject.name}</span>
             <span className="font-mono text-2xs opacity-75">
               [{isAllSubjectsMode ? mySubjects.map((s) => s.code).join(' + ') : mySubject.code}]
@@ -166,7 +177,13 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               <>
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="text-emerald-300 font-medium text-2xs">
-                  Gesichert ({lastSavedTime.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})
+                  Gesichert (
+                  {lastSavedTime.toLocaleTimeString('de-AT', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}
+                  )
                 </span>
               </>
             ) : (

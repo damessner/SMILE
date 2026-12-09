@@ -54,10 +54,7 @@ import {
   type BehaviorOverview,
   type BehaviorOverviewPupil,
 } from '../services/api';
-import {
-  AllClassesBehaviorPanel,
-  type AllClassesAction,
-} from './AllClassesBehaviorPanel';
+import { AllClassesBehaviorPanel, type AllClassesAction } from './AllClassesBehaviorPanel';
 
 interface BehaviorCardItem {
   id: string;
@@ -262,6 +259,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload class cards only when currentClass.id changes.
   useEffect(() => {
     setEditingCardId(null);
     if (currentClass?.id) {
@@ -273,10 +271,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const loadTimeoutsData = async () => {
     setLoadingTimeouts(true);
     try {
-      const [act, hist] = await Promise.all([
-        getActiveTimeouts(),
-        getTimeoutHistory(),
-      ]);
+      const [act, hist] = await Promise.all([getActiveTimeouts(), getTimeoutHistory()]);
       setActiveTimeouts(act || []);
       onActiveTimeoutCountChange?.((act || []).length);
       setTimeoutHistory(hist || []);
@@ -303,6 +298,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // The timeout listener is registered once; this ref lets it refresh the school-wide
   // panel when that view happens to be open, without re-registering the interval.
   const allClassesViewRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload school-wide overview only when toggling into the view.
   useEffect(() => {
     allClassesViewRef.current = isAllClassesView;
     if (isAllClassesView) void loadAllClasses();
@@ -330,6 +326,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     currentClassIdRef.current = currentClass?.id;
   }, [currentClass?.id]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Register timeout polling and live-sync window listeners once on mount using refs for current state.
   useEffect(() => {
     loadTimeoutsData();
     const interval = setInterval(loadTimeoutsData, 15000); // Poll every 15s for live updates
@@ -468,11 +465,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     subjectResults: Array<{ subjectCode: string; rank: AssessmentRank | null }>,
     demotionSteps: number,
   ): AssessmentRank | null => {
-    if (
-      p.finalRank === 'Lehrling' ||
-      p.finalRank === 'Geselle' ||
-      p.finalRank === 'Meister'
-    ) {
+    if (p.finalRank === 'Lehrling' || p.finalRank === 'Geselle' || p.finalRank === 'Meister') {
       return applyDemotion(p.finalRank, demotionSteps);
     }
 
@@ -579,7 +572,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const pendingSubjects = subjectResults.filter((r) => !r.baseRank).map((r) => r.subjectCode);
 
     if (deductions.length === 0 && pupil.finalRank) {
-      const currentDisplayed = getDisplayedRank(pupil, subjectResults, demotionSteps) ?? pupil.finalRank;
+      const currentDisplayed =
+        getDisplayedRank(pupil, subjectResults, demotionSteps) ?? pupil.finalRank;
       const demoted = demoteRank(currentDisplayed);
       openRedCardModal({
         pupilId: pupil.id,
@@ -631,23 +625,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       // A red card costs a rank, so it carries the same undo window as the others.
       const summary =
         target.deductions.length > 0
-          ? target.deductions.map((d) => `${d.label}: ${d.currentRank} → ${d.demotedRank}`).join(', ')
+          ? target.deductions
+              .map((d) => `${d.label}: ${d.currentRank} → ${d.demotedRank}`)
+              .join(', ')
           : 'kein Rangverlust';
       toast.success(`Rote Karte für ${target.pupilName}: ${summary}.`, {
-          action: {
-            label: 'Rückgängig',
-            onClick: async () => {
-              try {
-                await revokeCard(res.card.id);
-                await refreshAfterBehaviourAction(target.classId);
-                toast.success('Rangverlust aufgehoben.');
-              } catch (e: any) {
-                toast.error(e.message || 'Rückgängig fehlgeschlagen.');
-              }
-            },
+        action: {
+          label: 'Rückgängig',
+          onClick: async () => {
+            try {
+              await revokeCard(res.card.id);
+              await refreshAfterBehaviourAction(target.classId);
+              toast.success('Rangverlust aufgehoben.');
+            } catch (e: any) {
+              toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+            }
           },
         },
-      );
+      });
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Vergeben der Roten Karte');
     } finally {
@@ -698,9 +693,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             target.pupilId,
             target.classId,
             task,
-            isRetroactive
-              ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-              : undefined,
+            isRetroactive ? { date: timeoutRetroDate, period: timeoutRetroPeriod } : undefined,
           );
       await refreshAfterBehaviourAction(target.classId);
       setTimeoutTarget(null);
@@ -724,15 +717,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             label: 'Rückgängig',
             onClick: async () => {
               try {
-                await resolveTimeout(res.incident.id, 'Rückgängig: Lernwerkstatt-Eintrag aufgehoben');
+                await resolveTimeout(
+                  res.incident.id,
+                  'Rückgängig: Lernwerkstatt-Eintrag aufgehoben',
+                );
                 if (res.redCard?.id) await revokeCard(res.redCard.id);
                 if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
                 await refreshAfterBehaviourAction(target.classId);
-                toast.success(
-                  isCooldown
-                    ? 'Cool-Down aufgehoben.'
-                    : 'Time-Out aufgehoben.',
-                );
+                toast.success(isCooldown ? 'Cool-Down aufgehoben.' : 'Time-Out aufgehoben.');
               } catch (e: any) {
                 toast.error(
                   e.message || 'Rückgängig fehlgeschlagen. Bitte in der LW-Übersicht prüfen.',
@@ -743,17 +735,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         },
       );
     } catch (e: any) {
-      toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
+      toast.error(
+        e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'),
+      );
     } finally {
       setSubmittingTimeout(false);
     }
   };
 
   /** Dispatch an action from the school-wide panel through the same modals. */
-  const handleAllClassesAction = (
-    pupil: BehaviorOverviewPupil,
-    action: AllClassesAction,
-  ) => {
+  const handleAllClassesAction = (pupil: BehaviorOverviewPupil, action: AllClassesAction) => {
     const classInfo = { classId: pupil.classId, className: pupil.className };
     if (action === 'green' || action === 'yellow') {
       setCardNote('');
@@ -813,8 +804,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   /** Only the issuing teacher, school leadership or admin may delete a Time-Out entry. */
   const canDeleteTimeout = (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) =>
     !!currentUser &&
-    (item.sent_by_teacher_id === currentUser.teacherId ||
-      isSchoolLeadershipUser(currentUser));
+    (item.sent_by_teacher_id === currentUser.teacherId || isSchoolLeadershipUser(currentUser));
 
   // Delete a mistaken entry (e.g. Time-Out recorded twice): the row is removed, the
   // audit log keeps the snapshot, and counters/stages stop counting it.
@@ -882,16 +872,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Teachers using an iPad with a keyboard can record the common actions without
   // reaching for a 44px target. Keys act on the expanded pupil row, or the first
   // pupil when nothing is expanded.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Handlers are recreated each render; rebind shortcuts only when active view/selection changes.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // Never hijack typing.
       const el = e.target as HTMLElement | null;
-      if (
-        el &&
-        (el.tagName === 'INPUT' ||
-          el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
-      ) {
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
         return;
       }
       // A modal is open: the dialog owns the keyboard.
@@ -981,13 +967,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // for pupils without submitted votes, and the evidence panel below still shows
   // every subject's rubric result.
   const currentLesson = timetableData?.currentLesson ?? null;
-  const currentLessonClassName =
-    currentLesson?.className || currentLesson?.class_name || null;
+  const currentLessonClassName = currentLesson?.className || currentLesson?.class_name || null;
   const currentLessonMatchesClass =
     !!currentLesson &&
     !!currentClass &&
-    (currentLessonClassName === currentClass.name ||
-      currentLesson.classId === currentClass.id) &&
+    (currentLessonClassName === currentClass.name || currentLesson.classId === currentClass.id) &&
     (currentClass.mySubjects ?? []).some(
       (s) => s.code === (currentLesson.subjectCode || currentLesson.subject_code),
     );
@@ -1031,6 +1015,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   }, [pupils, cards, classTimeouts, activeLwPupilIds]);
 
   // Per-rank counts for the filter segments in the action bar.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: getPupilRank and getDisplayedRank close over the listed data dependencies.
   const rankCounts = useMemo(() => {
     const counts: Record<string, number> = { Meister: 0, Geselle: 0, Lehrling: 0, Ausstehend: 0 };
     for (const p of pupils) {
@@ -1039,7 +1024,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       counts[rank] = (counts[rank] ?? 0) + 1;
     }
     return counts;
-  }, [pupils, cards, classTimeouts, activeLwPupilIds, rubricItemKeys, currentClass?.mySubjects, lessonSubjectCode]);
+  }, [
+    pupils,
+    cards,
+    classTimeouts,
+    activeLwPupilIds,
+    rubricItemKeys,
+    currentClass?.mySubjects,
+    lessonSubjectCode,
+  ]);
 
   // Filter segments: quick filters + per-rank filters with live counts.
   const filterSegments = useMemo(
@@ -1124,6 +1117,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Filtered and sorted pupils list. Sorting is intentionally client-side: the
   // whole class roster and its card/time-out counters are already loaded, so
   // changing the order must not refetch or mutate anything.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: getPupilRank and getDisplayedRank close over the listed data dependencies.
   const filteredPupils = useMemo(() => {
     const rankOrder: Record<AssessmentRank | 'Ausstehend', number> = {
       Meister: 3,
@@ -1166,8 +1160,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           quickFilter === 'all'
             ? true
             : quickFilter === 'flagged'
-            ? entry.yellow > 0 || entry.red > 0 || entry.hasActiveLw
-            : entry.hasActiveLw;
+              ? entry.yellow > 0 || entry.red > 0 || entry.hasActiveLw
+              : entry.hasActiveLw;
         return matchesSearch && matchesRank && matchesQuick;
       });
 
@@ -1208,9 +1202,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     currentClass?.mySubjects,
     lessonSubjectCode,
   ]);
-
-  // Day names helper
-  const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
 
   return (
     <div className="max-w-5xl mx-auto space-y-2.5">
@@ -1269,7 +1260,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     {currentClass.headTeacher1 ? ` · KV: ${currentClass.headTeacher1}` : ''}
                     {timetableData?.currentLesson
                       ? ` · ${timetableData.period}. Std ${
-                          timetableData.currentLesson.className || timetableData.currentLesson.class_name || ''
+                          timetableData.currentLesson.className ||
+                          timetableData.currentLesson.class_name ||
+                          ''
                         }`
                       : ''}
                   </p>
@@ -1277,10 +1270,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               </div>
               <div className="flex items-center flex-wrap gap-1.5 relative">
                 {[
-                  { dot: 'bg-positive', value: classSummary.green, label: 'Positiv', valueClass: 'text-positive' },
-                  { dot: 'bg-accent-dim', value: classSummary.yellow, label: 'Gelb', valueClass: 'text-accent' },
-                  { dot: 'bg-critical', value: classSummary.incidents, label: 'Vorfälle', valueClass: 'text-critical-soft' },
-                  { dot: 'bg-critical', value: classSummary.activeLwCount, label: 'Lernwerkstatt', valueClass: 'text-critical-soft' },
+                  {
+                    dot: 'bg-positive',
+                    value: classSummary.green,
+                    label: 'Positiv',
+                    valueClass: 'text-positive',
+                  },
+                  {
+                    dot: 'bg-accent-dim',
+                    value: classSummary.yellow,
+                    label: 'Gelb',
+                    valueClass: 'text-accent',
+                  },
+                  {
+                    dot: 'bg-critical',
+                    value: classSummary.incidents,
+                    label: 'Vorfälle',
+                    valueClass: 'text-critical-soft',
+                  },
+                  {
+                    dot: 'bg-critical',
+                    value: classSummary.activeLwCount,
+                    label: 'Lernwerkstatt',
+                    valueClass: 'text-critical-soft',
+                  },
                 ].map((s) => (
                   <div
                     key={s.label}
@@ -1318,7 +1331,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         </span>
                       </div>
                       <p className="text-2xs text-on-surface-variant truncate">
-                        seit {formatElapsedMinutes(activeTimeouts[0]!.sent_at)} · {activeTimeouts[0]!.task_assignment}
+                        seit {formatElapsedMinutes(activeTimeouts[0]!.sent_at)} ·{' '}
+                        {activeTimeouts[0]!.task_assignment}
                       </p>
                     </div>
                   </div>
@@ -1398,15 +1412,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <kbd
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-surface-highest text-on-surface-variant text-2xs font-bold pointer-events-none"
-                    aria-hidden="true"
-                  >
+                  <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-surface-highest text-on-surface-variant text-2xs font-bold pointer-events-none">
                     ⌘K
                   </kbd>
                 )}
               </div>
 
+              {/* biome-ignore lint/a11y/useSemanticElements: Filter button toolbar uses role=group for consistent flex layout. */}
               <div
                 className="flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl overflow-x-auto no-scrollbar w-fit max-w-full"
                 role="group"
@@ -1425,7 +1437,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     }`}
                   >
                     {seg.dotClass && (
-                      <span className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`} aria-hidden="true" />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`}
+                        aria-hidden="true"
+                      />
                     )}
                     <span>{seg.label}</span>
                     <span className="tabular opacity-70 font-semibold">{seg.count}</span>
@@ -1524,7 +1539,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-surface-3 text-sm font-semibold text-on-surface tabular">
-                  Aktuell im Raum: <strong className="text-critical">{activeTimeouts.length}</strong>
+                  Aktuell im Raum:{' '}
+                  <strong className="text-critical">{activeTimeouts.length}</strong>
                 </span>
                 <button
                   type="button"
@@ -1545,9 +1561,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               ) : activeTimeouts.length === 0 ? (
                 <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
                   <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" />
-                  <p className="font-bold text-on-surface text-base">Aktuell keine Schüler im Time-Out oder Cool-Down!</p>
+                  <p className="font-bold text-on-surface text-base">
+                    Aktuell keine Schüler im Time-Out oder Cool-Down!
+                  </p>
                   <p className="text-sm text-on-surface-variant mt-0.5">
-                    Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt, erscheint sie/er hier live.
+                    Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt
+                    schickt, erscheint sie/er hier live.
                   </p>
                 </div>
               ) : (
@@ -1561,37 +1580,51 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <div className="flex items-start justify-between gap-3 mb-3">
                           <div>
                             <div className="flex items-center gap-2 mb-1">
-                              <span className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}
+                              >
                                 {item.kind === 'cooldown' ? (
-                                  <><Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down aktiv</>
+                                  <>
+                                    <Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down
+                                    aktiv
+                                  </>
                                 ) : (
-                                  <><Clock className="w-3 h-3" aria-hidden="true" /> Time-Out aktiv</>
+                                  <>
+                                    <Clock className="w-3 h-3" aria-hidden="true" /> Time-Out aktiv
+                                  </>
                                 )}
                               </span>
                               <span className="text-sm font-semibold text-on-surface-variant">
                                 Klasse {item.class_name}
                               </span>
                             </div>
-                            <h3 className="text-lg font-bold text-on-surface">
-                              {item.pupil_name}
-                            </h3>
+                            <h3 className="text-lg font-bold text-on-surface">{item.pupil_name}</h3>
                           </div>
 
                           <div className="text-right text-2xs text-on-surface-variant tabular">
-                            <div>von <strong className="text-accent">{item.sent_by_short}</strong></div>
+                            <div>
+                              von <strong className="text-accent">{item.sent_by_short}</strong>
+                            </div>
                             <div className="mt-0.5">
                               {new Date(item.sent_at).toLocaleTimeString('de-AT', {
                                 hour: '2-digit',
                                 minute: '2-digit',
-                              })} Uhr · {formatElapsedMinutes(item.sent_at)}
+                              })}{' '}
+                              Uhr · {formatElapsedMinutes(item.sent_at)}
                             </div>
                           </div>
                         </div>
 
                         <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3 mb-3.5">
-                          <div className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${item.kind === 'cooldown' ? 'text-info' : 'text-accent'}`}>
+                          <div
+                            className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${item.kind === 'cooldown' ? 'text-info' : 'text-accent'}`}
+                          >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>{item.kind === 'cooldown' ? 'Notiz / Beobachtung:' : 'Arbeitsauftrag:'}</span>
+                            <span>
+                              {item.kind === 'cooldown'
+                                ? 'Notiz / Beobachtung:'
+                                : 'Arbeitsauftrag:'}
+                            </span>
                           </div>
                           <p className="text-sm text-on-surface leading-relaxed selectable">
                             &bdquo;{item.task_assignment}&ldquo;
@@ -1647,7 +1680,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     <div className="min-w-0">
                       <div className="font-semibold text-on-surface">
                         {h.pupil_name} ({h.class_name})
-                        <span className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}>
+                        <span
+                          className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}
+                        >
                           {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
                         </span>
                         {h.retroactive && (
@@ -1656,7 +1691,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           </span>
                         )}
                         <span className="ml-2 text-on-surface-variant font-normal text-2xs">
-                          von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')} {new Date(h.sent_at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
+                          von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')}{' '}
+                          {new Date(h.sent_at).toLocaleTimeString('de-AT', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
                         </span>
                       </div>
                       <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
@@ -1759,7 +1798,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 const cooldownCards = pupilCards.filter((c) => c.card_type === 'cooldown');
 
                 const pupilTimeouts = classTimeouts.filter((ti) => ti.pupil_id === pupil.id);
-                const timeoutCount = pupilTimeouts.filter((ti) => ti.kind === 'timeout' || !ti.kind).length;
+                const timeoutCount = pupilTimeouts.filter(
+                  (ti) => ti.kind === 'timeout' || !ti.kind,
+                ).length;
                 const cooldownCount =
                   cooldownCards.length > 0
                     ? cooldownCards.length
@@ -1775,10 +1816,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   currentRank === 'Meister'
                     ? 'border-accent/50'
                     : currentRank === 'Geselle'
-                    ? 'border-blue-500/45'
-                    : currentRank === 'Lehrling'
-                    ? 'border-rose-500/50'
-                    : 'border-hairline';
+                      ? 'border-blue-500/45'
+                      : currentRank === 'Lehrling'
+                        ? 'border-rose-500/50'
+                        : 'border-hairline';
                 // Exactly one background class per row: the rank tint (a component
                 // class, see index.css) keeps the surface-2 base, and no second bg-*
                 // can override it (that CSS-order collision made the frame look off).
@@ -1786,34 +1827,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   currentRank === 'Meister'
                     ? 'rank-tint-meister'
                     : currentRank === 'Geselle'
-                    ? 'rank-tint-geselle'
-                    : currentRank === 'Lehrling'
-                    ? 'rank-tint-lehrling'
-                    : null;
+                      ? 'rank-tint-geselle'
+                      : currentRank === 'Lehrling'
+                        ? 'rank-tint-lehrling'
+                        : null;
                 const rankBadgeClass =
                   currentRank === 'Meister'
                     ? 'bg-accent text-on-accent'
                     : currentRank === 'Geselle'
-                    ? 'bg-blue-600 text-white'
-                    : currentRank === 'Lehrling'
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-surface-3 text-on-surface-variant';
+                      ? 'bg-blue-600 text-white'
+                      : currentRank === 'Lehrling'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-surface-3 text-on-surface-variant';
                 const RankIcon =
                   currentRank === 'Meister'
                     ? Crown
                     : currentRank === 'Geselle'
-                    ? BadgeCheck
-                    : currentRank === 'Lehrling'
-                    ? TriangleAlert
-                    : CircleDashed;
+                      ? BadgeCheck
+                      : currentRank === 'Lehrling'
+                        ? TriangleAlert
+                        : CircleDashed;
                 const rankPillClass =
                   currentRank === 'Meister'
                     ? 'border-accent/40 bg-accent/15 text-accent'
                     : currentRank === 'Geselle'
-                    ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
-                    : currentRank === 'Lehrling'
-                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
+                      ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
+                      : currentRank === 'Lehrling'
+                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                        : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
                 return (
                   <div
@@ -1826,6 +1867,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     }`}
                   >
                     {/* Main row */}
+                    {/* biome-ignore lint/a11y/noStaticElementInteractions: Row container expands details on click; inner controls handle keyboard interaction. */}
+                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: Row container expands details on click; inner controls handle keyboard interaction. */}
                     <div
                       onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
                       className="cursor-pointer grid grid-cols-1 lg:grid-cols-12 items-center gap-2 p-3 lg:px-4 lg:py-3 min-h-[60px]"
@@ -1896,14 +1939,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           </div>
                           {pupil.finalRank && currentRank && currentRank !== pupil.finalRank && (
                             <p className="text-2xs text-critical-soft font-semibold mt-0.5 truncate">
-                              Konferenzbeschluss: {pupil.finalRank} (herabgestuft auf {currentRank} durch
-                              Karten)
+                              Konferenzbeschluss: {pupil.finalRank} (herabgestuft auf {currentRank}{' '}
+                              durch Karten)
                             </p>
                           )}
                         </div>
                       </div>
 
                       {/* Actions — ALL FIVE card types always visible (counts are on the buttons) */}
+                      {/* biome-ignore lint/a11y/noStaticElementInteractions: Action group only stops click propagation to parent row. */}
+                      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Action group only stops click propagation to parent row. */}
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
@@ -1934,7 +1979,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                greenCards.length > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                greenCards.length > 0
+                                  ? 'bg-emerald-400 text-black/70'
+                                  : 'bg-black/20 opacity-75'
                               }`}
                             >
                               {greenCards.length}
@@ -1964,7 +2011,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                yellowCards.length > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                yellowCards.length > 0
+                                  ? 'bg-amber-400 text-black/70'
+                                  : 'bg-black/20 opacity-75'
                               }`}
                             >
                               {yellowCards.length}
@@ -1984,7 +2033,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                redCards.length > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                redCards.length > 0
+                                  ? 'bg-rose-500 text-white'
+                                  : 'bg-black/20 opacity-75'
                               }`}
                             >
                               {redCards.length}
@@ -2004,7 +2055,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                                timeoutCount > 0
+                                  ? 'bg-orange-400 text-black/70'
+                                  : 'bg-black/20 opacity-75'
                               }`}
                             >
                               {timeoutCount}
@@ -2024,7 +2077,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                                cooldownCount > 0
+                                  ? 'bg-sky-400 text-black/70'
+                                  : 'bg-black/20 opacity-75'
                               }`}
                             >
                               {cooldownCount}
@@ -2037,7 +2092,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
                           aria-expanded={isExpanded}
-                          aria-label={isExpanded ? 'Optionen und Details ausblenden' : 'Optionen und Details einblenden'}
+                          aria-label={
+                            isExpanded
+                              ? 'Optionen und Details ausblenden'
+                              : 'Optionen und Details einblenden'
+                          }
                           title={isExpanded ? 'Details ausblenden' : 'Verlauf, Notiz & Profil'}
                           className={`focus-ring w-8 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                             isExpanded
@@ -2073,10 +2132,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 </span>
                                 <span className="tabular">
                                   {activeTimeoutIncident.sent_by_short} ·{' '}
-                                  {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString('de-AT', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
+                                  {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString(
+                                    'de-AT',
+                                    {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    },
+                                  )}
                                 </span>
                               </div>
                               <p className="text-2xs text-on-surface mt-0.5 selectable">
@@ -2097,10 +2159,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 c.card_type === 'green'
                                   ? 'smile-card-green'
                                   : c.card_type === 'yellow'
-                                  ? 'smile-card-yellow'
-                                  : c.card_type === 'cooldown'
-                                  ? 'smile-card-cooldown'
-                                  : 'smile-card-red';
+                                    ? 'smile-card-yellow'
+                                    : c.card_type === 'cooldown'
+                                      ? 'smile-card-cooldown'
+                                      : 'smile-card-red';
                               return (
                                 <div
                                   key={c.id}
@@ -2112,10 +2174,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         c.card_type === 'green'
                                           ? 'bg-emerald-400'
                                           : c.card_type === 'yellow'
-                                          ? 'bg-amber-400'
-                                          : c.card_type === 'cooldown'
-                                          ? 'bg-sky-400'
-                                          : 'bg-rose-400'
+                                            ? 'bg-amber-400'
+                                            : c.card_type === 'cooldown'
+                                              ? 'bg-sky-400'
+                                              : 'bg-rose-400'
                                       }`}
                                       aria-hidden="true"
                                     />
@@ -2125,13 +2187,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                           {c.card_type === 'green'
                                             ? 'Grüne Karte'
                                             : c.card_type === 'yellow'
-                                            ? 'Gelbe Karte'
-                                            : c.card_type === 'cooldown'
-                                            ? 'Cool-Down'
-                                            : 'Rote Karte'}
+                                              ? 'Gelbe Karte'
+                                              : c.card_type === 'cooldown'
+                                                ? 'Cool-Down'
+                                                : 'Rote Karte'}
                                         </span>
                                         <span className="opacity-80 tabular shrink-0">
-                                          {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
+                                          {c.teacher_short} ·{' '}
+                                          {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
                                           {new Date(c.created_at).toLocaleTimeString('de-AT', {
                                             hour: '2-digit',
                                             minute: '2-digit',
@@ -2142,14 +2205,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         cardId={c.id}
                                         cardType={c.card_type}
                                         note={c.note}
-                                        canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
+                                        canEdit={canEditCardNote(
+                                          c,
+                                          currentUser,
+                                          currentClass?.isKv,
+                                        )}
                                         isEditing={editingCardId === c.id}
                                         onStartEdit={() => setEditingCardId(c.id)}
                                         onCancelEdit={() => setEditingCardId(null)}
                                         onSaved={async (updatedNote) => {
                                           setCards((prev) =>
                                             prev.map((item) =>
-                                              item.id === c.id ? { ...item, note: updatedNote } : item,
+                                              item.id === c.id
+                                                ? { ...item, note: updatedNote }
+                                                : item,
                                             ),
                                           );
                                           setEditingCardId(null);
@@ -2260,7 +2329,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSaveInlineNote(pupil.id)}
-                            disabled={savingInlineNote === pupil.id || !inlineNotes[pupil.id]?.trim()}
+                            disabled={
+                              savingInlineNote === pupil.id || !inlineNotes[pupil.id]?.trim()
+                            }
                             aria-label="Kurznotiz speichern"
                             className="pressable focus-ring h-9 px-3 rounded-xl smile-card-green flex items-center justify-center gap-1.5 transition disabled:opacity-40 text-2xs font-bold"
                           >
@@ -2303,7 +2374,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   { dot: 'bg-orange-400', label: 'Time-Out · LW' },
                   { dot: 'bg-sky-400', label: 'Cool-Down' },
                 ].map((l) => (
-                  <span key={l.label} className="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+                  <span
+                    key={l.label}
+                    className="flex items-center gap-1.5 text-2xs text-on-surface-variant"
+                  >
                     <span className={`w-2 h-2 rounded-full ${l.dot}`} aria-hidden="true" />
                     <span>{l.label}</span>
                   </span>
@@ -2322,7 +2396,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </section>
           )}
         </>
-
       )}
 
       <SchulalltagActionSheets

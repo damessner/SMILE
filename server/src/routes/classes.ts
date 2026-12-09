@@ -166,7 +166,6 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
     // Resolve permissions for exactly the classes being listed.
     const resolved = await Promise.all(classes.map((c) => getClassAccess(user, c.id)));
 
-
     return reply.send(
       classes.map((cls, i) => {
         const access = resolved[i]!;
@@ -183,35 +182,39 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /** GET /api/classes/:classId/rubric */
-  fastify.get('/:classId/rubric', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { classId } = request.params as { classId: string };
-    const cid = parseIdParam(classId, 'classId');
-    if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
+  fastify.get(
+    '/:classId/rubric',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { classId } = request.params as { classId: string };
+      const cid = parseIdParam(classId, 'classId');
+      if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
 
-    const access = await getClassAccess(user, cid);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
-    }
+      const access = await getClassAccess(user, cid);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canRead) {
+        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
+      }
 
-    const [rubric] = await db
-      .select()
-      .from(assessmentRubrics)
-      .where(eq(assessmentRubrics.isDefault, true))
-      .limit(1);
-    if (!rubric) return reply.status(404).send({ error: 'Kein Bewertungsraster gefunden' });
+      const [rubric] = await db
+        .select()
+        .from(assessmentRubrics)
+        .where(eq(assessmentRubrics.isDefault, true))
+        .limit(1);
+      if (!rubric) return reply.status(404).send({ error: 'Kein Bewertungsraster gefunden' });
 
-    const criteria = await db
-      .select()
-      .from(rubricCriteria)
-      .where(eq(rubricCriteria.rubricId, rubric.id))
-      .orderBy(rubricCriteria.position);
+      const criteria = await db
+        .select()
+        .from(rubricCriteria)
+        .where(eq(rubricCriteria.rubricId, rubric.id))
+        .orderBy(rubricCriteria.position);
 
-    const round = await getLatestRound();
+      const round = await getLatestRound();
 
-    return reply.send({ rubric, criteria, round, canRate: access.canRate });
-  });
+      return reply.send({ rubric, criteria, round, canRate: access.canRate });
+    },
+  );
 
   /**
    * GET /api/classes/:classId/pupils — roster with cards and evaluations.
@@ -224,224 +227,236 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
    *   eq(col, null) -> `where  = $1` [null]      (matches zero rows)
    *   isNull(col)   -> `where  is null`          (correct)
    */
-  fastify.get('/:classId/pupils', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { classId } = request.params as { classId: string };
-    const cid = parseIdParam(classId, 'classId');
-    if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
+  fastify.get(
+    '/:classId/pupils',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { classId } = request.params as { classId: string };
+      const cid = parseIdParam(classId, 'classId');
+      if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
 
-    // The rubric thresholds are part of the answer, not a fixed constant: the
-    // client's raster maths and the server's `lib/ranking.ts` must not drift, or
-    // a pupil can read Meister on screen while the server stores Lehrling.
-    const rubricConfig = {
-      meister: config.rankThresholds.meister,
-      geselle: config.rankThresholds.geselle,
-      itemCount: config.rubricItemCount,
-      aggregation: config.rankAggregation,
-    };
+      // The rubric thresholds are part of the answer, not a fixed constant: the
+      // client's raster maths and the server's `lib/ranking.ts` must not drift, or
+      // a pupil can read Meister on screen while the server stores Lehrling.
+      const rubricConfig = {
+        meister: config.rankThresholds.meister,
+        geselle: config.rankThresholds.geselle,
+        itemCount: config.rubricItemCount,
+        aggregation: config.rankAggregation,
+      };
 
-    if (cid === LW_CLASS_ID) {
-      // The Lernwerkstatt room shell is not public. The same rule as the
-      // WebSocket room 999 applies: the duty teacher for the running period
-      // or school leadership may read it; everyone else gets 403. The branch
-      // previously returned this payload to any authenticated caller before
-      // any access check ran.
-      const lwAccess = await getClassAccess(user, cid);
-      if (!lwAccess.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-      if (!lwAccess.canRead) {
-        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für die Schüler dieser Klasse' });
+      if (cid === LW_CLASS_ID) {
+        // The Lernwerkstatt room shell is not public. The same rule as the
+        // WebSocket room 999 applies: the duty teacher for the running period
+        // or school leadership may read it; everyone else gets 403. The branch
+        // previously returned this payload to any authenticated caller before
+        // any access check ran.
+        const lwAccess = await getClassAccess(user, cid);
+        if (!lwAccess.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+        if (!lwAccess.canRead) {
+          return reply
+            .status(403)
+            .send({ error: 'Keine Zugriffsberechtigung für die Schüler dieser Klasse' });
+        }
+        const [cls] = await db
+          .select()
+          .from(schoolClasses)
+          .where(eq(schoolClasses.id, cid))
+          .limit(1);
+        return reply.send({
+          class: cls ?? { id: cid, name: 'LW', grade: 0 },
+          submissionDeadline: config.submissionDeadline.toISOString(),
+          rubricConfig,
+          pupils: [],
+          canAccessRaster: false,
+          isKv: false,
+          mySubjects: [],
+        });
       }
-      const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, cid)).limit(1);
-      return reply.send({
-        class: cls ?? { id: cid, name: 'LW', grade: 0 },
-        submissionDeadline: config.submissionDeadline.toISOString(),
-        rubricConfig,
-        pupils: [],
-        canAccessRaster: false,
-        isKv: false,
-        mySubjects: [],
-      });
-    }
 
-    const access = await getClassAccess(user, cid);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für die Schüler dieser Klasse' });
-    }
+      const access = await getClassAccess(user, cid);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canRead) {
+        return reply
+          .status(403)
+          .send({ error: 'Keine Zugriffsberechtigung für die Schüler dieser Klasse' });
+      }
 
-
-
-    const [classPupils, round, cards, pupilTeachers, hoursRows, resolvedClassName] =
-      await Promise.all([
-        db
-          .select()
-          .from(pupils)
-          .where(and(eq(pupils.classId, cid), eq(pupils.isArchived, false)))
-          .orderBy(pupils.fullName),
-        getLatestRound(),
-        db
-          .select()
-          .from(behaviorCards)
-          .where(and(eq(behaviorCards.classId, cid), isNull(behaviorCards.revokedAt)))
-          .orderBy(desc(behaviorCards.createdAt)),
-        db
-          .select()
-          .from(pupilSubjectTeachers)
-          .where(eq(pupilSubjectTeachers.classId, cid)),
-        user.teacherId
-          ? getPool()
-              .query<{ class_id: number; subject_code: string; hours: number }>(
-                `SELECT class_id, UPPER(TRIM(subject_code)) as subject_code, COUNT(*)::int as hours
+      const [classPupils, round, cards, pupilTeachers, hoursRows, resolvedClassName] =
+        await Promise.all([
+          db
+            .select()
+            .from(pupils)
+            .where(and(eq(pupils.classId, cid), eq(pupils.isArchived, false)))
+            .orderBy(pupils.fullName),
+          getLatestRound(),
+          db
+            .select()
+            .from(behaviorCards)
+            .where(and(eq(behaviorCards.classId, cid), isNull(behaviorCards.revokedAt)))
+            .orderBy(desc(behaviorCards.createdAt)),
+          db.select().from(pupilSubjectTeachers).where(eq(pupilSubjectTeachers.classId, cid)),
+          user.teacherId
+            ? getPool()
+                .query<{ class_id: number; subject_code: string; hours: number }>(
+                  `SELECT class_id, UPPER(TRIM(subject_code)) as subject_code, COUNT(*)::int as hours
                    FROM timetable_lessons
                   WHERE teacher_id = $1 AND class_id = $2
                   GROUP BY class_id, UPPER(TRIM(subject_code))`,
-                [user.teacherId, cid],
-              )
-              .then((res) => res.rows)
-              .catch((err) => {
-                fastify.log.warn(safeErrorLogFields(err), 'Failed to query timetable lessons for class pupils');
-                return [];
-              })
-          : Promise.resolve([]),
-        className(cid),
-      ]);
+                  [user.teacherId, cid],
+                )
+                .then((res) => res.rows)
+                .catch((err) => {
+                  fastify.log.warn(
+                    safeErrorLogFields(err),
+                    'Failed to query timetable lessons for class pupils',
+                  );
+                  return [];
+                })
+            : Promise.resolve([]),
+          className(cid),
+        ]);
 
-    let classEvaluations: Array<typeof evaluations.$inferSelect> = [];
-    const itemsByEvaluationId: Record<string, Array<typeof evaluationItems.$inferSelect>> = {};
-    const finalRankByPupil = new Map<number, { rank: string; confirmedAt: Date | null }>();
-    let isLockedByConference = false;
+      let classEvaluations: Array<typeof evaluations.$inferSelect> = [];
+      const itemsByEvaluationId: Record<string, Array<typeof evaluationItems.$inferSelect>> = {};
+      const finalRankByPupil = new Map<number, { rank: string; confirmedAt: Date | null }>();
+      let isLockedByConference = false;
 
-    if (round && classPupils.length > 0) {
-      const [confirmedRanks, evalRows, isClassLocked] = await Promise.all([
-        db
-          .select({
-            pupilId: finalRanks.pupilId,
-            rank: finalRanks.rank,
-            confirmedAt: finalRanks.confirmedAt,
-          })
-          .from(finalRanks)
-          .where(and(eq(finalRanks.roundId, round.id), eq(finalRanks.classId, cid))),
-        db
-          .select()
-          .from(evaluations)
-          .where(and(eq(evaluations.classId, cid), eq(evaluations.roundId, round.id))),
-        getClassRoundLockState(round.id, cid),
-      ]);
-      for (const row of confirmedRanks) {
-        finalRankByPupil.set(row.pupilId, {
-          rank: row.rank,
-          confirmedAt: row.confirmedAt ?? null,
-        });
+      if (round && classPupils.length > 0) {
+        const [confirmedRanks, evalRows, isClassLocked] = await Promise.all([
+          db
+            .select({
+              pupilId: finalRanks.pupilId,
+              rank: finalRanks.rank,
+              confirmedAt: finalRanks.confirmedAt,
+            })
+            .from(finalRanks)
+            .where(and(eq(finalRanks.roundId, round.id), eq(finalRanks.classId, cid))),
+          db
+            .select()
+            .from(evaluations)
+            .where(and(eq(evaluations.classId, cid), eq(evaluations.roundId, round.id))),
+          getClassRoundLockState(round.id, cid),
+        ]);
+        for (const row of confirmedRanks) {
+          finalRankByPupil.set(row.pupilId, {
+            rank: row.rank,
+            confirmedAt: row.confirmedAt ?? null,
+          });
+        }
+        classEvaluations = evalRows;
+        isLockedByConference = isClassRoundLocked(round.isLocked, isClassLocked);
+
+        const evalIds = classEvaluations.map((e) => e.id);
+        if (evalIds.length > 0) {
+          const allItems = await db
+            .select()
+            .from(evaluationItems)
+            .where(inArray(evaluationItems.evaluationId, evalIds));
+
+          for (const item of allItems) {
+            const list = itemsByEvaluationId[item.evaluationId] ?? [];
+            list.push(item);
+            itemsByEvaluationId[item.evaluationId] = list;
+          }
+        }
+      } else if (round) {
+        const isClassLocked = await getClassRoundLockState(round.id, cid);
+        isLockedByConference = isClassRoundLocked(round.isLocked, isClassLocked);
       }
-      classEvaluations = evalRows;
-      isLockedByConference = isClassRoundLocked(round.isLocked, isClassLocked);
 
-      const evalIds = classEvaluations.map((e) => e.id);
-      if (evalIds.length > 0) {
-        const allItems = await db
-          .select()
-          .from(evaluationItems)
-          .where(inArray(evaluationItems.evaluationId, evalIds));
+      const pupilTeachersMap = new Map<number, Record<string, number[]>>();
+      const pupilGroupsMap = new Map<number, Record<string, string>>();
 
-        for (const item of allItems) {
-          (itemsByEvaluationId[item.evaluationId] ??= []).push(item);
+      for (const pt of pupilTeachers) {
+        const code = pt.subjectCode;
+        let teacherSubMap = pupilTeachersMap.get(pt.pupilId);
+        if (!teacherSubMap) {
+          teacherSubMap = {};
+          pupilTeachersMap.set(pt.pupilId, teacherSubMap);
+        }
+        if (!teacherSubMap[code]) {
+          teacherSubMap[code] = [];
+        }
+        if (!teacherSubMap[code].includes(pt.teacherId)) {
+          teacherSubMap[code].push(pt.teacherId);
+        }
+
+        if (pt.groupName) {
+          let groupSubMap = pupilGroupsMap.get(pt.pupilId);
+          if (!groupSubMap) {
+            groupSubMap = {};
+            pupilGroupsMap.set(pt.pupilId, groupSubMap);
+          }
+          groupSubMap[code] = pt.groupName;
         }
       }
-    } else if (round) {
-      const isClassLocked = await getClassRoundLockState(round.id, cid);
-      isLockedByConference = isClassRoundLocked(round.isLocked, isClassLocked);
-    }
 
-    const pupilTeachersMap = new Map<number, Record<string, number[]>>();
-    const pupilGroupsMap = new Map<number, Record<string, string>>();
+      const hideForeignComments = !config.statisticsShowForeignComments && !access.canRunConference;
+      const pupilsWithData = classPupils.map((p) => {
+        const pupilEvals = classEvaluations.filter((e) => e.pupilId === p.id);
+        const pupilCards = cards.filter((c) => c.pupilId === p.id);
+        const confirmed = finalRankByPupil.get(p.id) ?? null;
 
-    for (const pt of pupilTeachers) {
-      const code = pt.subjectCode;
-      let teacherSubMap = pupilTeachersMap.get(pt.pupilId);
-      if (!teacherSubMap) {
-        teacherSubMap = {};
-        pupilTeachersMap.set(pt.pupilId, teacherSubMap);
+        return {
+          ...p,
+          evaluations: pupilEvals.map((e) => ({
+            ...e,
+            // When the school disables shared comments, blank the fields on rows
+            // authored by another teacher. The row (rank, submission state, items)
+            // stays visible so collaboration still works.
+            comment: hideForeignComments && e.teacherId !== user.teacherId ? null : e.comment,
+            nextStep: hideForeignComments && e.teacherId !== user.teacherId ? null : e.nextStep,
+            items: itemsByEvaluationId[e.id] ?? [],
+          })),
+          cards: pupilCards,
+          greenCardCount: pupilCards.filter((c) => c.cardType === 'green').length,
+          yellowCardCount: pupilCards.filter((c) => c.cardType === 'yellow').length,
+          redCardCount: pupilCards.filter((c) => c.cardType === 'red').length,
+          rankDemotionSteps: confirmed
+            ? effectiveCardDemotionSteps(pupilCards, round, confirmed.confirmedAt)
+            : effectiveCardDemotionSteps(pupilCards, round),
+          finalRank: confirmed?.rank ?? null,
+          finalRankConfirmedAt: confirmed?.confirmedAt
+            ? new Date(confirmed.confirmedAt).toISOString()
+            : null,
+          assignedTeachers: pupilTeachersMap.get(p.id) ?? {},
+          assignedGroups: pupilGroupsMap.get(p.id) ?? {},
+        };
+      });
+
+      // Look up teacher's timetable lesson hours for this class and subjects
+      const userHoursMap = new Map<string, number>();
+      for (const h of hoursRows) {
+        const norm = normalizeSubject(h.subject_code).code;
+        userHoursMap.set(norm, (userHoursMap.get(norm) || 0) + h.hours);
       }
-      if (!teacherSubMap[code]) {
-        teacherSubMap[code] = [];
-      }
-      if (!teacherSubMap[code].includes(pt.teacherId)) {
-        teacherSubMap[code].push(pt.teacherId);
-      }
 
-      if (pt.groupName) {
-        let groupSubMap = pupilGroupsMap.get(pt.pupilId);
-        if (!groupSubMap) {
-          groupSubMap = {};
-          pupilGroupsMap.set(pt.pupilId, groupSubMap);
-        }
-        groupSubMap[code] = pt.groupName;
-      }
-    }
+      const mySubjectsWithHours = access.subjects.map((s) => ({
+        ...s,
+        hours: userHoursMap.get(s.code) || 0,
+      }));
 
-    const hideForeignComments = !config.statisticsShowForeignComments && !access.canRunConference;
-    const pupilsWithData = classPupils.map((p) => {
-      const pupilEvals = classEvaluations.filter((e) => e.pupilId === p.id);
-      const pupilCards = cards.filter((c) => c.pupilId === p.id);
-      const confirmed = finalRankByPupil.get(p.id) ?? null;
-
-      return {
-        ...p,
-        evaluations: pupilEvals.map((e) => ({
-          ...e,
-          // When the school disables shared comments, blank the fields on rows
-          // authored by another teacher. The row (rank, submission state, items)
-          // stays visible so collaboration still works.
-          comment: hideForeignComments && e.teacherId !== user.teacherId ? null : e.comment,
-          nextStep: hideForeignComments && e.teacherId !== user.teacherId ? null : e.nextStep,
-          items: itemsByEvaluationId[e.id] ?? [],
-        })),
-        cards: pupilCards,
-        greenCardCount: pupilCards.filter((c) => c.cardType === 'green').length,
-        yellowCardCount: pupilCards.filter((c) => c.cardType === 'yellow').length,
-        redCardCount: pupilCards.filter((c) => c.cardType === 'red').length,
-        rankDemotionSteps: confirmed
-          ? effectiveCardDemotionSteps(pupilCards, round, confirmed.confirmedAt)
-          : effectiveCardDemotionSteps(pupilCards, round),
-        finalRank: confirmed?.rank ?? null,
-        finalRankConfirmedAt: confirmed?.confirmedAt
-          ? new Date(confirmed.confirmedAt).toISOString()
-          : null,
-        assignedTeachers: pupilTeachersMap.get(p.id) ?? {},
-        assignedGroups: pupilGroupsMap.get(p.id) ?? {},
-      };
-    });
-
-    // Look up teacher's timetable lesson hours for this class and subjects
-    const userHoursMap = new Map<string, number>();
-    for (const h of hoursRows) {
-      const norm = normalizeSubject(h.subject_code).code;
-      userHoursMap.set(norm, (userHoursMap.get(norm) || 0) + h.hours);
-    }
-
-    const mySubjectsWithHours = access.subjects.map((s) => ({
-      ...s,
-      hours: userHoursMap.get(s.code) || 0,
-    }));
-
-    return reply.send({
-      class: {
-        id: access.classId,
-        name: resolvedClassName ?? String(cid),
-      },
-      round,
-      roundId: round?.id ?? null,
-      isLockedByConference,
-      canAccessRaster: access.isCoreTeacher,
-      isCoreTeacher: access.isCoreTeacher,
-      canRate: access.canRate,
-      isKv: access.isKv,
-      submissionDeadline: config.submissionDeadline.toISOString(),
-      rubricConfig,
-      mySubjects: mySubjectsWithHours,
-      pupils: pupilsWithData,
-    });
-  });
+      return reply.send({
+        class: {
+          id: access.classId,
+          name: resolvedClassName ?? String(cid),
+        },
+        round,
+        roundId: round?.id ?? null,
+        isLockedByConference,
+        canAccessRaster: access.isCoreTeacher,
+        isCoreTeacher: access.isCoreTeacher,
+        canRate: access.canRate,
+        isKv: access.isKv,
+        submissionDeadline: config.submissionDeadline.toISOString(),
+        rubricConfig,
+        mySubjects: mySubjectsWithHours,
+        pupils: pupilsWithData,
+      });
+    },
+  );
 };
 
 async function className(classId: number): Promise<string | undefined> {

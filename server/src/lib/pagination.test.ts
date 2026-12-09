@@ -27,7 +27,10 @@ describe('parsePageParams', () => {
   });
 
   it('clamps a limit above the maximum down to 500 instead of rejecting it', () => {
-    expect(parsePageParams({ limit: '501' })).toEqual({ ok: true, page: { limit: 500, offset: 0 } });
+    expect(parsePageParams({ limit: '501' })).toEqual({
+      ok: true,
+      page: { limit: 500, offset: 0 },
+    });
     expect(parsePageParams({ limit: '999999999' })).toEqual({
       ok: true,
       page: { limit: 500, offset: 0 },

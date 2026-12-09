@@ -185,7 +185,7 @@ describe('POST /api/auth/view-as', () => {
     ]);
   });
 
-  it('refuses to open the viewer\'s own account', async () => {
+  it("refuses to open the viewer's own account", async () => {
     state.users = [{ ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher' }];
     const res = await app.inject({
       method: 'POST',
@@ -226,7 +226,9 @@ describe('POST /api/auth/view-as/stop', () => {
       actUsername: 'med',
       mustChangePassword: false,
     };
-    state.users = [{ ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher', teacherId: 183 }];
+    state.users = [
+      { ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher', teacherId: 183 },
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -282,14 +284,22 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
 
   it('blocks writes with VIEW_AS_READ_ONLY', async () => {
     const reply = replyStub();
-    await (guard as any)(request({ method: 'POST', url: '/api/evaluations/1/items' } as never) as never, reply as never, () => {});
+    await (guard as any)(
+      request({ method: 'POST', url: '/api/evaluations/1/items' } as never) as never,
+      reply as never,
+      () => {},
+    );
     expect(reply.statusCode).toBe(403);
     expect(reply.payload).toMatchObject({ code: 'VIEW_AS_READ_ONLY' });
   });
 
   it('allows the stop route', async () => {
     const reply = replyStub();
-    await (guard as any)(request({ method: 'POST', url: '/api/auth/view-as/stop' } as never) as never, reply as never, () => {});
+    await (guard as any)(
+      request({ method: 'POST', url: '/api/auth/view-as/stop' } as never) as never,
+      reply as never,
+      () => {},
+    );
     expect(reply.payload).toBeUndefined();
   });
 

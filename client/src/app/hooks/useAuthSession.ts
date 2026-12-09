@@ -36,6 +36,7 @@ export function useAuthSession({
   };
 
   // 1. Check Auth on mount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Auth bootstrap runs once on initial mount.
   useEffect(() => {
     getMe()
       .then((user) => handleAuthenticated(user))
@@ -51,7 +52,7 @@ export function useAuthSession({
     setYellowAlertError(null);
     setLoadingAuth(false);
     setLoadingClass(false);
-  }, [currentUser, toast]);
+  }, [clearClassState, currentUser, setLoadingClass, setYellowAlertError, setYellowAlerts, toast]);
 
   useEffect(() => {
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);

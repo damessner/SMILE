@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { sendMailMock, selectResults, configState } = vi.hoisted(() => ({
-  sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
+  sendMailMock: vi.fn(
+    async (_mail: { to: string[]; subject: string; text: string; html: string }) => true,
+  ),
   selectResults: { queue: [] as unknown[][] },
   configState: {
     leadershipTo: ['slc@ms-telfs.at', 'med@ms-telfs.at'],
@@ -99,9 +101,7 @@ describe('buildEventEmail', () => {
     expect(mail.subject).toContain(label);
     expect(mail.subject).toContain('Anna Muster');
     expect(mail.subject).toContain('3a');
-    expect(mail.text).toContain(
-      `Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`,
-    );
+    expect(mail.text).toContain(`Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`);
     expect(mail.text).toContain('Störte den Unterricht trotz Ermahnung.');
     expect(mail.html).not.toContain('<table');
   });

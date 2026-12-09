@@ -28,7 +28,11 @@ const overview: BehaviorOverview = {
     { id: 4, name: '4b', grade: 4 },
   ],
   pupils: [
-    pupil({ id: 11, fullName: 'Anna Muster', counts: { green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0 } }),
+    pupil({
+      id: 11,
+      fullName: 'Anna Muster',
+      counts: { green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
+    }),
     pupil({ id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', grade: 4 }),
   ],
 };

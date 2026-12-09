@@ -22,7 +22,11 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
   onClose,
 }) => {
   const [newFullName, setNewFullName] = useState('');
-  const [editingPupil, setEditingPupil] = useState<{ id: number; fullName: string; classId: number } | null>(null);
+  const [editingPupil, setEditingPupil] = useState<{
+    id: number;
+    fullName: string;
+    classId: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const toast = useToast();
   const confirm = useConfirm();
@@ -96,104 +100,120 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
       labelledBy="pupil-manager-modal-title"
       panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-lg flex flex-col max-h-[85vh]"
     >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
-          <div>
-            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-slate-50">Schülerverwaltung</h3>
-            <p className="text-sm text-slate-400">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
-          </div>
-          <button onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition">
-            <X className="w-5 h-5" />
-          </button>
+      {/* Header */}
+      <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+        <div>
+          <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-slate-50">
+            Schülerverwaltung
+          </h3>
+          <p className="text-sm text-slate-400">
+            Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
-        {/* Add Pupil Form */}
-        <form onSubmit={handleAdd} className="flex gap-2 mb-6">
-          <input
-            type="text"
-            required
-            value={newFullName}
-            onChange={(e) => setNewFullName(e.target.value)}
-            placeholder="Neuer Schülername (z.B. Mustermann Max)"
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Hinzufügen</span>
-          </button>
-        </form>
+      {/* Add Pupil Form */}
+      <form onSubmit={handleAdd} className="flex gap-2 mb-6">
+        <input
+          type="text"
+          required
+          value={newFullName}
+          onChange={(e) => setNewFullName(e.target.value)}
+          placeholder="Neuer Schülername (z.B. Mustermann Max)"
+          className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
+        />
+        <button
+          type="submit"
+          disabled={loading}
+          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow"
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>Hinzufügen</span>
+        </button>
+      </form>
 
-        {/* Pupil List */}
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-          {pupils.map((p) => {
-            const isEditing = editingPupil?.id === p.id;
+      {/* Pupil List */}
+      <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+        {pupils.map((p) => {
+          const isEditing = editingPupil?.id === p.id;
 
-            return (
-              <div
-                key={p.id}
-                className="flex items-center justify-between p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-sm"
-              >
-                {isEditing ? (
-                  <div className="flex items-center gap-2 flex-1 mr-2">
-                    <input
-                      type="text"
-                      value={editingPupil.fullName}
-                      onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
-                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
-                    />
-                    <select
-                      value={editingPupil.classId}
-                      onChange={(e) => setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })}
-                      className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
-                    >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+          return (
+            <div
+              key={p.id}
+              className="flex items-center justify-between p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-sm"
+            >
+              {isEditing ? (
+                <div className="flex items-center gap-2 flex-1 mr-2">
+                  <input
+                    type="text"
+                    value={editingPupil.fullName}
+                    onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
+                  />
+                  <select
+                    value={editingPupil.classId}
+                    onChange={(e) =>
+                      setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })
+                    }
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
+                  >
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleUpdate}
+                    className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPupil(null)}
+                    className="p-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <span className="font-semibold text-slate-50">{p.fullName}</span>
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={handleUpdate}
-                      className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                      type="button"
+                      onClick={() =>
+                        setEditingPupil({ id: p.id, fullName: p.fullName, classId: p.classId })
+                      }
+                      title="Bearbeiten / Klasse wechseln"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition"
                     >
-                      <Check className="w-4 h-4" />
+                      <Edit2 className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => setEditingPupil(null)}
-                      className="p-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      type="button"
+                      onClick={() => handleArchive(p.id, p.fullName)}
+                      title="Archivieren (Soft-Delete)"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition"
                     >
-                      <X className="w-4 h-4" />
+                      <Archive className="w-4 h-4" />
                     </button>
                   </div>
-                ) : (
-                  <>
-                    <span className="font-semibold text-slate-50">{p.fullName}</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setEditingPupil({ id: p.id, fullName: p.fullName, classId: p.classId })}
-                        title="Bearbeiten / Klasse wechseln"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleArchive(p.id, p.fullName)}
-                        title="Archivieren (Soft-Delete)"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition"
-                      >
-                        <Archive className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </Dialog>
   );
 };

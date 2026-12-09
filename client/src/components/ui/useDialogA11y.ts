@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect as useEffectFn, useRef } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 /**
  * Keyboard and focus behaviour shared by every modal surface.
@@ -37,7 +38,8 @@ export function useDialogA11y({ onClose, labelledBy, initialFocusRef }: DialogA1
   const fallbackFocusRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  useEffectFn(() => {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is captured once per mount; re-running would steal focus on every render.
+  useEffect(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Prefer the caller's explicit target, then the nested ref it attached, then the
@@ -51,8 +53,6 @@ export function useDialogA11y({ onClose, labelledBy, initialFocusRef }: DialogA1
       const previous = previousFocusRef.current;
       if (previous && document.contains(previous)) previous.focus();
     };
-    // Focus is captured once per mount; re-running would steal focus on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleKeyDown = useCallback(
@@ -71,10 +71,7 @@ export function useDialogA11y({ onClose, labelledBy, initialFocusRef }: DialogA1
       if (focusable.length === 0) return;
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
-      if (
-        event.shiftKey &&
-        (document.activeElement === first || document.activeElement === root)
-      ) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {

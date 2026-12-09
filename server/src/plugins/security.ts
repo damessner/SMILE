@@ -50,9 +50,7 @@ export function isAllowedOrigin(
   const forwardedHost = request.headers['x-forwarded-host'];
   const forwardedHostValue = typeof forwardedHost === 'string' ? forwardedHost : null;
   // Resolve host: only trust X-Forwarded-Host if TRUST_PROXY is explicitly enabled.
-  const host =
-    (config.trustProxy ? forwardedHostValue : null) ||
-    request.headers.host;
+  const host = (config.trustProxy ? forwardedHostValue : null) || request.headers.host;
 
   const requestProtocol = request.protocol.endsWith(':')
     ? request.protocol.toLowerCase()
@@ -117,10 +115,7 @@ export const securityPlugin = fp(async (fastify) => {
 
     if (!isAllowedOrigin(request.headers.origin, request)) {
       const safePath = request.routeOptions.url ?? request.url.split('?', 1)[0];
-      request.log.warn(
-        { url: safePath, method: request.method },
-        'Blocked cross-origin request',
-      );
+      request.log.warn({ url: safePath, method: request.method }, 'Blocked cross-origin request');
       return reply.status(403).send({ error: 'Cross-Origin-Anfrage abgelehnt.' });
     }
   });

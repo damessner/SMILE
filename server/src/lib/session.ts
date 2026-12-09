@@ -45,7 +45,10 @@ export interface PersistedUserSessionState {
  */
 const SESSION_STATE_CACHE_TTL_MS = 30_000;
 
-const sessionStateCache = new Map<string, { state: PersistedUserSessionState | null; expiresAt: number }>();
+const sessionStateCache = new Map<
+  string,
+  { state: PersistedUserSessionState | null; expiresAt: number }
+>();
 
 /** Drop cached state after this process itself revokes or rotates a session. */
 export function invalidateSessionStateCache(userId?: string): void {
@@ -53,7 +56,9 @@ export function invalidateSessionStateCache(userId?: string): void {
   else sessionStateCache.delete(String(userId));
 }
 
-export async function getPersistedUserSessionState(userId: string): Promise<PersistedUserSessionState | null> {
+export async function getPersistedUserSessionState(
+  userId: string,
+): Promise<PersistedUserSessionState | null> {
   const key = String(userId);
   const cached = sessionStateCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.state;
@@ -115,7 +120,8 @@ export function clearSessionCookie(reply: FastifyReply): void {
  * proxy logs and browser history, which would leak the session.
  */
 export function extractToken(request: FastifyRequest): string | null {
-  const cookies = (request as FastifyRequest & { cookies?: Record<string, string | undefined> }).cookies;
+  const cookies = (request as FastifyRequest & { cookies?: Record<string, string | undefined> })
+    .cookies;
   const fromCookie = cookies?.[SESSION_COOKIE];
   if (fromCookie) return fromCookie;
 
@@ -174,10 +180,7 @@ export function isUserForcedToChangePassword(userId: string): boolean {
  * Reject state-changing requests from accounts still on their bootstrap password
  * or whose password reset was triggered by an administrator.
  */
-export function assertPasswordCurrent(
-  user: AuthUser,
-  reply: FastifyReply,
-): boolean {
+export function assertPasswordCurrent(user: AuthUser, reply: FastifyReply): boolean {
   if (user.mustChangePassword) {
     reply.status(403).send({
       error: 'Bitte setzen Sie zuerst ein neues Passwort.',

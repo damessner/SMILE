@@ -16,6 +16,11 @@
     "start": "npm run start --workspace=server",
     "test": "npm run test --workspaces",
     "typecheck": "npm run typecheck --workspaces",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --write .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint:design": "npm run lint:design --workspace=client",
     "seed": "npm run seed --workspace=server",
     "db:generate": "npm run db:generate --workspace=server",
     "db:migrate": "npm run db:migrate --workspace=server",
@@ -31,6 +36,7 @@
   "author": "MS Telfs Weissenbach",
   "license": "UNLICENSED",
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "concurrently": "^9.2.1"
   },
   "overrides": {

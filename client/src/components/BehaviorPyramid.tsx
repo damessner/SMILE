@@ -29,7 +29,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
   onSelectStage,
   selectedStageLevel,
 }) => {
-  const [hoveredLevel, setHoveredLevel] = useState<number | null>(null);
+  const [_hoveredLevel, setHoveredLevel] = useState<number | null>(null);
 
   // Group stages
   const greenStages = stages.filter((s) => s.type === 'green').sort((a, b) => b.level - a.level); // +10 to +1
@@ -136,10 +136,10 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               currentGrade === 'Sehr gut'
                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 ring-1 ring-emerald-400/30'
                 : currentGrade === 'Gut'
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
-                : currentGrade === 'Zufriedenstellend'
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                : 'bg-rose-500/20 text-rose-300 border border-rose-400/40 ring-1 ring-rose-400/30'
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                  : currentGrade === 'Zufriedenstellend'
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                    : 'bg-rose-500/20 text-rose-300 border border-rose-400/40 ring-1 ring-rose-400/30'
             }`}
           >
             {currentGrade === 'Sehr gut' ? (
@@ -260,6 +260,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
 
             return (
               <button
+                type="button"
                 key={stage.level}
                 onClick={() => onSelectStage?.(stage)}
                 onMouseEnter={() => setHoveredLevel(stage.level)}
@@ -272,7 +273,9 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     +{stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />}
+                  {stage.level === 10 && (
+                    <Trophy className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0 text-2xs opacity-80 group-hover:opacity-100">
@@ -296,6 +299,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
 
           {/* Neutral Baseline (0) */}
           <button
+            type="button"
             onClick={() => onSelectStage?.(neutralStage)}
             onMouseEnter={() => setHoveredLevel(0)}
             onMouseLeave={() => setHoveredLevel(null)}
@@ -304,8 +308,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               selectedStageLevel === 0
                 ? 'bg-slate-700 text-slate-50 border-slate-400 ring-2 ring-slate-400'
                 : activeCurrent === 0
-                ? 'bg-slate-800 text-slate-200 border-slate-600 ring-1 ring-slate-400 shadow-sm'
-                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:bg-slate-800/50'
+                  ? 'bg-slate-800 text-slate-200 border-slate-600 ring-1 ring-slate-400 shadow-sm'
+                  : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:bg-slate-800/50'
             }`}
           >
             <div className="flex items-center gap-2 truncate">
@@ -334,6 +338,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
 
             return (
               <button
+                type="button"
                 key={stage.level}
                 onClick={() => onSelectStage?.(stage)}
                 onMouseEnter={() => setHoveredLevel(stage.level)}
@@ -346,7 +351,9 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-rose-300 flex-shrink-0" />}
+                  {stage.level <= -7 && (
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-300 flex-shrink-0" />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0 text-2xs opacity-80 group-hover:opacity-100">

@@ -33,7 +33,12 @@ import {
   users,
   webuntisSyncOutbox,
 } from '../db/schema.js';
-import { assertPasswordCurrent, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import {
+  assertPasswordCurrent,
+  invalidateTeacherCache,
+  requireAuth,
+  safeTeacherId,
+} from '../lib/guards.js';
 import { invalidateSessionStateCache } from '../lib/session.js';
 import type { AuthUser } from '../lib/guards.js';
 import { parsePageParams } from '../lib/pagination.js';
@@ -65,7 +70,9 @@ export const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, saf
     await runTool('pg_dump', ['--version']);
     await runTool('pg_restore', ['--version']);
   } catch {
-    throw new PreRestoreError('PostgreSQL-Werkzeuge (pg_dump / pg_restore) sind auf dem Server nicht im PATH verfügbar.');
+    throw new PreRestoreError(
+      'PostgreSQL-Werkzeuge (pg_dump / pg_restore) sind auf dem Server nicht im PATH verfügbar.',
+    );
   }
 
   // Pre-flight: the archive must actually be a pg_dump archive. `--list` reads the file
@@ -449,12 +456,14 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const entries = fs.readdirSync(backupDir, { withFileTypes: true });
       const backups = entries
-        .filter((entry) => entry.isFile() && (
-          entry.name.endsWith('.dump') ||
-          entry.name.endsWith('.dump.enc') ||
-          entry.name.endsWith('.sql') ||
-          entry.name.endsWith('.sql.gz')
-        ))
+        .filter(
+          (entry) =>
+            entry.isFile() &&
+            (entry.name.endsWith('.dump') ||
+              entry.name.endsWith('.dump.enc') ||
+              entry.name.endsWith('.sql') ||
+              entry.name.endsWith('.sql.gz')),
+        )
         .map((entry) => {
           const fullPath = path.join(backupDir, entry.name);
           try {
@@ -547,7 +556,9 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       const targetFilePath = path.join(backupDir, cleanId);
 
       if (!fs.existsSync(targetFilePath)) {
-        return reply.status(404).send({ error: 'Das ausgewählte Backup wurde auf dem Server nicht gefunden.' });
+        return reply
+          .status(404)
+          .send({ error: 'Das ausgewählte Backup wurde auf dem Server nicht gefunden.' });
       }
 
       // Ensure backup directory exists if writing safety snapshot
@@ -582,12 +593,22 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
           // a crash mid-decrypt cannot leave a world-readable plaintext dump behind.
           fs.writeFileSync(tempDecryptedPath, '', { mode: 0o600 });
           // The passphrase travels in the child environment, not argv (visible in the process list).
-          await runTool('openssl', [
-            'enc', '-d', '-aes-256-cbc', '-pbkdf2',
-            '-in', targetFilePath,
-            '-out', tempDecryptedPath,
-            '-pass', 'env:SMILE_BACKUP_PASSPHRASE',
-          ], { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] });
+          await runTool(
+            'openssl',
+            [
+              'enc',
+              '-d',
+              '-aes-256-cbc',
+              '-pbkdf2',
+              '-in',
+              targetFilePath,
+              '-out',
+              tempDecryptedPath,
+              '-pass',
+              'env:SMILE_BACKUP_PASSPHRASE',
+            ],
+            { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] },
+          );
           targetRestorePath = tempDecryptedPath;
         }
 
@@ -604,12 +625,19 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
         const failAfterDestructiveStep = async (err: unknown) => {
           const rolledBack = await rollbackToSafety(dbUrl, safetyFilePath, request.log);
           request.log.error(
-            { ...safeErrorLogFields(err), safetyBackup: safetyFileName, rollbackSucceeded: rolledBack },
+            {
+              ...safeErrorLogFields(err),
+              safetyBackup: safetyFileName,
+              rollbackSucceeded: rolledBack,
+            },
             'Database restore failed',
           );
           if (rolledBack) {
             await invalidateAfterRestore().catch((cacheErr) => {
-              request.log.error(safeErrorLogFields(cacheErr), 'Failed to invalidate sessions after rollback');
+              request.log.error(
+                safeErrorLogFields(cacheErr),
+                'Failed to invalidate sessions after rollback',
+              );
             });
           } else {
             // The database may be half-restored. Do not release the gate and let
@@ -658,7 +686,8 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
               request.log,
             );
             return reply.status(500).send({
-              error: 'Wiederherstellung fehlgeschlagen. Die Datenbank wurde nicht verändert. Überprüfen Sie die Server-Logs.',
+              error:
+                'Wiederherstellung fehlgeschlagen. Die Datenbank wurde nicht verändert. Überprüfen Sie die Server-Logs.',
               preRestoreBackup: fs.existsSync(safetyFilePath) ? safetyFileName : null,
               rollback: { attempted: false, succeeded: false },
               liveSyncReopened: true,

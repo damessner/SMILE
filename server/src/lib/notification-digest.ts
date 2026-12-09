@@ -270,7 +270,10 @@ export async function sendDueWeeklyDigests(now = new Date()): Promise<number> {
 }
 
 /** Start the 15-minute ticker. `unref()` keeps tests and shutdown clean. */
-export function startWeeklyDigestScheduler(log?: { info: (msg: string) => void; warn: (msg: string) => void }) {
+export function startWeeklyDigestScheduler(log?: {
+  info: (msg: string) => void;
+  warn: (msg: string) => void;
+}) {
   let running = false;
   let timer: NodeJS.Timeout;
 

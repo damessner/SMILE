@@ -87,6 +87,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
       where: () => builder,
       orderBy: () => builder,
       limit: async () => rows(),
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock is intentionally thenable.
       then: <T>(resolve: (value: unknown[]) => T) => Promise.resolve(rows()).then(resolve),
     };
     return builder;
@@ -157,7 +158,9 @@ vi.mock('../db/index.js', async (importOriginal) => {
         state.queries.push({ sql: sqlText, params });
         if (sqlText.includes('FROM behavior_cards')) {
           const pid = Number(params[0]);
-          const filtersCooldownInSql = sqlText.includes("bc.card_type IN ('green', 'yellow', 'red')");
+          const filtersCooldownInSql = sqlText.includes(
+            "bc.card_type IN ('green', 'yellow', 'red')",
+          );
           const rows = state.cards.filter((c) => {
             if (Number(c.pupil_id ?? pid) !== pid) return false;
             if (filtersCooldownInSql) {
@@ -262,9 +265,27 @@ afterEach(() => {
 describe('GET /api/pupils/:id/behavior-profile', () => {
   it('excludes cooldown cards from SQL, cards list, and behavior counts', async () => {
     state.cards = [
-      { id: 'c1', pupil_id: 11, card_type: 'green', note: 'Super', created_at: new Date('2026-10-01T10:00:00Z') },
-      { id: 'c2', pupil_id: 11, card_type: 'yellow', note: 'Störung', created_at: new Date('2026-10-02T10:00:00Z') },
-      { id: 'c3', pupil_id: 11, card_type: 'cooldown', note: 'Auszeit', created_at: new Date('2026-10-03T10:00:00Z') },
+      {
+        id: 'c1',
+        pupil_id: 11,
+        card_type: 'green',
+        note: 'Super',
+        created_at: new Date('2026-10-01T10:00:00Z'),
+      },
+      {
+        id: 'c2',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: 'Störung',
+        created_at: new Date('2026-10-02T10:00:00Z'),
+      },
+      {
+        id: 'c3',
+        pupil_id: 11,
+        card_type: 'cooldown',
+        note: 'Auszeit',
+        created_at: new Date('2026-10-03T10:00:00Z'),
+      },
     ];
 
     const res = await app.inject({
@@ -285,7 +306,12 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
   it('scopes final_ranks to latest round and falls back to demoted majority proposed_status', async () => {
     // Prior round had Meister confirmed, latest round (round-2) has no confirmed rank yet.
     state.finalRanks = [
-      { pupil_id: 11, round_id: 'round-1', rank: 'Meister', confirmed_at: new Date('2026-06-01T00:00:00Z') },
+      {
+        pupil_id: 11,
+        round_id: 'round-1',
+        rank: 'Meister',
+        confirmed_at: new Date('2026-06-01T00:00:00Z'),
+      },
     ];
     state.evaluations = [
       { pupil_id: 11, round_id: 'round-2', proposed_status: 'Meister' },
@@ -293,7 +319,13 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
       { pupil_id: 11, round_id: 'round-2', proposed_status: 'Geselle' },
     ];
     state.cards = [
-      { id: 'r1', pupil_id: 11, card_type: 'red', note: 'Rot', created_at: new Date('2026-10-10T10:00:00Z') },
+      {
+        id: 'r1',
+        pupil_id: 11,
+        card_type: 'red',
+        note: 'Rot',
+        created_at: new Date('2026-10-10T10:00:00Z'),
+      },
     ];
 
     const res = await app.inject({
@@ -317,10 +349,34 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
     ];
     // 3 yellow cards inside round-2 + 1 older yellow card outside round-2 -> 1 demotion step -> Geselle.
     state.cards = [
-      { id: 'y1', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-10-01T10:00:00Z') },
-      { id: 'y2', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-10-02T10:00:00Z') },
-      { id: 'y3', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-10-03T10:00:00Z') },
-      { id: 'y-old', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2025-11-01T10:00:00Z') },
+      {
+        id: 'y1',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-10-01T10:00:00Z'),
+      },
+      {
+        id: 'y2',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-10-02T10:00:00Z'),
+      },
+      {
+        id: 'y3',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-10-03T10:00:00Z'),
+      },
+      {
+        id: 'y-old',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2025-11-01T10:00:00Z'),
+      },
     ];
 
     const demotedRes = await app.inject({
@@ -348,7 +404,12 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
 
   it('prefers final_ranks when confirmed in the latest round', async () => {
     state.finalRanks = [
-      { pupil_id: 11, round_id: 'round-2', rank: 'Meister', confirmed_at: new Date('2026-11-01T00:00:00Z') },
+      {
+        pupil_id: 11,
+        round_id: 'round-2',
+        rank: 'Meister',
+        confirmed_at: new Date('2026-11-01T00:00:00Z'),
+      },
     ];
     state.evaluations = [{ pupil_id: 11, round_id: 'round-2', proposed_status: 'Lehrling' }];
 
@@ -368,9 +429,27 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
       { pupil_id: 11, round_id: 'round-2', rank: 'Meister', confirmed_at: confirmedAt },
     ];
     state.cards = [
-      { id: 'y1', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-11-04T07:55:00Z') },
-      { id: 'y2', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-11-06T09:41:00Z') },
-      { id: 'y3', pupil_id: 11, card_type: 'yellow', note: null, created_at: new Date('2026-11-17T06:51:00Z') },
+      {
+        id: 'y1',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-11-04T07:55:00Z'),
+      },
+      {
+        id: 'y2',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-11-06T09:41:00Z'),
+      },
+      {
+        id: 'y3',
+        pupil_id: 11,
+        card_type: 'yellow',
+        note: null,
+        created_at: new Date('2026-11-17T06:51:00Z'),
+      },
     ];
 
     const demotedRes = await app.inject({
@@ -386,7 +465,13 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
       { pupil_id: 11, round_id: 'round-2', rank: 'Geselle', confirmed_at: confirmedAt },
     ];
     state.cards = [
-      { id: 'r-pre', pupil_id: 11, card_type: 'red', note: 'Alt', created_at: new Date('2026-10-20T09:00:00Z') },
+      {
+        id: 'r-pre',
+        pupil_id: 11,
+        card_type: 'red',
+        note: 'Alt',
+        created_at: new Date('2026-10-20T09:00:00Z'),
+      },
     ];
 
     const preRedRes = await app.inject({

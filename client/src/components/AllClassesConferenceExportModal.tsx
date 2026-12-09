@@ -18,7 +18,11 @@ import { SchoolClass, User } from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
-import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
+import {
+  buildConferenceExportHtml,
+  formatParticipation,
+  type ConferenceExportClass,
+} from '../lib/conferenceExportHtml';
 import { Meter } from './ui';
 
 interface TeacherVote {
@@ -108,7 +112,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
   const [loadingAll, setLoadingAll] = useState(true);
   const [exportFilter, setExportFilter] = useState<'all' | 'before' | 'after'>('all');
   const [allClassesList, setAllClassesList] = useState<SchoolClass[]>(() =>
-    classes.filter((c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0))
+    classes.filter((c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0)),
   );
 
   useEffect(() => {
@@ -116,7 +120,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     getAllClasses()
       .then((cls) => {
         if (isMounted && Array.isArray(cls) && cls.length > 0) {
-          const valid = cls.filter((c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0));
+          const valid = cls.filter(
+            (c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0),
+          );
           setAllClassesList(valid);
         }
       })
@@ -130,7 +136,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
 
   // Ensure all 15 classes are included in the conference export
   const targetClasses = (allClassesList.length > 0 ? allClassesList : classes).filter(
-    (c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0)
+    (c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0),
   );
 
   const loadErrors = targetClasses
@@ -185,12 +191,13 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             return next;
           });
         }
-      })
+      }),
     );
 
     setLoadingAll(false);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload only when the underlying class lists change; targetClasses and loadAllClassData are derived per render.
   useEffect(() => {
     loadAllClassData(targetClasses);
   }, [allClassesList, classes]);
@@ -204,8 +211,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     exportFilter === 'after'
       ? 'Konferenz-Abschlussprotokoll'
       : exportFilter === 'before'
-      ? 'Vorkonferenz-Übersicht (Voten)'
-      : 'Konferenzprotokoll & Votenübersicht';
+        ? 'Vorkonferenz-Übersicht (Voten)'
+        : 'Konferenzprotokoll & Votenübersicht';
 
   const handleDownloadHtml = () => {
     if (hasLoadErrors) return;
@@ -214,14 +221,21 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       const summary = classEntry?.summary || [];
       const totalPupils = summary.length;
       const confirmedCount = summary.filter((p) => p.isConfirmed).length;
-      const lehrlingCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling').length;
-      const geselleCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle').length;
-      const meisterCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister').length;
+      const lehrlingCount = summary.filter(
+        (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling',
+      ).length;
+      const geselleCount = summary.filter(
+        (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle',
+      ).length;
+      const meisterCount = summary.filter(
+        (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister',
+      ).length;
       const classPct = (n: number) => (totalPupils > 0 ? Math.round((n / totalPupils) * 100) : 0);
 
       return {
         className: cls.name,
-        kvInfo: [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand',
+        kvInfo:
+          [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand',
         totalPupils,
         totalClassTeachers: classEntry?.totalClassTeachers || 0,
         confirmedCount,
@@ -381,7 +395,6 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         id="all-classes-export-card"
         className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-5xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none print:overflow-visible print:block"
       >
-        
         {/* Modal Controls Header (Hidden in Print) */}
         <div className="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 no-print">
           <div className="flex items-center gap-3">
@@ -405,6 +418,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             {/* Filter Toggle */}
             <div className="flex items-center p-1 rounded-xl bg-slate-800 border border-slate-700 text-sm font-semibold">
               <button
+                type="button"
                 onClick={() => setExportFilter('all')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'all'
@@ -415,6 +429,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 Vollständig
               </button>
               <button
+                type="button"
                 onClick={() => setExportFilter('before')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'before'
@@ -426,6 +441,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 Vor Konferenz
               </button>
               <button
+                type="button"
                 onClick={() => setExportFilter('after')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'after'
@@ -439,6 +455,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             </div>
 
             <button
+              type="button"
               onClick={handlePrint}
               disabled={loadingAll || hasLoadErrors}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-md"
@@ -447,6 +464,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               <span>Drucken / Als PDF speichern</span>
             </button>
             <button
+              type="button"
               onClick={handleDownloadHtml}
               disabled={loadingAll || hasLoadErrors}
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 font-bold text-sm flex items-center gap-1.5 transition border border-slate-700"
@@ -457,6 +475,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             </button>
 
             <button
+              type="button"
               onClick={onClose}
               className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
               title="Schließen"
@@ -475,11 +494,18 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         )}
 
         {hasLoadErrors && (
-          <div role="alert" className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200 no-print">
-            <div className="font-bold mb-1">Export gesperrt: nicht alle Klassen konnten geladen werden.</div>
+          <div
+            role="alert"
+            className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200 no-print"
+          >
+            <div className="font-bold mb-1">
+              Export gesperrt: nicht alle Klassen konnten geladen werden.
+            </div>
             <ul className="list-disc pl-5 space-y-0.5">
               {loadErrors.map((entry) => (
-                <li key={entry.name}>Klasse {entry.name}: {entry.error}</li>
+                <li key={entry.name}>
+                  Klasse {entry.name}: {entry.error}
+                </li>
               ))}
             </ul>
           </div>
@@ -499,17 +525,25 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             const confirmedCount = summary.filter((p) => p.isConfirmed).length;
             const openDecisionCount = totalPupils - confirmedCount;
 
-            const lehrlingCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling').length;
-            const geselleCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle').length;
-            const meisterCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister').length;
+            const lehrlingCount = summary.filter(
+              (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling',
+            ).length;
+            const geselleCount = summary.filter(
+              (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle',
+            ).length;
+            const meisterCount = summary.filter(
+              (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister',
+            ).length;
 
-            const pctLehrling = totalPupils > 0 ? Math.round((lehrlingCount / totalPupils) * 100) : 0;
+            const pctLehrling =
+              totalPupils > 0 ? Math.round((lehrlingCount / totalPupils) * 100) : 0;
             const pctGeselle = totalPupils > 0 ? Math.round((geselleCount / totalPupils) * 100) : 0;
             const pctMeister = totalPupils > 0 ? Math.round((meisterCount / totalPupils) * 100) : 0;
 
             const totalClassTeachers = classEntry?.totalClassTeachers || 0;
             // Class KV info
-            const kvInfo = [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand';
+            const kvInfo =
+              [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand';
 
             return (
               <div
@@ -526,11 +560,15 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="flex items-start justify-between border-b-2 border-slate-900 pb-2 mb-2.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base tracking-tight text-slate-950">SMILE</span>
+                        <span className="font-extrabold text-base tracking-tight text-slate-950">
+                          SMILE
+                        </span>
                         <span className="text-2xs px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-bold text-slate-700">
                           MS Weissenbach
                         </span>
-                        <span className="text-2xs text-slate-500 font-medium">· Schuljahr 2026/27</span>
+                        <span className="text-2xs text-slate-500 font-medium">
+                          · Schuljahr 2026/27
+                        </span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
                         <h1 className="text-lg font-black uppercase tracking-tight text-slate-950">
@@ -542,9 +580,17 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                       </div>
                     </div>
                     <div className="text-right text-2xs text-slate-600 leading-tight">
-                      <div><strong>Klassenvorstand:</strong> {kvInfo}</div>
-                      <div><strong>Schülerzahl:</strong> {totalPupils} · <strong>Lehrkräfte:</strong> {totalClassTeachers}</div>
-                      <div><strong>Stichtag:</strong> 30.10.2026 · <strong>Konferenz:</strong> 03.11.2026</div>
+                      <div>
+                        <strong>Klassenvorstand:</strong> {kvInfo}
+                      </div>
+                      <div>
+                        <strong>Schülerzahl:</strong> {totalPupils} · <strong>Lehrkräfte:</strong>{' '}
+                        {totalClassTeachers}
+                      </div>
+                      <div>
+                        <strong>Stichtag:</strong> 30.10.2026 · <strong>Konferenz:</strong>{' '}
+                        03.11.2026
+                      </div>
                     </div>
                   </div>
 
@@ -552,7 +598,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="bg-slate-50 border border-slate-300 rounded-xl p-2 mb-2.5 text-2xs">
                     <div className="flex items-center justify-between font-bold mb-1.5 text-slate-800">
                       <span>
-                        Klassenstatistik ({totalPupils} Schüler*innen · {confirmedCount} Beschlüsse bestätigt, {openDecisionCount} offen)
+                        Klassenstatistik ({totalPupils} Schüler*innen · {confirmedCount} Beschlüsse
+                        bestätigt, {openDecisionCount} offen)
                       </span>
                       <span className="text-slate-600 font-normal text-2xs">
                         Stand: {currentDateStr}
@@ -565,7 +612,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1 align-middle" />
                           Lehrling
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{lehrlingCount}</strong>
+                        <strong className="text-sm font-extrabold text-slate-900">
+                          {lehrlingCount}
+                        </strong>
                         <span className="text-2xs text-slate-500 ml-1">({pctLehrling}%)</span>
                       </div>
 
@@ -574,7 +623,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1 align-middle" />
                           Geselle
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{geselleCount}</strong>
+                        <strong className="text-sm font-extrabold text-slate-900">
+                          {geselleCount}
+                        </strong>
                         <span className="text-2xs text-slate-500 ml-1">({pctGeselle}%)</span>
                       </div>
 
@@ -583,16 +634,24 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1 align-middle" />
                           Meister
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{meisterCount}</strong>
+                        <strong className="text-sm font-extrabold text-slate-900">
+                          {meisterCount}
+                        </strong>
                         <span className="text-2xs text-slate-500 ml-1">({pctMeister}%)</span>
                       </div>
                     </div>
 
                     {/* Progress Bar */}
                     <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden flex border border-slate-300">
-                      {pctLehrling > 0 && <Meter value={(pctLehrling)} className="bg-rose-500 h-full" />}
-                      {pctGeselle > 0 && <Meter value={(pctGeselle)} className="bg-blue-500 h-full" />}
-                      {pctMeister > 0 && <Meter value={(pctMeister)} className="bg-amber-400 h-full" />}
+                      {pctLehrling > 0 && (
+                        <Meter value={pctLehrling} className="bg-rose-500 h-full" />
+                      )}
+                      {pctGeselle > 0 && (
+                        <Meter value={pctGeselle} className="bg-blue-500 h-full" />
+                      )}
+                      {pctMeister > 0 && (
+                        <Meter value={pctMeister} className="bg-amber-400 h-full" />
+                      )}
                     </div>
                   </div>
 
@@ -605,9 +664,15 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                     <table className="w-full text-left text-2xs border-collapse border border-slate-300">
                       <thead>
                         <tr className="bg-slate-100 text-slate-800 text-2xs uppercase border-b border-slate-300 font-bold">
-                          <th className="py-1 px-1.5 border-r border-slate-300 w-6 text-center">Nr.</th>
-                          <th className="py-1 px-1.5 border-r border-slate-300 font-bold">Schüler*in</th>
-                          <th className="py-1 px-1.5 border-r border-slate-300 w-24 text-center font-bold">Beteiligung</th>
+                          <th className="py-1 px-1.5 border-r border-slate-300 w-6 text-center">
+                            Nr.
+                          </th>
+                          <th className="py-1 px-1.5 border-r border-slate-300 font-bold">
+                            Schüler*in
+                          </th>
+                          <th className="py-1 px-1.5 border-r border-slate-300 w-24 text-center font-bold">
+                            Beteiligung
+                          </th>
                           <th className="py-1 px-2 border-r border-slate-300 w-44 text-center font-bold">
                             Voten je Kategorie (Lehrkräfte)
                           </th>
@@ -626,16 +691,24 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           const totalVotes = vStats.Lehrling + vStats.Geselle + vStats.Meister;
 
                           // Weighted percentage share
-                          const pctL = vStats.pctLehrling ?? (totalVotes > 0 ? Math.round((vStats.Lehrling / totalVotes) * 100) : 0);
-                          const pctG = vStats.pctGeselle ?? (totalVotes > 0 ? Math.round((vStats.Geselle / totalVotes) * 100) : 0);
-                          const pctM = vStats.pctMeister ?? (totalVotes > 0 ? Math.round((vStats.Meister / totalVotes) * 100) : 0);
+                          const pctL =
+                            vStats.pctLehrling ??
+                            (totalVotes > 0 ? Math.round((vStats.Lehrling / totalVotes) * 100) : 0);
+                          const pctG =
+                            vStats.pctGeselle ??
+                            (totalVotes > 0 ? Math.round((vStats.Geselle / totalVotes) * 100) : 0);
+                          const pctM =
+                            vStats.pctMeister ??
+                            (totalVotes > 0 ? Math.round((vStats.Meister / totalVotes) * 100) : 0);
 
                           const suggested = p.suggestedRank;
                           const effectiveRank = p.isConfirmed ? p.finalRank : suggested;
 
                           let rankBadgeClass = 'bg-rose-100 text-rose-800 border-rose-300';
-                          if (effectiveRank === 'Meister') rankBadgeClass = 'bg-amber-100 text-amber-900 border-amber-300';
-                          else if (effectiveRank === 'Geselle') rankBadgeClass = 'bg-blue-100 text-blue-900 border-blue-300';
+                          if (effectiveRank === 'Meister')
+                            rankBadgeClass = 'bg-amber-100 text-amber-900 border-amber-300';
+                          else if (effectiveRank === 'Geselle')
+                            rankBadgeClass = 'bg-blue-100 text-blue-900 border-blue-300';
 
                           return (
                             <tr
@@ -659,19 +732,49 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                   <div className="flex flex-col gap-0.5">
                                     {/* Mini visual distribution bar */}
                                     <div className="w-full h-2 rounded bg-slate-200 overflow-hidden flex border border-slate-300">
-                                      {pctL > 0 && <Meter value={(pctL)} className="bg-rose-500 h-full" title={`Lehrling: ${vStats.Lehrling} (${pctL}%)`} />}
-                                      {pctG > 0 && <Meter value={(pctG)} className="bg-blue-500 h-full" title={`Geselle: ${vStats.Geselle} (${pctG}%)`} />}
-                                      {pctM > 0 && <Meter value={(pctM)} className="bg-amber-400 h-full" title={`Meister: ${vStats.Meister} (${pctM}%)`} />}
+                                      {pctL > 0 && (
+                                        <Meter
+                                          value={pctL}
+                                          className="bg-rose-500 h-full"
+                                          title={`Lehrling: ${vStats.Lehrling} (${pctL}%)`}
+                                        />
+                                      )}
+                                      {pctG > 0 && (
+                                        <Meter
+                                          value={pctG}
+                                          className="bg-blue-500 h-full"
+                                          title={`Geselle: ${vStats.Geselle} (${pctG}%)`}
+                                        />
+                                      )}
+                                      {pctM > 0 && (
+                                        <Meter
+                                          value={pctM}
+                                          className="bg-amber-400 h-full"
+                                          title={`Meister: ${vStats.Meister} (${pctM}%)`}
+                                        />
+                                      )}
                                     </div>
                                     {/* Vote counts & % label */}
                                     <div className="flex items-center justify-between text-2xs font-bold text-slate-600">
-                                      <span className={vStats.Lehrling > 0 ? 'text-rose-700' : 'text-slate-400'}>
+                                      <span
+                                        className={
+                                          vStats.Lehrling > 0 ? 'text-rose-700' : 'text-slate-400'
+                                        }
+                                      >
                                         {vStats.Lehrling} L {pctL > 0 ? `(${pctL}%)` : ''}
                                       </span>
-                                      <span className={vStats.Geselle > 0 ? 'text-blue-700' : 'text-slate-400'}>
+                                      <span
+                                        className={
+                                          vStats.Geselle > 0 ? 'text-blue-700' : 'text-slate-400'
+                                        }
+                                      >
                                         {vStats.Geselle} G {pctG > 0 ? `(${pctG}%)` : ''}
                                       </span>
-                                      <span className={vStats.Meister > 0 ? 'text-amber-700' : 'text-slate-400'}>
+                                      <span
+                                        className={
+                                          vStats.Meister > 0 ? 'text-amber-700' : 'text-slate-400'
+                                        }
+                                      >
                                         {vStats.Meister} M {pctM > 0 ? `(${pctM}%)` : ''}
                                       </span>
                                     </div>
@@ -697,7 +800,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               <td className="py-1 px-1.5 border-r border-slate-200 text-center">
                                 {p.isConfirmed ? (
                                   <div className="inline-flex items-center gap-1">
-                                    <span className={`px-1.5 py-0.2 rounded text-2xs font-bold border uppercase ${rankBadgeClass}`}>
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-2xs font-bold border uppercase ${rankBadgeClass}`}
+                                    >
                                       ✓ {p.finalRank}
                                     </span>
                                   </div>
@@ -736,7 +841,10 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 {/* Class Page Signature Footer */}
                 <div className="mt-3 pt-2 border-t border-slate-300 flex items-center justify-between text-2xs text-slate-600">
                   <div>
-                    <span>Erstellt am: {currentDateStr} um {currentTimeStr} Uhr · SMILE Konferenzprotokoll</span>
+                    <span>
+                      Erstellt am: {currentDateStr} um {currentTimeStr} Uhr · SMILE
+                      Konferenzprotokoll
+                    </span>
                   </div>
                   <div className="flex items-center gap-6">
                     <span>Klassenvorstand: ____________________</span>

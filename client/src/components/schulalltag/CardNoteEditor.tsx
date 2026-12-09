@@ -58,7 +58,9 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   const handleSave = async () => {
     const trimmed = draft.trim();
     if (cardType === 'red' && !trimmed) {
-      toast.error('Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
+      toast.error(
+        'Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
+      );
       return;
     }
 
@@ -77,13 +79,13 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   if (isEditing) {
     return (
-      <div
-        className="mt-2 space-y-2"
-        onClick={(e) => e.stopPropagation()}
-      >
+      // biome-ignore lint/a11y/noStaticElementInteractions: Wrapper only stops click propagation to parent row.
+      // biome-ignore lint/a11y/useKeyWithClickEvents: Wrapper only stops click propagation to parent row.
+      <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
         <textarea
           rows={2}
           maxLength={2000}
+          // biome-ignore lint/a11y/noAutofocus: Inline editor focuses textarea immediately when user activates Edit.
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={

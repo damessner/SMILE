@@ -52,7 +52,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // assertPasswordCurrent succeeds
     let rejected1 = false;
     const mockReplySuccess = {
-      status: () => ({ send: () => { rejected1 = true; } }),
+      status: () => ({
+        send: () => {
+          rejected1 = true;
+        },
+      }),
     } as unknown as FastifyReply;
     const allowed = assertPasswordCurrent(req1.authUser!, mockReplySuccess);
     expect(allowed).toBe(true);
@@ -108,7 +112,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     };
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
     expect(buildSessionGuard).toBeTypeOf('function');
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: false, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     const req = {
       authUser: fakePayload,
       method: 'POST',
@@ -128,7 +136,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     await guard(req, reply);
 
     expect(statusCode).toBe(401);
-    expect((reply.clearCookie as any)).toHaveBeenCalled();
+    expect(reply.clearCookie as any).toHaveBeenCalled();
   });
 
   it('rejects a valid token whose durable role no longer matches the claim', async () => {
@@ -170,7 +178,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     await guard(req, reply);
 
     expect(statusCode).toBe(401);
-    expect((reply.clearCookie as any)).toHaveBeenCalled();
+    expect(reply.clearCookie as any).toHaveBeenCalled();
   });
 
   it('allows a revoked token only into forced-password-change state while the DB reset is pending', async () => {
@@ -185,7 +193,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     clearUserMustChangePassword(userId);
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
     expect(buildSessionGuard).toBeTypeOf('function');
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: fakePayload,
       method: 'POST',
@@ -204,7 +216,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('blocks protected reads for a reset-pending stale token but permits the password endpoint', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -239,7 +255,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('permits /api/auth/me, /api/auth/session, and /api/auth/logout for mustChangePassword accounts with current sessionVersion', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
 
     for (const [method, url] of [
       ['GET', '/api/auth/me'],
@@ -274,7 +294,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('rejects /api/auth/me with 401 when mustChangePassword is true but token has stale sessionVersion', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -379,7 +403,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
   it('uses persisted account state instead of a stale worker-local reset flag', async () => {
     markUserMustChangePassword(userId);
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: false, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -552,7 +580,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('issues a random one-time credential and requires changing it', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(source);
+    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(
+      source,
+    );
     expect(issueRoute).toBeTruthy();
     const block = issueRoute![0];
 
@@ -579,7 +609,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // Both branches must refuse a "change" that keeps the current hash: the client
     // checks this too, but a crafted request bypasses the UI, and whoever issued the
     // one-time credential would otherwise keep knowing an active password.
-    const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n    \} else \{/.exec(block);
+    const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n\s+\} else \{/.exec(
+      block,
+    );
     expect(mustChangeBranch).toBeTruthy();
     expect(mustChangeBranch![1]).toContain('bcrypt.compare(newPassword, user.passwordHash)');
     expect(mustChangeBranch![1]).toContain('muss sich vom bisherigen unterscheiden');
@@ -587,7 +619,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('never logs the issued credential', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(source);
+    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(
+      source,
+    );
     expect(issueRoute).toBeTruthy();
     const block = issueRoute![0];
     // The plaintext must reach exactly one destination: the response body.
@@ -602,13 +636,17 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     const authSource = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
 
     // /login response must not include token property
-    const loginHandlerMatch = authSource.match(/fastify\.post\(\s*['"]\/login['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/);
+    const loginHandlerMatch = authSource.match(
+      /fastify\.post\(\s*['"]\/login['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/,
+    );
     expect(loginHandlerMatch).toBeTruthy();
     const loginPayload = loginHandlerMatch![1];
     expect(loginPayload).not.toMatch(/\btoken\b/);
 
     // /password response must not include token property
-    const passwordHandlerMatch = authSource.match(/fastify\.post\(\s*['"]\/password['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/);
+    const passwordHandlerMatch = authSource.match(
+      /fastify\.post\(\s*['"]\/password['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/,
+    );
     expect(passwordHandlerMatch).toBeTruthy();
     const passwordPayload = passwordHandlerMatch![1];
     expect(passwordPayload).not.toMatch(/\btoken\b/);

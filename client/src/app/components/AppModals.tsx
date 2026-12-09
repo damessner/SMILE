@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import type { AppModals } from '../hooks/useAppModals';
+import type { AppModals as AppModalsState } from '../hooks/useAppModals';
 import type { AppTab } from '../types';
 
 const AdminAccountsModal = lazy(() =>
@@ -19,10 +19,14 @@ const PupilManagerModal = lazy(() =>
   import('../../components/PupilManagerModal').then((m) => ({ default: m.PupilManagerModal })),
 );
 const ConferenceVotingModal = lazy(() =>
-  import('../../components/ConferenceVotingModal').then((m) => ({ default: m.ConferenceVotingModal })),
+  import('../../components/ConferenceVotingModal').then((m) => ({
+    default: m.ConferenceVotingModal,
+  })),
 );
 const TeacherClassReportModal = lazy(() =>
-  import('../../components/TeacherClassReportModal').then((m) => ({ default: m.TeacherClassReportModal })),
+  import('../../components/TeacherClassReportModal').then((m) => ({
+    default: m.TeacherClassReportModal,
+  })),
 );
 const AllClassesConferenceExportModal = lazy(() =>
   import('../../components/AllClassesConferenceExportModal').then((m) => ({
@@ -30,7 +34,9 @@ const AllClassesConferenceExportModal = lazy(() =>
   })),
 );
 const TimeoutEscalationModal = lazy(() =>
-  import('../../components/TimeoutEscalationModal').then((m) => ({ default: m.TimeoutEscalationModal })),
+  import('../../components/TimeoutEscalationModal').then((m) => ({
+    default: m.TimeoutEscalationModal,
+  })),
 );
 const OnboardingTour = lazy(() =>
   import('../../components/OnboardingTour').then((m) => ({ default: m.OnboardingTour })),
@@ -48,7 +54,7 @@ const NotificationSettingsModal = lazy(() =>
 );
 
 export interface AppModalsProps {
-  modals: AppModals;
+  modals: AppModalsState;
   currentUser: User;
   currentClass: SchoolClass | null;
   classes: SchoolClass[];

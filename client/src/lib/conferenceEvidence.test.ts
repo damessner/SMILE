@@ -6,10 +6,7 @@ import {
   type SubjectEvidenceItem,
 } from './conferenceEvidence';
 import type { AssessmentRank } from './pupilItems';
-import {
-  resetActiveRubricConfig,
-  setActiveRubricConfig,
-} from './rubricConfig';
+import { resetActiveRubricConfig, setActiveRubricConfig } from './rubricConfig';
 
 // The rubric config is install-wide module state, so it is reset around every
 // test that touches it. Without this a raised item count leaks into the next
@@ -79,9 +76,7 @@ describe('Conference Subject Evidence Formatting (Task 10)', () => {
   it('renders every subject against the 18-item rubric maximum and surfaces a partial rubric separately', () => {
     // A subject with 4 of 6 rated items must read "4/18", not "4/6": the bar
     // is a share of the 18-item rubric, so label, bar and rank must agree.
-    const partial: SubjectEvidenceItem[] = [
-      { subjectCode: 'D', positiveCount: 4, totalRated: 6 },
-    ];
+    const partial: SubjectEvidenceItem[] = [{ subjectCode: 'D', positiveCount: 4, totalRated: 6 }];
 
     expect(formatSubjectEvidence(partial)).toBe('D 4/18 (6 bewertet)');
     expect(computeSubjectEvidenceBars(partial)[0]?.title).toContain('4/18');
@@ -90,9 +85,7 @@ describe('Conference Subject Evidence Formatting (Task 10)', () => {
   it('marks counts above the 18-item maximum as a data error instead of silently clamping', () => {
     // Duplicate item keys can push positiveCount past 18. The bar may still
     // clamp for layout, but the data error must stay visible.
-    const broken: SubjectEvidenceItem[] = [
-      { subjectCode: 'D', positiveCount: 20, totalRated: 20 },
-    ];
+    const broken: SubjectEvidenceItem[] = [{ subjectCode: 'D', positiveCount: 20, totalRated: 20 }];
 
     expect(formatSubjectEvidence(broken)).toContain('Datenfehler');
     const [bar] = computeSubjectEvidenceBars(broken);

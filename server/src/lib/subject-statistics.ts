@@ -1,10 +1,5 @@
 import { config } from '../config.js';
-import {
-  calculateRank,
-  isCountedRating,
-  isPositiveRating,
-  type Rank,
-} from './ranking.js';
+import { calculateRank, isCountedRating, isPositiveRating, type Rank } from './ranking.js';
 import { normalizeSubject } from '../utils/subject.js';
 
 export interface RawPupil {
@@ -146,9 +141,7 @@ export function buildSubjectStatistics(
   teachersById: Map<number, RawTeacher>,
   options: BuildSubjectStatisticsOptions = {},
 ): PupilStatisticsSummary[] {
-  const confirmedMap = new Map(
-    (options.confirmedRanks ?? []).map((r) => [r.pupilId, r]),
-  );
+  const confirmedMap = new Map((options.confirmedRanks ?? []).map((r) => [r.pupilId, r]));
 
   return pupils.map((pupil) => {
     const pupilEvals = evaluations.filter((e) => e.pupilId === pupil.id);
@@ -259,8 +252,8 @@ export function buildSubjectStatistics(
         subjectName: subject.name,
         isCore: subject.isCoreSmile,
         proposedStatus: latestEval.proposedStatus ?? null,
-        nextStep: showNotes ? latestEval.nextStep ?? null : null,
-        comment: showNotes ? latestEval.comment ?? null : null,
+        nextStep: showNotes ? (latestEval.nextStep ?? null) : null,
+        comment: showNotes ? (latestEval.comment ?? null) : null,
         notesWithheld: !showNotes,
         positiveCount,
         totalRated,

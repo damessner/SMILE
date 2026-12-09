@@ -112,10 +112,7 @@ export function effectiveCardDemotionSteps(
 }
 
 /** Active yellow cards for a pupil in the current observation round. */
-export async function countActiveYellowCards(
-  pupilId: number,
-  classId: number,
-): Promise<number> {
+export async function countActiveYellowCards(pupilId: number, classId: number): Promise<number> {
   const round = await getLatestRound();
   const conditions = [
     eq(behaviorCards.pupilId, pupilId),

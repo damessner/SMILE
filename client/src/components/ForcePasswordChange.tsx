@@ -52,7 +52,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
       setError(
         err instanceof ApiError
           ? err.message
-          : err.message || 'Das Passwort konnte nicht geändert werden.'
+          : err.message || 'Das Passwort konnte nicht geändert werden.',
       );
     } finally {
       setLoading(false);
@@ -70,17 +70,16 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
             Passwort ändern
           </h1>
           <p className="text-sm text-slate-400">
-            Guten Tag {user.teacher?.fullName || user.username}. Bevor Sie fortfahren
-            können, muss das Startpasswort geändert werden.
+            Guten Tag {user.teacher?.fullName || user.username}. Bevor Sie fortfahren können, muss
+            das Startpasswort geändert werden.
           </p>
         </div>
 
         <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex gap-3">
           <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <p className="text-sm text-amber-200/90">
-            Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr
-            sicher. Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung
-            gesperrt.
+            Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr sicher.
+            Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung gesperrt.
           </p>
         </div>
 

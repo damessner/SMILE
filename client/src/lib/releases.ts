@@ -182,7 +182,10 @@ export function formatReleaseDate(isoDate: string): string {
 const WHATS_NEW_STORAGE_PREFIX = 'smile_whatsnew_seen';
 
 /** Storage key that remembers "this user has seen this release". */
-export function whatsNewStorageKey(username: string, version: string = CURRENT_APP_VERSION): string {
+export function whatsNewStorageKey(
+  username: string,
+  version: string = CURRENT_APP_VERSION,
+): string {
   return `${WHATS_NEW_STORAGE_PREFIX}_${username.trim().toLowerCase()}_${version}`;
 }
 

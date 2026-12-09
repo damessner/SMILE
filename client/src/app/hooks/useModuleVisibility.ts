@@ -67,7 +67,9 @@ export function useModuleVisibility() {
         url.searchParams.set('tab', nextTab);
       }
       const nextUrl = `${url.pathname}${url.search}${url.hash}`;
-      if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      if (
+        nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`
+      ) {
         window.history.replaceState(window.history.state, '', nextUrl);
       }
     } catch {

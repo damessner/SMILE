@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import { getClasses, getClassPupils, getClassRubric, getCurrentTimetable } from '../../services/api';
+import {
+  getClasses,
+  getClassPupils,
+  getClassRubric,
+  getCurrentTimetable,
+} from '../../services/api';
 import { setActiveRubricConfig } from '../../lib/rubricConfig';
 import type { ClassSyncState } from '../../hooks/useLiveSync';
 import { isOpenableClass, pickTimetableClassId, type TimetableSnapshot } from '../helpers';
@@ -84,10 +89,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
 
     setLoadingClass(true);
     try {
-      const [pupilData, rubricData] = await Promise.all([
-        getClassPupils(cid),
-        getClassRubric(cid),
-      ]);
+      const [pupilData, rubricData] = await Promise.all([getClassPupils(cid), getClassRubric(cid)]);
       if (!isCurrent()) return;
       loadedClassIdRef.current = cid;
       setClassLoadError(null);
@@ -134,7 +136,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
 
       const urlClassId = readClassIdFromUrl();
       const hasUrlClass = urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
-      let targetClassId = hasUrlClass ? urlClassId : (validClasses[0]?.id || null);
+      let targetClassId = hasUrlClass ? urlClassId : validClasses[0]?.id || null;
       userSelectedClassRef.current = hasUrlClass;
 
       // Select the fallback class first: a slow or hung timetable endpoint must

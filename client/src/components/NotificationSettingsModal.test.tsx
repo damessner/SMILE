@@ -42,10 +42,7 @@ describe('NotificationSettingsModal', () => {
     );
 
     await screen.findByText('1A');
-    await userEvent.type(
-      screen.getByPlaceholderText('lehrkraft@schule.at'),
-      'lehrer@example.at',
-    );
+    await userEvent.type(screen.getByPlaceholderText('lehrkraft@schule.at'), 'lehrer@example.at');
     await userEvent.click(screen.getByLabelText('1A: Time-Outs'));
     await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
 
@@ -94,9 +91,7 @@ describe('NotificationSettingsModal', () => {
     );
 
     await screen.findByText('1A');
-    await userEvent.click(
-      screen.getByTitle('Time-Outs: alle Klassen ein-/ausschalten'),
-    );
+    await userEvent.click(screen.getByTitle('Time-Outs: alle Klassen ein-/ausschalten'));
 
     expect(screen.getByLabelText('1A: Time-Outs')).toBeChecked();
     expect(screen.getByLabelText('1B: Time-Outs')).toBeChecked();

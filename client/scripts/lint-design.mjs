@@ -53,11 +53,16 @@ function stripTemplates(src) {
       out += q;
       i++;
       while (i < n && src[i] !== q) {
-        if (src[i] === '\\') { out += '  '; i += 2; continue; }
+        if (src[i] === '\\') {
+          out += '  ';
+          i += 2;
+          continue;
+        }
         out += src[i] === '\n' ? '\n' : ' ';
         i++;
       }
-      out += q; i++;
+      out += q;
+      i++;
       continue;
     }
     if (c === '`') {
@@ -65,17 +70,38 @@ function stripTemplates(src) {
       i++;
       let depth = 0;
       while (i < n) {
-        if (src[i] === '\\') { i += 2; continue; }
-        if (src[i] === '`' && depth === 0) { i++; break; }
-        if (src[i] === '$' && src[i + 1] === '{') { depth++; i += 2; out += '${'; continue; }
-        if (src[i] === '}' && depth > 0) { depth--; i++; out += '}'; continue; }
-        if (depth > 0) { out += src[i]; i++; continue; } // keep interpolation code visible
+        if (src[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (src[i] === '`' && depth === 0) {
+          i++;
+          break;
+        }
+        if (src[i] === '$' && src[i + 1] === '{') {
+          depth++;
+          i += 2;
+          out += '${';
+          continue;
+        }
+        if (src[i] === '}' && depth > 0) {
+          depth--;
+          i++;
+          out += '}';
+          continue;
+        }
+        if (depth > 0) {
+          out += src[i];
+          i++;
+          continue;
+        } // keep interpolation code visible
         out += src[i] === '\n' ? '\n' : ' ';
         i++;
       }
       continue;
     }
-    out += c; i++;
+    out += c;
+    i++;
   }
   return out;
 }
@@ -97,7 +123,9 @@ for (const file of walk(SRC)) {
       violations.push(`${at}  hex literal in .ts — only lib/exportPalette.ts may hold colors`);
     }
     if (/text-\[\d+(\.\d+)?px\]/.test(line)) {
-      violations.push(`${at}  arbitrary text-[Npx] — use the --text-* scale (text-2xs is the floor)`);
+      violations.push(
+        `${at}  arbitrary text-[Npx] — use the --text-* scale (text-2xs is the floor)`,
+      );
     }
     if (/focus(-visible)?:ring/.test(line)) {
       violations.push(`${at}  focus:ring utility — use the .focus-ring primitive`);
@@ -106,14 +134,18 @@ for (const file of walk(SRC)) {
       violations.push(`${at}  dark: variant — theming is data-attribute driven (index.css)`);
     }
     if (/cell-softlocked|animate-fadeIn\b/.test(line)) {
-      violations.push(`${at}  retired animation class — use animate-softlock-pulse / animate-fade-in`);
+      violations.push(
+        `${at}  retired animation class — use animate-softlock-pulse / animate-fade-in`,
+      );
     }
     const styleRe = /style=\{\{([\s\S]*?)\}\}/g;
     for (const m of line.matchAll(styleRe)) {
       const keys = [...m[1].matchAll(/(['"]?)([\w-]+)\1\s*:/g)].map((k) => k[2]);
       if (keys.length === 0) continue;
       if (keys.some((k) => !k.startsWith('--'))) {
-        violations.push(`${at}  inline style with non-custom-property keys — pass values via CSS vars (--*)`);
+        violations.push(
+          `${at}  inline style with non-custom-property keys — pass values via CSS vars (--*)`,
+        );
       }
     }
     for (const m of line.matchAll(/\b(?:bg|text|border)-slate-\d+/g)) {
@@ -128,8 +160,12 @@ if (violations.length > 0) {
   process.exit(1);
 }
 console.log('lint:design — clean.');
-const top = Object.entries(report).sort((a, b) => b[1] - a[1]).slice(0, 8);
+const top = Object.entries(report)
+  .sort((a, b) => b[1] - a[1])
+  .slice(0, 8);
 if (top.length) {
-  console.log('  remaining raw slate usages (migrate to surface-*/hairline tokens when touching a file):');
+  console.log(
+    '  remaining raw slate usages (migrate to surface-*/hairline tokens when touching a file):',
+  );
   for (const [k, c] of top) console.log(`    ${String(c).padStart(5)}  ${k}`);
 }

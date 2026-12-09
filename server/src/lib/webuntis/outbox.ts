@@ -86,7 +86,10 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
   }
   const date = asDateString(payload);
   if (!date || !/^\d{2}:\d{2}$/.test(payload.time)) {
-    throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültiges Datum oder Ungültige Uhrzeit im Outbox-Eintrag.');
+    throw new WebUntisError(
+      'WEBUNTIS_INVALID_REQUEST',
+      'Ungültiges Datum oder Ungültige Uhrzeit im Outbox-Eintrag.',
+    );
   }
 
   // The service account is deliberately absent here: mirrors are official
@@ -151,10 +154,7 @@ export async function processWebUntisOutbox(
     .select()
     .from(webuntisSyncOutbox)
     .where(
-      and(
-        eq(webuntisSyncOutbox.status, 'pending'),
-        lte(webuntisSyncOutbox.nextAttemptAt, now),
-      ),
+      and(eq(webuntisSyncOutbox.status, 'pending'), lte(webuntisSyncOutbox.nextAttemptAt, now)),
     )
     .orderBy(asc(webuntisSyncOutbox.createdAt))
     .limit(limit);
@@ -167,12 +167,7 @@ export async function processWebUntisOutbox(
         attempts: candidate.attempts + 1,
         updatedAt: now,
       })
-      .where(
-        and(
-          eq(webuntisSyncOutbox.id, candidate.id),
-          eq(webuntisSyncOutbox.status, 'pending'),
-        ),
-      )
+      .where(and(eq(webuntisSyncOutbox.id, candidate.id), eq(webuntisSyncOutbox.status, 'pending')))
       .returning();
     if (!claimed) continue;
 
@@ -217,10 +212,9 @@ export async function processWebUntisOutbox(
  *
  * `unref()` keeps the interval from holding the process open during shutdown.
  */
-export function registerWebUntisOutboxWorker(options: {
-  intervalMs?: number;
-  onError?: (err: unknown) => void;
-} = {}): () => void {
+export function registerWebUntisOutboxWorker(
+  options: { intervalMs?: number; onError?: (err: unknown) => void } = {},
+): () => void {
   const intervalMs = options.intervalMs ?? config.webuntis.sync.intervalMs;
   let stopped = false;
   let running = false;

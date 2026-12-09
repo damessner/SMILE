@@ -11,7 +11,9 @@ export function useYellowCardAlerts() {
     try {
       setYellowAlerts(await getYellowCardAlerts());
     } catch (error) {
-      setYellowAlertError(error instanceof Error ? error.message : 'Warnhinweise konnten nicht geladen werden.');
+      setYellowAlertError(
+        error instanceof Error ? error.message : 'Warnhinweise konnten nicht geladen werden.',
+      );
     }
   }, []);
 

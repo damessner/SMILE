@@ -13,7 +13,11 @@ export interface AppBannersProps {
 }
 
 /** Alert-load failure and conference-lock notices shown above the main content. */
-export function AppBanners({ yellowAlertError, onRetryAlerts, isLockedByConference }: AppBannersProps) {
+export function AppBanners({
+  yellowAlertError,
+  onRetryAlerts,
+  isLockedByConference,
+}: AppBannersProps) {
   return (
     <>
       {/* Alert Load Error Banner */}
@@ -36,7 +40,8 @@ export function AppBanners({ yellowAlertError, onRetryAlerts, isLockedByConferen
       {/* Conference Locked Banner */}
       {isLockedByConference && (
         <div className="bg-red-500/20 border-b border-red-500/40 px-6 py-2 text-sm text-red-300 text-center font-bold">
-          🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt. Änderungen sind deaktiviert.
+          🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt.
+          Änderungen sind deaktiviert.
         </div>
       )}
     </>

@@ -21,7 +21,10 @@ import {
 import { broadcastToClass } from '../ws/live-sync.js';
 import { queueRedCardRankChange } from '../lib/teams.js';
 import { queueClassEventNotification } from '../lib/notification-events.js';
-import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
+import {
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregEvent,
+} from '../lib/webuntis/sync.js';
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
 
@@ -66,167 +69,168 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (request, reply) => {
-    const user = requireAuth(request);
-    if (!assertPasswordCurrent(user, reply)) return;
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
 
-    const { pupilId, classId, cardType, note } = (request.body ?? {}) as {
-      pupilId?: number;
-      classId?: number;
-      cardType?: string;
-      note?: string;
-    };
+      const { pupilId, classId, cardType, note } = (request.body ?? {}) as {
+        pupilId?: number;
+        classId?: number;
+        cardType?: string;
+        note?: string;
+      };
 
-    if (!pupilId || !classId || !cardType) {
-      return badRequest(reply, 'Pupil, class, and cardType are required');
-    }
-    if (!CARD_TYPES.has(cardType)) {
-      return badRequest(reply, 'Unbekannter Kartentyp.');
-    }
-    const typedCard = cardType as CardType;
+      if (!pupilId || !classId || !cardType) {
+        return badRequest(reply, 'Pupil, class, and cardType are required');
+      }
+      if (!CARD_TYPES.has(cardType)) {
+        return badRequest(reply, 'Unbekannter Kartentyp.');
+      }
+      const typedCard = cardType as CardType;
 
-    const cleanNote = note?.trim();
-    if (cleanNote && cleanNote.length > 2000) {
-      return badRequest(reply, 'Die Begründung ist zu lang.');
-    }
-    // A red card costs the pupil a rank, so it must be justified.
-    if (typedCard === 'red' && !cleanNote) {
-      return badRequest(
-        reply,
-        'Für eine Rote Karte (Rangverlust) ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
-      );
-    }
+      const cleanNote = note?.trim();
+      if (cleanNote && cleanNote.length > 2000) {
+        return badRequest(reply, 'Die Begründung ist zu lang.');
+      }
+      // A red card costs the pupil a rank, so it must be justified.
+      if (typedCard === 'red' && !cleanNote) {
+        return badRequest(
+          reply,
+          'Für eine Rote Karte (Rangverlust) ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
+        );
+      }
 
-    const access = await getClassAccess(user, classId);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      const access = await getClassAccess(user, classId);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
 
-    // A teacher outside the class may still act here when the school runs the
-    // school-wide behaviour policy (supervision, break duty, "Alle Klassen"). The
-    // write stays attributable and is audited below; it does not widen any other
-    // class-scoped permission.
-    const crossClass = !access.canRecord;
-    if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
-      return reply.status(403).send({
-        error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
+      // A teacher outside the class may still act here when the school runs the
+      // school-wide behaviour policy (supervision, break duty, "Alle Klassen"). The
+      // write stays attributable and is audited below; it does not widen any other
+      // class-scoped permission.
+      const crossClass = !access.canRecord;
+      if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
+        return reply.status(403).send({
+          error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
+        });
+      }
+
+      const pupil = await findPupilInClass(pupilId, classId);
+      if (!pupil) {
+        // Without this the card lands on a pupil/class pair that never existed, and
+        // the per-class aggregates silently mis-count.
+        return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
+      }
+
+      // Bound to a const so the `is number` narrowing survives into the transaction
+      // callback. `behavior_cards.teacher_id` is a NOT NULL foreign key; the former
+      // `?? 0` attributed the card to a phantom teacher row instead of failing.
+      const actorId = user.teacherId;
+      if (!hasPersistedTeacherActor(actorId)) {
+        return reply.status(503).send({
+          error:
+            'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+        });
+      }
+
+      // A red card costs the pupil a rank, so the card and its audit row commit
+      // together; a rank loss with no RED_CARD_ISSUED row cannot be explained later.
+      const card = await db.transaction(async (tx) => {
+        const [issued] = await tx
+          .insert(behaviorCards)
+          .values({
+            pupilId,
+            classId,
+            teacherId: actorId,
+            cardType: typedCard,
+            note: cleanNote || null,
+          })
+          .returning();
+
+        if (typedCard === 'red') {
+          await tx.insert(auditLogs).values({
+            actorId: safeTeacherId(user.teacherId),
+            action: 'RED_CARD_ISSUED',
+            entity: 'pupil',
+            entityId: String(pupilId),
+            payload: { classId, note: cleanNote, reason: 'Instant rank loss' },
+          });
+        }
+
+        // Cross-class behaviour is a school-wide capability, so it gets its own audit
+        // row even for green/yellow cards that are not otherwise audited. This is how
+        // leadership can answer "who gave this card in a class they do not teach?".
+        if (crossClass) {
+          await tx.insert(auditLogs).values({
+            actorId: safeTeacherId(user.teacherId),
+            action: 'CROSS_CLASS_BEHAVIOUR_CARD',
+            entity: 'pupil',
+            entityId: String(pupilId),
+            payload: { classId, cardType: typedCard, note: cleanNote ?? null },
+          });
+        }
+
+        return issued;
       });
-    }
 
-    const pupil = await findPupilInClass(pupilId, classId);
-    if (!pupil) {
-      // Without this the card lands on a pupil/class pair that never existed, and
-      // the per-class aggregates silently mis-count.
-      return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
-    }
+      // Yellow-card escalation alert.
+      let alertTriggered = false;
+      if (typedCard === 'yellow') {
+        const since = new Date();
+        since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
+        const [row] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(behaviorCards)
+          .where(
+            and(
+              eq(behaviorCards.pupilId, pupilId),
+              eq(behaviorCards.cardType, 'yellow'),
+              isNull(behaviorCards.revokedAt),
+              gte(behaviorCards.createdAt, since),
+            ),
+          );
+        alertTriggered = (row?.count ?? 0) >= config.yellowCardAlertThreshold;
+      }
 
-    // Bound to a const so the `is number` narrowing survives into the transaction
-    // callback. `behavior_cards.teacher_id` is a NOT NULL foreign key; the former
-    // `?? 0` attributed the card to a phantom teacher row instead of failing.
-    const actorId = user.teacherId;
-    if (!hasPersistedTeacherActor(actorId)) {
-      return reply.status(503).send({
-        error:
-          'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-        code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+      broadcastToClass(classId, { type: 'CARD_ISSUED', card, alertTriggered });
+
+      queueClassEventNotification({
+        type: typedCard,
+        classId,
+        pupilName: pupil.fullName,
+        teacherId: actorId,
+        note: cleanNote ?? null,
       });
-    }
 
-    // A red card costs the pupil a rank, so the card and its audit row commit
-    // together; a rank loss with no RED_CARD_ISSUED row cannot be explained later.
-    const card = await db.transaction(async (tx) => {
-      const [issued] = await tx
-        .insert(behaviorCards)
-        .values({
+      if (typedCard === 'yellow' || typedCard === 'red') {
+        queueWebUntisClassregEvent({
           pupilId,
           classId,
-          teacherId: actorId,
+          type: typedCard,
+          note: cleanNote ?? null,
+          teacherUserId: user.id,
+          sourceId: card.id,
+        });
+      }
+
+      if (typedCard === 'red' || typedCard === 'yellow') {
+        queueRedCardRankChange({
+          pupilId,
+          classId,
+          actorTeacherId: actorId,
+          direction: 'issued',
           cardType: typedCard,
-          note: cleanNote || null,
-        })
-        .returning();
-
-      if (typedCard === 'red') {
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(user.teacherId),
-          action: 'RED_CARD_ISSUED',
-          entity: 'pupil',
-          entityId: String(pupilId),
-          payload: { classId, note: cleanNote, reason: 'Instant rank loss' },
+          cardId: card.id,
+          source:
+            typedCard === 'red'
+              ? 'Rote Karte'
+              : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
+          note: cleanNote ?? null,
         });
       }
 
-      // Cross-class behaviour is a school-wide capability, so it gets its own audit
-      // row even for green/yellow cards that are not otherwise audited. This is how
-      // leadership can answer "who gave this card in a class they do not teach?".
-      if (crossClass) {
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(user.teacherId),
-          action: 'CROSS_CLASS_BEHAVIOUR_CARD',
-          entity: 'pupil',
-          entityId: String(pupilId),
-          payload: { classId, cardType: typedCard, note: cleanNote ?? null },
-        });
-      }
-
-      return issued;
-    });
-
-    // Yellow-card escalation alert.
-    let alertTriggered = false;
-    if (typedCard === 'yellow') {
-      const since = new Date();
-      since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
-      const [row] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(behaviorCards)
-        .where(
-          and(
-            eq(behaviorCards.pupilId, pupilId),
-            eq(behaviorCards.cardType, 'yellow'),
-            isNull(behaviorCards.revokedAt),
-            gte(behaviorCards.createdAt, since),
-          ),
-        );
-      alertTriggered = (row?.count ?? 0) >= config.yellowCardAlertThreshold;
-    }
-
-    broadcastToClass(classId, { type: 'CARD_ISSUED', card, alertTriggered });
-
-    queueClassEventNotification({
-      type: typedCard,
-      classId,
-      pupilName: pupil.fullName,
-      teacherId: actorId,
-      note: cleanNote ?? null,
-    });
-
-    if (typedCard === 'yellow' || typedCard === 'red') {
-      queueWebUntisClassregEvent({
-        pupilId,
-        classId,
-        type: typedCard,
-        note: cleanNote ?? null,
-        teacherUserId: user.id,
-        sourceId: card.id,
-      });
-    }
-
-    if (typedCard === 'red' || typedCard === 'yellow') {
-      queueRedCardRankChange({
-        pupilId,
-        classId,
-        actorTeacherId: actorId,
-        direction: 'issued',
-        cardType: typedCard,
-        cardId: card.id,
-        source:
-          typedCard === 'red'
-            ? 'Rote Karte'
-            : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-        note: cleanNote ?? null,
-      });
-    }
-
-    return reply.status(201).send({ card, alertTriggered });
-  });
+      return reply.status(201).send({ card, alertTriggered });
+    },
+  );
 
   /**
    * PUT /api/cards/:id/note — add or amend the note on an existing active card.
@@ -361,7 +365,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       return badRequest(reply, 'Ungültige Karten-ID.');
     }
 
-    const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
+    const [existing] = await db
+      .select()
+      .from(behaviorCards)
+      .where(eq(behaviorCards.id, id))
+      .limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
     if (existing.revokedAt) return badRequest(reply, 'Diese Karte wurde bereits zurückgezogen.');
 
@@ -370,7 +378,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
     if (!mayRevoke) {
       return reply.status(403).send({
-        error: 'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
+        error:
+          'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
       });
     }
 
@@ -484,20 +493,23 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
    * LEFT JOIN on teachers so cards filed by an account without a teacher id (the
    * administrator) are still returned. The previous INNER JOIN silently dropped them.
    */
-  fastify.get('/class/:classId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { classId } = request.params as { classId: string };
-    const cid = parseIdParam(classId, 'classId');
-    if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
+  fastify.get(
+    '/class/:classId',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { classId } = request.params as { classId: string };
+      const cid = parseIdParam(classId, 'classId');
+      if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
 
-    const access = await getClassAccess(user, cid);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
-    }
+      const access = await getClassAccess(user, cid);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canRead) {
+        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
+      }
 
-    const rows = await getPool().query(
-      `SELECT bc.id,
+      const rows = await getPool().query(
+        `SELECT bc.id,
               bc.pupil_id,
               bc.class_id,
               bc.teacher_id,
@@ -512,40 +524,45 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         WHERE bc.class_id = $1
           AND bc.revoked_at IS NULL
         ORDER BY bc.created_at DESC`,
-      [cid],
-    );
+        [cid],
+      );
 
-    return reply.send(rows.rows);
-  });
+      return reply.send(rows.rows);
+    },
+  );
 
   /** GET /api/cards/pupil/:pupilId — full card history for one pupil. */
-  fastify.get('/pupil/:pupilId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { pupilId } = request.params as { pupilId: string };
-    const pid = parseIdParam(pupilId, 'pupilId');
-    if (!pid) return badRequest(reply, 'Ungültige Schüler-ID.');
+  fastify.get(
+    '/pupil/:pupilId',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { pupilId } = request.params as { pupilId: string };
+      const pid = parseIdParam(pupilId, 'pupilId');
+      if (!pid) return badRequest(reply, 'Ungültige Schüler-ID.');
 
-    const pupil = await getPupil(pid);
-    if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+      const pupil = await getPupil(pid);
+      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
 
-    const access = await getClassAccess(user, pupil.classId);
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
-    }
+      const access = await getClassAccess(user, pupil.classId);
+      if (!access.canRead) {
+        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
+      }
 
-    const cards = await db
-      .select({
-        id: behaviorCards.id,
-        cardType: behaviorCards.cardType,
-        note: behaviorCards.note,
-        createdAt: behaviorCards.createdAt,
-        revokedAt: behaviorCards.revokedAt,
-        teacherId: behaviorCards.teacherId,
-      })
-      .from(behaviorCards)
-      .where(eq(behaviorCards.pupilId, pid))
-      .orderBy(desc(behaviorCards.createdAt));
+      const cards = await db
+        .select({
+          id: behaviorCards.id,
+          cardType: behaviorCards.cardType,
+          note: behaviorCards.note,
+          createdAt: behaviorCards.createdAt,
+          revokedAt: behaviorCards.revokedAt,
+          teacherId: behaviorCards.teacherId,
+        })
+        .from(behaviorCards)
+        .where(eq(behaviorCards.pupilId, pid))
+        .orderBy(desc(behaviorCards.createdAt));
 
-    return reply.send(cards);
-  });
+      return reply.send(cards);
+    },
+  );
 };

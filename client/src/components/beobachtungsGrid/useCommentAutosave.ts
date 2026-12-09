@@ -103,6 +103,7 @@ export function useCommentAutosave({
    * nothing is pending - every caller (blur, debounce, scope change, unmount)
    * may fire after another already flushed.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pendingCommentRef is a stable ref object returned by useSaveFeedback.
   const flushComment = useCallback(async () => {
     clearCommentTimer();
     if (!canWrite || isLockedByConferenceRef.current) {
@@ -174,7 +175,9 @@ export function useCommentAutosave({
       const rejection = err as { message?: string; status?: number } | null;
       const serverMessage =
         err instanceof Error && typeof rejection?.status === 'number' ? err.message : '';
-      toast.error(serverMessage || 'Kommentar konnte nicht gespeichert werden. Bitte erneut versuchen.');
+      toast.error(
+        serverMessage || 'Kommentar konnte nicht gespeichert werden. Bitte erneut versuchen.',
+      );
     }
   }, [beginSave, canWrite, clearCommentTimer, clearPendingCommentFeedback, finishSave, toast]);
 
@@ -198,6 +201,7 @@ export function useCommentAutosave({
   // `flushComment` is deliberately not a dependency: it is rebuilt whenever the
   // toast object changes, and a cleanup that runs mid-keystroke would cancel the
   // debounce the keystroke just scheduled.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: flushComment is deliberately omitted so toast updates do not cancel a pending debounce mid-keystroke.
   useEffect(() => {
     // React runs every cleanup before any effect body, so this records the *new*
     // scope only after the outgoing one has been flushed. An in-flight write from

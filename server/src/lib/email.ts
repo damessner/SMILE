@@ -40,12 +40,7 @@ function fromAddress(): string {
 }
 
 function hasSmtpCredentials(): boolean {
-  return Boolean(
-    config.email.host &&
-      config.email.user &&
-      config.email.password &&
-      fromAddress(),
-  );
+  return Boolean(config.email.host && config.email.user && config.email.password && fromAddress());
 }
 
 /** SMTP transport is ready; recipients are supplied per message. */

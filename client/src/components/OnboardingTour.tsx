@@ -289,6 +289,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   ];
 
   // Tab switching and element measurement
+  // biome-ignore lint/correctness/useExhaustiveDependencies: steps is recreated each render; measure only on open/step/tab changes.
   useEffect(() => {
     if (!isOpen) return;
 
@@ -324,6 +325,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   }, [isOpen, currentStep, activeTab]);
 
   // Keyboard navigation
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Rebind keyboard listener only when open state or currentStep changes.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
@@ -372,7 +374,10 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     const spaceBelow = vh - (cutout.top + cutout.height);
     const spaceAbove = cutout.top;
 
-    cardLeft = Math.max(16, Math.min(vw - cardWidth - 16, cutout.left + cutout.width / 2 - cardWidth / 2));
+    cardLeft = Math.max(
+      16,
+      Math.min(vw - cardWidth - 16, cutout.left + cutout.width / 2 - cardWidth / 2),
+    );
 
     if (spaceBelow >= 360) {
       cardTop = cutout.top + cutout.height + 16;
@@ -381,7 +386,10 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       cardTop = Math.max(16, cutout.top - cardEstimatedHeight - 16);
       placement = 'top';
     } else {
-      cardTop = Math.max(16, Math.min(vh - cardEstimatedHeight - 16, vh / 2 - cardEstimatedHeight / 2));
+      cardTop = Math.max(
+        16,
+        Math.min(vh - cardEstimatedHeight - 16, vh / 2 - cardEstimatedHeight / 2),
+      );
       placement = 'center';
     }
   }
@@ -394,12 +402,14 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           {/* Spotlight highlight box with box-shadow dark overlay */}
           <div
             className="tour-spot fixed z-50 pointer-events-none transition-all duration-300 ease-out rounded-2xl border-2 border-amber-400 ring-4 ring-amber-400/40"
-            style={{
-              '--spot-top': `${cutout.top}px`,
-              '--spot-left': `${cutout.left}px`,
-              '--spot-w': `${cutout.width}px`,
-              '--spot-h': `${cutout.height}px`,
-            } as React.CSSProperties}
+            style={
+              {
+                '--spot-top': `${cutout.top}px`,
+                '--spot-left': `${cutout.left}px`,
+                '--spot-w': `${cutout.width}px`,
+                '--spot-h': `${cutout.height}px`,
+              } as React.CSSProperties
+            }
           >
             {/* Visual Pointer Arrow & Badge anchored on the highlight box */}
             {step.pointerText && (
@@ -408,8 +418,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   placement === 'bottom'
                     ? '-bottom-10 left-1/2 -translate-x-1/2'
                     : placement === 'top'
-                    ? '-top-10 left-1/2 -translate-x-1/2'
-                    : '-bottom-10 left-1/2 -translate-x-1/2'
+                      ? '-top-10 left-1/2 -translate-x-1/2'
+                      : '-bottom-10 left-1/2 -translate-x-1/2'
                 }`}
               >
                 <span className="text-sm">
@@ -467,6 +477,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={handleFinish}
               title="Tour schließen"
               className="p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
@@ -479,7 +490,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           <div className="w-full h-1 bg-slate-800">
             <Meter
               className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
-               value={(((currentStep + 1) / steps.length) * 100)}
+              value={((currentStep + 1) / steps.length) * 100}
             />
           </div>
 
@@ -510,9 +521,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
 
             {/* Highlights */}
             <div className="space-y-2.5 pt-0.5">
-              {step.highlights.map((h, i) => (
+              {step.highlights.map((h) => (
                 <div
-                  key={i}
+                  key={h.title}
                   className={`p-3 rounded-2xl border transition flex items-start gap-3 ${h.border}`}
                 >
                   <div className="text-lg flex-shrink-0 mt-0.5">{h.icon}</div>
@@ -529,9 +540,10 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-800 bg-slate-950/70">
             {/* Step Dots */}
             <div className="flex items-center gap-1.5">
-              {steps.map((_, i) => (
+              {steps.map((tourStep, i) => (
                 <button
-                  key={i}
+                  type="button"
+                  key={tourStep.title}
                   onClick={() => setCurrentStep(i)}
                   aria-label={`Gehe zu Schritt ${i + 1}`}
                   className={`h-2 rounded-full transition-all ${
@@ -545,6 +557,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             <div className="flex items-center gap-2">
               {currentStep > 0 && (
                 <button
+                  type="button"
                   onClick={() => setCurrentStep((s) => s - 1)}
                   className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 font-bold text-sm flex items-center gap-1 transition"
                 >
@@ -555,6 +568,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
 
               {currentStep < steps.length - 1 ? (
                 <button
+                  type="button"
                   onClick={() => setCurrentStep((s) => s + 1)}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition active:scale-95"
                 >
@@ -563,6 +577,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleFinish}
                   className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition active:scale-95"
                 >

@@ -22,12 +22,23 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const {
+  queryMock,
+  poolMock,
+  timeoutVisibility,
+  canActOnTimeout,
+  dbSelectMock,
+  dbUpdateReturningMock,
+  dbInsertValuesMock,
+  classAccessMock,
+  findPupilMock,
+  getPupilMock,
+} = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
-  timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
-    async () => ({ onDuty: false, classIds: [] }),
-  ),
+  timeoutVisibility: vi.fn<
+    (user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>
+  >(async () => ({ onDuty: false, classIds: [] })),
   canActOnTimeout: vi.fn<(user: unknown, classId: number) => Promise<boolean>>(async () => false),
   dbSelectMock: vi.fn<() => any[]>(() => []),
   dbUpdateReturningMock: vi.fn<() => any[]>(() => []),
@@ -96,7 +107,12 @@ vi.mock('../ws/live-sync.js', () => ({
 
 let app: FastifyInstance | null = null;
 /** Swapped per test to decide which identity `authenticate` puts on the request. */
-let currentUser: { id: string; username: string; role: 'admin' | 'teacher' | 'pupil'; teacherId?: number } = {
+let currentUser: {
+  id: string;
+  username: string;
+  role: 'admin' | 'teacher' | 'pupil';
+  teacherId?: number;
+} = {
   id: 'u1',
   username: 'tester',
   role: 'teacher',
@@ -241,7 +257,9 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     });
     // Closing the time-out and recording who closed it commit together.
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED')).toBe(true);
+    expect(
+      dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED'),
+    ).toBe(true);
   });
 
   it('lets the issuing teacher release their own cross-class Time-Out', async () => {
@@ -250,14 +268,18 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     // the duty supervisor or the class teacher.
     dbSelectMock.mockReturnValue([{ ...sampleIncident, sentByTeacherId: 42 }]);
     canActOnTimeout.mockResolvedValue(false);
-    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, status: 'resolved', resolvedBy: 42 }]);
+    dbUpdateReturningMock.mockReturnValue([
+      { ...sampleIncident, status: 'resolved', resolvedBy: 42 },
+    ]);
 
     const res = await post(VALID_ID);
     expect(res.statusCode).toBe(200);
     expect(canActOnTimeout).not.toHaveBeenCalled();
     expect(
       dbInsertValuesMock.mock.calls.some(
-        ([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED' && (row as any)?.payload?.releasedByIssuer === true,
+        ([row]) =>
+          (row as any)?.action === 'TIMEOUT_RESOLVED' &&
+          (row as any)?.payload?.releasedByIssuer === true,
       ),
     ).toBe(true);
   });
@@ -282,7 +304,13 @@ describe('consequence-free Cool-Down', () => {
     app!.inject({
       method: 'POST',
       url: '/api/timeouts',
-      payload: { pupilId: 5, classId: 3, kind: 'cooldown', taskAssignment: 'Kurz beruhigen', ...body },
+      payload: {
+        pupilId: 5,
+        classId: 3,
+        kind: 'cooldown',
+        taskAssignment: 'Kurz beruhigen',
+        ...body,
+      },
     });
 
   it('records a timeout without creating a red card', async () => {
@@ -369,7 +397,9 @@ describe('administrative writes fail closed when the account has no teacher reco
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
     const actions = dbInsertValuesMock.mock.calls.map(([row]) => (row as any)?.action);
     expect(actions).toContain('TIMEOUT_ESCALATION_RESOLVED');
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.handledBy === 0)).toBe(false);
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.handledBy === 0)).toBe(
+      false,
+    );
   });
 
   it('still attributes a time-out to the real teacher record', async () => {

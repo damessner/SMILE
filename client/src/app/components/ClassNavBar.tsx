@@ -46,7 +46,9 @@ export function ClassNavBar({
           const isSelected = isViewingClass && selectedClassId === cls.id;
           const subs = cls.mySubjects || [];
           const hasOwnClass = subs.length > 0 || Boolean(cls.isKv);
-          const isCurrentLesson = Boolean(currentLessonClassName && cls.name === currentLessonClassName);
+          const isCurrentLesson = Boolean(
+            currentLessonClassName && cls.name === currentLessonClassName,
+          );
 
           return (
             <button
@@ -58,15 +60,15 @@ export function ClassNavBar({
                 isCurrentLesson
                   ? `Klasse ${cls.name} — Aktuelle Unterrichtsstunde`
                   : hasOwnClass
-                  ? `Klasse ${cls.name} — eigene Klasse`
-                  : `Klasse ${cls.name}`
+                    ? `Klasse ${cls.name} — eigene Klasse`
+                    : `Klasse ${cls.name}`
               }
               className={`pressable focus-ring min-h-[34px] px-2.5 py-1 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
                 isSelected
                   ? 'bg-accent text-on-accent shadow-sm'
                   : hasOwnClass || isCurrentLesson
-                  ? 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 shadow-xs'
-                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70 opacity-85 hover:opacity-100'
+                    ? 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 shadow-xs'
+                    : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70 opacity-85 hover:opacity-100'
               }`}
             >
               {isCurrentLesson && (
@@ -88,8 +90,8 @@ export function ClassNavBar({
                         isSelected
                           ? 'bg-on-accent/15 text-on-accent'
                           : s.isCoreSmile
-                          ? 'bg-accent/15 text-accent border border-accent/30'
-                          : 'bg-info/15 text-info border border-info/30'
+                            ? 'bg-accent/15 text-accent border border-accent/30'
+                            : 'bg-info/15 text-info border border-info/30'
                       }`}
                     >
                       {s.code}

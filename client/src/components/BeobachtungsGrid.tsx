@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, ClipboardList, ChevronUp, ChevronDown } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
-import { hasSubmittedForSubject, isSubjectMatch, itemVersionForSubject, scoreSubject } from '../lib/pupilItems';
+import {
+  hasSubmittedForSubject,
+  isSubjectMatch,
+  itemVersionForSubject,
+  scoreSubject,
+} from '../lib/pupilItems';
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { BeobachtungsGridProps, FolderTab, SubmitNotice } from './beobachtungsGrid/types';
@@ -49,21 +54,25 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // Folder tabs: "offen" (unsubmitted) vs "bewertet" (submitted)
   const [folderTab, setFolderTab] = useState<FolderTab>('offen');
   const [selectedPupilId, setSelectedPupilId] = useState<number | null>(
-    selectedPupilIdProp || pupils[0]?.id || null
+    selectedPupilIdProp || pupils[0]?.id || null,
   );
 
   // Active subject for current teacher (with support for switching if teacher has multiple subjects, or '__ALL__' for unified batch rating)
   const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>(
-    mySubjects.length > 1 ? '__ALL__' : (mySubjects[0]?.code ?? '')
+    mySubjects.length > 1 ? '__ALL__' : (mySubjects[0]?.code ?? ''),
   );
 
   // Only a multi-subject class owns an explicit subject selection. A class where
   // the teacher has a single subject must not overwrite the stored choice —
   // otherwise a detour through such a class loses a Gesamtbewertung selection
   // made in a multi-subject class (reported 2026-10-12).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reconcile subject selection only when mySubjects changes.
   useEffect(() => {
     if (mySubjects.length > 1) {
-      if (selectedSubjectCode !== '__ALL__' && !mySubjects.some((s) => s.code === selectedSubjectCode)) {
+      if (
+        selectedSubjectCode !== '__ALL__' &&
+        !mySubjects.some((s) => s.code === selectedSubjectCode)
+      ) {
         setSelectedSubjectCode('__ALL__');
       }
     }
@@ -91,7 +100,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
         name: `Gesamt (${mySubjects.map((s) => s.code).join(' + ')})`,
         isCoreSmile: mySubjects.some((s) => s.isCoreSmile),
       }
-    : (mySubjects.find((s) => s.code === activeSubjectCode) || primarySubject);
+    : mySubjects.find((s) => s.code === activeSubjectCode) || primarySubject;
 
   const mySubjectCode = mySubject.code;
   const isSubjectCore = mySubjects.length > 0 ? mySubject.isCoreSmile : canAccessRaster;
@@ -110,7 +119,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   });
   const [votedRank, setVotedRank] = useState<'Lehrling' | 'Geselle' | 'Meister' | null>(null);
   const [votedComment, setVotedComment] = useState<string>('');
-  const [isSavingVote, setIsSavingVote] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [autoAdvanceQuickGrade, setAutoAdvanceQuickGrade] = useState(false);
 
@@ -123,19 +131,18 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // Weekly timetable lesson hours & conference voting weight
   const currentHoursInfo = React.useMemo(
     () => getCurrentHoursInfo(mySubjects, isAllSubjectsMode, activeSubjectCode),
-    [mySubjects, isAllSubjectsMode, activeSubjectCode]
+    [mySubjects, isAllSubjectsMode, activeSubjectCode],
   );
 
   // Target subjects for write operations (all subjects in Gesamt mode, or the selected individual subject)
-  const targetSubjectCodes = isAllSubjectsMode
-    ? mySubjects.map((s) => s.code)
-    : [mySubjectCode];
+  const targetSubjectCodes = isAllSubjectsMode ? mySubjects.map((s) => s.code) : [mySubjectCode];
 
   // Check if active subject has specific group assignments in this class
   const isSubjectGrouped = React.useMemo(() => {
     if (isAllSubjectsMode) return false;
     return pupils.some(
-      (p) => p.assignedTeachers?.[activeSubjectCode] && p.assignedTeachers[activeSubjectCode].length > 0
+      (p) =>
+        p.assignedTeachers?.[activeSubjectCode] && p.assignedTeachers[activeSubjectCode].length > 0,
     );
   }, [pupils, activeSubjectCode, isAllSubjectsMode]);
 
@@ -160,7 +167,10 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // Divide pupils into open and submitted for the currently active subject
   const isPupilSubmittedForSubject = (p: PupilWithData) => {
     if (isAllSubjectsMode) {
-      return mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(p.evaluations, s.code));
+      return (
+        mySubjects.length > 0 &&
+        mySubjects.every((s) => hasSubmittedForSubject(p.evaluations, s.code))
+      );
     }
     return hasSubmittedForSubject(p.evaluations, mySubjectCode);
   };
@@ -171,8 +181,12 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   useEffect(() => {
     if (selectedPupilIdProp) {
       setSelectedPupilId(selectedPupilIdProp);
-      const selectedForProp = effectivePupils.find((p) => p.id === selectedPupilIdProp) || pupils.find((p) => p.id === selectedPupilIdProp);
-      const isSub = selectedForProp ? hasSubmittedForSubject(selectedForProp.evaluations, mySubjectCode) : false;
+      const selectedForProp =
+        effectivePupils.find((p) => p.id === selectedPupilIdProp) ||
+        pupils.find((p) => p.id === selectedPupilIdProp);
+      const isSub = selectedForProp
+        ? hasSubmittedForSubject(selectedForProp.evaluations, mySubjectCode)
+        : false;
       if (isSub) {
         setFolderTab('bewertet');
       } else {
@@ -200,6 +214,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   }, [effectivePupils, selectedPupilId, folderTab, openPupils, submittedPupils]);
 
   // Auto-switch to submitted tab if no open pupils remain
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Trigger auto-switch only when open/submitted counts change.
   useEffect(() => {
     if (openPupils.length === 0 && submittedPupils.length > 0 && folderTab === 'offen') {
       setFolderTab('bewertet');
@@ -217,11 +232,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     }
   };
 
-  const {
-    lastStoredCommentRef,
-    flushComment,
-    handleCommentChange,
-  } = useCommentAutosave({
+  const { lastStoredCommentRef, flushComment, handleCommentChange } = useCommentAutosave({
     selectedPupil,
     targetSubjectCodes,
     canWrite,
@@ -233,10 +244,13 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   });
 
   // Sync votedRank and comment whenever selected pupil changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Re-seed only on pupil/subject change; targetSubjectCodes and selectedPupil object change every render.
   useEffect(() => {
     if (selectedPupil) {
       const lookupCode = isAllSubjectsMode ? primarySubject.code : mySubjectCode;
-      const existing = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, lookupCode));
+      const existing = selectedPupil.evaluations.find((e) =>
+        isSubjectMatch(e.subjectCode, lookupCode),
+      );
       setVotedRank((existing?.proposedStatus as any) || null);
       setVotedComment(existing?.comment || '');
       // A write lands on every subject in scope, so the box can be backed by any
@@ -258,12 +272,13 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   }, [selectedPupil?.id, mySubjectCode, isAllSubjectsMode, primarySubject.code]);
 
   // Deadline: 30.10.2026 23:59:59
-  const deadlineAt = submissionDeadline === null ? Number.NaN : new Date(submissionDeadline).getTime();
+  const deadlineAt =
+    submissionDeadline === null ? Number.NaN : new Date(submissionDeadline).getTime();
   const isPastDeadline = !Number.isFinite(deadlineAt) || Date.now() > deadlineAt;
 
   const rubricItemKeys = React.useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
-    [criteria]
+    [criteria],
   );
 
   const calculateRank = (pupil: PupilWithData, subjectCode?: string) => {
@@ -292,19 +307,22 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
     try {
       const writes = targetSubjectCodes.map((subjectCode) =>
-        Promise.resolve(onRate(
-          pupil.id,
-          criterionId,
-          itemKey,
-          rating,
-          itemVersionForSubject(pupil.evaluations, subjectCode, itemKey),
-          subjectCode,
-        )),
+        Promise.resolve(
+          onRate(
+            pupil.id,
+            criterionId,
+            itemKey,
+            rating,
+            itemVersionForSubject(pupil.evaluations, subjectCode, itemKey),
+            subjectCode,
+          ),
+        ),
       );
       await settleAllWrites(writes);
       finishSave();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Bewertung konnte nicht gespeichert werden.';
+      const message =
+        error instanceof Error ? error.message : 'Bewertung konnte nicht gespeichert werden.';
       finishSave(error);
       toast.error(message);
     }
@@ -324,7 +342,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
             selectedPupil.id,
             targetRank,
             votedComment.trim() || undefined,
-            subCode
+            subCode,
           );
         }
       }
@@ -368,10 +386,17 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     }
 
     try {
-      await writeItemsForSubjects(selectedPupil, allCritItems, targetSubjectCodes, onRate, onBatchUpdate);
+      await writeItemsForSubjects(
+        selectedPupil,
+        allCritItems,
+        targetSubjectCodes,
+        onRate,
+        onBatchUpdate,
+      );
       finishSave();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Bewertungen konnten nicht geleert werden.';
+      const message =
+        error instanceof Error ? error.message : 'Bewertungen konnten nicht geleert werden.';
       finishSave(error);
       toast.error(message);
     }
@@ -388,10 +413,17 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     }));
 
     try {
-      await writeItemsForSubjects(selectedPupil, catItems, targetSubjectCodes, onRate, onBatchUpdate);
+      await writeItemsForSubjects(
+        selectedPupil,
+        catItems,
+        targetSubjectCodes,
+        onRate,
+        onBatchUpdate,
+      );
       finishSave();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Bewertung konnte nicht gespeichert werden.';
+      const message =
+        error instanceof Error ? error.message : 'Bewertung konnte nicht gespeichert werden.';
       finishSave(error);
       toast.error(message);
     }
@@ -421,7 +453,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           // (see `isSubmitted`, which requires every subject).
           const subRank = effectiveCanAccessRaster
             ? (scored.rank ?? votedRank)
-            : (votedRank || scored.rank);
+            : votedRank || scored.rank;
           if (!subRank) {
             pendingSubjects.push(subCode);
             continue;
@@ -432,7 +464,8 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
       }
       finishSave();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Einreichung konnte nicht gespeichert werden.';
+      const message =
+        error instanceof Error ? error.message : 'Einreichung konnte nicht gespeichert werden.';
       finishSave(error);
       toast.error(message);
       return;
@@ -483,7 +516,8 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
       }
       finishSave();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Bewertung konnte nicht wieder geöffnet werden.';
+      const message =
+        error instanceof Error ? error.message : 'Bewertung konnte nicht wieder geöffnet werden.';
       finishSave(error);
       toast.error(message);
     }
@@ -497,20 +531,26 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     );
   }
 
-  const { rank, color: rankColor, pos: positiveTicks } = calculateRank(selectedPupil);
-  const myEval = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, mySubjectCode));
+  const { rank, color: rankColor } = calculateRank(selectedPupil);
+  const myEval = selectedPupil.evaluations.find((e) =>
+    isSubjectMatch(e.subjectCode, mySubjectCode),
+  );
   const isSubmitted = isAllSubjectsMode
-    ? mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
+    ? mySubjects.length > 0 &&
+      mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
     : Boolean(myEval?.isSubmitted);
-  const submittedAt = isAllSubjectsMode
-    ? selectedPupil.evaluations.find((e) => mySubjects.some((s) => isSubjectMatch(s.code, e.subjectCode)) && e.isSubmitted)?.submittedAt
-    : myEval?.submittedAt;
 
   const writeBlocked = !canWrite || isLockedByConference || isPastDeadline || isSubmitted;
-  const sendItemFocus = (itemKey: string) =>
-    targetSubjectCodes.forEach((subjectCode) => onSendFocus(selectedPupil.id, itemKey, subjectCode));
-  const sendItemBlur = (itemKey: string) =>
-    targetSubjectCodes.forEach((subjectCode) => onSendBlur(selectedPupil.id, itemKey, subjectCode));
+  const sendItemFocus = (itemKey: string) => {
+    for (const subjectCode of targetSubjectCodes) {
+      onSendFocus(selectedPupil.id, itemKey, subjectCode);
+    }
+  };
+  const sendItemBlur = (itemKey: string) => {
+    for (const subjectCode of targetSubjectCodes) {
+      onSendBlur(selectedPupil.id, itemKey, subjectCode);
+    }
+  };
   const handleRateItem = (criterionId: string, itemKey: string, rating: string) => {
     void saveCellRating(selectedPupil, criterionId, itemKey, rating);
   };
@@ -594,7 +634,10 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           {/* Teacher Observation Comment Box (for conference & KEL) */}
           <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-bold text-slate-300 flex items-center gap-1.5">
+              <label
+                htmlFor="grid-observation-comment"
+                className="text-sm font-bold text-slate-300 flex items-center gap-1.5"
+              >
                 <FileText className="w-3.5 h-3.5 text-amber-400" />
                 <span>Anmerkung / Begründung für die Konferenz (optional):</span>
               </label>
@@ -605,6 +648,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               )}
             </div>
             <textarea
+              id="grid-observation-comment"
               value={votedComment}
               onChange={(e) => handleCommentChange(e.target.value)}
               onBlur={() => {
@@ -654,7 +698,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           )}
         </div>
       </div>
-
     </div>
   );
 };

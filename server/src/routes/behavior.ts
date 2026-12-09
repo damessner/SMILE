@@ -104,10 +104,12 @@ export const behaviorRoutes: FastifyPluginAsync = async (fastify) => {
           : allClasses.filter((cls) => global.classIds!.includes(cls.id));
       accessByClass = new Map(
         await Promise.all(
-          visibleClasses.map(async (cls): Promise<[number, ClassAccess]> => [
-            cls.id,
-            await getClassAccess(user, cls.id),
-          ]),
+          visibleClasses.map(
+            async (cls): Promise<[number, ClassAccess]> => [
+              cls.id,
+              await getClassAccess(user, cls.id),
+            ],
+          ),
         ),
       );
     }

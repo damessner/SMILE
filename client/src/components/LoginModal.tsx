@@ -43,9 +43,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
             <img src="/smile-logo.svg" alt="SMILE" className="h-12 w-auto" />
           </div>
           <h1 className="sr-only">SMILE Plattform</h1>
-          <p className="text-sm text-slate-400">
-            {SCHOOL_NAME} · Beobachtung &amp; Konferenz
-          </p>
+          <p className="text-sm text-slate-400">{SCHOOL_NAME} · Beobachtung &amp; Konferenz</p>
         </div>
 
         {error && (
@@ -118,8 +116,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
         */}
         <div className="mt-8 pt-6 border-t border-slate-800/80 text-center space-y-1">
           <p className="text-sm text-slate-500">
-            Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim
-            ersten Anmelden geändert werden.
+            Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim ersten
+            Anmelden geändert werden.
           </p>
           <p className="text-sm text-slate-600">
             Passwort vergessen? Bitte die Schulleitung kontaktieren.

@@ -34,7 +34,9 @@ async function main() {
 
   if (!fs.existsSync(csvPath)) {
     console.error(`Timetable export not found: ${csvPath}`);
-    console.error('Pass the path explicitly: npm run timetable:import --workspace=server -- <file>');
+    console.error(
+      'Pass the path explicitly: npm run timetable:import --workspace=server -- <file>',
+    );
     process.exit(1);
   }
 
@@ -54,7 +56,9 @@ async function main() {
     }
   }
   if (unresolvedSubjects.length > 0) {
-    console.warn(`Unresolved  : ${unresolvedSubjects.length} subject code(s) are not in the canonical table`);
+    console.warn(
+      `Unresolved  : ${unresolvedSubjects.length} subject code(s) are not in the canonical table`,
+    );
     for (const u of unresolvedSubjects) {
       console.warn(`             ${u.rawSubjectCode} (${u.lessons} lessons) - will NOT be loaded`);
     }
@@ -73,19 +77,21 @@ async function main() {
   const teacherRows = await db
     .select({ id: teachers.id, shortName: teachers.shortName, active: teachers.active })
     .from(teachers);
-  const teacherByShort = new Map(
-    teacherRows.map((t) => [t.shortName.trim().toUpperCase(), t]),
-  );
+  const teacherByShort = new Map(teacherRows.map((t) => [t.shortName.trim().toUpperCase(), t]));
 
   const missingClasses = classNames.filter((n) => !classByName.has(n.trim().toUpperCase()));
   const missingTeachers = teacherShorts.filter((n) => !teacherByShort.has(n.trim().toUpperCase()));
 
   if (missingClasses.length > 0 || missingTeachers.length > 0) {
     if (missingClasses.length > 0) {
-      console.error(`\nClasses in the export that are not in the database: ${missingClasses.join(', ')}`);
+      console.error(
+        `\nClasses in the export that are not in the database: ${missingClasses.join(', ')}`,
+      );
     }
     if (missingTeachers.length > 0) {
-      console.error(`Teachers in the export that are not in the database: ${missingTeachers.join(', ')}`);
+      console.error(
+        `Teachers in the export that are not in the database: ${missingTeachers.join(', ')}`,
+      );
     }
     console.error('\nNothing was written. Run the seed first, or add these records, then retry.');
     process.exit(1);
@@ -140,7 +146,8 @@ export async function clearTimetable(): Promise<void> {
   await db.delete(timetableLessons);
 }
 
-const invokedDirectly = process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
+const invokedDirectly =
+  process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (invokedDirectly) {
   main()
     .then(() => closePool())

@@ -152,7 +152,9 @@ function renderGrid({
               submissionDeadline={next.submissionDeadline ?? submissionDeadline}
               isLockedByConference={next.isLockedByConference ?? isLockedByConference}
               selectedPupilIdProp={
-                next.selectedPupilIdProp === undefined ? selectedPupilIdProp : next.selectedPupilIdProp
+                next.selectedPupilIdProp === undefined
+                  ? selectedPupilIdProp
+                  : next.selectedPupilIdProp
               }
             />
           </ConfirmProvider>
@@ -358,19 +360,30 @@ describe('a rating write carries the version of the subject it targets', () => {
     });
 
     expect(onBatchUpdate).toHaveBeenCalledTimes(2);
-    expect(onBatchUpdate).toHaveBeenNthCalledWith(1, 1, [
-      { criterionId: 'org', itemKey: 'org_1', rating: 'crown', version: 7 },
-    ], 'D');
-    expect(onBatchUpdate).toHaveBeenNthCalledWith(2, 1, [
-      { criterionId: 'org', itemKey: 'org_1', rating: 'crown', version: 3 },
-    ], 'M');
+    expect(onBatchUpdate).toHaveBeenNthCalledWith(
+      1,
+      1,
+      [{ criterionId: 'org', itemKey: 'org_1', rating: 'crown', version: 7 }],
+      'D',
+    );
+    expect(onBatchUpdate).toHaveBeenNthCalledWith(
+      2,
+      1,
+      [{ criterionId: 'org', itemKey: 'org_1', rating: 'crown', version: 3 }],
+      'M',
+    );
   });
 
   it('does not report a rating saved while its write request is still pending', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(BEFORE_DEADLINE);
     let resolveWrite!: () => void;
-    const onRate = vi.fn(() => new Promise<void>((resolve) => { resolveWrite = resolve; }));
+    const onRate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        }),
+    );
     renderGrid({ onRate });
 
     fireEvent.click(screen.getByTitle('Gut (😊)'));
@@ -419,8 +432,12 @@ describe('a rating write carries the version of the subject it targets', () => {
     let resolveMathematik!: () => void;
     const onRate = vi.fn((_pupil, _criterion, _item, _rating, _version, subjectCode) =>
       subjectCode === 'D'
-        ? new Promise<void>((_resolve, reject) => { rejectDeutsch = reject; })
-        : new Promise<void>((resolve) => { resolveMathematik = resolve; }),
+        ? new Promise<void>((_resolve, reject) => {
+            rejectDeutsch = reject;
+          })
+        : new Promise<void>((resolve) => {
+            resolveMathematik = resolve;
+          }),
     );
     renderGrid({ mySubjects: [GERMAN, MATHS], onRate });
 
@@ -447,15 +464,23 @@ describe('a rating write carries the version of the subject it targets', () => {
     vi.setSystemTime(BEFORE_DEADLINE);
     let rejectFirst!: (error: Error) => void;
     let resolveSecond!: () => void;
-    const onRate = vi.fn((_pupil, _criterion, itemKey) => itemKey === 'org_1'
-      ? new Promise<void>((_resolve, reject) => { rejectFirst = reject; })
-      : new Promise<void>((resolve) => { resolveSecond = resolve; }));
-    const criteria: RubricCriterion[] = [{
-      id: 'org',
-      name: 'Organisation',
-      position: 1,
-      items: [{ key: 'org_1' }, { key: 'org_2' }],
-    }];
+    const onRate = vi.fn((_pupil, _criterion, itemKey) =>
+      itemKey === 'org_1'
+        ? new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject;
+          })
+        : new Promise<void>((resolve) => {
+            resolveSecond = resolve;
+          }),
+    );
+    const criteria: RubricCriterion[] = [
+      {
+        id: 'org',
+        name: 'Organisation',
+        position: 1,
+        items: [{ key: 'org_1' }, { key: 'org_2' }],
+      },
+    ];
     renderGrid({ criteria, onRate });
 
     fireEvent.click(screen.getByTitle(/Alle Merkmale dieser Kategorie mit Krone/));
@@ -544,7 +569,9 @@ describe('conference comment autosave', () => {
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
 
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();
     expect(screen.queryByText(/Wird gesichert/)).toBeNull();
   });
@@ -680,10 +707,15 @@ describe('conference comment autosave', () => {
     });
 
     expect(saveEvaluationComment).toHaveBeenCalledTimes(2);
-    expect(saveEvaluationComment).toHaveBeenLastCalledWith(1, CLASS_ID, 'D', 'Annas neue Begründung');
+    expect(saveEvaluationComment).toHaveBeenLastCalledWith(
+      1,
+      CLASS_ID,
+      'D',
+      'Annas neue Begründung',
+    );
   });
 
-  it('does not let the previous scope\'s debounce timer flush the next scope early', async () => {
+  it("does not let the previous scope's debounce timer flush the next scope early", async () => {
     // The stronger form of the case above. Asserting "still one call" only
     // catches a stale timer if something is pending when it fires: `flushComment`
     // nulls the ref, so with an empty ref a surviving timer is invisible.
@@ -730,7 +762,7 @@ describe('conference comment autosave', () => {
     expect(saveEvaluationComment).toHaveBeenNthCalledWith(2, 2, CLASS_ID, 'D', 'Für Bernd');
   });
 
-  it('does not let the previous pupil\'s write claim the next one\'s stored comment', async () => {
+  it("does not let the previous pupil's write claim the next one's stored comment", async () => {
     // The write is still in flight when the teacher moves on, so it resolves *after*
     // the next pupil's box has been re-seeded. Assigning `lastStoredCommentRef` from
     // that write left the new pupil looking like he had a stored justification, and
@@ -738,7 +770,10 @@ describe('conference comment autosave', () => {
     vi.useFakeTimers();
     let resolveSave: () => void = () => {};
     vi.mocked(saveEvaluationComment).mockImplementation(
-      () => new Promise<void>((resolve) => { resolveSave = resolve; }),
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
     );
     const anna = pupil(1, 'Anna Muster');
     const bernd = pupil(2, 'Bernd Berger');
@@ -754,7 +789,9 @@ describe('conference comment autosave', () => {
     // Move on while that write is still open.
     rerenderWith({ selectedPupilIdProp: 2 });
     expect(commentBox()).toHaveValue('');
-    await act(async () => { resolveSave(); });
+    await act(async () => {
+      resolveSave();
+    });
 
     // Bernd has nothing stored. Typing and clearing his box is not a deletion - and
     // the keystrokes make this a real flush boundary rather than a change event that
@@ -965,7 +1002,9 @@ describe('conference comment autosave', () => {
 
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
+    ).toBeInTheDocument();
     expect(saveEvaluationComment).toHaveBeenCalledTimes(1);
 
     // Focus the box again and leave it: the pending is still there.
@@ -992,7 +1031,9 @@ describe('conference comment autosave', () => {
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
 
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
+    ).toBeInTheDocument();
     expect(saveEvaluationComment).toHaveBeenCalledTimes(2);
     // No badge: the comment is only half on the server.
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();
@@ -1018,7 +1059,10 @@ describe('conference comment autosave', () => {
     vi.useFakeTimers();
     let resolveSave: () => void = () => {};
     vi.mocked(saveEvaluationComment).mockImplementation(
-      () => new Promise<void>((resolve) => { resolveSave = resolve; }),
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
     );
     const { unmount } = renderGrid();
 
@@ -1142,7 +1186,10 @@ describe('subject-scoped soft locks', () => {
 
   it('does not block Mathematik when the matching cell is locked only in Deutsch', () => {
     const softLocks = new Map([
-      ['D|1|org_1', { pupilId: 1, itemKey: 'org_1', subjectCode: 'D', teacherName: 'Deutsch-Lehrkraft' }],
+      [
+        'D|1|org_1',
+        { pupilId: 1, itemKey: 'org_1', subjectCode: 'D', teacherName: 'Deutsch-Lehrkraft' },
+      ],
     ]);
     renderGrid({ mySubjects: [MATHS], softLocks });
 
@@ -1151,7 +1198,10 @@ describe('subject-scoped soft locks', () => {
 
   it('blocks the matching subject cell while its own lock is held', () => {
     const softLocks = new Map([
-      ['M|1|org_1', { pupilId: 1, itemKey: 'org_1', subjectCode: 'M', teacherName: 'Mathematik-Lehrkraft' }],
+      [
+        'M|1|org_1',
+        { pupilId: 1, itemKey: 'org_1', subjectCode: 'M', teacherName: 'Mathematik-Lehrkraft' },
+      ],
     ]);
     renderGrid({ mySubjects: [MATHS], softLocks });
 
@@ -1169,10 +1219,10 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
 
   it('shows independent D and M scores and submits independent ranks in Gesamt mode', async () => {
     const dItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1),
     );
     const mItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1),
     );
 
     const anna = pupil(1, 'Anna Muster', [
@@ -1207,10 +1257,10 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
 
   it('shows each subject only once in the Offen/Bewertet list and omits rubric totals from rank labels', () => {
     const meisterItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1),
     );
     const lehrlingItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1),
     );
     const anna = pupil(1, 'Anna Muster', [
       evaluation('D', { items: meisterItems }),
@@ -1242,7 +1292,7 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
     // Lehrling (0/18)" states a grade the system explicitly refuses to
     // calculate, on the surface teachers stare at all day.
     const dItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1),
     );
     const anna = pupil(1, 'Anna Muster', [evaluation('D', { items: dItems })]);
 
@@ -1267,7 +1317,7 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
     // Deutsch raster. So the unrated subject is simply not submitted and stays
     // open until a teacher rates it or proposes something for it.
     const dItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1),
     );
     const anna = pupil(1, 'Anna Muster', [evaluation('D', { items: dItems })]);
     const onSubmitPupil = vi.fn().mockResolvedValue(undefined);
@@ -1315,9 +1365,11 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
       evaluation('M', { items: [] }),
     ]);
     const submittedSubjects: string[] = [];
-    const onSubmitPupil = vi.fn(async (_id: number, _rank: string, _comment: string | undefined, subCode: string) => {
-      submittedSubjects.push(subCode);
-    });
+    const onSubmitPupil = vi.fn(
+      async (_id: number, _rank: string, _comment: string | undefined, subCode: string) => {
+        submittedSubjects.push(subCode);
+      },
+    );
 
     renderGrid({
       pupils: [anna],
@@ -1341,18 +1393,20 @@ describe('Gesamt mode subject-scoped scoring and submission', () => {
     fireEvent.click(screen.getByRole('button', { name: /Meister.*Spitzenleistung/i }));
 
     await vi.waitFor(() => {
-      expect(screen.getByRole('button', { name: /Meister.*Spitzenleistung/i }).className)
-        .toContain('ring-amber-400/50');
+      expect(screen.getByRole('button', { name: /Meister.*Spitzenleistung/i }).className).toContain(
+        'ring-amber-400/50',
+      );
     });
     expect(submittedSubjects).toEqual(['D', 'M', 'M']);
   });
 
-  it('lets an unrated subject inherit an explicit manual proposal', async () => {    // The other half of Decision 0.1: when the teacher HAS proposed a rank,
+  it('lets an unrated subject inherit an explicit manual proposal', async () => {
+    // The other half of Decision 0.1: when the teacher HAS proposed a rank,
     // the unrated subject carries it. That is a decision a human made, as
     // opposed to a value the fallback invented. Note the raster still wins for
     // the subject it actually rated - the proposal only fills the gap.
     const dItems = Array.from({ length: 18 }, (_, i) =>
-      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1)
+      item(`item_${i + 1}`, i < 6 ? 'smile' : 'struggle', 1),
     );
     const anna = pupil(1, 'Anna Muster', [
       evaluation('D', { items: dItems, proposedStatus: 'Meister' }),
@@ -1473,7 +1527,7 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
     return evaluation('D', {
       proposedStatus,
       items: Array.from({ length: 18 }, (_, i) =>
-        item(`qitem_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1)
+        item(`qitem_${i + 1}`, i < 16 ? 'smile' : 'struggle', 1),
       ),
     });
   }
@@ -1639,4 +1693,3 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
     });
   });
 });
-

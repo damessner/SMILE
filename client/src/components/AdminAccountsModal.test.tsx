@@ -36,7 +36,7 @@ function renderModal() {
   return render(
     <ToastProvider>
       <AdminAccountsModal onClose={() => {}} />
-    </ToastProvider>
+    </ToastProvider>,
   );
 }
 
@@ -82,9 +82,7 @@ describe('AdminAccountsModal', () => {
     expect(writeText).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: /notiert/i }));
-    await waitFor(() =>
-      expect(screen.queryByText('kQ7bTn2pLmZ9xR4w')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByText('kQ7bTn2pLmZ9xR4w')).not.toBeInTheDocument());
   });
 
   it('surfaces a load failure instead of an empty account list', async () => {

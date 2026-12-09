@@ -134,7 +134,12 @@ describe('administrator login', () => {
       }),
     ];
     state.teachers = [
-      { id: 9_000_000, shortName: 'ADM-9000000', fullName: 'Administratorkonto admin', active: false },
+      {
+        id: 9_000_000,
+        shortName: 'ADM-9000000',
+        fullName: 'Administratorkonto admin',
+        active: false,
+      },
     ];
 
     const res = await login('admin', PASSWORD);
@@ -325,7 +330,9 @@ describe('login source contract', () => {
     expect(passwordRoute).toBeTruthy();
     expect(passwordRoute![0]).toContain('passwordIssuedAt: new Date()');
 
-    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(source);
+    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(
+      source,
+    );
     expect(issueRoute).toBeTruthy();
     expect(issueRoute![0]).toContain('passwordIssuedAt: new Date()');
 

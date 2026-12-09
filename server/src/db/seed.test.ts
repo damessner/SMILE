@@ -16,13 +16,17 @@ describe('seed account policy', () => {
   });
 
   it('hashes the admin account from the start password unless ADMIN_PASSWORD is set', () => {
-    expect(source).toContain('passwordHash: await bcrypt.hash(adminPassword ?? bootstrapPassword, BCRYPT_ROUNDS)');
+    expect(source).toContain(
+      'passwordHash: await bcrypt.hash(adminPassword ?? bootstrapPassword, BCRYPT_ROUNDS)',
+    );
     expect(source).toMatch(/role: 'admin',\s*mustChangePassword: true/);
   });
 
   it('hashes every new teacher account from the same start password and flags it', () => {
     expect(source).toContain('passwordHash: await bcrypt.hash(bootstrapPassword, BCRYPT_ROUNDS)');
-    expect(source).toMatch(/passwordHash: await bcrypt\.hash\(bootstrapPassword, BCRYPT_ROUNDS\),\s*role,\s*teacherId: t\.id,\s*mustChangePassword: true/);
+    expect(source).toMatch(
+      /passwordHash: await bcrypt\.hash\(bootstrapPassword, BCRYPT_ROUNDS\),\s*role,\s*teacherId: t\.id,\s*mustChangePassword: true/,
+    );
   });
 
   it('never resets the password of an existing account', () => {

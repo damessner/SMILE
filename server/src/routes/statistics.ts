@@ -76,7 +76,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     let lastUntisSyncAt: Date | null = null;
     for (const row of doneSyncs) {
       // Status is filtered in SQL; the JS check keeps the max correct under test mocks too.
-      if (row.status === 'done' && row.updatedAt && (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)) {
+      if (
+        row.status === 'done' &&
+        row.updatedAt &&
+        (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)
+      ) {
         lastUntisSyncAt = row.updatedAt;
       }
     }
@@ -181,10 +185,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         note: behaviorCards.note,
       })
       .from(behaviorCards)
-      .where(and(
-        inArray(behaviorCards.classId, targetClassIds),
-        isNull(behaviorCards.revokedAt)
-      ));
+      .where(and(inArray(behaviorCards.classId, targetClassIds), isNull(behaviorCards.revokedAt)));
 
     const classTimeouts = await db
       .select({
@@ -200,20 +201,21 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       .where(inArray(timeoutIncidents.classId, targetClassIds));
 
     // Latest behavior action (pädagogische Maßnahme) per pupil.
-    const behaviorActions = pupilIds.length > 0
-      ? await db
-          .select({
-            pupilId: pupilBehaviorActions.pupilId,
-            stageLevel: pupilBehaviorActions.stageLevel,
-            stageTitle: pupilBehaviorActions.stageTitle,
-            status: pupilBehaviorActions.status,
-            actionDate: pupilBehaviorActions.actionDate,
-            notes: pupilBehaviorActions.notes,
-            createdAt: pupilBehaviorActions.createdAt,
-          })
-          .from(pupilBehaviorActions)
-          .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
-      : [];
+    const behaviorActions =
+      pupilIds.length > 0
+        ? await db
+            .select({
+              pupilId: pupilBehaviorActions.pupilId,
+              stageLevel: pupilBehaviorActions.stageLevel,
+              stageTitle: pupilBehaviorActions.stageTitle,
+              status: pupilBehaviorActions.status,
+              actionDate: pupilBehaviorActions.actionDate,
+              notes: pupilBehaviorActions.notes,
+              createdAt: pupilBehaviorActions.createdAt,
+            })
+            .from(pupilBehaviorActions)
+            .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
+        : [];
 
     const lastActionByPupil = new Map<number, (typeof behaviorActions)[number]>();
     for (const action of behaviorActions) {
@@ -222,7 +224,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       const prevTime = prev ? new Date(prev.actionDate).getTime() : Number.NEGATIVE_INFINITY;
       const createdTime = new Date(action.createdAt).getTime();
       const prevCreated = prev ? new Date(prev.createdAt).getTime() : Number.NEGATIVE_INFINITY;
-      if (!prev || actionTime > prevTime || (actionTime === prevTime && createdTime > prevCreated)) {
+      if (
+        !prev ||
+        actionTime > prevTime ||
+        (actionTime === prevTime && createdTime > prevCreated)
+      ) {
         lastActionByPupil.set(action.pupilId, action);
       }
     }
@@ -257,7 +263,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         timeout,
         cooldown,
         total,
-        stage: { level: stage.currentStage, title: stage.stageInfo.title, type: stage.stageInfo.type },
+        stage: {
+          level: stage.currentStage,
+          title: stage.stageInfo.title,
+          type: stage.stageInfo.type,
+        },
         trend14d: computeTrend14d(incidentTimes),
         lastAction: lastAction
           ? {
@@ -272,12 +282,13 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     });
 
     // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
-    const confirmedRanks = round && pupilIds.length > 0
-      ? await db
-          .select()
-          .from(finalRanks)
-          .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
-      : [];
+    const confirmedRanks =
+      round && pupilIds.length > 0
+        ? await db
+            .select()
+            .from(finalRanks)
+            .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
+        : [];
 
     const cardsSummary = computeCardsSummary(activeCards, classTimeouts);
     const classBreakdown = computeClassBreakdown(
@@ -360,7 +371,10 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       .from(teachingAssignments)
       .where(inArray(teachingAssignments.classId, targetClassIds));
 
-    const assignmentsByClass = new Map<number, Array<{ subjectCode: string; subjectName: string }>>();
+    const assignmentsByClass = new Map<
+      number,
+      Array<{ subjectCode: string; subjectName: string }>
+    >();
     for (const a of classAssignments) {
       const list = assignmentsByClass.get(a.classId) ?? [];
       list.push(a);
@@ -570,7 +584,13 @@ function computeCardsSummary(
 
 function computeClassBreakdown(
   classes: Array<{ id: number; name: string; grade: number }>,
-  classPupils: Array<{ id: number; fullName: string; classId: number; className: string; grade: number }>,
+  classPupils: Array<{
+    id: number;
+    fullName: string;
+    classId: number;
+    className: string;
+    grade: number;
+  }>,
   activeCards: Array<{ classId: number; cardType: string }>,
   classTimeouts: Array<{ classId: number; kind: string }>,
   confirmedRanks: Array<{ pupilId: number; rank: string }>,

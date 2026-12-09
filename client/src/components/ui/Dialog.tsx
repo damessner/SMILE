@@ -34,7 +34,6 @@ export const Dialog: React.FC<DialogProps> = ({
   return (
     <div
       className={`fixed inset-0 z-50 scrim flex justify-center p-4 ${align === 'sheet' ? 'items-end sm:items-center' : 'items-center'}`}
-      onKeyDown={handleKeyDown}
     >
       <div
         ref={dialogRef}
@@ -42,6 +41,7 @@ export const Dialog: React.FC<DialogProps> = ({
         aria-modal="true"
         aria-labelledby={labelledBy}
         tabIndex={-1}
+        onKeyDown={handleKeyDown}
         className={panelClassName}
       >
         {children}

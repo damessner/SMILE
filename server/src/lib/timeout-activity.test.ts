@@ -36,7 +36,11 @@ describe('isCurrentTimeOut', () => {
   it('keeps a bell-released incident alive until its expiry', () => {
     expect(
       isCurrentTimeOut(
-        { status: 'active', sentAt: new Date(2026, 9, 5, 10, 0), expiresAt: new Date(2026, 9, 5, 10, 35) },
+        {
+          status: 'active',
+          sentAt: new Date(2026, 9, 5, 10, 0),
+          expiresAt: new Date(2026, 9, 5, 10, 35),
+        },
         NOW,
       ),
     ).toBe(true);
@@ -45,7 +49,11 @@ describe('isCurrentTimeOut', () => {
   it('drops a bell-released incident once the expiry has passed', () => {
     expect(
       isCurrentTimeOut(
-        { status: 'active', sentAt: new Date(2026, 9, 5, 10, 0), expiresAt: new Date(2026, 9, 5, 9, 0) },
+        {
+          status: 'active',
+          sentAt: new Date(2026, 9, 5, 10, 0),
+          expiresAt: new Date(2026, 9, 5, 9, 0),
+        },
         NOW,
       ),
     ).toBe(false);
@@ -54,18 +62,27 @@ describe('isCurrentTimeOut', () => {
   it('keeps an incident without an expiry for the rest of its own day', () => {
     // 17:10 the same day: the pupil may well still be supervised.
     expect(
-      isCurrentTimeOut({ status: 'active', sentAt: new Date(2026, 9, 5, 17, 10), expiresAt: null }, NOW),
+      isCurrentTimeOut(
+        { status: 'active', sentAt: new Date(2026, 9, 5, 17, 10), expiresAt: null },
+        NOW,
+      ),
     ).toBe(true);
     // 23:59 the same day is still the same day.
     expect(
-      isCurrentTimeOut({ status: 'active', sentAt: new Date(2026, 9, 5, 23, 59), expiresAt: null }, NOW),
+      isCurrentTimeOut(
+        { status: 'active', sentAt: new Date(2026, 9, 5, 23, 59), expiresAt: null },
+        NOW,
+      ),
     ).toBe(true);
   });
 
   it('stops treating an incident without an expiry as current the next day', () => {
     // The reported defect: recorded at 17:10, still "im Time-Out" at breakfast.
     expect(
-      isCurrentTimeOut({ status: 'active', sentAt: new Date(2026, 9, 4, 17, 10), expiresAt: null }, NOW),
+      isCurrentTimeOut(
+        { status: 'active', sentAt: new Date(2026, 9, 4, 17, 10), expiresAt: null },
+        NOW,
+      ),
     ).toBe(false);
   });
 
@@ -78,7 +95,11 @@ describe('isCurrentTimeOut', () => {
     ).toBe(false);
     expect(
       isCurrentTimeOut(
-        { status: 'resolved', sentAt: new Date(2026, 9, 5, 9, 0), expiresAt: new Date(2026, 9, 5, 12, 0) },
+        {
+          status: 'resolved',
+          sentAt: new Date(2026, 9, 5, 9, 0),
+          expiresAt: new Date(2026, 9, 5, 12, 0),
+        },
         NOW,
       ),
     ).toBe(false);
@@ -96,7 +117,11 @@ describe('isCurrentTimeOut', () => {
   it('accepts the ISO strings the API layer hands over', () => {
     expect(
       isCurrentTimeOut(
-        { status: 'active', sentAt: '2026-10-05T09:00:00.000Z', expiresAt: '2026-10-05T20:00:00.000Z' },
+        {
+          status: 'active',
+          sentAt: '2026-10-05T09:00:00.000Z',
+          expiresAt: '2026-10-05T20:00:00.000Z',
+        },
         NOW,
       ),
     ).toBe(true);

@@ -8,7 +8,6 @@ import type {
 const API_BASE = '/api';
 export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
 
-
 /**
  * The session token lives in an httpOnly, SameSite=Strict cookie set by the server.
  *
@@ -38,7 +37,11 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<Respon
     });
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new ApiError('Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.', 0, 'TIMEOUT');
+      throw new ApiError(
+        'Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.',
+        0,
+        'TIMEOUT',
+      );
     }
     throw error;
   } finally {
@@ -48,8 +51,12 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<Respon
     typeof window !== 'undefined' &&
     ((response.status === 401 && path !== '/auth/login') || response.status === 403)
   ) {
-    const errorBody = await response.clone().json().catch(() => null) as { code?: unknown } | null;
-    const invalidPassword = response.status === 401 && errorBody?.code === 'INVALID_CURRENT_PASSWORD';
+    const errorBody = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { code?: unknown } | null;
+    const invalidPassword =
+      response.status === 401 && errorBody?.code === 'INVALID_CURRENT_PASSWORD';
     // Both 403 codes end the session for the user in front of the screen: the account is
     // disabled, or a password must be set before anything else. Anything else (a class
     // permission, a locked conference, read-only "view as") is a refusal, not a logout.
@@ -69,7 +76,12 @@ export class ApiError extends Error {
   code?: string;
   details: Record<string, unknown>;
 
-  constructor(message: string, status: number, code?: string, details: Record<string, unknown> = {}) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details: Record<string, unknown> = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -89,12 +101,14 @@ async function unwrap<T = any>(res: Response): Promise<T> {
   }
 
   const err = await res.json().catch(() => ({}));
-  const { error, code, ...details } = err as { error?: string; code?: string; [key: string]: unknown };
+  const { error, code, ...details } = err as {
+    error?: string;
+    code?: string;
+    [key: string]: unknown;
+  };
   const message = error || `Anfrage fehlgeschlagen (${res.status})`;
   throw new ApiError(message, res.status, code, details);
 }
-
-
 
 // --- Authentication ---------------------------------------------------------
 
@@ -185,7 +199,7 @@ export interface ResetStartPassword {
 
 export async function resetStartPassword(
   username: string,
-  note?: string
+  note?: string,
 ): Promise<ResetStartPassword> {
   const res = await apiFetch('/auth/admin/temporary-password', {
     method: 'POST',
@@ -245,7 +259,7 @@ export async function issueCard(
   pupilId: number,
   classId: number,
   cardType: 'green' | 'yellow' | 'red',
-  note?: string
+  note?: string,
 ) {
   const res = await apiFetch('/cards', {
     method: 'POST',
@@ -311,7 +325,7 @@ export async function voteConference(
   pupilId: number,
   rank: string | undefined,
   overrideReason?: string,
-  action: 'confirm' | 'unconfirm' = 'confirm'
+  action: 'confirm' | 'unconfirm' = 'confirm',
 ) {
   const res = await apiFetch(`/conferences/${classId}/vote`, {
     method: 'POST',
@@ -322,7 +336,7 @@ export async function voteConference(
 
 export async function voteAllConference(
   classId: number,
-  items: Array<{ pupilId: number; rank: string }>
+  items: Array<{ pupilId: number; rank: string }>,
 ) {
   const res = await apiFetch(`/conferences/${classId}/vote-all`, {
     method: 'POST',
@@ -339,7 +353,7 @@ export async function saveStatus(
   subjectCode: string,
   proposedStatus?: string,
   nextStep?: string,
-  comment?: string
+  comment?: string,
 ) {
   const res = await apiFetch('/evaluations/status', {
     method: 'POST',
@@ -365,7 +379,10 @@ export async function saveStatus(
  * because closing the page never runs a React cleanup.
  */
 export async function saveEvaluationComment(
-  pupilId: number, classId: number, subjectCode: string, comment: string,
+  pupilId: number,
+  classId: number,
+  subjectCode: string,
+  comment: string,
 ): Promise<void> {
   const res = await apiFetch('/evaluations/status', {
     method: 'POST',
@@ -384,7 +401,7 @@ export async function submitEvaluation(
   subjectCode: string,
   proposedStatus?: string,
   nextStep?: string,
-  comment?: string
+  comment?: string,
 ) {
   const res = await apiFetch('/evaluations/submit', {
     method: 'POST',
@@ -410,7 +427,7 @@ export async function batchUpdateItems(
   pupilId: number,
   classId: number,
   subjectCode: string,
-  items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>
+  items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>,
 ) {
   const res = await apiFetch('/evaluations/batch-items', {
     method: 'POST',
@@ -431,7 +448,7 @@ export async function conferenceOverride(
   classId: number,
   pupilId: number,
   rank: string,
-  overrideReason: string
+  overrideReason: string,
 ) {
   const res = await apiFetch(`/conferences/${classId}/vote`, {
     method: 'POST',
@@ -526,7 +543,13 @@ export async function sendToTimeout(
       classId,
       kind: 'timeout',
       taskAssignment,
-      ...(retroactive ? { retroactive: true, retroactiveDate: retroactive.date, retroactivePeriod: retroactive.period } : {}),
+      ...(retroactive
+        ? {
+            retroactive: true,
+            retroactiveDate: retroactive.date,
+            retroactivePeriod: retroactive.period,
+          }
+        : {}),
     }),
   });
   return unwrap(res);
@@ -580,7 +603,7 @@ export async function getTimeoutEscalations() {
 export async function acknowledgeTimeoutEscalation(
   pupilId: number,
   milestoneCount: number,
-  notes?: string
+  notes?: string,
 ) {
   const res = await apiFetch('/timeouts/escalations/acknowledge', {
     method: 'POST',
@@ -646,7 +669,7 @@ export async function getPupilBehaviorProfile(pupilId: number): Promise<PupilBeh
 
 export async function savePupilBehaviorAction(
   pupilId: number,
-  data: { stageLevel: number; stageTitle: string; notes?: string; status?: string }
+  data: { stageLevel: number; stageTitle: string; notes?: string; status?: string },
 ): Promise<PupilBehaviorAction> {
   const res = await apiFetch(`/pupils/${pupilId}/behavior-actions`, {
     method: 'POST',
@@ -657,7 +680,7 @@ export async function savePupilBehaviorAction(
 
 export async function deletePupilBehaviorAction(
   pupilId: number,
-  actionId: string
+  actionId: string,
 ): Promise<{ success: boolean }> {
   const res = await apiFetch(`/pupils/${pupilId}/behavior-actions/${actionId}`, {
     method: 'DELETE',
@@ -793,7 +816,10 @@ export async function saveWebUntisTeachingContent(
   return unwrap(res);
 }
 
-export async function getWebUntisAbsences(date?: string, classId?: number): Promise<{ absences: WebUntisAbsenceItem[] }> {
+export async function getWebUntisAbsences(
+  date?: string,
+  classId?: number,
+): Promise<{ absences: WebUntisAbsenceItem[] }> {
   const params = new URLSearchParams();
   if (date) params.append('date', date);
   if (classId) params.append('classId', String(classId));
@@ -802,7 +828,10 @@ export async function getWebUntisAbsences(date?: string, classId?: number): Prom
   return unwrap(res);
 }
 
-export async function getWebUntisEvents(classId?: number, categoryId?: number): Promise<{ events: WebUntisEventItem[] }> {
+export async function getWebUntisEvents(
+  classId?: number,
+  categoryId?: number,
+): Promise<{ events: WebUntisEventItem[] }> {
   const params = new URLSearchParams();
   if (classId) params.append('classId', String(classId));
   if (categoryId) params.append('categoryId', String(categoryId));

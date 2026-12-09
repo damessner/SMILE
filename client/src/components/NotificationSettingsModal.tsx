@@ -117,6 +117,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl bg-slate-800 p-2 text-slate-400 transition hover:bg-slate-700 hover:text-slate-50"
             aria-label="Schließen"
@@ -126,12 +127,16 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          <label className="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-slate-400">
+          <label
+            htmlFor="notification-recipient-email"
+            className="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-slate-400"
+          >
             Empfängeradresse
           </label>
           <div className="relative max-w-xl">
             <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
+              id="notification-recipient-email"
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -190,7 +195,9 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                           <input
                             type="checkbox"
                             checked={row[flag.key]}
-                            onChange={(event) => setFlag(row.classId, flag.key, event.target.checked)}
+                            onChange={(event) =>
+                              setFlag(row.classId, flag.key, event.target.checked)
+                            }
                             className={`h-5 w-5 cursor-pointer rounded border-slate-600 bg-slate-900 ${flag.className}`}
                             aria-label={`${row.className}: ${flag.label}`}
                           />
@@ -212,16 +219,16 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </span>
           </div>
           <div className="flex items-center justify-end gap-2">
-            <span className="mr-2 text-sm text-slate-500">
-              {selectedCount} Klasse(n) aktiv
-            </span>
+            <span className="mr-2 text-sm text-slate-500">{selectedCount} Klasse(n) aktiv</span>
             <button
+              type="button"
               onClick={onClose}
               className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-bold text-slate-300 transition hover:bg-slate-700"
             >
               Abbrechen
             </button>
             <button
+              type="button"
               onClick={handleSave}
               disabled={saving || loading}
               className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-slate-950 shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:opacity-50"

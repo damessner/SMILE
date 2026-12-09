@@ -8,7 +8,9 @@ export const HIDDEN_TABS: readonly AppTab[] = ['bewertung', 'webuntis'];
 
 /** Test seam: override visibility, e.g. to exercise a hidden module in App tests. */
 let tabVisibilityOverride: ((tab: AppTab) => boolean) | null = null;
-export function setTabVisibilityOverrideForTests(override: ((tab: AppTab) => boolean) | null): void {
+export function setTabVisibilityOverrideForTests(
+  override: ((tab: AppTab) => boolean) | null,
+): void {
   tabVisibilityOverride = override;
 }
 

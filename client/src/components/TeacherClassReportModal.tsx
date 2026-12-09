@@ -1,7 +1,12 @@
 import React from 'react';
 import { X, Printer, Award, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { PupilWithData, RubricCriterion, User, SchoolClass } from '../types';
-import { hasSubmittedForSubject, isSubjectMatch, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import {
+  hasSubmittedForSubject,
+  isSubjectMatch,
+  scoreSubject,
+  type AssessmentRank,
+} from '../lib/pupilItems';
 import { Meter } from './ui';
 
 interface TeacherClassReportModalProps {
@@ -36,10 +41,12 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
   const subjectsToReport =
     mySubjects.length > 0
       ? mySubjects
-      : Array.from(new Set(pupils.flatMap((p) => p.evaluations.map((e) => e.subjectCode)))).map((code) => ({
-          code,
-          name: code,
-        }));
+      : Array.from(new Set(pupils.flatMap((p) => p.evaluations.map((e) => e.subjectCode)))).map(
+          (code) => ({
+            code,
+            name: code,
+          }),
+        );
 
   const subjectReports = subjectsToReport.map((s) => {
     const pupilStats = pupils.map((p, idx) => {
@@ -67,7 +74,9 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
     const openCount = totalPupils - submittedCount;
 
     const ratedCount = pupilStats.filter((p) => p.totalRated > 0).length;
-    const lehrlingCount = pupilStats.filter((p) => p.rank === 'Lehrling' && p.totalRated > 0).length;
+    const lehrlingCount = pupilStats.filter(
+      (p) => p.rank === 'Lehrling' && p.totalRated > 0,
+    ).length;
     const geselleCount = pupilStats.filter((p) => p.rank === 'Geselle').length;
     const meisterCount = pupilStats.filter((p) => p.rank === 'Meister').length;
 
@@ -107,6 +116,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handlePrint}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-md shadow-sm"
             >
@@ -114,6 +124,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
               <span>Drucken / Als PDF speichern</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
             >
@@ -142,10 +153,18 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
               </h1>
             </div>
             <div className="text-right text-2xs text-slate-600 leading-tight">
-              <div><strong>Klasse:</strong> {currentClass.name}</div>
-              <div><strong>Lehrperson:</strong> {teacherName} ({teacherShort})</div>
-              <div><strong>Fach:</strong> {subjectsStr}</div>
-              <div><strong>Konferenztermin:</strong> 03.11.2026</div>
+              <div>
+                <strong>Klasse:</strong> {currentClass.name}
+              </div>
+              <div>
+                <strong>Lehrperson:</strong> {teacherName} ({teacherShort})
+              </div>
+              <div>
+                <strong>Fach:</strong> {subjectsStr}
+              </div>
+              <div>
+                <strong>Konferenztermin:</strong> 03.11.2026
+              </div>
             </div>
           </div>
 
@@ -165,7 +184,8 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
               <div className="bg-slate-50 border border-slate-300 rounded-xl p-2.5 mb-3">
                 <div className="flex items-center justify-between text-2xs mb-1.5 font-bold">
                   <span className="text-slate-800">
-                    Statistik {sr.subject.name} ({totalPupils} Schüler*innen · {sr.submittedCount} eingereicht, {sr.openCount} offen)
+                    Statistik {sr.subject.name} ({totalPupils} Schüler*innen · {sr.submittedCount}{' '}
+                    eingereicht, {sr.openCount} offen)
                   </span>
                   <span className="text-slate-600 text-2xs">
                     Stichtag Einreichung: 30.10.2026 23:59
@@ -175,19 +195,23 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                 <div className="grid grid-cols-3 gap-2 text-center text-sm mb-2">
                   <div className="bg-white border border-rose-200 rounded-lg p-1.5 shadow-sm">
                     <span className="text-2xs uppercase font-bold text-rose-600 block">
-                      <span className="inline-block w-2 h-2 rounded-full bg-rose-500 align-middle" /> Lehrling
+                      <span className="inline-block w-2 h-2 rounded-full bg-rose-500 align-middle" />{' '}
+                      Lehrling
                     </span>
                     <strong className="text-sm font-bold text-slate-900">{sr.lehrlingCount}</strong>
                     <span className="text-2xs text-slate-500 ml-1">({sr.percentLehrling}%)</span>
                   </div>
                   <div className="bg-white border border-blue-200 rounded-lg p-1.5 shadow-sm">
-                    <span className="text-2xs uppercase font-bold text-blue-600 block">🔵 Geselle</span>
+                    <span className="text-2xs uppercase font-bold text-blue-600 block">
+                      🔵 Geselle
+                    </span>
                     <strong className="text-sm font-bold text-slate-900">{sr.geselleCount}</strong>
                     <span className="text-2xs text-slate-500 ml-1">({sr.percentGeselle}%)</span>
                   </div>
                   <div className="bg-white border border-amber-200 rounded-lg p-1.5 shadow-sm">
                     <span className="text-2xs uppercase font-bold text-amber-600 block">
-                      <span className="inline-block w-2 h-2 rounded-full bg-amber-500 align-middle" /> Meister
+                      <span className="inline-block w-2 h-2 rounded-full bg-amber-500 align-middle" />{' '}
+                      Meister
                     </span>
                     <strong className="text-sm font-bold text-slate-900">{sr.meisterCount}</strong>
                     <span className="text-2xs text-slate-500 ml-1">({sr.percentMeister}%)</span>
@@ -197,13 +221,13 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                 {/* Compact Color Balken */}
                 <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden flex border border-slate-300">
                   {sr.percentLehrling > 0 && (
-                    <Meter value={(sr.percentLehrling)} className="bg-rose-500 h-full" />
+                    <Meter value={sr.percentLehrling} className="bg-rose-500 h-full" />
                   )}
                   {sr.percentGeselle > 0 && (
-                    <Meter value={(sr.percentGeselle)} className="bg-blue-500 h-full" />
+                    <Meter value={sr.percentGeselle} className="bg-blue-500 h-full" />
                   )}
                   {sr.percentMeister > 0 && (
-                    <Meter value={(sr.percentMeister)} className="bg-amber-400 h-full" />
+                    <Meter value={sr.percentMeister} className="bg-amber-400 h-full" />
                   )}
                 </div>
               </div>
@@ -214,18 +238,27 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                   <tr className="bg-slate-100 text-slate-700 text-2xs uppercase border-b border-slate-300">
                     <th className="py-1 px-2 border-r border-slate-300 w-8 text-center">Nr.</th>
                     <th className="py-1 px-2 border-r border-slate-300 font-bold">Schüler*in</th>
-                    <th className="py-1 px-2 border-r border-slate-300 w-24 text-center font-bold">Smileys</th>
-                    <th className="py-1 px-2 border-r border-slate-300 w-28 text-center font-bold">Rangvorschlag</th>
-                    <th className="py-1 px-2 border-r border-slate-300 w-28 text-center font-bold">Status</th>
+                    <th className="py-1 px-2 border-r border-slate-300 w-24 text-center font-bold">
+                      Smileys
+                    </th>
+                    <th className="py-1 px-2 border-r border-slate-300 w-28 text-center font-bold">
+                      Rangvorschlag
+                    </th>
+                    <th className="py-1 px-2 border-r border-slate-300 w-28 text-center font-bold">
+                      Status
+                    </th>
                     <th className="py-1 px-2">Anmerkung / Nächster Schritt</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sr.pupilStats.map((p) => {
                     let badgeClass = 'bg-slate-100 text-slate-700 border-slate-300';
-                    if (p.rank === 'Meister') badgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
-                    else if (p.rank === 'Geselle') badgeClass = 'bg-blue-100 text-blue-800 border-blue-300';
-                    else if (p.rank === 'Lehrling' && p.totalRated > 0) badgeClass = 'bg-rose-100 text-rose-800 border-rose-300';
+                    if (p.rank === 'Meister')
+                      badgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
+                    else if (p.rank === 'Geselle')
+                      badgeClass = 'bg-blue-100 text-blue-800 border-blue-300';
+                    else if (p.rank === 'Lehrling' && p.totalRated > 0)
+                      badgeClass = 'bg-rose-100 text-rose-800 border-rose-300';
 
                     return (
                       <tr key={p.id} className="border-b border-slate-200 hover:bg-slate-50/50">
@@ -239,7 +272,9 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                           {p.positiveCount} / {rubricItemKeys.length}
                         </td>
                         <td className="py-1 px-2 border-r border-slate-200 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded text-2xs font-bold border uppercase ${badgeClass}`}>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-2xs font-bold border uppercase ${badgeClass}`}
+                          >
                             {p.displayRank}
                           </span>
                         </td>
@@ -264,7 +299,10 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
           {/* Footer Signature Field */}
           <div className="mt-4 pt-3 border-t border-slate-300 flex items-center justify-between text-2xs text-slate-600">
             <div>
-              <span>Erstellt am: {new Date().toLocaleDateString('de-AT')} um {new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })} Uhr</span>
+              <span>
+                Erstellt am: {new Date().toLocaleDateString('de-AT')} um{' '}
+                {new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })} Uhr
+              </span>
             </div>
             <div className="flex items-center gap-8">
               <span>Datum: ______________________</span>

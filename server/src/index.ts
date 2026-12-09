@@ -9,8 +9,23 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 
-import { assertServerConfig, config, ConfigError, deadlineWarnings, insecureConfigWarnings, jwtSecret, productionCookieError, webuntisConfigWarnings } from './config.js';
-import { buildAuthenticate, buildRequireAccountAdministrator, buildRequireRole, buildSessionGuard, getTeacher } from './lib/guards.js';
+import {
+  assertServerConfig,
+  config,
+  ConfigError,
+  deadlineWarnings,
+  insecureConfigWarnings,
+  jwtSecret,
+  productionCookieError,
+  webuntisConfigWarnings,
+} from './config.js';
+import {
+  buildAuthenticate,
+  buildRequireAccountAdministrator,
+  buildRequireRole,
+  buildSessionGuard,
+  getTeacher,
+} from './lib/guards.js';
 import type { PersistedUserSessionState } from './lib/session.js';
 import { rateLimitKey } from './lib/rate-limit.js';
 import { safeErrorLogFields } from './lib/log-safety.js';
@@ -134,7 +149,8 @@ export async function buildServer(
   fastify.addHook('onRequest', async (request, reply) => {
     if (!isRestoreInProgress()) return;
     const isWrite = request.method !== 'GET' && request.method !== 'HEAD';
-    const isRestoreRoute = request.method === 'POST' && request.url.split('?', 1)[0] === '/api/backup/restore';
+    const isRestoreRoute =
+      request.method === 'POST' && request.url.split('?', 1)[0] === '/api/backup/restore';
     if (isRestoreRoute || (!isWrite && !request.url.startsWith('/ws'))) return;
     return reply.status(503).send({
       error: 'Wiederherstellung läuft. Bitte später erneut versuchen.',
@@ -166,24 +182,26 @@ export async function buildServer(
       });
     }
 
-    const statusCode = error.statusCode && error.statusCode >= 400 && error.statusCode < 500
-      ? error.statusCode
-      : 500;
+    const statusCode =
+      error.statusCode && error.statusCode >= 400 && error.statusCode < 500
+        ? error.statusCode
+        : 500;
 
     if (statusCode < 500) {
       return reply.status(statusCode).send({
         error: 'Anfrage konnte nicht verarbeitet werden.',
-        code: statusCode === 429
-          ? 'RATE_LIMITED'
-          : statusCode === 413
-            ? 'PAYLOAD_TOO_LARGE'
-            : statusCode === 404
-              ? 'NOT_FOUND'
-              : statusCode === 401
-                ? 'UNAUTHORIZED'
-                : statusCode === 403
-                  ? 'FORBIDDEN'
-                  : 'BAD_REQUEST',
+        code:
+          statusCode === 429
+            ? 'RATE_LIMITED'
+            : statusCode === 413
+              ? 'PAYLOAD_TOO_LARGE'
+              : statusCode === 404
+                ? 'NOT_FOUND'
+                : statusCode === 401
+                  ? 'UNAUTHORIZED'
+                  : statusCode === 403
+                    ? 'FORBIDDEN'
+                    : 'BAD_REQUEST',
         correlationId,
       });
     }
@@ -201,8 +219,14 @@ export async function buildServer(
 
   const authenticate = buildAuthenticate((request) => request.jwtVerify());
   fastify.decorate('authenticate', authenticate);
-  fastify.decorate('requireRole', buildRequireRole((request) => request.jwtVerify()));
-  fastify.decorate('requireAccountAdministrator', buildRequireAccountAdministrator((request) => request.jwtVerify()));
+  fastify.decorate(
+    'requireRole',
+    buildRequireRole((request) => request.jwtVerify()),
+  );
+  fastify.decorate(
+    'requireAccountAdministrator',
+    buildRequireAccountAdministrator((request) => request.jwtVerify()),
+  );
 
   await fastify.register(websocket, {
     options: { maxPayload: 64 * 1024 },
@@ -212,7 +236,10 @@ export async function buildServer(
    * GET /health — liveness probe for systemd / monitoring. Unauthenticated but
    * deliberately reveals nothing beyond "the process is up".
    */
-  fastify.get('/health', async () => ({ status: 'ok', uptimeSeconds: Math.round(process.uptime()) }));
+  fastify.get('/health', async () => ({
+    status: 'ok',
+    uptimeSeconds: Math.round(process.uptime()),
+  }));
 
   /**
    * GET /ws — live sync.
@@ -221,32 +248,36 @@ export async function buildServer(
    * plain 401 before the connection is upgraded. The previous implementation
    * upgraded unconditionally and trusted the identity supplied in the first message.
    */
-  fastify.get('/ws', { websocket: true, preValidation: [fastify.authenticate] }, async (socket, request) => {
-    const authUser = request.authUser;
-    if (!authUser) {
-      socket.close(1008, 'unauthenticated');
-      return;
-    }
-    if (authUser.mustChangePassword) {
-      socket.close(1008, 'password change required');
-      return;
-    }
-    if (authUser.viewAs) {
-      // Read-only "Ansehen als": no live-sync connection, so no presence or soft-lock traces.
-      socket.close(1008, 'Ansicht ist schreibgeschützt (keine Live-Verbindung).');
-      return;
-    }
+  fastify.get(
+    '/ws',
+    { websocket: true, preValidation: [fastify.authenticate] },
+    async (socket, request) => {
+      const authUser = request.authUser;
+      if (!authUser) {
+        socket.close(1008, 'unauthenticated');
+        return;
+      }
+      if (authUser.mustChangePassword) {
+        socket.close(1008, 'password change required');
+        return;
+      }
+      if (authUser.viewAs) {
+        // Read-only "Ansehen als": no live-sync connection, so no presence or soft-lock traces.
+        socket.close(1008, 'Ansicht ist schreibgeschützt (keine Live-Verbindung).');
+        return;
+      }
 
-    // Display name for presence messages. Derived from the database, never echoed
-    // back from whatever the client claimed.
-    let teacherName = authUser.username;
-    if (authUser.teacherId) {
-      const teacher = await getTeacher(authUser.teacherId);
-      if (teacher) teacherName = teacher.fullName;
-    }
+      // Display name for presence messages. Derived from the database, never echoed
+      // back from whatever the client claimed.
+      let teacherName = authUser.username;
+      if (authUser.teacherId) {
+        const teacher = await getTeacher(authUser.teacherId);
+        if (teacher) teacherName = teacher.fullName;
+      }
 
-    handleWebSocketConnection(socket as never, authUser, teacherName);
-  });
+      handleWebSocketConnection(socket as never, authUser, teacherName);
+    },
+  );
 
   // --- API routes ---------------------------------------------------------
   await fastify.register(authRoutes, { prefix: '/api/auth' });
@@ -298,7 +329,7 @@ export async function buildServer(
 }
 
 export async function start() {
-  let fastify;
+  let fastify: Awaited<ReturnType<typeof buildServer>>;
   try {
     fastify = await buildServer();
   } catch (err) {
@@ -336,7 +367,9 @@ export async function start() {
             'SELECT count(*)::int as count FROM pupil_subject_teachers',
           );
           if (countRes.rows[0]?.count === 0) {
-            fastify.log.info('Seeding initial pupil_subject_teachers from pupil_group_mappings.json...');
+            fastify.log.info(
+              'Seeding initial pupil_subject_teachers from pupil_group_mappings.json...',
+            );
             const { importPupilGroups } = await import('./db/import-pupil-groups.js');
             await importPupilGroups(mappingFile);
             fastify.log.info('Pupil subject teachers successfully seeded');
@@ -408,8 +441,7 @@ export async function start() {
 
 // Only boot when executed directly. Guarded so tests can import buildServer without
 // starting a listener.
-const invokedDirectly =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (invokedDirectly) {
   void start();

@@ -48,10 +48,7 @@ export interface TimeOutActivityRow {
  *   because it cannot prove the pupil is still in the room.
  * - No expiry (recorded outside the bell schedule) -> yes until the next local midnight.
  */
-export function isCurrentTimeOut(
-  incident: TimeOutActivityRow,
-  now: Date = new Date(),
-): boolean {
+export function isCurrentTimeOut(incident: TimeOutActivityRow, now: Date = new Date()): boolean {
   if (incident.status !== 'active') return false;
 
   if (incident.expiresAt != null) {

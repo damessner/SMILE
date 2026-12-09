@@ -10,26 +10,38 @@ const pool = new pg.Pool({
 });
 
 const CHECKS = [
-  ['evaluations (round,pupil,class,subject)', `
+  [
+    'evaluations (round,pupil,class,subject)',
+    `
      SELECT count(*) AS dup_groups FROM (
        SELECT 1 FROM evaluations
         GROUP BY round_id, pupil_id, class_id, subject_code
-       HAVING count(*) > 1) t`],
-  ['evaluation_items (evaluation,item_key)', `
+       HAVING count(*) > 1) t`,
+  ],
+  [
+    'evaluation_items (evaluation,item_key)',
+    `
      SELECT count(*) AS dup_groups FROM (
        SELECT 1 FROM evaluation_items
         GROUP BY evaluation_id, item_key
-       HAVING count(*) > 1) t`],
-  ['final_ranks (round,pupil)', `
+       HAVING count(*) > 1) t`,
+  ],
+  [
+    'final_ranks (round,pupil)',
+    `
      SELECT count(*) AS dup_groups FROM (
        SELECT 1 FROM final_ranks
         GROUP BY round_id, pupil_id
-       HAVING count(*) > 1) t`],
-  ['timeout_escalations (pupil,milestone)', `
+       HAVING count(*) > 1) t`,
+  ],
+  [
+    'timeout_escalations (pupil,milestone)',
+    `
      SELECT count(*) AS dup_groups FROM (
        SELECT 1 FROM timeout_escalations
         GROUP BY pupil_id, milestone_count
-       HAVING count(*) > 1) t`],
+       HAVING count(*) > 1) t`,
+  ],
 ];
 
 try {
@@ -41,9 +53,10 @@ try {
   const done = await pool.query(
     `SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename='__drizzle_migrations'`,
   );
-  console.log('\nmigration history table present:', done.rows.length > 0
-    ? 'YES (migrations already tracked)'
-    : 'NO (no migrations have ever run)');
+  console.log(
+    '\nmigration history table present:',
+    done.rows.length > 0 ? 'YES (migrations already tracked)' : 'NO (no migrations have ever run)',
+  );
 
   console.log('\n--- duplicate check for new UNIQUE indexes ---');
   let blocking = 0;
@@ -65,8 +78,10 @@ try {
        SELECT 1 FROM information_schema.tables
         WHERE table_schema='public' AND table_name = t)`,
   );
-  console.log('\ntables the migration must create:',
-    missing.rows.length ? missing.rows.map((r) => r.missing).join(', ') : 'none');
+  console.log(
+    '\ntables the migration must create:',
+    missing.rows.length ? missing.rows.map((r) => r.missing).join(', ') : 'none',
+  );
 
   const cols = await pool.query(
     `SELECT c AS missing FROM unnest(ARRAY[
@@ -76,10 +91,14 @@ try {
        SELECT 1 FROM information_schema.columns
         WHERE table_schema='public' AND (table_name||'.'||column_name) = c)`,
   );
-  console.log('columns the migration must add:',
-    cols.rows.length ? cols.rows.map((r) => r.missing).join(', ') : 'none');
+  console.log(
+    'columns the migration must add:',
+    cols.rows.length ? cols.rows.map((r) => r.missing).join(', ') : 'none',
+  );
 
-  console.log(`\nVERDICT: ${blocking === 0 ? 'migration can proceed' : 'MIGRATION WILL ABORT — duplicates present'}`);
+  console.log(
+    `\nVERDICT: ${blocking === 0 ? 'migration can proceed' : 'MIGRATION WILL ABORT — duplicates present'}`,
+  );
 } catch (err) {
   console.error('pre-flight failed:', err.message);
 } finally {

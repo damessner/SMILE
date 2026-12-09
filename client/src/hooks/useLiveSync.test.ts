@@ -93,7 +93,7 @@ describe('useLiveSync event handling symmetry', () => {
         ws.simulateMessage({ type: eventType, pupilId: 1, classId: 101 });
       });
       expect(onRatingUpdated).toHaveBeenCalledWith(
-        expect.objectContaining({ type: eventType, pupilId: 1 })
+        expect.objectContaining({ type: eventType, pupilId: 1 }),
       );
     }
   });
@@ -114,10 +114,7 @@ describe('useLiveSync event handling symmetry', () => {
       ws.simulateMessage({ type: 'UNKNOWN_CUSTOM_EVENT', foo: 'bar' });
     });
 
-    expect(warnSpy).toHaveBeenCalledWith(
-      'Unknown live sync message type:',
-      'UNKNOWN_CUSTOM_EVENT'
-    );
+    expect(warnSpy).toHaveBeenCalledWith('Unknown live sync message type:', 'UNKNOWN_CUSTOM_EVENT');
     warnSpy.mockRestore();
   });
 
@@ -158,7 +155,9 @@ describe('useLiveSync event handling symmetry', () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     const ws = MockWebSocket.instances.at(-1)!;
-    act(() => ws.simulateMessage({ type: 'ERROR', message: 'Klasse konnte nicht geöffnet werden.' }));
+    act(() =>
+      ws.simulateMessage({ type: 'ERROR', message: 'Klasse konnte nicht geöffnet werden.' }),
+    );
 
     expect(result.current.connectionError).toBe('Klasse konnte nicht geöffnet werden.');
   });
@@ -188,13 +187,33 @@ describe('useLiveSync event handling symmetry', () => {
     const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
 
     act(() => {
-      ws.simulateMessage({ type: 'CELL_LOCKED', classId: 101, subjectCode: 'D', pupilId: 1, itemKey: 'org_1', teacherName: 'D-Lehrkraft' });
-      ws.simulateMessage({ type: 'CELL_LOCKED', classId: 101, subjectCode: 'M', pupilId: 1, itemKey: 'org_1', teacherName: 'M-Lehrkraft' });
+      ws.simulateMessage({
+        type: 'CELL_LOCKED',
+        classId: 101,
+        subjectCode: 'D',
+        pupilId: 1,
+        itemKey: 'org_1',
+        teacherName: 'D-Lehrkraft',
+      });
+      ws.simulateMessage({
+        type: 'CELL_LOCKED',
+        classId: 101,
+        subjectCode: 'M',
+        pupilId: 1,
+        itemKey: 'org_1',
+        teacherName: 'M-Lehrkraft',
+      });
     });
     expect(result.current.softLocks.size).toBe(2);
 
     act(() => {
-      ws.simulateMessage({ type: 'CELL_UNLOCKED', classId: 101, subjectCode: 'D', pupilId: 1, itemKey: 'org_1' });
+      ws.simulateMessage({
+        type: 'CELL_UNLOCKED',
+        classId: 101,
+        subjectCode: 'D',
+        pupilId: 1,
+        itemKey: 'org_1',
+      });
     });
     expect([...result.current.softLocks.keys()]).toEqual(['M|1|org_1']);
   });
@@ -206,10 +225,12 @@ describe('useLiveSync event handling symmetry', () => {
       await act(async () => vi.advanceTimersByTimeAsync(0));
 
       const first = MockWebSocket.instances[0];
-      expect(first.send).toHaveBeenCalledWith(JSON.stringify({
-        type: 'SUBSCRIBE_CLASS',
-        payload: { classId: 101 },
-      }));
+      expect(first.send).toHaveBeenCalledWith(
+        JSON.stringify({
+          type: 'SUBSCRIBE_CLASS',
+          payload: { classId: 101 },
+        }),
+      );
       act(() => first.simulateClose(1006));
       expect(result.current.isConnected).toBe(false);
 
@@ -219,10 +240,12 @@ describe('useLiveSync event handling symmetry', () => {
 
       expect(MockWebSocket.instances).toHaveLength(2);
       act(() => MockWebSocket.instances[1].onopen?.());
-      expect(MockWebSocket.instances[1].send).toHaveBeenCalledWith(JSON.stringify({
-        type: 'SUBSCRIBE_CLASS',
-        payload: { classId: 101 },
-      }));
+      expect(MockWebSocket.instances[1].send).toHaveBeenCalledWith(
+        JSON.stringify({
+          type: 'SUBSCRIBE_CLASS',
+          payload: { classId: 101 },
+        }),
+      );
     } finally {
       unmount();
       vi.clearAllTimers();
@@ -294,7 +317,9 @@ describe('useLiveSync event handling symmetry', () => {
 
       // The fast ladder is done: the long message is shown, but no give-up.
       expect(MockWebSocket.instances).toHaveLength(6);
-      expect(result.current.connectionError).toBe('Live-Verbindung konnte nicht wiederhergestellt werden.');
+      expect(result.current.connectionError).toBe(
+        'Live-Verbindung konnte nicht wiederhergestellt werden.',
+      );
 
       // A slow probe still opens a new socket instead of giving up forever.
       await act(async () => vi.advanceTimersByTimeAsync(15_000));
@@ -323,7 +348,9 @@ describe('useLiveSync event handling symmetry', () => {
     const requestId = message.payload.clientMutationId;
     expect(requestId).toEqual(expect.any(String));
     let settled = false;
-    void write!.then(() => { settled = true; });
+    void write!.then(() => {
+      settled = true;
+    });
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -372,13 +399,16 @@ describe('useLiveSync event handling symmetry', () => {
       write = result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 1, 'D');
     });
     const message = JSON.parse(String(ws.send.mock.calls.at(-1)?.[0]));
-    const rejection = expect(write).rejects.toThrow('Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.');
+    const rejection = expect(write).rejects.toThrow(
+      'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
+    );
 
     await act(async () => {
       ws.simulateMessage({
         type: 'ERROR',
         clientMutationId: message.payload.clientMutationId,
-        message: 'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
+        message:
+          'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
         code: 'CLASS_CONFERENCE_LOCKED',
       });
     });
@@ -486,23 +516,26 @@ describe('useLiveSync event handling symmetry', () => {
 
   it('reloads the class when an HTTP conflict has no evaluation id to patch', async () => {
     const onRatingUpdated = vi.fn();
-    vi.mocked(batchUpdateItems).mockRejectedValueOnce(Object.assign(new Error('Konflikt'), {
-      code: 'CONFLICT',
-      details: {
-        classId: 101,
-        pupilId: 1,
-        itemKey: 'org_1',
-        subjectCode: 'M',
-      },
-    }));
+    vi.mocked(batchUpdateItems).mockRejectedValueOnce(
+      Object.assign(new Error('Konflikt'), {
+        code: 'CONFLICT',
+        details: {
+          classId: 101,
+          pupilId: 1,
+          itemKey: 'org_1',
+          subjectCode: 'M',
+        },
+      }),
+    );
     const { result } = renderHook(() => useLiveSync(101, mockUser, onRatingUpdated));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     MockWebSocket.instances.at(-1)!.readyState = 3;
 
-    await expect(result.current.sendRating(1, 'criterion-1', 'smile', 'org_1', 4, 'M') as any)
-      .rejects.toThrow('Konflikt');
+    await expect(
+      result.current.sendRating(1, 'criterion-1', 'smile', 'org_1', 4, 'M') as any,
+    ).rejects.toThrow('Konflikt');
     expect(onRatingUpdated).toHaveBeenCalledWith({
       type: 'BATCH_ITEMS_UPDATED',
       classId: 101,
@@ -520,22 +553,25 @@ describe('useLiveSync event handling symmetry', () => {
     const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
     ws.readyState = 3;
 
-    await expect(result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 1, 'D'))
-      .rejects.toThrow('offline');
+    await expect(
+      result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 1, 'D'),
+    ).rejects.toThrow('offline');
   });
 
   it('applies the confirmed item version after a successful HTTP fallback', async () => {
     const onRatingUpdated = vi.fn();
     const updatedAt = '2026-10-07T14:00:00.000Z';
     vi.mocked(batchUpdateItems).mockResolvedValueOnce({
-      items: [{
-        id: 'item-1',
-        evaluationId: 'eval-math-1',
-        itemKey: 'org_1',
-        rating: 'smile',
-        version: 4,
-        updatedAt,
-      }],
+      items: [
+        {
+          id: 'item-1',
+          evaluationId: 'eval-math-1',
+          itemKey: 'org_1',
+          rating: 'smile',
+          version: 4,
+          updatedAt,
+        },
+      ],
     });
     const { result } = renderHook(() => useLiveSync(101, mockUser, onRatingUpdated));
     await act(async () => {
@@ -563,36 +599,41 @@ describe('useLiveSync event handling symmetry', () => {
 
   it('reconciles the displayed item after an HTTP fallback concurrency conflict', async () => {
     const onRatingUpdated = vi.fn();
-    vi.mocked(batchUpdateItems).mockRejectedValueOnce(Object.assign(new Error('Konflikt'), {
-      code: 'CONFLICT',
-      details: {
-        evaluationId: 'eval-1',
-        pupilId: 1,
-        itemKey: 'org_1',
-        subjectCode: 'M',
-        currentRating: 'sad',
-        currentVersion: 9,
-        updatedBy: 'Kollegin',
-      },
-    }));
+    vi.mocked(batchUpdateItems).mockRejectedValueOnce(
+      Object.assign(new Error('Konflikt'), {
+        code: 'CONFLICT',
+        details: {
+          evaluationId: 'eval-1',
+          pupilId: 1,
+          itemKey: 'org_1',
+          subjectCode: 'M',
+          currentRating: 'sad',
+          currentVersion: 9,
+          updatedBy: 'Kollegin',
+        },
+      }),
+    );
     const { result } = renderHook(() => useLiveSync(101, mockUser, onRatingUpdated));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     MockWebSocket.instances.at(-1)!.readyState = 3;
 
-    await expect(result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 7, 'M'))
-      .rejects.toThrow('Konflikt');
+    await expect(
+      result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 7, 'M'),
+    ).rejects.toThrow('Konflikt');
     expect(batchUpdateItems).toHaveBeenCalledWith(1, 101, 'M', [
       { criterionId: 'criterion-1', itemKey: 'org_1', rating: 'smile', version: 7 },
     ]);
-    expect(onRatingUpdated).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'RATING_UPDATED',
-      evaluationId: 'eval-1',
-      subjectCode: 'M',
-      rating: 'sad',
-      version: 9,
-    }));
+    expect(onRatingUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'RATING_UPDATED',
+        evaluationId: 'eval-1',
+        subjectCode: 'M',
+        rating: 'sad',
+        version: 9,
+      }),
+    );
   });
 
   it('subscribes to multiple classes when classId is an array, e.g. [101, 999]', async () => {

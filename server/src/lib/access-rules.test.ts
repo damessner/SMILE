@@ -18,7 +18,7 @@ describe('statistics visibility configuration', () => {
     expect(typeof config.statisticsSchoolWide).toBe('boolean');
   });
 
-  it('defaults to showing other teachers\' comments', () => {
+  it("defaults to showing other teachers' comments", () => {
     expect(typeof config.statisticsShowForeignComments).toBe('boolean');
   });
 });
@@ -45,8 +45,7 @@ function clientAppSource(): string {
 
 describe('conference mode is gated, not merely hidden', () => {
   it('the UI gate no longer grants access to homeroom heads', async () => {
-    const src =
-      code(new URL('../../../client/src/App.tsx', import.meta.url)) + clientAppSource();
+    const src = code(new URL('../../../client/src/App.tsx', import.meta.url)) + clientAppSource();
 
     // The old line combined headmaster with any KV.
     expect(src).not.toMatch(/canAccessConference\s*=\s*isHeadmaster\s*\|\|\s*isAnyKv/);

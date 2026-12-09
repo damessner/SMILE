@@ -48,7 +48,7 @@ export function getCurrentHoursInfo(
     const totalHours = mySubjects.reduce((sum, s) => sum + (s.hours || 0), 0);
     const totalWeight = mySubjects.reduce(
       (sum, s) => sum + (s.hours || 0) * (s.isCoreSmile ? 2 : 1),
-      0
+      0,
     );
     if (totalHours === 0) return null;
     return {
@@ -89,16 +89,20 @@ export async function writeItemsForSubjects(
       }));
       await onBatchUpdate(pupil.id, versionedItems, subCode);
     } else {
-      await settleAllWrites(items.map((it) =>
-        Promise.resolve(onRate(
-          pupil.id,
-          it.criterionId,
-          it.itemKey,
-          it.rating,
-          itemVersionForSubject(pupil.evaluations, subCode, it.itemKey),
-          subCode,
-        )),
-      ));
+      await settleAllWrites(
+        items.map((it) =>
+          Promise.resolve(
+            onRate(
+              pupil.id,
+              it.criterionId,
+              it.itemKey,
+              it.rating,
+              itemVersionForSubject(pupil.evaluations, subCode, it.itemKey),
+              subCode,
+            ),
+          ),
+        ),
+      );
     }
   }
 }
