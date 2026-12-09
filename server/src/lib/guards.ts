@@ -11,7 +11,7 @@ import {
 } from '../db/schema.js';
 import { normalizeKnownSubject, normalizeSubject, type NormalizedSubject } from '../utils/subject.js';
 import { currentPeriod } from './period-times.js';
-import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword } from './session.js';
+import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword, type PersistedUserSessionState } from './session.js';
 
 export type Role = 'admin' | 'head_teacher' | 'teacher' | 'pupil';
 
@@ -612,6 +612,26 @@ export function buildRequireAccountAdministrator(
   return handler;
 }
 
+async function hasViewAsActorAuthority(
+  actorState: PersistedUserSessionState,
+  lookupTeacher: typeof getTeacher,
+): Promise<boolean> {
+  if (actorState.role === 'admin') return true;
+  if (actorState.role !== 'teacher' && actorState.role !== 'head_teacher') return false;
+
+  let shortName = actorState.teacherShortName;
+  if (shortName === undefined && actorState.teacherId != null) {
+    try {
+      const teacher = await lookupTeacher(actorState.teacherId);
+      shortName = teacher?.shortName ?? null;
+    } catch {
+      shortName = null;
+    }
+  }
+
+  return typeof shortName === 'string' && HEADMASTER_SHORTNAMES.has(shortName.trim().toUpperCase());
+}
+
 /**
  * Compare the verified JWT against durable account state after schema validation
  * and before every authenticated handler. A reset-pending account may reach only
@@ -619,6 +639,7 @@ export function buildRequireAccountAdministrator(
  */
 export function buildSessionGuard(
   readSessionState: typeof getPersistedUserSessionState = getPersistedUserSessionState,
+  lookupTeacher: typeof getTeacher = getTeacher,
 ): preHandlerHookHandler {
   return async function validateSessionVersion(request, reply) {
     const user = request.authUser;
@@ -713,7 +734,8 @@ export function buildSessionGuard(
       if (
         !actorState ||
         actorState.sessionVersion !== user.actSessionVersion ||
-        actorDeactivated
+        actorDeactivated ||
+        !(await hasViewAsActorAuthority(actorState, lookupTeacher))
       ) {
         clearSessionCookie(reply);
         return reply.status(401).send({ error: 'Nicht authentifiziert' });
