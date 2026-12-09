@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Schulalltag } from './Schulalltag';
+import * as pupilItems from '../lib/pupilItems';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
 import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
@@ -1070,3 +1071,147 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     });
   });
 });
+
+describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
+  it('calls scoreSubject once per pupil and subject on mount and zero times when typing inlineNotes', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getClassCards).mockResolvedValue([]);
+    vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+    vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+
+    const makeItems = (prefix: string, positives: number) =>
+      Array.from({ length: 18 }, (_, i) => ({
+        id: `it-${prefix}-${i}`,
+        itemKey: `item_${i + 1}`,
+        rating: i < positives ? 'smile' : 'struggle',
+        updatedAt: '2026-10-01T10:00:00Z',
+      }));
+
+    const pupilsList = [
+      pupil(1, 'Anna Eins', [evaluation('D', makeItems('1d', 15) as any), evaluation('M', makeItems('1m', 12) as any)]),
+      pupil(2, 'Bella Zwei', [evaluation('D', makeItems('2d', 10) as any), evaluation('M', makeItems('2m', 16) as any)]),
+      pupil(3, 'Carl Drei', [evaluation('D', makeItems('3d', 5) as any), evaluation('M', makeItems('3m', 8) as any)]),
+    ];
+
+    const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
+    try {
+      renderSchulalltag(pupilsList, [GERMAN, MATHS]);
+      await screen.findByText('Anna Eins');
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalled();
+        expect(vi.mocked(api.getActiveTimeouts)).toHaveBeenCalled();
+      });
+
+      // Exactly once per pupil * subject (3 * 2 = 6) on mount.
+      expect(scoreSpy).toHaveBeenCalledTimes(pupilsList.length * 2);
+
+      // Expanding a row and typing into inlineNotes must not re-score any subject.
+      const firstRow = screen.getByText('Anna Eins').closest<HTMLElement>('div.cursor-pointer')!;
+      fireEvent.click(firstRow);
+      const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
+
+      scoreSpy.mockClear();
+      const text = 'Sehr aufmerksam heute';
+      for (let i = 1; i <= text.length; i += 1) {
+        fireEvent.change(noteInput, { target: { value: text.slice(0, i) } });
+      }
+
+      expect(scoreSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      scoreSpy.mockRestore();
+    }
+  });
+
+  it('micro-benchmark: 20 inlineNotes keystrokes with 30 pupils, 300 cards, 60 timeouts, and 5 subjects', async () => {
+    const api = await import('../services/api');
+    const subjects = [
+      { code: 'D', name: 'Deutsch', isCoreSmile: true },
+      { code: 'M', name: 'Mathematik', isCoreSmile: true },
+      { code: 'E', name: 'Englisch', isCoreSmile: true },
+      { code: 'GS', name: 'Geschichte', isCoreSmile: false },
+      { code: 'PH', name: 'Physik', isCoreSmile: false },
+    ];
+
+    const pupilsList: PupilWithData[] = Array.from({ length: 30 }, (_, idx) => {
+      const id = idx + 1;
+      const evals = subjects.map((subj, sIdx) =>
+        evaluation(
+          subj.code,
+          Array.from({ length: 18 }, (_, i) => ({
+            id: `it-${id}-${sIdx}-${i}`,
+            itemKey: `item_${i + 1}`,
+            rating: i < ((id + sIdx) % 18) ? 'smile' : 'struggle',
+            updatedAt: '2026-10-01T10:00:00Z',
+          })) as any,
+        ),
+      );
+      return pupil(id, `Schueler ${String(id).padStart(2, '0')}`, evals);
+    });
+
+    const cardTypes = ['green', 'yellow', 'red', 'cooldown'] as const;
+    const largeCards = Array.from({ length: 300 }, (_, i) => ({
+      id: `bench-card-${i}`,
+      pupil_id: (i % 30) + 1,
+      class_id: CLASS_ID,
+      teacher_id: 1,
+      teacher_short: 'TST',
+      teacher_name: 'Test',
+      card_type: cardTypes[i % cardTypes.length]!,
+      note: `Notiz ${i}`,
+      created_at: `2026-11-${String((i % 28) + 1).padStart(2, '0')}T08:00:00Z`,
+    }));
+
+    const largeTimeouts = Array.from({ length: 60 }, (_, i) => ({
+      id: `bench-to-${i}`,
+      pupil_id: (i % 30) + 1,
+      class_id: CLASS_ID,
+      sent_by_teacher_id: 1,
+      sent_at: '2026-11-10T09:00:00Z',
+      task_assignment: `Arbeitsauftrag ${i}`,
+      kind: i % 5 === 0 ? ('cooldown' as const) : ('timeout' as const),
+      status: i < 5 ? ('active' as const) : ('resolved' as const),
+      pupil_name: `Schueler ${String((i % 30) + 1).padStart(2, '0')}`,
+      class_name: '3a',
+      sent_by_short: 'TST',
+      sent_by_name: 'Test',
+    }));
+
+    vi.mocked(api.getClassCards).mockResolvedValue(largeCards as any);
+    vi.mocked(api.getClassTimeouts).mockResolvedValue(largeTimeouts as any);
+    vi.mocked(api.getActiveTimeouts).mockResolvedValue(largeTimeouts.slice(0, 5) as any);
+    vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+
+    const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
+    try {
+      renderSchulalltag(pupilsList, subjects);
+      await screen.findByText('Schueler 01');
+      await waitFor(() => {
+        expect(screen.getAllByTitle(/Grüne Karte vergeben.*bisher/).length).toBe(30);
+      });
+
+      const firstRow = screen.getAllByTestId('pupil-name')[0]!.closest<HTMLElement>('div.cursor-pointer')!;
+      fireEvent.click(firstRow);
+      const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
+
+      scoreSpy.mockClear();
+      const start = performance.now();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(noteInput, { target: { value: 'x'.repeat(i) } });
+      }
+      const elapsedMs = performance.now() - start;
+
+      // eslint-disable-next-line no-console
+      console.info(
+        `[Schulalltag benchmark] 20 inlineNotes keystrokes (30 pupils, 300 cards, 60 timeouts, 5 subjects): ${elapsedMs.toFixed(1)}ms, scoreSubject calls=${scoreSpy.mock.calls.length}`,
+      );
+
+      expect(scoreSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      scoreSpy.mockRestore();
+    }
+  });
+});
+
