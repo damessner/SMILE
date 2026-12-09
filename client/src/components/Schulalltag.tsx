@@ -2037,7 +2037,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
                           aria-expanded={isExpanded}
-                          aria-label={isExpanded ? 'Optionen und Details ausblenden' : 'Optionen und Details einblenden'}
+                          aria-controls={`pupil-drawer-${pupil.id}`}
+                          aria-label={
+                            isExpanded
+                              ? `Optionen und Details für ${pupil.fullName} ausblenden`
+                              : `Optionen und Details für ${pupil.fullName} einblenden`
+                          }
                           title={isExpanded ? 'Details ausblenden' : 'Verlauf, Notiz & Profil'}
                           className={`focus-ring w-8 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                             isExpanded
@@ -2055,7 +2060,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                     {/* Expandable Drawer Content */}
                     {isExpanded && (
-                      <div className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-3 bg-surface-lowest/60 border-t border-hairline/60 animate-row-reveal">
+                      <div
+                        id={`pupil-drawer-${pupil.id}`}
+                        className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-3 bg-surface-lowest/60 border-t border-hairline/60 animate-row-reveal"
+                      >
                         {/* Active LW Callout */}
                         {activeTimeoutIncident && (
                           <div className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-2 border border-hairline/60">

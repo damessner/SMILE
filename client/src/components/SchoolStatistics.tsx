@@ -939,18 +939,28 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           title={`${grade}. Jahrgang ein-/ausklappen`}
                           className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
                         >
-                          <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                              {grade}. Jg.
-                            </span>
-                            <span className="text-slate-400 text-2xs">
-                              {items.length} Klassen · {agg.pupilCount} Sch.
-                            </span>
-                            {collapsed ? (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            )}
+                          <td className="py-2 px-3 font-bold text-slate-100">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleGrade(grade);
+                              }}
+                              aria-expanded={!collapsed}
+                              className="focus-ring inline-flex items-center gap-1.5 rounded text-left cursor-pointer"
+                            >
+                              <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                {grade}. Jg.
+                              </span>
+                              <span className="text-slate-400 text-2xs">
+                                {items.length} Klassen · {agg.pupilCount} Sch.
+                              </span>
+                              {collapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              )}
+                            </button>
                           </td>
                           <td className="py-2 px-3 text-center text-slate-400">{agg.pupilCount}</td>
                           <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
@@ -1002,11 +1012,22 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 title={`Auf Klasse ${cb.className} filtern`}
                                 className="hover:bg-surface-2/40 cursor-pointer transition"
                               >
-                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100 flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                                    {cb.className}
-                                  </span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      selectClass(String(cb.classId));
+                                    }}
+                                    aria-current={selectedClassId === String(cb.classId) ? 'true' : undefined}
+                                    aria-label={`Auf Klasse ${cb.className} filtern`}
+                                    className="focus-ring inline-flex items-center gap-1.5 rounded text-left cursor-pointer"
+                                  >
+                                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                      {cb.className}
+                                    </span>
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                  </button>
                                 </td>
                                 <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
                                 <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>

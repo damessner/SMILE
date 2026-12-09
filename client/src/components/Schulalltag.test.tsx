@@ -1068,5 +1068,31 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t9');
       });
     });
+
+    it('scopes the pupil drawer toggle button label to the pupil name and links aria-controls to the drawer', async () => {
+      const user = userEvent.setup();
+      renderSchulalltag([pupil(1, 'Anna Multi'), pupil(2, 'Ben Beispiel')]);
+
+      const annaName = await screen.findByText('Anna Multi');
+      const outerRow = annaName.closest<HTMLElement>('div.cursor-pointer')!;
+      expect(outerRow).not.toHaveAttribute('role');
+      expect(outerRow).not.toHaveAttribute('tabindex');
+
+      const toggleBtn = screen.getByRole('button', {
+        name: 'Optionen und Details für Anna Multi einblenden',
+      });
+      expect(toggleBtn).toHaveAttribute('type', 'button');
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+      expect(toggleBtn).toHaveAttribute('aria-controls', 'pupil-drawer-1');
+      expect(document.getElementById('pupil-drawer-1')).toBeNull();
+
+      // Keyboard activation opens the drawer and updates aria-expanded and aria-label
+      toggleBtn.focus();
+      await user.keyboard('{Enter}');
+
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(toggleBtn).toHaveAccessibleName('Optionen und Details für Anna Multi ausblenden');
+      expect(document.getElementById('pupil-drawer-1')).toBeInTheDocument();
+    });
   });
 });
