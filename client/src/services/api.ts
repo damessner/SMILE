@@ -22,7 +22,7 @@ export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
  */
 const API_TIMEOUT_MS = 30_000;
 
-async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   let response: Response;
@@ -37,10 +37,16 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<Respon
       },
     });
   } catch (error) {
+    if (options.signal?.aborted) {
+      throw error;
+    }
     if (controller.signal.aborted) {
       throw new ApiError('Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.', 0, 'TIMEOUT');
     }
-    throw error;
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    throw new ApiError('Server nicht erreichbar. Bitte später erneut versuchen.', 0, 'NETWORK_ERROR');
   } finally {
     clearTimeout(timeout);
   }

@@ -248,10 +248,13 @@ export interface ClassSyncState {
 export function useLiveSync(
   classId: number | number[] | null,
   user: User | null,
-  onRatingUpdated?: (data: LiveSyncEvent) => void
+  onRatingUpdated?: (data: LiveSyncEvent) => void,
+  onReconnected?: () => void
 ) {
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRatingWritesRef = useRef(new Map<string, PendingRatingWrite>());
+  const onReconnectedRef = useRef(onReconnected);
+  onReconnectedRef.current = onReconnected;
   const [isConnected, setIsConnected] = useState(false);
   const [softLocks, setSoftLocks] = useState<Map<string, SoftLock>>(new Map());
   const [conflict, setConflict] = useState<ConflictEvent | null>(null);
@@ -305,6 +308,8 @@ export function useLiveSync(
     const wsUrl = `${protocol}//${window.location.host}/ws`;
     let disposed = false;
     let retries = 0;
+    let hasConnectedBefore = false;
+    let needsReconnectSync = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let activeSocket: WebSocket | null = null;
     let connect: () => void;
@@ -379,6 +384,10 @@ export function useLiveSync(
         wsRef.current = ws;
 
         ws.onopen = () => {
+          if (hasConnectedBefore) {
+            needsReconnectSync = true;
+          }
+          hasConnectedBefore = true;
           setIsConnected(true);
           for (const cid of classIds) {
             ws.send(JSON.stringify({ type: 'SUBSCRIBE_CLASS', payload: { classId: cid } }));
@@ -505,6 +514,10 @@ export function useLiveSync(
                 }
                 setConnectionError(null);
                 retries = 0;
+                if (needsReconnectSync) {
+                  needsReconnectSync = false;
+                  onReconnectedRef.current?.();
+                }
                 break;
               }
 
@@ -682,9 +695,21 @@ export function useLiveSync(
           onRatingUpdated?.({ type: 'BATCH_ITEMS_UPDATED', classId: primaryClassId, pupilId, subjectCode });
         }
       }).catch((error: unknown) => {
-        const conflict = error as { code?: unknown; details?: BatchConflictDetails };
+        const conflict = error as { code?: unknown; details?: BatchConflictDetails; message?: unknown };
         const details = conflict?.details;
         if (conflict?.code === 'CONFLICT' && typeof details?.subjectCode === 'string') {
+          setConflict({
+            pupilId: typeof details.pupilId === 'number' ? details.pupilId : pupilId,
+            itemKey: typeof details.itemKey === 'string' ? details.itemKey : itemKey,
+            subjectCode: details.subjectCode,
+            currentRating: typeof details.currentRating === 'string' ? details.currentRating : '',
+            currentVersion: typeof details.currentVersion === 'number' ? details.currentVersion : expectedVersion,
+            updatedBy: details.updatedBy,
+            message:
+              typeof conflict.message === 'string' && conflict.message
+                ? conflict.message
+                : 'Die Bewertung wurde zwischenzeitlich geändert.',
+          });
           if (
             typeof details.evaluationId === 'string' &&
             typeof details.currentRating === 'string' &&

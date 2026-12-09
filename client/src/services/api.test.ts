@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, applyClassDefault, batchUpdateItems, changePassword, getClasses, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
+import { ApiError, apiFetch, applyClassDefault, batchUpdateItems, changePassword, getClasses, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
 
 function response(status: number, body: unknown): Response {
   const mockedResponse = {
@@ -168,5 +168,25 @@ describe('API session and alert errors', () => {
         status: 423,
         code: 'CLASS_CONFERENCE_LOCKED',
       });
+  });
+
+  it('wraps non-timeout fetch network rejections into a German ApiError with NETWORK_ERROR', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(getClasses()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: 'Server nicht erreichbar. Bitte später erneut versuchen.',
+    });
+  });
+
+  it('preserves caller-triggered abort signals without wrapping them as NETWORK_ERROR or TIMEOUT', async () => {
+    const callerController = new AbortController();
+    const abortErr = new DOMException('The operation was aborted.', 'AbortError');
+    callerController.abort();
+    fetchMock.mockRejectedValue(abortErr);
+
+    await expect(apiFetch('/classes', { signal: callerController.signal })).rejects.toBe(abortErr);
   });
 });

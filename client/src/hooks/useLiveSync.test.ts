@@ -803,4 +803,75 @@ describe('useLiveSync per-class write permission', () => {
     });
     expect(result.current.canRate).toBe(false);
   });
+
+  it('invokes onReconnected once on reconnect SYNCED and never on initial SYNCED', async () => {
+    vi.useFakeTimers();
+    const onReconnected = vi.fn();
+    const startIdx = MockWebSocket.instances.length;
+    const { unmount } = renderHook(() => useLiveSync([101, 999], mockUser, undefined, onReconnected));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+
+      const first = MockWebSocket.instances[startIdx]!;
+      act(() => {
+        first.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        first.simulateMessage({ type: 'SYNCED', classId: 999, isLockedByConference: false, canRate: false });
+      });
+      expect(onReconnected).not.toHaveBeenCalled();
+
+      // Disconnect and wait for reconnect
+      act(() => first.simulateClose(1006));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+
+      const second = MockWebSocket.instances[startIdx + 1]!;
+      expect(second).toBeDefined();
+      act(() => second.onopen?.());
+      act(() => {
+        second.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        second.simulateMessage({ type: 'SYNCED', classId: 999, isLockedByConference: false, canRate: false });
+      });
+      expect(onReconnected).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it('sets conflict state on HTTP fallback CONFLICT so ConflictBanner is rendered', async () => {
+    const onRatingUpdated = vi.fn();
+    vi.mocked(batchUpdateItems).mockRejectedValueOnce(Object.assign(new Error('Bewertung wurde zwischenzeitlich geändert.'), {
+      code: 'CONFLICT',
+      details: {
+        evaluationId: 'eval-1',
+        pupilId: 1,
+        itemKey: 'org_1',
+        subjectCode: 'M',
+        currentRating: 'sad',
+        currentVersion: 9,
+        updatedBy: 'Kollegin',
+      },
+    }));
+
+    const { result } = renderHook(() => useLiveSync(101, mockUser, onRatingUpdated));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    MockWebSocket.instances.at(-1)!.readyState = 3;
+
+    await act(async () => {
+      await expect(result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 7, 'M'))
+        .rejects.toThrow('Bewertung wurde zwischenzeitlich geändert.');
+    });
+
+    expect(result.current.conflict).toEqual({
+      pupilId: 1,
+      itemKey: 'org_1',
+      subjectCode: 'M',
+      currentRating: 'sad',
+      currentVersion: 9,
+      updatedBy: 'Kollegin',
+      message: 'Bewertung wurde zwischenzeitlich geändert.',
+    });
+  });
 });

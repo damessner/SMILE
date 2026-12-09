@@ -552,4 +552,125 @@ describe('WebUntisView', () => {
       expect(api.retryWebUntisOutbox).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('keeps absencesError isolated when loadLessons succeeds and loadAbsences fails', async () => {
+    vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+      new Error('Abwesenheitsdienst nicht erreichbar.'),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    // Lessons loaded fine and no error banner leaks onto the timetable tab
+    expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+    expect(screen.queryByText('Abwesenheitsdienst nicht erreichbar.')).not.toBeInTheDocument();
+
+    // Switching to Absences shows the isolated absencesError and retry button
+    fireEvent.click(screen.getByText('Abwesenheiten'));
+    expect(await screen.findByText('Abwesenheitsdienst nicht erreichbar.')).toBeInTheDocument();
+    expect(screen.getByText('Abwesenheiten konnten nicht geladen werden.')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Abwesenheiten verzeichnet.')).not.toBeInTheDocument();
+
+    // Retrying loads absences cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+  });
+
+  it('shows an error card with retry on events failure instead of claiming no incidents', async () => {
+    vi.mocked(api.getWebUntisEvents).mockRejectedValueOnce(
+      new Error('Server nicht erreichbar. Bitte später erneut versuchen.'),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+
+    expect(await screen.findByText('Klassenbucheinträge konnten nicht geladen werden.')).toBeInTheDocument();
+    expect(screen.getByText('Server nicht erreichbar. Bitte später erneut versuchen.')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Vorfälle im Klassenbuch verzeichnet.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Erneut versuchen/ }));
+    expect(await screen.findByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+  });
+
+  it('distinguishes 403 event permission errors from outages without affecting timetable or absences', async () => {
+    vi.mocked(api.getWebUntisEvents).mockRejectedValueOnce(
+      Object.assign(new Error('Keine Leseberechtigung im Klassenbuch.'), { status: 403 }),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    // Timetable and absences tabs must not show any error banner for a 403 on events
+    expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Leseberechtigung im Klassenbuch.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Abwesenheiten'));
+    expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Leseberechtigung im Klassenbuch.')).not.toBeInTheDocument();
+
+    // Events tab shows permission notice instead of outage or empty state
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    expect(await screen.findByText('Keine Berechtigung für Klassenbucheinträge')).toBeInTheDocument();
+    expect(screen.getByText('Keine Leseberechtigung im Klassenbuch.')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Vorfälle im Klassenbuch verzeichnet.')).not.toBeInTheDocument();
+  });
+
+  it('keeps previously loaded events visible when a subsequent refresh fails transiently', async () => {
+    vi.mocked(api.getWebUntisEvents)
+      .mockResolvedValueOnce({
+        events: [
+          {
+            id: 701,
+            studentId: 77,
+            studentName: 'Max Mustermann',
+            className: '1B',
+            categoryId: 2,
+            categoryName: 'Verhalten',
+            date: 20261108,
+            time: 815,
+            text: '[Gelbe Karte] Unterricht gestört',
+            syncedFromSmile: true,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('WebUntis vorübergehend nicht erreichbar.'));
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    expect(await screen.findByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+
+    // Trigger refresh which fails transiently
+    fireEvent.click(screen.getByTitle('Daten aus WebUntis neu laden'));
+    expect(await screen.findByText('WebUntis vorübergehend nicht erreichbar.')).toBeInTheDocument();
+    // Previous event remains visible
+    expect(screen.getByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+  });
 });

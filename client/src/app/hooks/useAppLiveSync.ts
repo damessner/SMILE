@@ -115,6 +115,13 @@ export function useAppLiveSync({
     });
   }, [selectedClassId, loadClassData, refreshYellowCardAlerts]);
 
+  const handleReconnected = useCallback(() => {
+    if (selectedClassId) {
+      void loadClassData(selectedClassId);
+    }
+    void refreshYellowCardAlerts();
+  }, [selectedClassId, loadClassData, refreshYellowCardAlerts]);
+
   const liveSyncClassIds = useMemo(() => {
     return selectedClassId ? [selectedClassId, 999] : null;
   }, [selectedClassId]);
@@ -132,7 +139,7 @@ export function useAppLiveSync({
     sendBlur,
     sendRating,
     setClassSyncState,
-  } = useLiveSync(liveSyncClassIds, currentUser, handleRatingUpdated);
+  } = useLiveSync(liveSyncClassIds, currentUser, handleRatingUpdated, handleReconnected);
 
   const isLockedByConference = selectedClassId != null
     ? (classRoundLocks?.get(selectedClassId) ?? false)
