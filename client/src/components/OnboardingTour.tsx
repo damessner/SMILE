@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
   Sparkles,
   Award,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { User } from '../types';
 import type { AppTab } from '../app/types';
-import { Meter } from './ui';
+import { Meter, useDialogA11y } from './ui';
 
 interface OnboardingTourProps {
   isOpen: boolean;
@@ -323,27 +323,26 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     };
   }, [isOpen, currentStep, activeTab]);
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
-      if (e.key === 'Escape') {
-        handleFinish();
-      } else if (e.key === 'ArrowRight' && currentStep < steps.length - 1) {
-        setCurrentStep((s) => s + 1);
-      } else if (e.key === 'ArrowLeft' && currentStep > 0) {
-        setCurrentStep((s) => s - 1);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, currentStep]);
+  const handleFinish = useCallback(() => {
+    rememberTourSeen(currentUser?.username);
+    onClose();
+  }, [currentUser?.username, onClose]);
+
+  const { dialogRef, handleKeyDown: handleDialogKeyDown } = useDialogA11y({
+    onClose: handleFinish,
+    labelledBy: 'onboarding-tour-title',
+    open: isOpen,
+  });
 
   if (!isOpen) return null;
 
-  const handleFinish = () => {
-    rememberTourSeen(currentUser?.username);
-    onClose();
+  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    handleDialogKeyDown(event);
+    if (event.key === 'ArrowRight' && currentStep < steps.length - 1) {
+      setCurrentStep((s) => s + 1);
+    } else if (event.key === 'ArrowLeft' && currentStep > 0) {
+      setCurrentStep((s) => s - 1);
+    }
   };
 
   const step = steps[currentStep];
@@ -441,7 +440,15 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             : undefined
         }
       >
-        <div className="relative w-full max-w-xl bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="onboarding-tour-title"
+          tabIndex={-1}
+          onKeyDown={handleCardKeyDown}
+          className="relative w-full max-w-xl bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        >
           {/* Directional Arrow Nub on Card pointing towards highlight box */}
           {cutout && placement === 'bottom' && (
             <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-b-8 border-b-slate-800" />
@@ -469,6 +476,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             <button
               onClick={handleFinish}
               title="Tour schließen"
+              aria-label="Tour schließen"
               className="p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
             >
               <X className="w-5 h-5" />
@@ -500,7 +508,10 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   </span>
                 )}
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-50 tracking-tight leading-tight">
+              <h2
+                id="onboarding-tour-title"
+                className="text-xl sm:text-2xl font-black text-slate-50 tracking-tight leading-tight"
+              >
                 {step.title}
               </h2>
               <p className="text-sm font-semibold text-amber-400 mt-0.5">{step.subtitle}</p>

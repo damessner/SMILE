@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TeacherClassReportModal } from './TeacherClassReportModal';
 import type { Evaluation, PupilWithData, RubricCriterion, SchoolClass, User } from '../types';
@@ -142,5 +143,65 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
 
     // Denominator is the configured rubric length (6), not the hardcoded 18
     expect(screen.getByText(/\b6 \/ 6/i)).toBeInTheDocument();
+  });
+
+  it('exposes dialog semantics, accessible close button, Tab trapping, Escape dismissal, and focus restoration', async () => {
+    const user = userEvent.setup();
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Bericht öffnen
+          </button>
+          {open && (
+            <TeacherClassReportModal
+              currentClass={currentClass}
+              pupils={[anna]}
+              criteria={SIX_CRITERIA}
+              currentUser={currentUser}
+              onClose={() => setOpen(false)}
+            />
+          )}
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Bericht öffnen' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', {
+      name: /1-Seiten Lehrer-Export \(Druckansicht Klasse 3a\)/i,
+    });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'teacher-class-report-title');
+
+    const printBtn = screen.getByRole('button', { name: /Drucken \/ Als PDF speichern/i });
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(printBtn).toHaveFocus();
+
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

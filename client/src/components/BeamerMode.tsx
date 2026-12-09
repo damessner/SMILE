@@ -3,6 +3,7 @@ import { Lock, Unlock, Gavel, X, CheckCircle2, AlertCircle, RefreshCw } from 'lu
 import { getConferenceSummary, lockVoting, conferenceOverride } from '../services/api';
 import { useToast } from './Toast';
 import { formatSubjectEvidence } from '../lib/conferenceEvidence';
+import { Dialog, useDialogA11y } from './ui';
 
 interface BeamerModeProps {
   classId: number;
@@ -18,6 +19,10 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
   const [overrideRank, setOverrideRank] = useState('Geselle');
   const [overrideReason, setOverrideReason] = useState('Beschluss der Klassenkonferenz');
   const toast = useToast();
+  const { dialogRef, handleKeyDown: handleDialogKeyDown } = useDialogA11y({
+    onClose,
+    labelledBy: 'beamer-mode-title',
+  });
 
   const loadData = async () => {
     try {
@@ -62,21 +67,53 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
   if (loading || !data) {
     return (
-      <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 text-slate-50">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="beamer-mode-title"
+        tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
+        data-force-dark
+        data-mode="beamer"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 text-slate-50"
+      >
+        <h1 id="beamer-mode-title" className="sr-only">
+          Beamer &amp; Konferenz-Modus Klasse {className}
+        </h1>
+        <button
+          onClick={onClose}
+          aria-label="Schließen"
+          className="absolute top-6 right-6 p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-slate-50 transition"
+        >
+          <X className="w-6 h-6" />
+        </button>
         <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
   }
 
   return (
-    <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-50 p-6 overflow-hidden select-none">
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="beamer-mode-title"
+      tabIndex={-1}
+      onKeyDown={handleDialogKeyDown}
+      data-force-dark
+      data-mode="beamer"
+      className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-50 p-6 overflow-hidden select-none"
+    >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-6">
         <div>
           <span className="text-sm uppercase tracking-widest text-amber-400 font-bold">
             Beamer & Konferenz-Modus
           </span>
-          <h1 className="text-4xl font-black tracking-tight">Klasse {className}</h1>
+          <h1 id="beamer-mode-title" className="text-4xl font-black tracking-tight">
+            Klasse {className}
+          </h1>
           <p className="text-sm text-slate-400">
             {data.summary.length} Schüler/innen · {data.round?.name || 'Aktiver Zeitraum'}
           </p>
@@ -98,6 +135,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
           <button
             onClick={onClose}
+            aria-label="Schließen"
             className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-slate-50 transition"
           >
             <X className="w-6 h-6" />
@@ -153,6 +191,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                       })
                     }
                     title="Konferenzbeschluss / Überstimmen"
+                    aria-label={`Konferenzbeschluss für ${p.fullName}`}
                     className="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition"
                   >
                     <Gavel className="w-4 h-4" />
@@ -166,9 +205,15 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
       {/* Override Modal */}
       {overrideModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg">
-            <h3 className="text-lg font-bold text-slate-50 mb-1">Konferenzbeschluss</h3>
+        <Dialog
+          onClose={() => setOverrideModal(null)}
+          labelledBy="beamer-override-title"
+          backdropClassName="backdrop-blur-md"
+          panelClassName="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg"
+        >
+          <h3 id="beamer-override-title" className="text-lg font-bold text-slate-50 mb-1">
+            Konferenzbeschluss
+          </h3>
             <p className="text-sm text-amber-400 mb-4">{overrideModal.name}</p>
 
             <div className="space-y-4 mb-6">
@@ -224,8 +269,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                 Beschluss sichern
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

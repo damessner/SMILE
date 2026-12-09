@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import * as api from '../../services/api';
 
@@ -170,5 +171,48 @@ describe('WebUntisConnectModal', () => {
       expect(api.disconnectWebUntisAccount).toHaveBeenCalled();
       expect(onDisconnected).toHaveBeenCalled();
     });
+  });
+
+  it('focuses the username input via initialFocusRef, traps Tab, closes on Escape, and restores focus', async () => {
+    const user = userEvent.setup();
+
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            WebUntis verbinden
+          </button>
+          <WebUntisConnectModal
+            isOpen={open}
+            onClose={() => setOpen(false)}
+            accountStatus={null}
+            onSuccess={vi.fn()}
+            onDisconnected={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'WebUntis verbinden' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'connect-modal-title');
+
+    const usernameInput = screen.getByPlaceholderText('z. B. dames oder Lehrkraft-Kürzel');
+    expect(usernameInput).toHaveFocus();
+
+    const submitBtn = screen.getByRole('button', { name: /Verbindung testen & verknüpfen/i });
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    submitBtn.focus();
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

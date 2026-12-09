@@ -19,7 +19,7 @@ import { getConferenceSummary, getAllClasses } from '../services/api';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
 import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
-import { Meter } from './ui';
+import { Dialog, Meter } from './ui';
 
 interface TeacherVote {
   teacherId: number;
@@ -285,9 +285,13 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
   });
 
   return (
-    <div
-      id="all-classes-export-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 scrim backdrop-blur-md overflow-y-auto print:static print:inset-auto print:p-0 print:m-0 print:bg-white print:overflow-visible print:block"
+    <Dialog
+      onClose={onClose}
+      labelledBy="all-classes-export-title"
+      backdropId="all-classes-export-modal-backdrop"
+      backdropClassName="p-0 sm:p-4 backdrop-blur-md overflow-y-auto print:static print:inset-auto print:p-0 print:m-0 print:bg-white print:overflow-visible print:block"
+      panelId="all-classes-export-card"
+      panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-5xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none print:overflow-visible print:block"
     >
       {/* Print Page Styles to enforce exactly 1 page per class */}
       <style>{`
@@ -376,20 +380,17 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         }
       `}</style>
 
-      {/* Main Container */}
-      <div
-        id="all-classes-export-card"
-        className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-5xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none print:overflow-visible print:block"
-      >
-        
-        {/* Modal Controls Header (Hidden in Print) */}
-        <div className="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 no-print">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
-              <Layers className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-50 text-sm flex items-center gap-2">
+      {/* Modal Controls Header (Hidden in Print) */}
+      <div className="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 no-print">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+            <Layers className="w-5 h-5" />
+          </div>
+          <div>
+            <h3
+              id="all-classes-export-title"
+              className="font-bold text-slate-50 text-sm flex items-center gap-2"
+            >
                 <span>Gesamtexport Konferenz (Alle Klassen)</span>
                 <span className="text-sm px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
                   {targetClasses.length} Klassen
@@ -460,6 +461,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               onClick={onClose}
               className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
               title="Schließen"
+              aria-label="Schließen"
             >
               <X className="w-5 h-5" />
             </button>
@@ -747,7 +749,6 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             );
           })}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

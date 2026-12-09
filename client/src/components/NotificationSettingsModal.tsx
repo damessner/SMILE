@@ -3,6 +3,7 @@ import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
+import { Dialog } from './ui/Dialog';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -101,15 +102,21 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center scrim p-3 backdrop-blur-md sm:p-6">
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 rounded-xl bg-accent/15 p-2 text-accent">
-              <Bell className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-50">E-Mail-Benachrichtigungen</h2>
+    <Dialog
+      onClose={onClose}
+      labelledBy="notification-settings-title"
+      backdropClassName="p-3 backdrop-blur-md sm:p-6"
+      panelClassName="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 shadow-2xl"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 rounded-xl bg-accent/15 p-2 text-accent">
+            <Bell className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 id="notification-settings-title" className="text-lg font-bold text-slate-50">
+              E-Mail-Benachrichtigungen
+            </h2>
               <p className="mt-0.5 text-sm text-slate-400">
                 Eigene Meldungen pro Klasse zusammenstellen. Die Adresse wird ohne Bestätigung
                 gespeichert.
@@ -231,7 +238,6 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </Dialog>
   );
 }

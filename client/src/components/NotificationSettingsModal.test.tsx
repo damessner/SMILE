@@ -101,4 +101,39 @@ describe('NotificationSettingsModal', () => {
     expect(screen.getByLabelText('1A: Time-Outs')).toBeChecked();
     expect(screen.getByLabelText('1B: Time-Outs')).toBeChecked();
   });
+
+  it('exposes dialog semantics, traps Tab, closes on Escape, and restores focus', async () => {
+    const user = userEvent.setup();
+
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <ToastProvider>
+          <button type="button" onClick={() => setOpen(true)}>
+            Benachrichtigungen öffnen
+          </button>
+          {open && <NotificationSettingsModal onClose={() => setOpen(false)} />}
+        </ToastProvider>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Benachrichtigungen öffnen' });
+    await user.click(trigger);
+
+    await screen.findByText('1A');
+    const dialog = screen.getByRole('dialog', { name: 'E-Mail-Benachrichtigungen' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'notification-settings-title');
+
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    const saveBtn = screen.getByRole('button', { name: /Speichern/i });
+    saveBtn.focus();
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });

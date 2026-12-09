@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X, Award, CheckCircle } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
 import { isSubjectMatch, scoreSubject } from '../lib/pupilItems';
+import { Dialog } from './ui/Dialog';
 
 interface KelPdfModalProps {
   pupil: PupilWithData;
@@ -63,30 +64,37 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4 print:p-0 print:bg-white print:static">
+    <Dialog
+      onClose={onClose}
+      labelledBy="kel-pdf-modal-title"
+      backdropClassName="backdrop-blur-md print:p-0 print:bg-white print:static"
+      panelClassName="w-full max-w-3xl bg-white text-slate-900 rounded-3xl shadow-lg overflow-hidden print:shadow-none print:w-full print:max-w-none print:rounded-none"
+    >
       {/* Control Header for Screen */}
-      <div className="w-full max-w-3xl bg-white text-slate-900 rounded-3xl shadow-lg overflow-hidden print:shadow-none print:w-full print:max-w-none print:rounded-none">
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-slate-50 print:hidden">
-          <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-amber-400" />
-            <h3 className="font-bold text-sm">KEL-Gespräch / Entwicklungsbericht Druckansicht</h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow transition"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Drucken / PDF</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+      <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-slate-50 print:hidden">
+        <div className="flex items-center gap-2">
+          <Award className="w-5 h-5 text-amber-400" />
+          <h3 id="kel-pdf-modal-title" className="font-bold text-sm">
+            KEL-Gespräch / Entwicklungsbericht Druckansicht
+          </h3>
         </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handlePrint}
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow transition"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Drucken / PDF</span>
+          </button>
+          <button
+            onClick={onClose}
+            aria-label="Schließen"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
 
         {/* Printable DIN A4 Document Content */}
         <div className="p-8 print:p-6 text-slate-800 text-sm">
@@ -214,7 +222,6 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };
