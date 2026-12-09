@@ -807,44 +807,4 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   });
 };
 
-/**
- * Verify a bearer token for callers outside the HTTP preHandler chain.
- * Throws on missing, malformed or expired tokens; the caller decides the response.
- */
-export interface JwtPayload {
-  id: string;
-  username: string;
-  role: string;
-  teacherId?: number;
-  pupilId?: number;
-  mustChangePassword?: boolean;
-  sessionVersion?: number;
-  viewAs?: boolean;
-  act?: string;
-  actUsername?: string;
-  actSessionVersion?: number;
-}
-
-export function verifyToken(
-  fastify: { jwt: { verify: (t: string) => Record<string, unknown> } },
-  token: string | null,
-): JwtPayload {
-  if (!token) throw new Error('missing token');
-  const payload = fastify.jwt.verify(token) as {
-    id?: string;
-    username?: string;
-    role?: string;
-    teacherId?: number;
-    pupilId?: number;
-    mustChangePassword?: boolean;
-    sessionVersion?: number;
-    viewAs?: boolean;
-    act?: string;
-    actUsername?: string;
-    actSessionVersion?: number;
-  };
-  if (!payload.id || !payload.role) throw new Error('malformed token');
-  return payload as JwtPayload;
-}
-
 export { SESSION_COOKIE, extractToken, assertPasswordCurrent };
