@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Unlock, Gavel, X, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { getConferenceSummary, lockVoting, conferenceOverride } from '../services/api';
+import type { ConferenceRank, ConferenceSummaryResponse } from '../types';
 import { useToast } from './Toast';
 import { formatSubjectEvidence } from '../lib/conferenceEvidence';
 
@@ -11,10 +12,14 @@ interface BeamerModeProps {
 }
 
 export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onClose }) => {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<ConferenceSummaryResponse | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [overrideModal, setOverrideModal] = useState<{ pupilId: number; name: string; currentRank: string } | null>(null);
+  const [overrideModal, setOverrideModal] = useState<{
+    pupilId: number;
+    name: string;
+    currentRank: ConferenceRank | null;
+  } | null>(null);
   const [overrideRank, setOverrideRank] = useState('Geselle');
   const [overrideReason, setOverrideReason] = useState('Beschluss der Klassenkonferenz');
   const toast = useToast();
@@ -108,7 +113,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
       {/* Grid of Pupils */}
       <div className="flex-1 overflow-y-auto">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {data.summary.map((p: any) => {
+          {data.summary.map((p) => {
             const isMeister = p.finalRank === 'Meister';
             const isGeselle = p.finalRank === 'Geselle';
 

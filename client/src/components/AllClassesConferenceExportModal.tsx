@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Printer,
@@ -14,62 +14,14 @@ import {
   Download,
   Filter,
 } from 'lucide-react';
-import { SchoolClass, User } from '../types';
+import { type ConferencePupilSummary, SchoolClass, User } from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
-import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
-import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
+import {
+  buildConferenceExportClasses,
+  buildConferenceExportHtml,
+} from '../lib/conferenceExportHtml';
 import { Meter } from './ui';
-
-interface TeacherVote {
-  teacherId: number;
-  teacherShort: string;
-  teacherName: string;
-  subjectCode: string;
-  proposedStatus?: string | null;
-  comment?: string | null;
-  isSubmitted: boolean;
-  positiveCount: number;
-  hours?: number;
-  weight?: number;
-}
-
-interface ConferencePupilSummary {
-  id: number;
-  fullName: string;
-  subjectEvidence?: SubjectEvidenceItem[];
-  suggestedRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  finalRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  hasRedCardDemotion: boolean;
-  isConfirmed: boolean;
-  confirmedAt?: string | null;
-  overrideReason?: string | null;
-  participation?: {
-    submittedTeachers: number;
-    eligibleTeachers: number;
-    teachersMissing: number;
-  };
-  teacherVotes: TeacherVote[];
-  voteStats: {
-    Lehrling: number;
-    Geselle: number;
-    Meister: number;
-    hoursLehrling?: number;
-    hoursGeselle?: number;
-    hoursMeister?: number;
-    totalVotedHours?: number;
-    pctLehrling?: number;
-    pctGeselle?: number;
-    pctMeister?: number;
-    suggestedRankByHours?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-    weightedRank?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  };
-  cards: {
-    green: Array<{ id: string; teacherShort: string }>;
-    yellow: Array<{ id: string; teacherShort: string }>;
-    red: Array<{ id: string; teacherShort: string; note?: string | null }>;
-  };
-}
 
 interface ClassConferenceData {
   classInfo: SchoolClass;
@@ -78,19 +30,6 @@ interface ClassConferenceData {
   summary: ConferencePupilSummary[];
   loading: boolean;
   error: string | null;
-}
-
-/**
- * Participation cell for the export tables: how many of the class's teachers
- * submitted a vote for this pupil (e.g. "3/7 (43 %)"). Falls back to counting
- * distinct submitters among the loaded votes when the summary lacks the field.
- */
-function participationLabel(p: ConferencePupilSummary, classTotalTeachers: number): string {
-  const submitted =
-    p.participation?.submittedTeachers ??
-    new Set(p.teacherVotes.filter((v) => v.isSubmitted).map((v) => v.teacherId)).size;
-  const eligible = p.participation?.eligibleTeachers ?? classTotalTeachers;
-  return formatParticipation(submitted, eligible);
 }
 
 interface AllClassesConferenceExportModalProps {
@@ -129,8 +68,27 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
   }, []);
 
   // Ensure all 15 classes are included in the conference export
-  const targetClasses = (allClassesList.length > 0 ? allClassesList : classes).filter(
-    (c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0)
+  const targetClasses = useMemo(
+    () =>
+      (allClassesList.length > 0 ? allClassesList : classes).filter(
+        (c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0)
+      ),
+    [allClassesList, classes]
+  );
+
+  const exportClasses = useMemo(
+    () =>
+      buildConferenceExportClasses(
+        targetClasses.map((cls) => {
+          const classEntry = dataMap.get(cls.id);
+          return {
+            classInfo: cls,
+            totalClassTeachers: classEntry?.totalClassTeachers || 0,
+            summary: classEntry?.summary || [],
+          };
+        })
+      ),
+    [targetClasses, dataMap]
   );
 
   const loadErrors = targetClasses
@@ -209,53 +167,6 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
 
   const handleDownloadHtml = () => {
     if (hasLoadErrors) return;
-    const exportClasses: ConferenceExportClass[] = targetClasses.map((cls) => {
-      const classEntry = dataMap.get(cls.id);
-      const summary = classEntry?.summary || [];
-      const totalPupils = summary.length;
-      const confirmedCount = summary.filter((p) => p.isConfirmed).length;
-      const lehrlingCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling').length;
-      const geselleCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle').length;
-      const meisterCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister').length;
-      const classPct = (n: number) => (totalPupils > 0 ? Math.round((n / totalPupils) * 100) : 0);
-
-      return {
-        className: cls.name,
-        kvInfo: [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand',
-        totalPupils,
-        totalClassTeachers: classEntry?.totalClassTeachers || 0,
-        confirmedCount,
-        openDecisionCount: totalPupils - confirmedCount,
-        lehrlingCount,
-        geselleCount,
-        meisterCount,
-        pctLehrling: classPct(lehrlingCount),
-        pctGeselle: classPct(geselleCount),
-        pctMeister: classPct(meisterCount),
-        pupils: summary.map((p, pIdx) => {
-          const vStats = p.voteStats || { Lehrling: 0, Geselle: 0, Meister: 0 };
-          const totalVotes = vStats.Lehrling + vStats.Geselle + vStats.Meister;
-          const votePct = (n: number) => (totalVotes > 0 ? Math.round((n / totalVotes) * 100) : 0);
-          return {
-            index: pIdx + 1,
-            name: p.fullName,
-            participation: participationLabel(p, classEntry?.totalClassTeachers || 0),
-            lehrlingVotes: vStats.Lehrling,
-            geselleVotes: vStats.Geselle,
-            meisterVotes: vStats.Meister,
-            pctLehrling: vStats.pctLehrling ?? votePct(vStats.Lehrling),
-            pctGeselle: vStats.pctGeselle ?? votePct(vStats.Geselle),
-            pctMeister: vStats.pctMeister ?? votePct(vStats.Meister),
-            suggestedRank: p.suggestedRank,
-            hasRedCardDemotion: p.hasRedCardDemotion,
-            confirmedRank: p.isConfirmed ? p.finalRank : null,
-            redCards: p.cards?.red?.length ?? 0,
-            yellowCards: p.cards?.yellow?.length ?? 0,
-            note: p.overrideReason || p.teacherVotes[0]?.comment || '—',
-          };
-        }),
-      };
-    });
 
     const html = buildConferenceExportHtml({
       classes: exportClasses,
@@ -490,36 +401,34 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
           id="printable-all-classes-report"
           className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-950 text-slate-900 print:bg-white print:overflow-visible print:p-0"
         >
-          {targetClasses.map((cls) => {
-            const classEntry = dataMap.get(cls.id);
-            const summary = classEntry?.summary || [];
-            const totalPupils = summary.length;
-
-            // Stats computation
-            const confirmedCount = summary.filter((p) => p.isConfirmed).length;
-            const openDecisionCount = totalPupils - confirmedCount;
-
-            const lehrlingCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling').length;
-            const geselleCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle').length;
-            const meisterCount = summary.filter((p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister').length;
-
-            const pctLehrling = totalPupils > 0 ? Math.round((lehrlingCount / totalPupils) * 100) : 0;
-            const pctGeselle = totalPupils > 0 ? Math.round((geselleCount / totalPupils) * 100) : 0;
-            const pctMeister = totalPupils > 0 ? Math.round((meisterCount / totalPupils) * 100) : 0;
-
-            const totalClassTeachers = classEntry?.totalClassTeachers || 0;
-            // Class KV info
-            const kvInfo = [cls.headTeacher1, cls.headTeacher2].filter(Boolean).join(' & ') || 'Klassenvorstand';
+          {exportClasses.map((exportClass) => {
+            const classEntry =
+              exportClass.classId !== undefined ? dataMap.get(exportClass.classId) : undefined;
+            const {
+              className,
+              kvInfo,
+              totalPupils,
+              totalClassTeachers,
+              confirmedCount,
+              openDecisionCount,
+              lehrlingCount,
+              geselleCount,
+              meisterCount,
+              pctLehrling,
+              pctGeselle,
+              pctMeister,
+              pupils,
+            } = exportClass;
 
             return (
               <div
-                key={cls.id}
+                key={exportClass.classId ?? className}
                 className="print-class-page bg-white rounded-2xl p-5 mb-8 last:mb-0 shadow-lg border border-slate-200 text-slate-900 print:shadow-none print:border-none print:rounded-none print:p-0 font-sans"
               >
                 <div>
                   {classEntry?.error && (
                     <div className="mb-3 rounded border border-rose-300 bg-rose-50 p-2 text-sm text-rose-800 print:hidden">
-                      Klasse {cls.name} konnte nicht geladen werden: {classEntry.error}
+                      Klasse {className} konnte nicht geladen werden: {classEntry.error}
                     </div>
                   )}
                   {/* Class Page Header */}
@@ -534,7 +443,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
                         <h1 className="text-lg font-black uppercase tracking-tight text-slate-950">
-                          Klasse {cls.name}
+                          Klasse {className}
                         </h1>
                         <span className="text-sm px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 border border-amber-300">
                           {filterLabel}
@@ -597,7 +506,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   </div>
 
                   {/* Pupil Table with Visualized Votes */}
-                  {summary.length === 0 ? (
+                  {pupils.length === 0 ? (
                     <div className="py-8 text-center text-slate-400 text-sm italic">
                       Keine Schüler*innen in dieser Klasse eingetragen.
                     </div>
@@ -621,17 +530,10 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                         </tr>
                       </thead>
                       <tbody>
-                        {summary.map((p, pIdx) => {
-                          const vStats = p.voteStats || { Lehrling: 0, Geselle: 0, Meister: 0 };
-                          const totalVotes = vStats.Lehrling + vStats.Geselle + vStats.Meister;
-
-                          // Weighted percentage share
-                          const pctL = vStats.pctLehrling ?? (totalVotes > 0 ? Math.round((vStats.Lehrling / totalVotes) * 100) : 0);
-                          const pctG = vStats.pctGeselle ?? (totalVotes > 0 ? Math.round((vStats.Geselle / totalVotes) * 100) : 0);
-                          const pctM = vStats.pctMeister ?? (totalVotes > 0 ? Math.round((vStats.Meister / totalVotes) * 100) : 0);
-
-                          const suggested = p.suggestedRank;
-                          const effectiveRank = p.isConfirmed ? p.finalRank : suggested;
+                        {pupils.map((pupil, pIdx) => {
+                          const totalVotes =
+                            pupil.lehrlingVotes + pupil.geselleVotes + pupil.meisterVotes;
+                          const effectiveRank = pupil.confirmedRank ?? pupil.suggestedRank;
 
                           let rankBadgeClass = 'bg-rose-100 text-rose-800 border-rose-300';
                           if (effectiveRank === 'Meister') rankBadgeClass = 'bg-amber-100 text-amber-900 border-amber-300';
@@ -639,19 +541,19 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
 
                           return (
                             <tr
-                              key={p.id}
+                              key={pupil.id ?? pupil.index}
                               className={`border-b border-slate-200 ${
                                 pIdx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'
                               }`}
                             >
                               <td className="py-1 px-1.5 border-r border-slate-200 text-center text-slate-500 text-2xs">
-                                {pIdx + 1}
+                                {pupil.index}
                               </td>
                               <td className="py-1 px-1.5 border-r border-slate-200 font-bold text-slate-900 truncate max-w-[130px]">
-                                {p.fullName}
+                                {pupil.name}
                               </td>
                               <td className="py-1 px-1.5 border-r border-slate-200 text-center font-semibold text-2xs">
-                                {participationLabel(p, totalClassTeachers)}
+                                {pupil.participation}
                               </td>
                               {/* Visualized Votes per Category per Pupil */}
                               <td className="py-1 px-2 border-r border-slate-200">
@@ -659,20 +561,20 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                   <div className="flex flex-col gap-0.5">
                                     {/* Mini visual distribution bar */}
                                     <div className="w-full h-2 rounded bg-slate-200 overflow-hidden flex border border-slate-300">
-                                      {pctL > 0 && <Meter value={(pctL)} className="bg-rose-500 h-full" title={`Lehrling: ${vStats.Lehrling} (${pctL}%)`} />}
-                                      {pctG > 0 && <Meter value={(pctG)} className="bg-blue-500 h-full" title={`Geselle: ${vStats.Geselle} (${pctG}%)`} />}
-                                      {pctM > 0 && <Meter value={(pctM)} className="bg-amber-400 h-full" title={`Meister: ${vStats.Meister} (${pctM}%)`} />}
+                                      {pupil.pctLehrling > 0 && <Meter value={pupil.pctLehrling} className="bg-rose-500 h-full" title={`Lehrling: ${pupil.lehrlingVotes} (${pupil.pctLehrling}%)`} />}
+                                      {pupil.pctGeselle > 0 && <Meter value={pupil.pctGeselle} className="bg-blue-500 h-full" title={`Geselle: ${pupil.geselleVotes} (${pupil.pctGeselle}%)`} />}
+                                      {pupil.pctMeister > 0 && <Meter value={pupil.pctMeister} className="bg-amber-400 h-full" title={`Meister: ${pupil.meisterVotes} (${pupil.pctMeister}%)`} />}
                                     </div>
                                     {/* Vote counts & % label */}
                                     <div className="flex items-center justify-between text-2xs font-bold text-slate-600">
-                                      <span className={vStats.Lehrling > 0 ? 'text-rose-700' : 'text-slate-400'}>
-                                        {vStats.Lehrling} L {pctL > 0 ? `(${pctL}%)` : ''}
+                                      <span className={pupil.lehrlingVotes > 0 ? 'text-rose-700' : 'text-slate-400'}>
+                                        {pupil.lehrlingVotes} L {pupil.pctLehrling > 0 ? `(${pupil.pctLehrling}%)` : ''}
                                       </span>
-                                      <span className={vStats.Geselle > 0 ? 'text-blue-700' : 'text-slate-400'}>
-                                        {vStats.Geselle} G {pctG > 0 ? `(${pctG}%)` : ''}
+                                      <span className={pupil.geselleVotes > 0 ? 'text-blue-700' : 'text-slate-400'}>
+                                        {pupil.geselleVotes} G {pupil.pctGeselle > 0 ? `(${pupil.pctGeselle}%)` : ''}
                                       </span>
-                                      <span className={vStats.Meister > 0 ? 'text-amber-700' : 'text-slate-400'}>
-                                        {vStats.Meister} M {pctM > 0 ? `(${pctM}%)` : ''}
+                                      <span className={pupil.meisterVotes > 0 ? 'text-amber-700' : 'text-slate-400'}>
+                                        {pupil.meisterVotes} M {pupil.pctMeister > 0 ? `(${pupil.pctMeister}%)` : ''}
                                       </span>
                                     </div>
                                   </div>
@@ -685,9 +587,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               {/* Suggested Rank */}
                               <td className="py-1 px-1.5 border-r border-slate-200 text-center">
                                 <span className="text-2xs font-semibold text-slate-700">
-                                  {suggested}
+                                  {pupil.suggestedRank}
                                 </span>
-                                {p.hasRedCardDemotion && (
+                                {pupil.hasRedCardDemotion && (
                                   <span className="block text-2xs font-bold text-rose-600">
                                     (Rangabzug Karten)
                                   </span>
@@ -695,10 +597,10 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               </td>
                               {/* Conference Decision / Confirmed Rank */}
                               <td className="py-1 px-1.5 border-r border-slate-200 text-center">
-                                {p.isConfirmed ? (
+                                {pupil.confirmedRank ? (
                                   <div className="inline-flex items-center gap-1">
                                     <span className={`px-1.5 py-0.2 rounded text-2xs font-bold border uppercase ${rankBadgeClass}`}>
-                                      ✓ {p.finalRank}
+                                      ✓ {pupil.confirmedRank}
                                     </span>
                                   </div>
                                 ) : (
@@ -710,18 +612,18 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               {/* Cards & Notes */}
                               <td className="py-1 px-1.5 text-2xs text-slate-600">
                                 <div className="flex items-center gap-1">
-                                  {p.cards.red.length > 0 && (
+                                  {pupil.redCards > 0 && (
                                     <span className="px-1 rounded bg-rose-600 text-white font-bold text-2xs">
-                                      {p.cards.red.length} Rot
+                                      {pupil.redCards} Rot
                                     </span>
                                   )}
-                                  {p.cards.yellow.length > 0 && (
+                                  {pupil.yellowCards > 0 && (
                                     <span className="px-1 rounded bg-amber-500 text-white font-bold text-2xs">
-                                      {p.cards.yellow.length} Gelb
+                                      {pupil.yellowCards} Gelb
                                     </span>
                                   )}
                                   <span className="truncate max-w-[120px] text-slate-500">
-                                    {p.overrideReason || (p.teacherVotes[0]?.comment ?? '') || '—'}
+                                    {pupil.note}
                                   </span>
                                 </div>
                               </td>

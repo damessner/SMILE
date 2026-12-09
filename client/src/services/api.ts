@@ -1,4 +1,5 @@
 import type {
+  ConferenceSummaryResponse,
   PupilBehaviorProfile,
   PupilBehaviorAction,
   NotificationPreferences,
@@ -292,9 +293,9 @@ export async function lockVoting(classId: number, isLocked: boolean) {
   return unwrap(res);
 }
 
-export async function getConferenceSummary(classId: number) {
+export async function getConferenceSummary(classId: number): Promise<ConferenceSummaryResponse> {
   const res = await apiFetch(`/conferences/${classId}/summary`);
-  return unwrap(res);
+  return unwrap<ConferenceSummaryResponse>(res);
 }
 
 /**
