@@ -13,9 +13,19 @@ Run commands from the repository root:
 npm install
 npm run typecheck
 npm test
+npm run test:demo --workspace=client
+npm run test:scripts
 ```
 
-Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config.
+Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config, and root script tests use `scripts/vitest.config.ts` via `npm run test:scripts`.
+
+Operational script tests (bash and Python):
+
+```bash
+python3 -m pip install -r scripts/requirements-test.txt
+python3 -m unittest discover -s scripts/test -v
+bash scripts/test/run-all.sh
+```
 
 PostgreSQL integration tests require `TEST_DATABASE_URL` (a throwaway loopback
 database named `smile_db_test`). If none is available, set

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint:design": "node scripts/lint-design.mjs",
     "test": "vitest run",
+    "test:demo": "vitest run --config vitest.demo.config.ts",
     "client": "vite"
   },
   "dependencies": {
