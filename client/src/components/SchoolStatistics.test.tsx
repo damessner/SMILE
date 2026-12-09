@@ -214,9 +214,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(hot!.getAttribute('title')).toMatch(/Di, 3\. Stunde: 2 Vorfalle/);
     // row/col sums: total 4 appears in the footer
     expect(container.querySelector('.vt-stats')!.textContent).toContain('4');
-    // hotspots panel renders the busiest class
+    // hotspots panel renders the busiest class by incidents per pupil (4 / 2 = 2.0)
     expect(screen.getByText(/Hotspots/i)).toBeInTheDocument();
-    expect(screen.getByText(/Ø 5\.0\/Schüler/)).toBeInTheDocument();
+    expect(screen.getByText(/Ø 2\.0\/Schüler/)).toBeInTheDocument();
   });
 
   it('renders the Untis sync badge from meta.lastUntisSyncAt', async () => {
@@ -300,6 +300,252 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     // lastAction for Ben, none for Anna
     expect(pupilTableText()).toContain('Gespräch in der Direktion');
+  });
+
+  it('excludes zero-incident green pupils from Hotspots and hides Hotspots when all incidents are zero', async () => {
+    const { container, unmount } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hotspots/i)).toBeInTheDocument();
+    });
+
+    const hotspotsHeading = screen.getByText('Hotspots');
+    const hotspotsCard = hotspotsHeading.closest('.surface-1')!;
+    expect(hotspotsCard.textContent).toContain('Klasse mit den meisten Vorfällen pro Schüler');
+    expect(hotspotsCard.textContent).toContain('4 Vorfälle bei 2 Schülern');
+    expect(hotspotsCard.textContent).toContain('Ø 2.0/Schüler');
+    expect(hotspotsCard.textContent).toContain('Schüler mit den meisten Vorfällen');
+    expect(hotspotsCard.textContent).toContain('Ben Problem');
+    expect(hotspotsCard.textContent).toContain('4 Vorfälle');
+    // Anna Muster has 5 green cards and 0 incidents -> must not appear in Hotspots
+    expect(hotspotsCard.textContent).not.toContain('Anna Muster');
+
+    unmount();
+
+    // When all classes and pupils have 0 incidents (only green cards), hide HotspotsPanel
+    (api.getStatistics as any).mockResolvedValue({
+      ...mockData,
+      classBreakdown: [
+        {
+          ...mockData.classBreakdown[0],
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          totalCards: 12,
+          totalIncidents: 0,
+        },
+      ],
+      pupilCardStats: [
+        {
+          ...mockData.pupilCardStats[0],
+          green: 12,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          total: 12,
+        },
+      ],
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await waitFor(() => {
+      expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Hotspots')).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('Schüler mit den meisten Vorfällen');
+  });
+
+  it('uses amber for Meister, sky for Geselle, and rose for Lehrling rank chips', async () => {
+    (api.getStatistics as any).mockResolvedValue({
+      ...mockData,
+      pupils: [
+        { id: 1, fullName: 'Anna Muster', conferenceDecision: { rank: 'Meister' } },
+        { id: 2, fullName: 'Ben Problem', conferenceDecision: { rank: 'Geselle' } },
+        { id: 3, fullName: 'Clara Test', conferenceDecision: { rank: 'Lehrling' } },
+      ],
+      pupilCardStats: [
+        mockData.pupilCardStats[0],
+        mockData.pupilCardStats[1],
+        {
+          id: 3,
+          fullName: 'Clara Test',
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          green: 1,
+          yellow: 1,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          total: 2,
+          stage: null,
+          trend14d: { prev: 1, curr: 1, delta: 0 },
+          lastAction: null,
+        },
+      ],
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Meister')).toBeInTheDocument();
+    });
+
+    const meisterChip = screen.getByText('Meister').closest('span[class*="chip-"]')!;
+    const geselleChip = screen.getByText('Geselle').closest('span[class*="chip-"]')!;
+    const lehrlingChip = screen.getByText('Lehrling').closest('span[class*="chip-"]')!;
+
+    expect(meisterChip.className).toContain('--chip-amber-fg');
+    expect(geselleChip.className).toContain('--chip-sky-fg');
+    expect(lehrlingChip.className).toContain('--chip-rose-fg');
+  });
+
+  it('provides keyboard-accessible Jahrgang toggle and class filter buttons without double-firing', async () => {
+    const { container } = render(<SchoolStatistics initialClassId={null} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('3. Jg.')).toBeInTheDocument();
+    });
+
+    const gradeButton = screen.getByRole('button', { name: /3\. Jg\./i });
+    expect(gradeButton).toHaveAttribute('type', 'button');
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'true');
+
+    const classTable = container.querySelectorAll('table')[0]!;
+    expect(classTable.textContent).toContain('3a');
+
+    // Clicking the Jahrgang button toggles once (stopPropagation prevents double toggle)
+    fireEvent.click(gradeButton);
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'false');
+    expect(classTable.textContent).not.toContain('3a');
+
+    fireEvent.click(gradeButton);
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'true');
+    expect(classTable.textContent).toContain('3a');
+
+    // Class row button filters to class 3a once without double-firing
+    const callsBefore = (api.getStatistics as any).mock.calls.length;
+    const classButton = screen.getByRole('button', { name: 'Auf Klasse 3a filtern' });
+    expect(classButton).toHaveAttribute('type', 'button');
+    fireEvent.click(classButton);
+
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10');
+    });
+    expect((api.getStatistics as any).mock.calls.length).toBe(callsBefore + 1);
+  });
+
+  it('supports keyboard-accessible sorting on Rang, Mahnstufe, and Trend 14T with null values last', async () => {
+    (api.getStatistics as any).mockResolvedValue({
+      ...mockData,
+      pupils: [
+        { id: 1, fullName: 'Anna Muster', conferenceDecision: { rank: 'Geselle' } },
+        { id: 2, fullName: 'Ben Problem', conferenceDecision: { rank: 'Lehrling' } },
+        { id: 3, fullName: 'Clara Meister', conferenceDecision: { rank: 'Meister' } },
+        { id: 4, fullName: 'Dora Unranked', conferenceDecision: null },
+      ],
+      pupilCardStats: [
+        {
+          ...mockData.pupilCardStats[0],
+          id: 1,
+          fullName: 'Anna Muster',
+          green: 5,
+          stage: { level: -1, title: 'Stufe 1', type: 'yellow' },
+          trend14d: { prev: 2, curr: 1, delta: -1 },
+        },
+        {
+          ...mockData.pupilCardStats[1],
+          id: 2,
+          fullName: 'Ben Problem',
+          green: 0,
+          stage: { level: -5, title: 'Stufe 5', type: 'red' },
+          trend14d: { prev: 0, curr: 2, delta: 2 },
+        },
+        {
+          id: 3,
+          fullName: 'Clara Meister',
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          green: 10,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          total: 10,
+          stage: { level: 5, title: 'Auszeichnung', type: 'green' },
+          trend14d: { prev: 1, curr: 1, delta: 0 },
+          lastAction: null,
+        },
+        {
+          id: 4,
+          fullName: 'Dora Unranked',
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          green: 2,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          total: 2,
+          stage: null,
+          trend14d: undefined,
+          lastAction: null,
+        },
+      ],
+    });
+
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    const getPupilOrder = () => {
+      const tables = container.querySelectorAll('table');
+      const pupilTable = tables[tables.length - 1]!;
+      return Array.from(pupilTable.querySelectorAll('tbody tr')).map(
+        (tr) => tr.querySelectorAll('td')[1]?.textContent?.trim(),
+      );
+    };
+
+    await waitFor(() => {
+      expect(getPupilOrder()).toEqual(['Clara Meister', 'Anna Muster', 'Dora Unranked', 'Ben Problem']);
+    });
+
+    // SortTh button labels stay distinct from card filter buttons
+    expect(screen.getByRole('button', { name: 'Nach Gelb sortieren' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /🟡 Gelb/i })).toBeInTheDocument();
+
+    // Sort by Rang (desc: Meister -> Geselle -> Lehrling -> unranked last)
+    const rangBtn = screen.getByRole('button', { name: 'Nach Rang sortieren' });
+    fireEvent.click(rangBtn);
+    expect(getPupilOrder()).toEqual(['Clara Meister', 'Anna Muster', 'Ben Problem', 'Dora Unranked']);
+
+    // Sort by Rang (asc: Lehrling -> Geselle -> Meister -> unranked still last)
+    fireEvent.click(rangBtn);
+    expect(getPupilOrder()).toEqual(['Ben Problem', 'Anna Muster', 'Clara Meister', 'Dora Unranked']);
+
+    // Sort by Mahnstufe (desc: Stufe 5 -> Stufe 1 -> no Mahnstufe / positive stage at bottom)
+    const stageBtn = screen.getByRole('button', { name: 'Nach Mahnstufe sortieren' });
+    fireEvent.click(stageBtn);
+    const stageDesc = getPupilOrder();
+    expect(stageDesc.slice(0, 2)).toEqual(['Ben Problem', 'Anna Muster']);
+    expect(stageDesc.slice(2).sort()).toEqual(['Clara Meister', 'Dora Unranked']);
+
+    // Sort by Mahnstufe (asc: Stufe 1 -> Stufe 5 -> no Mahnstufe still at bottom)
+    fireEvent.click(stageBtn);
+    const stageAsc = getPupilOrder();
+    expect(stageAsc.slice(0, 2)).toEqual(['Anna Muster', 'Ben Problem']);
+    expect(stageAsc.slice(2).sort()).toEqual(['Clara Meister', 'Dora Unranked']);
+
+    // Sort by Trend 14T (desc: +2 -> 0 -> -1 -> missing trend last)
+    const trendBtn = screen.getByRole('button', { name: 'Nach Trend 14T sortieren' });
+    fireEvent.click(trendBtn);
+    expect(getPupilOrder()).toEqual(['Ben Problem', 'Clara Meister', 'Anna Muster', 'Dora Unranked']);
+
+    // Sort by Trend 14T (asc: -1 -> 0 -> +2 -> missing trend still last)
+    fireEvent.click(trendBtn);
+    expect(getPupilOrder()).toEqual(['Anna Muster', 'Clara Meister', 'Ben Problem', 'Dora Unranked']);
   });
 
   it('STRICT CONSTRAINT: no subjective evaluation and no mention of "Konferenz" in UI', async () => {
