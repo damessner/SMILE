@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  getActiveTimeouts,
+  getClassCards,
+  getClassTimeouts,
+  getTimeoutHistory,
+} from '../../services/api';
+import {
+  createRefreshCoordinator,
+  type RefreshCoordinator,
+  type RunRefreshOptions,
+} from '../refreshCoordinator';
+
+export interface BehaviorCardItem {
+  id: string;
+  pupil_id: number;
+  class_id: number;
+  teacher_id: number;
+  teacher_short: string;
+  teacher_name: string;
+  card_type: 'green' | 'yellow' | 'red' | 'cooldown';
+  note?: string | null;
+  created_at: string;
+}
+
+export interface TimeoutItem {
+  id: string;
+  pupil_id: number;
+  class_id: number;
+  sent_by_teacher_id: number;
+  sent_at: string;
+  recorded_at?: string;
+  retroactive?: boolean;
+  task_assignment: string;
+  kind?: 'timeout' | 'cooldown';
+  status: 'active' | 'resolved';
+  red_card_id?: string;
+  pupil_name: string;
+  class_name: string;
+  sent_by_short: string;
+  sent_by_name: string;
+  resolved_at?: string;
+  resolved_by?: number;
+  resolution_note?: string;
+}
+
+export interface UseBehaviorDataOptions {
+  enabled: boolean;
+  selectedClassId: number | null;
+  onActiveTimeoutCountChange?: (count: number) => void;
+  coordinator?: RefreshCoordinator;
+}
+
+export interface UseBehaviorDataResult {
+  cards: BehaviorCardItem[];
+  setCards: Dispatch<SetStateAction<BehaviorCardItem[]>>;
+  classTimeouts: TimeoutItem[];
+  loadingCards: boolean;
+  activeTimeouts: TimeoutItem[];
+  timeoutHistory: TimeoutItem[];
+  loadingTimeouts: boolean;
+  loadClassCards: (cid: number, options?: RunRefreshOptions) => Promise<void>;
+  loadTimeoutsData: (options?: RunRefreshOptions) => Promise<void>;
+  clearBehaviorState: () => void;
+}
+
+/**
+ * Owns class behavior cards/timeouts and school-wide active/history timeouts.
+ * Lifted above MainContent so these fetches start as soon as `selectedClassId` is known
+ * (in parallel with pupils & rubric) rather than waiting for the loading skeleton to clear.
+ */
+export function useBehaviorData({
+  enabled,
+  selectedClassId,
+  onActiveTimeoutCountChange,
+  coordinator: providedCoordinator,
+}: UseBehaviorDataOptions): UseBehaviorDataResult {
+  const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
+  const coordinator = providedCoordinator ?? fallbackCoordinator;
+
+  const [cards, setCards] = useState<BehaviorCardItem[]>([]);
+  const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
+  const [loadingCards, setLoadingCards] = useState(false);
+  const [activeTimeouts, setActiveTimeouts] = useState<TimeoutItem[]>([]);
+  const [timeoutHistory, setTimeoutHistory] = useState<TimeoutItem[]>([]);
+  const [loadingTimeouts, setLoadingTimeouts] = useState(false);
+
+  const loadedClassIdRef = useRef<number | null>(null);
+  const classCardsGenerationRef = useRef(0);
+  const selectedClassIdRef = useRef<number | null>(selectedClassId);
+  selectedClassIdRef.current = selectedClassId;
+
+  const onActiveTimeoutCountChangeRef = useRef(onActiveTimeoutCountChange);
+  onActiveTimeoutCountChangeRef.current = onActiveTimeoutCountChange;
+
+  const loadClassCards = useCallback(
+    async (cid: number, options?: RunRefreshOptions) => {
+      if (loadedClassIdRef.current !== cid) {
+        setCards([]);
+        setClassTimeouts([]);
+      }
+
+      return coordinator.run(
+        `classCards:${cid}`,
+        async () => {
+          const generation = ++classCardsGenerationRef.current;
+          const isCurrent = () => classCardsGenerationRef.current === generation;
+
+          setLoadingCards(true);
+          try {
+            const [cardsRes, timeoutsRes] = await Promise.all([
+              getClassCards(cid),
+              getClassTimeouts(cid),
+            ]);
+            if (!isCurrent()) return;
+            loadedClassIdRef.current = cid;
+            setCards(Array.isArray(cardsRes) ? cardsRes : []);
+            setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
+          } catch (e) {
+            if (!isCurrent()) return;
+            console.error('Error fetching cards/timeouts:', e);
+          } finally {
+            if (isCurrent()) setLoadingCards(false);
+          }
+        },
+        options,
+      );
+    },
+    [coordinator],
+  );
+
+  const loadTimeoutsData = useCallback(
+    async (options?: RunRefreshOptions) => {
+      return coordinator.run(
+        'timeouts',
+        async () => {
+          setLoadingTimeouts(true);
+          try {
+            const [act, hist] = await Promise.all([
+              getActiveTimeouts(),
+              getTimeoutHistory(),
+            ]);
+            setActiveTimeouts(act || []);
+            onActiveTimeoutCountChangeRef.current?.((act || []).length);
+            setTimeoutHistory(hist || []);
+          } catch (e) {
+            console.error('Error fetching timeouts:', e);
+          } finally {
+            setLoadingTimeouts(false);
+          }
+        },
+        options,
+      );
+    },
+    [coordinator],
+  );
+
+  useEffect(() => {
+    if (!enabled || !selectedClassId) return;
+    void loadClassCards(selectedClassId);
+  }, [enabled, selectedClassId, loadClassCards]);
+
+  const hasSelectedClass = selectedClassId !== null;
+  useEffect(() => {
+    if (!enabled || !hasSelectedClass) return;
+    void loadTimeoutsData();
+    const interval = setInterval(() => {
+      void loadTimeoutsData();
+    }, 15000);
+    const handleTimeoutsUpdated = () => {
+      void loadTimeoutsData({ rerunIfInFlight: true });
+      const classId = selectedClassIdRef.current;
+      if (classId) void loadClassCards(classId, { rerunIfInFlight: true });
+    };
+    const handleCardsUpdated = () => {
+      const classId = selectedClassIdRef.current;
+      if (classId) void loadClassCards(classId, { rerunIfInFlight: true });
+    };
+    window.addEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
+    window.addEventListener('smile:cards-updated', handleCardsUpdated);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
+      window.removeEventListener('smile:cards-updated', handleCardsUpdated);
+    };
+  }, [enabled, hasSelectedClass, loadClassCards, loadTimeoutsData]);
+
+  const clearBehaviorState = useCallback(() => {
+    classCardsGenerationRef.current += 1;
+    loadedClassIdRef.current = null;
+    setCards([]);
+    setClassTimeouts([]);
+    setActiveTimeouts([]);
+    setTimeoutHistory([]);
+    setLoadingCards(false);
+    setLoadingTimeouts(false);
+    onActiveTimeoutCountChangeRef.current?.(0);
+  }, []);
+
+  return {
+    cards,
+    setCards,
+    classTimeouts,
+    loadingCards,
+    activeTimeouts,
+    timeoutHistory,
+    loadingTimeouts,
+    loadClassCards,
+    loadTimeoutsData,
+    clearBehaviorState,
+  };
+}

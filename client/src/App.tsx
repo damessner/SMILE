@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { LoginModal } from './components/LoginModal';
@@ -8,9 +8,11 @@ import { useTheme } from './components/ThemeToggle';
 import { useModuleVisibility } from './app/hooks/useModuleVisibility';
 import { useYellowCardAlerts } from './app/hooks/useYellowCardAlerts';
 import { useClassData } from './app/hooks/useClassData';
+import { useBehaviorData } from './app/hooks/useBehaviorData';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
+import { createRefreshCoordinator } from './app/refreshCoordinator';
 import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
@@ -50,6 +52,8 @@ export function App() {
     refreshYellowCardAlerts,
   } = useYellowCardAlerts();
 
+  const refreshCoordinator = useMemo(() => createRefreshCoordinator(), []);
+
   // useLiveSync needs the class loader's callbacks, and the class loader must seed the
   // live-sync state that useLiveSync owns. The ref breaks that cycle: it is refreshed on
   // every render, before any effect or load can call it.
@@ -57,9 +61,11 @@ export function App() {
   const classData = useClassData({
     refreshYellowCardAlerts,
     seedClassSyncState: (classId, patch) => syncSeedRef.current(classId, patch),
+    coordinator: refreshCoordinator,
   });
   const {
     classes,
+    loadingClasses,
     classListError,
     selectedClassId,
     pupils,
@@ -71,15 +77,32 @@ export function App() {
     loadClasses,
   } = classData;
 
+  const clearBehaviorStateRef = useRef<() => void>(() => {});
+  const clearAllClassState = useCallback(() => {
+    classData.clearClassState();
+    clearBehaviorStateRef.current();
+    refreshCoordinator.reset();
+  }, [classData.clearClassState, refreshCoordinator]);
+
   const { currentUser, loadingAuth, handleLoginSuccess, handleLogout, handlePasswordChanged } =
     useAuthSession({
       toast,
       loadClasses,
-      clearClassState: classData.clearClassState,
+      clearClassState: clearAllClassState,
       setLoadingClass: classData.setLoadingClass,
       setYellowAlerts,
       setYellowAlertError,
     });
+
+  // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
+  // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
+  const behaviorData = useBehaviorData({
+    enabled: activeTab === 'schulalltag' && Boolean(currentUser && !currentUser.mustChangePassword),
+    selectedClassId,
+    onActiveTimeoutCountChange: setLwActiveCount,
+    coordinator: refreshCoordinator,
+  });
+  clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
 
   // Modal state can hold a full pupil snapshot. Never carry it across a login,
   // logout or session-expiry transition on a shared device.
@@ -107,6 +130,7 @@ export function App() {
     loadClassData,
     refreshYellowCardAlerts,
     setPupils: classData.setPupils,
+    coordinator: refreshCoordinator,
   });
   syncSeedRef.current = live.setClassSyncState;
 
@@ -146,7 +170,8 @@ export function App() {
   });
 
   const reloadSelectedClass = () => {
-    if (selectedClassId) loadClassData(selectedClassId);
+    if (selectedClassId) return loadClassData(selectedClassId);
+    return Promise.resolve();
   };
 
   if (loadingAuth) {
@@ -270,6 +295,7 @@ export function App() {
         <MainContent
           activeTab={activeTab}
           loadingClass={loadingClass}
+          loadingClasses={loadingClasses}
           classes={classes}
           currentClass={currentClass}
           currentUser={currentUser}
@@ -279,6 +305,9 @@ export function App() {
           classListError={classListError}
           classLoadError={classLoadError}
           submissionDeadline={submissionDeadline}
+          timetableSnapshot={classData.timetableSnapshot}
+          behaviorData={behaviorData}
+          refreshCoordinator={refreshCoordinator}
           ratingPupilId={null}
           isLockedByConference={live.isLockedByConference}
           canRateCurrentClass={canRateCurrentClass}

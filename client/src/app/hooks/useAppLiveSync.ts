@@ -2,13 +2,15 @@ import { useCallback, useMemo } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { PupilWithData, User } from '../../types';
 import { useLiveSync, type LiveSyncEvent } from '../../hooks/useLiveSync';
+import type { RefreshCoordinator, RunRefreshOptions } from '../refreshCoordinator';
 
 export interface UseAppLiveSyncOptions {
   selectedClassId: number | null;
   currentUser: User | null;
-  loadClassData: (cid: number) => Promise<void>;
+  loadClassData: (cid: number, options?: RunRefreshOptions) => Promise<void>;
   refreshYellowCardAlerts: () => Promise<void>;
   setPupils: Dispatch<SetStateAction<PupilWithData[]>>;
+  coordinator?: RefreshCoordinator;
 }
 
 /**
@@ -21,6 +23,7 @@ export function useAppLiveSync({
   loadClassData,
   refreshYellowCardAlerts,
   setPupils,
+  coordinator,
 }: UseAppLiveSyncOptions) {
   // Live Sync Callback
   const handleRatingUpdated = useCallback((data: LiveSyncEvent) => {
@@ -40,9 +43,32 @@ export function useAppLiveSync({
       data.type === 'FINAL_RANK_REVOKED' ||
       data.type === 'PUPIL_ROSTER_CHANGED'
     ) {
-      if (selectedClassId) loadClassData(selectedClassId);
+      // Timeout events are broadcast to both `selectedClassId` and room `999`.
+      // Drop the second identical frame before scheduling any refresh.
+      if (coordinator?.isDuplicateBroadcast(data)) {
+        return;
+      }
+
+      // If this event is the WebSocket echo of a mutation initiated by this tab,
+      // the local mutation handler already refreshes class/cards/timeouts/overview.
+      if (coordinator?.consumeLocalEcho(data)) {
+        if (data.type === 'CARD_ISSUED' || data.type === 'CARD_REVOKED') {
+          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
+        }
+        return;
+      }
+
+      if (selectedClassId) {
+        void loadClassData(selectedClassId, { rerunIfInFlight: true });
+      }
       if (data.type === 'CARD_ISSUED' || data.type === 'CARD_REVOKED') {
-        void refreshYellowCardAlerts();
+        if (coordinator) {
+          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
+            rerunIfInFlight: true,
+          });
+        } else {
+          void refreshYellowCardAlerts();
+        }
       }
       if (
         data.type === 'CARD_ISSUED' ||
@@ -113,7 +139,7 @@ export function useAppLiveSync({
         return { ...p, evaluations: updatedEvals };
       });
     });
-  }, [selectedClassId, loadClassData, refreshYellowCardAlerts]);
+  }, [selectedClassId, loadClassData, refreshYellowCardAlerts, coordinator]);
 
   const liveSyncClassIds = useMemo(() => {
     return selectedClassId ? [selectedClassId, 999] : null;

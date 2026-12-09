@@ -6,6 +6,9 @@ import { BeobachtungsGrid } from '../../components/BeobachtungsGrid';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
+import type { UseBehaviorDataResult } from '../hooks/useBehaviorData';
+import type { TimetableSnapshot } from '../helpers';
+import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
 
 const SchoolStatistics = lazy(() =>
@@ -24,6 +27,7 @@ export type GridLiveProps = Pick<
 export interface MainContentProps {
   activeTab: AppTab;
   loadingClass: boolean;
+  loadingClasses?: boolean;
   classes: SchoolClass[];
   currentClass: SchoolClass | null;
   currentUser: User;
@@ -33,6 +37,9 @@ export interface MainContentProps {
   classListError: string | null;
   classLoadError: string | null;
   submissionDeadline: string | null;
+  timetableSnapshot?: TimetableSnapshot | null;
+  behaviorData?: UseBehaviorDataResult;
+  refreshCoordinator?: RefreshCoordinator;
   ratingPupilId: number | null;
   isLockedByConference: boolean;
   canRateCurrentClass: boolean;
@@ -42,7 +49,7 @@ export interface MainContentProps {
   grid: GridLiveProps;
   modals: AppModals;
   onSelectClass: (classId: number) => void;
-  onReloadClass: () => void;
+  onReloadClass: () => void | Promise<void>;
   onRetryClassList: () => void;
   onRetryClass: () => void;
   onSubmitPupil: BeobachtungsGridProps['onSubmitPupil'];
@@ -54,6 +61,7 @@ export interface MainContentProps {
 export function MainContent({
   activeTab,
   loadingClass,
+  loadingClasses = false,
   classes,
   currentClass,
   currentUser,
@@ -63,6 +71,9 @@ export function MainContent({
   classListError,
   classLoadError,
   submissionDeadline,
+  timetableSnapshot,
+  behaviorData,
+  refreshCoordinator,
   ratingPupilId,
   isLockedByConference,
   canRateCurrentClass,
@@ -100,7 +111,7 @@ export function MainContent({
       </Suspense>
     );
   }
-  if (loadingClass && pupils.length === 0) {
+  if ((loadingClass && pupils.length === 0) || (loadingClasses && !currentClass && !classListError)) {
     // Layout-matched skeleton: the grid's shape appears immediately, so the table
     // does not jump when the roster lands.
     return (
@@ -165,6 +176,9 @@ export function MainContent({
           onSelectClass={(cid) => onSelectClass(cid)}
           onRefreshClassData={onReloadClass}
           criteria={criteria}
+          timetableSnapshot={timetableSnapshot}
+          behaviorData={behaviorData}
+          refreshCoordinator={refreshCoordinator}
           viewMode={schulalltagView}
           onViewModeChange={onSchulalltagViewChange}
           onActiveTimeoutCountChange={onLwActiveCountChange}
