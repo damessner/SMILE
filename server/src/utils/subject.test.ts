@@ -92,6 +92,30 @@ describe('normalizeSubject', () => {
       name: 'constructor',
       isCoreSmile: false,
     });
+    expect(normalizeSubject('   ')).toEqual({
+      code: '___',
+      name: '',
+      isCoreSmile: false,
+    });
+  });
+
+  it('normalizes separator variants and ASCII umlaut fallbacks consistently with normalizeKnownSubject', () => {
+    const cases: Array<[string, { code: string; name: string; isCoreSmile: boolean }]> = [
+      ['SMILE-Deutsch', { code: 'D', name: 'Deutsch', isCoreSmile: true }],
+      ['  SMILE__Englisch  ', { code: 'E', name: 'Englisch', isCoreSmile: true }],
+      ['Dig-GB', { code: 'DIGGB', name: 'Digitale Grundbildung', isCoreSmile: false }],
+      ['R_KATH', { code: 'RKATH', name: 'Katholische Religion', isCoreSmile: false }],
+      ['R-ISLA', { code: 'RISLA', name: 'Islamische Religion', isCoreSmile: false }],
+      ['Leibesübungen', { code: 'BS', name: 'Bewegung und Sport', isCoreSmile: false }],
+      ['Leibesuebungen', { code: 'BS', name: 'Bewegung und Sport', isCoreSmile: false }],
+      ['Ernährung und Haushalt', { code: 'EH', name: 'Ernährung und Haushalt', isCoreSmile: false }],
+      ['Ernaehrung und Haushalt', { code: 'EH', name: 'Ernährung und Haushalt', isCoreSmile: false }],
+    ];
+
+    for (const [input, expected] of cases) {
+      expect(normalizeSubject(input)).toEqual(expected);
+      expect(normalizeKnownSubject(input)).toEqual(expected);
+    }
   });
 });
 
@@ -108,11 +132,20 @@ describe('normalizeKnownSubject', () => {
     expect(normalizeKnownSubject('BO')).toEqual({ code: 'BO', name: 'Berufsorientierung', isCoreSmile: false });
   });
 
+  it('normalizes separator variants and ASCII umlaut fallbacks', () => {
+    expect(normalizeKnownSubject('SMILE-Deutsch')).toEqual({ code: 'D', name: 'Deutsch', isCoreSmile: true });
+    expect(normalizeKnownSubject('  SMILE__Englisch  ')).toEqual({ code: 'E', name: 'Englisch', isCoreSmile: true });
+    expect(normalizeKnownSubject('Dig-GB')).toEqual({ code: 'DIGGB', name: 'Digitale Grundbildung', isCoreSmile: false });
+    expect(normalizeKnownSubject('R_KATH')).toEqual({ code: 'RKATH', name: 'Katholische Religion', isCoreSmile: false });
+    expect(normalizeKnownSubject('Leibesübungen')).toEqual({ code: 'BS', name: 'Bewegung und Sport', isCoreSmile: false });
+  });
+
   it('rejects unknown subject codes and non-string or empty inputs', () => {
     expect(normalizeKnownSubject('Astronomie')).toBeNull();
     expect(normalizeKnownSubject('XYZ')).toBeNull();
     expect(normalizeKnownSubject('')).toBeNull();
     expect(normalizeKnownSubject('   ')).toBeNull();
+    expect(normalizeKnownSubject('\t\n')).toBeNull();
     expect(normalizeKnownSubject(null)).toBeNull();
     expect(normalizeKnownSubject(undefined)).toBeNull();
     expect(normalizeKnownSubject(123)).toBeNull();

@@ -156,20 +156,8 @@ export function normalizeSubject(rawName: string): NormalizedSubject {
     return { code: 'UNKNOWN', name: 'Unbekannt', isCoreSmile: false };
   }
 
-  const s = rawName.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
-  const sNoSpace = s.replace(/\s+/g, '');
-  const sUnder = s.replace(/\s+/g, '_');
-
-  const direct = lookupCanonical(s);
-  if (direct) return direct;
-  const withoutSpaces = lookupCanonical(sNoSpace);
-  if (withoutSpaces) return withoutSpaces;
-  const underscored = lookupCanonical(sUnder);
-  if (underscored) return underscored;
-
-  const sAscii = s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
-  const ascii = lookupCanonical(sAscii);
-  if (ascii) return ascii;
+  const known = normalizeKnownSubject(rawName);
+  if (known) return known;
 
   return {
     code: rawName.toUpperCase().replace(/[^A-Z0-9]/g, '_'),
