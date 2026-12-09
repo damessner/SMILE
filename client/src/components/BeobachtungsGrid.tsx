@@ -19,7 +19,8 @@ import { SubjectSwitcher } from './beobachtungsGrid/SubjectSwitcher';
 import { PupilHeader } from './beobachtungsGrid/PupilHeader';
 import { QuickGradeCard } from './beobachtungsGrid/QuickGradeCard';
 import { CriterionRaster } from './beobachtungsGrid/CriterionRaster';
-import { SubmitToastBanner, ConflictBanner } from './beobachtungsGrid/GridBanners';
+import { SubmitToastBanner, ConflictBanner, GridLockBanner } from './beobachtungsGrid/GridBanners';
+import { resolveGridLockState } from './beobachtungsGrid/lockState';
 
 export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   pupils,
@@ -217,6 +218,26 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     }
   };
 
+  const deadlineAt = submissionDeadline === null ? Number.NaN : new Date(submissionDeadline).getTime();
+  const isPastDeadline = !Number.isFinite(deadlineAt) || Date.now() > deadlineAt;
+
+  const myEval = selectedPupil?.evaluations.find((e) => isSubjectMatch(e.subjectCode, mySubjectCode));
+  const isSubmitted = selectedPupil
+    ? isAllSubjectsMode
+      ? mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
+      : Boolean(myEval?.isSubmitted)
+    : false;
+
+  const lockState = resolveGridLockState({
+    canWrite,
+    mySubjects,
+    isLockedByConference,
+    isPastDeadline,
+    submissionDeadline,
+    isSubmitted,
+  });
+  const { writeBlocked } = lockState;
+
   const {
     lastStoredCommentRef,
     flushComment,
@@ -224,8 +245,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   } = useCommentAutosave({
     selectedPupil,
     targetSubjectCodes,
-    canWrite,
-    isLockedByConference,
+    writeBlocked,
     setVotedComment,
     setSaveSuccessMsg,
     saveFeedback,
@@ -257,10 +277,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     }
   }, [selectedPupil?.id, mySubjectCode, isAllSubjectsMode, primarySubject.code]);
 
-  // Deadline: 30.10.2026 23:59:59
-  const deadlineAt = submissionDeadline === null ? Number.NaN : new Date(submissionDeadline).getTime();
-  const isPastDeadline = !Number.isFinite(deadlineAt) || Date.now() > deadlineAt;
-
   const rubricItemKeys = React.useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
     [criteria]
@@ -287,7 +303,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     itemKey: string,
     rating: string,
   ) => {
-    if (!canWrite || isLockedByConference || isSubmitted) return;
+    if (writeBlocked) return;
     beginSave();
 
     try {
@@ -315,7 +331,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // criterion cells — points count only when a teacher really taps them. The
   // rank is submitted as the proposal for every subject in scope.
   const handleQuickGrade = async (targetRank: 'Lehrling' | 'Geselle' | 'Meister') => {
-    if (!canWrite || !selectedPupil || isLockedByConference || isPastDeadline) return;
+    if (writeBlocked || !selectedPupil) return;
     beginSave();
     try {
       for (const subCode of targetSubjectCodes) {
@@ -347,7 +363,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   // Reset all 18 criteria for pupil
   const handleResetAll = async () => {
-    if (!canWrite || isLockedByConference || isSubmitted || !selectedPupil) return;
+    if (writeBlocked || !selectedPupil) return;
     const ok = await confirm({
       title: 'Alle Bewertungen leeren?',
       message: isAllSubjectsMode
@@ -379,7 +395,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   // Quick fill entire category (3 items)
   const handleQuickFillCategory = async (crit: RubricCriterion, rating: string) => {
-    if (!canWrite || isLockedByConference || isSubmitted || !selectedPupil) return;
+    if (writeBlocked || !selectedPupil) return;
     beginSave();
     const catItems: ItemWrite[] = crit.items.map((it) => ({
       criterionId: crit.id,
@@ -399,7 +415,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   // Submit Ranking & Advance sequentially to next pupil on list
   const handleSubmitPupil = async () => {
-    if (!canWrite || isLockedByConference || !selectedPupil) return;
+    if (writeBlocked || !selectedPupil) return;
 
     // Find position in openPupils
     const currIdx = openPupils.findIndex((p) => p.id === selectedPupil.id);
@@ -475,7 +491,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   };
 
   const handleReopenPupil = async () => {
-    if (!canWrite || isLockedByConference || !onReopenPupil || !selectedPupil) return;
+    if (!canWrite || isLockedByConference || isPastDeadline || !onReopenPupil || !selectedPupil) return;
     beginSave();
     try {
       for (const subCode of targetSubjectCodes) {
@@ -497,16 +513,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     );
   }
 
-  const { rank, color: rankColor, pos: positiveTicks } = calculateRank(selectedPupil);
-  const myEval = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, mySubjectCode));
-  const isSubmitted = isAllSubjectsMode
-    ? mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
-    : Boolean(myEval?.isSubmitted);
-  const submittedAt = isAllSubjectsMode
-    ? selectedPupil.evaluations.find((e) => mySubjects.some((s) => isSubjectMatch(s.code, e.subjectCode)) && e.isSubmitted)?.submittedAt
-    : myEval?.submittedAt;
-
-  const writeBlocked = !canWrite || isLockedByConference || isPastDeadline || isSubmitted;
+  const { rank, color: rankColor } = calculateRank(selectedPupil);
   const sendItemFocus = (itemKey: string) =>
     targetSubjectCodes.forEach((subjectCode) => onSendFocus(selectedPupil.id, itemKey, subjectCode));
   const sendItemBlur = (itemKey: string) =>
@@ -565,7 +572,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           rank={rank}
           rankColor={rankColor}
           isSubmitted={isSubmitted}
-          showReopen={Boolean(onReopenPupil) && !isLockedByConference}
+          showReopen={Boolean(onReopenPupil) && canWrite && !isLockedByConference && !isPastDeadline}
           canWrite={canWrite}
           isLockedByConference={isLockedByConference}
           isPastDeadline={isPastDeadline}
@@ -580,12 +587,16 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
         {/* Single, unified scroll container for the Right Column Body */}
         <div className="flex-1 overflow-y-auto pr-1.5 space-y-3.5">
+          {lockState.showInlineBanner && lockState.bannerMessage && (
+            <GridLockBanner message={lockState.bannerMessage} tone={lockState.tone} />
+          )}
+
           <QuickGradeCard
             votedRank={votedRank}
             saveSuccessMsg={saveSuccessMsg}
             isAllSubjectsMode={isAllSubjectsMode}
             mySubjects={mySubjects}
-            disabled={!canWrite || isLockedByConference || isPastDeadline}
+            disabled={writeBlocked}
             autoAdvance={autoAdvanceQuickGrade}
             onToggleAutoAdvance={setAutoAdvanceQuickGrade}
             onQuickGrade={handleQuickGrade}
@@ -610,10 +621,10 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               onBlur={() => {
                 void flushComment();
               }}
-              disabled={!canWrite || isLockedByConference || isPastDeadline}
+              disabled={writeBlocked}
               rows={2}
               placeholder="z.B. Zeigt im Unterricht hohe Motivation, arbeitet verlässlich in Gruppen..."
-              className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 resize-none transition"
+              className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 resize-none transition disabled:opacity-40 disabled:cursor-not-allowed"
             />
           </div>
           {/* Beobachtungsbogen Accordion Button (On Click Only) */}

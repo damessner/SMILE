@@ -10,8 +10,7 @@ const COMMENT_SAVE_DEBOUNCE_MS = 800;
 interface CommentAutosaveOptions {
   selectedPupil: PupilWithData | undefined;
   targetSubjectCodes: string[];
-  canWrite: boolean;
-  isLockedByConference: boolean;
+  writeBlocked: boolean;
   setVotedComment: (value: string) => void;
   setSaveSuccessMsg: (value: string | null) => void;
   saveFeedback: SaveFeedback;
@@ -21,8 +20,7 @@ interface CommentAutosaveOptions {
 export function useCommentAutosave({
   selectedPupil,
   targetSubjectCodes,
-  canWrite,
-  isLockedByConference,
+  writeBlocked,
   setVotedComment,
   setSaveSuccessMsg,
   saveFeedback,
@@ -67,16 +65,17 @@ export function useCommentAutosave({
   const commentScopeKeyRef = useRef('');
 
   /**
-   * The conference lock state, readable at flush time. `flushComment` is a
-   * `useCallback` that cannot list `isLockedByConference` as a dependency
-   * without rebuilding on every lock flip - which would cancel the debounce a
-   * keystroke just scheduled. The lock arrives over the socket *after* the
-   * callback was created, so reading the prop inside the closure would keep
-   * whatever value it had when the callback was memoized. The ref is written
-   * on every render and therefore always current.
+   * The unified write-lock state (read-only, conference lock, deadline, or
+   * submitted), readable at flush time. `flushComment` is a `useCallback` that
+   * cannot list `writeBlocked` as a dependency without rebuilding on every lock
+   * flip - which would cancel the debounce a keystroke just scheduled. The lock
+   * can arrive over the socket or via submission *after* the callback was
+   * created, so reading the prop inside the closure would keep whatever value
+   * it had when the callback was memoized. The ref is written on every render
+   * and therefore always current.
    */
-  const isLockedByConferenceRef = useRef(isLockedByConference);
-  isLockedByConferenceRef.current = isLockedByConference;
+  const writeBlockedRef = useRef(writeBlocked);
+  writeBlockedRef.current = writeBlocked;
 
   /** Subjects a comment write may touch; Gesamt mode writes to each of them. */
   const commentSubjectCodes = targetSubjectCodes.filter((c) => c !== '__ALL__');
@@ -105,7 +104,7 @@ export function useCommentAutosave({
    */
   const flushComment = useCallback(async () => {
     clearCommentTimer();
-    if (!canWrite || isLockedByConferenceRef.current) {
+    if (writeBlockedRef.current) {
       pendingCommentRef.current = null;
       clearPendingCommentFeedback();
       return;
@@ -176,7 +175,7 @@ export function useCommentAutosave({
         err instanceof Error && typeof rejection?.status === 'number' ? err.message : '';
       toast.error(serverMessage || 'Kommentar konnte nicht gespeichert werden. Bitte erneut versuchen.');
     }
-  }, [beginSave, canWrite, clearCommentTimer, clearPendingCommentFeedback, finishSave, toast]);
+  }, [beginSave, clearCommentTimer, clearPendingCommentFeedback, finishSave, toast]);
 
   const scheduleCommentFlush = useCallback(() => {
     clearCommentTimer();
@@ -209,7 +208,7 @@ export function useCommentAutosave({
   }, [commentScopeKey]);
 
   const handleCommentChange = (value: string) => {
-    if (!canWrite || isLockedByConference) return;
+    if (writeBlocked) return;
     setVotedComment(value);
     setSaveSuccessMsg(null);
 

@@ -125,4 +125,36 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     expect(screen.getByText(/Status: 6 positiv · 6 bewertet/i)).toBeInTheDocument();
     expect(screen.queryByText(/18 bewertet/i)).toBeNull();
   });
+
+  it('uses the shared scrollable print shell and renders live or fallback roundName', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D')]);
+
+    const { container, rerender } = render(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN, MATHS]}
+        roundName="2. Semester 2026/27"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/2\. Semester 2026\/27/)).toBeInTheDocument();
+    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(container.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
+
+    rerender(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        roundName={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
+  });
 });

@@ -86,17 +86,20 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                 <span>Eingereicht</span>
               </span>
-              {showReopen && (
+              {showReopen && canWrite && !isLockedByConference && !isPastDeadline && (
                 <button
+                  type="button"
                   onClick={onReopen}
-                  className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border border-slate-700 text-2xs font-bold transition flex items-center gap-1"
+                  className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 border border-amber-400/40 text-2xs font-bold transition flex items-center gap-1"
                   title="Einreichung zurücknehmen und Bewertung weiter bearbeiten"
                 >
                   <RotateCcw className="w-3 h-3 text-amber-400" />
                   <span>Wieder öffnen</span>
                 </button>
               )}
-              <span className="text-2xs text-slate-400">Erst zurücknehmen, um zu ändern.</span>
+              {canWrite && !isLockedByConference && !isPastDeadline && (
+                <span className="text-2xs text-slate-400">Erst zurücknehmen, um zu ändern.</span>
+              )}
             </div>
           )}
         </div>
@@ -104,17 +107,22 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {/* Submit Ranking Button */}
           <button
+            type="button"
             onClick={onSubmit}
-            disabled={!canWrite || isLockedByConference || isPastDeadline}
-            title="Ranking einreichen und zum nächsten Schüler wechseln"
-            className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 disabled:opacity-40 shrink-0 ${
+            disabled={!canWrite || isLockedByConference || isPastDeadline || isSubmitted}
+            title={
               isSubmitted
-                ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
+                ? 'Bereits eingereicht – zum Bearbeiten zuerst „Wieder öffnen“ wählen'
+                : 'Ranking einreichen und zum nächsten Schüler wechseln'
+            }
+            className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+              isSubmitted
+                ? 'bg-slate-800 text-slate-400 border border-slate-700'
                 : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-sm'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{isSubmitted ? 'Erneut einreichen' : 'Ranking einreichen'}</span>
+            <span>{isSubmitted ? 'Bereits eingereicht' : 'Ranking einreichen'}</span>
           </button>
         </div>
       </div>

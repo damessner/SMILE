@@ -55,6 +55,9 @@ export interface AppModalsProps {
   selectedClassId: number | null;
   pupils: PupilWithData[];
   criteria: RubricCriterion[];
+  roundName?: string | null;
+  submissionDeadline?: string | null;
+  officialConferenceDate?: string | null;
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
   activeTab: AppTab;
@@ -73,6 +76,9 @@ export function AppModals({
   selectedClassId,
   pupils,
   criteria,
+  roundName = null,
+  submissionDeadline = null,
+  officialConferenceDate = null,
   isAccountAdministrator,
   isSystemAdministrator,
   activeTab,
@@ -137,6 +143,9 @@ export function AppModals({
           pupils={pupils}
           criteria={criteria}
           currentUser={currentUser}
+          roundName={roundName}
+          submissionDeadline={submissionDeadline}
+          officialConferenceDate={officialConferenceDate}
           onClose={() => setTeacherReportModalOpen(false)}
         />
       )}
@@ -165,6 +174,7 @@ export function AppModals({
           className={currentClass.name}
           criteria={criteria}
           subjects={currentClass.mySubjects}
+          roundName={roundName}
           onClose={() => setActiveKelPupil(null)}
         />
       )}

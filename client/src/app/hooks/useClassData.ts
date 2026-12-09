@@ -44,6 +44,8 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
   const [pupils, setPupils] = useState<PupilWithData[]>([]);
   const [criteria, setCriteria] = useState<RubricCriterion[]>([]);
   const [submissionDeadline, setSubmissionDeadline] = useState<string | null>(null);
+  const [officialConferenceDate, setOfficialConferenceDate] = useState<string | null>(null);
+  const [roundName, setRoundName] = useState<string | null>(null);
   const [loadingClass, setLoadingClass] = useState(false);
   const [classLoadError, setClassLoadError] = useState<string | null>(null);
   const [timetableSnapshot, setTimetableSnapshot] = useState<TimetableSnapshot | null>(null);
@@ -79,6 +81,8 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
       setPupils([]);
       setCriteria([]);
       setSubmissionDeadline(null);
+      setOfficialConferenceDate(null);
+      setRoundName(null);
       setClassLoadError(null);
     }
 
@@ -95,6 +99,14 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
       setCriteria(rubricData.criteria);
       setSubmissionDeadline(
         typeof pupilData.submissionDeadline === 'string' ? pupilData.submissionDeadline : null,
+      );
+      setOfficialConferenceDate(
+        typeof pupilData.officialConferenceDate === 'string' ? pupilData.officialConferenceDate : null,
+      );
+      setRoundName(
+        typeof pupilData.round?.name === 'string' && pupilData.round.name.trim() !== ''
+          ? pupilData.round.name
+          : null,
       );
       // The roster also carries the rubric thresholds and item count the server
       // ranked with. Installing them here means every raster computation below
@@ -181,6 +193,8 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     setPupils([]);
     setCriteria([]);
     setSubmissionDeadline(null);
+    setOfficialConferenceDate(null);
+    setRoundName(null);
     setClassLoadError(null);
     setLoadingClass(false);
     setTimetableSnapshot(null);
@@ -196,6 +210,8 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     setPupils,
     criteria,
     submissionDeadline,
+    officialConferenceDate,
+    roundName,
     loadingClass,
     classLoadError,
     setLoadingClass,

@@ -1638,5 +1638,115 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
       expect(screen.queryByRole('button', { name: /Meine Schüler/ })).toBeNull();
     });
   });
+
+  describe('Unified lock-state banners and uniform write blocking', () => {
+    it('shows read-only inline banner when mySubjects is empty or canRate is false and disables every write control', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(BEFORE_DEADLINE);
+
+      const { unmount } = renderGrid({ canRate: true, mySubjects: [] });
+      expect(screen.getByRole('status')).toHaveTextContent(/kein Bewertungsfach zugewiesen/i);
+      expect(commentBox()).toBeDisabled();
+      expect(commentBox().className).toContain('disabled:opacity-40');
+      expect(commentBox().className).toContain('disabled:cursor-not-allowed');
+      expect(quickGradeButton('Geselle')).toBeDisabled();
+      expect(quickGradeButton('Geselle').className).toContain('disabled:opacity-40');
+      expect(quickGradeButton('Geselle').className).toContain('disabled:cursor-not-allowed');
+      unmount();
+
+      renderGrid({ canRate: false, mySubjects: [GERMAN] });
+      expect(screen.getByRole('status')).toHaveTextContent(/Schreibgeschützte Ansicht/i);
+      expect(commentBox()).toBeDisabled();
+      expect(quickGradeButton('Meister')).toBeDisabled();
+    });
+
+    it('shows expired deadline banner and hides Wieder öffnen when submissionDeadline is elapsed or null', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-01T10:00:00.000Z'));
+
+      const annaSubmitted = pupil(1, 'Anna Muster', [
+        evaluation('D', { isSubmitted: true, submittedAt: '2026-10-29T10:00:00.000Z' }),
+      ]);
+      const onReopenPupil = vi.fn();
+
+      const { unmount } = renderGrid({
+        pupils: [annaSubmitted],
+        mySubjects: [GERMAN],
+        submissionDeadline: '2026-10-30T21:59:59.000Z',
+        onReopenPupil,
+      });
+
+      expect(screen.getByRole('status')).toHaveTextContent(/Abgabefrist abgelaufen/i);
+      expect(screen.queryByTitle(/Einreichung zurücknehmen/i)).toBeNull();
+      expect(quickGradeButton('Geselle')).toBeDisabled();
+      expect(commentBox()).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Bereits eingereicht/i })).toBeDisabled();
+      unmount();
+
+      renderGrid({
+        pupils: [annaSubmitted],
+        mySubjects: [GERMAN],
+        submissionDeadline: null,
+        onReopenPupil,
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(/Keine aktive Abgabefrist hinterlegt/i);
+      expect(screen.queryByTitle(/Einreichung zurücknehmen/i)).toBeNull();
+    });
+
+    it('blocks quick grades, comments, autosave, and submit while submitted until Wieder öffnen is clicked', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(BEFORE_DEADLINE);
+      const onSubmitPupil = vi.fn().mockResolvedValue(undefined);
+      const onReopenPupil = vi.fn().mockResolvedValue(undefined);
+      const annaSubmitted = pupil(1, 'Anna Muster', [
+        evaluation('D', {
+          isSubmitted: true,
+          proposedStatus: 'Geselle',
+          comment: 'Bereits gespeichert',
+          submittedAt: '2026-10-08T10:00:00.000Z',
+        }),
+      ]);
+
+      renderGrid({
+        pupils: [annaSubmitted],
+        mySubjects: [GERMAN],
+        onSubmitPupil,
+        onReopenPupil,
+      });
+
+      // Inline amber submitted banner is visible
+      expect(screen.getByRole('status')).toHaveTextContent(/Bewertung eingereicht/i);
+
+      // Quick grade buttons, comment box, and submit button are all disabled
+      const meisterBtn = quickGradeButton('Meister');
+      expect(meisterBtn).toBeDisabled();
+      expect(meisterBtn.className).toContain('disabled:opacity-40');
+      expect(meisterBtn.className).toContain('disabled:cursor-not-allowed');
+      fireEvent.click(meisterBtn);
+      expect(onSubmitPupil).not.toHaveBeenCalled();
+
+      const textarea = commentBox();
+      expect(textarea).toBeDisabled();
+      fireEvent.change(textarea, { target: { value: 'Versuchte Änderung' } });
+      fireEvent.blur(textarea);
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(saveEvaluationComment).not.toHaveBeenCalled();
+
+      const submitBtn = screen.getByRole('button', { name: /Bereits eingereicht/i });
+      expect(submitBtn).toBeDisabled();
+      fireEvent.click(submitBtn);
+      expect(onSubmitPupil).not.toHaveBeenCalled();
+
+      // Reopen button is visible and invokes onReopenPupil
+      const reopenBtn = screen.getByRole('button', { name: /Wieder öffnen/i });
+      fireEvent.click(reopenBtn);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onReopenPupil).toHaveBeenCalledWith(1, 'D');
+    });
+  });
 });
 

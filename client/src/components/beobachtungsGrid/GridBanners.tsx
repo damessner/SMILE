@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lock, X } from 'lucide-react';
 import type { ConflictEvent } from '../../hooks/useLiveSync';
+import type { GridLockTone } from './lockState';
 import type { SubmitNotice } from './types';
 
 interface SubmitToastBannerProps {
@@ -72,6 +73,31 @@ export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClea
       >
         OK
       </button>
+    </div>
+  );
+};
+
+interface GridLockBannerProps {
+  message: string;
+  tone: GridLockTone;
+}
+
+const LOCK_BANNER_TONE_CLASSES: Record<Exclude<GridLockTone, null>, string> = {
+  warning: 'bg-amber-500/10 border-amber-400/30 text-amber-200',
+  danger: 'bg-rose-500/15 border-rose-500/35 text-rose-200',
+  info: 'bg-slate-800/80 border-slate-700 text-slate-200',
+};
+
+export const GridLockBanner: React.FC<GridLockBannerProps> = ({ message, tone }) => {
+  const toneClass = LOCK_BANNER_TONE_CLASSES[tone ?? 'info'];
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`w-full px-3.5 py-2.5 rounded-xl border flex items-center gap-2.5 text-sm font-medium ${toneClass}`}
+    >
+      <Lock className="w-4 h-4 shrink-0 opacity-90" />
+      <span>{message}</span>
     </div>
   );
 };
