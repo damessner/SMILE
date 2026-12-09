@@ -588,8 +588,8 @@
   /* Square icon-only button in the header (44px target). */
   .icon-button {
 
-    min-height: 40px;
-    min-width: 40px;
+    min-height: 44px;
+    min-width: 44px;
     padding: 0.5rem;
     border-radius: var(--radius-xl);
     display: inline-flex;
@@ -612,6 +612,7 @@
   .menu-item {
 
     width: 100%;
+    min-height: 44px;
     padding: 0.5rem 0.875rem;
     text-align: left;
     font-size: var(--text-sm);

@@ -61,7 +61,7 @@ export function ClassNavBar({
                   ? `Klasse ${cls.name} — eigene Klasse`
                   : `Klasse ${cls.name}`
               }
-              className={`pressable focus-ring min-h-[34px] px-2.5 py-1 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
+              className={`pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-3 py-1.5 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
                 isSelected
                   ? 'bg-accent text-on-accent shadow-sm'
                   : hasOwnClass || isCurrentLesson
@@ -117,7 +117,7 @@ export function ClassNavBar({
             onClick={onSelectAll}
             aria-current={allActive ? 'true' : undefined}
             title="Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben"
-            className={`pressable focus-ring min-h-[34px] px-2.5 py-1 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`pressable focus-ring min-h-[44px] px-3 py-1.5 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
               allActive
                 ? 'bg-info text-surface-lowest shadow-sm'
                 : 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-info/40 shadow-xs'

@@ -1349,7 +1349,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         onClick={() =>
                           handleDeleteTimeout(activeTimeouts[0]!.id, activeTimeouts[0]!.pupil_name)
                         }
-                        className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                        className="icon-button pressable focus-ring text-critical-soft"
                         title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
                         aria-label={`Time-Out von ${activeTimeouts[0]!.pupil_name} löschen`}
                       >
@@ -1386,16 +1386,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="w-full h-9 pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-accent transition selectable"
+                  className="w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
                     aria-label="Suche leeren"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-on-surface-variant hover:text-on-surface"
+                    className="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 ) : (
                   <kbd
@@ -1418,7 +1418,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={seg.active}
                     onClick={seg.onClick}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                    className={`pressable focus-ring min-h-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
                       seg.active
                         ? 'bg-surface-highest text-on-surface shadow-sm'
                         : 'text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
@@ -1434,7 +1434,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
               <div className="relative flex items-center">
                 <label htmlFor="pupil-sort" className="sr-only">
                   Sortieren:
@@ -1447,7 +1447,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-9 pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
+                  className="h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1460,7 +1460,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('lw')}
-                className="pressable focus-ring h-9 px-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
+                className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
               >
                 <Clock className="w-3.5 h-3.5 text-critical" aria-hidden="true" />
                 <span>Lernwerkstatt</span>
@@ -1477,7 +1477,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={!isAllClassesView}
                     onClick={() => setViewMode('class')}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                    className={`pressable focus-ring min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center justify-center transition ${
                       !isAllClassesView
                         ? 'bg-surface-highest text-on-surface shadow-sm'
                         : 'text-on-surface-variant hover:text-on-surface'
@@ -1489,7 +1489,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={isAllClassesView}
                     onClick={() => setViewMode('all')}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                    className={`pressable focus-ring min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center justify-center transition ${
                       isAllClassesView
                         ? 'bg-info text-surface-lowest shadow-sm'
                         : 'text-on-surface-variant hover:text-on-surface'
@@ -1616,7 +1616,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteTimeout(item.id, item.pupil_name)}
-                            className="icon-button pressable focus-ring !min-h-10 !min-w-10 !p-2 text-critical-soft shrink-0"
+                            className="icon-button pressable focus-ring text-critical-soft shrink-0"
                             title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
                             aria-label={`Time-Out von ${item.pupil_name} löschen`}
                           >
@@ -1672,7 +1672,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteTimeout(h.id, h.pupil_name)}
-                          className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                          className="icon-button pressable focus-ring text-critical-soft"
                           title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
                           aria-label={`Time-Out von ${h.pupil_name} löschen`}
                         >
@@ -2039,7 +2039,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           aria-expanded={isExpanded}
                           aria-label={isExpanded ? 'Optionen und Details ausblenden' : 'Optionen und Details einblenden'}
                           title={isExpanded ? 'Details ausblenden' : 'Verlauf, Notiz & Profil'}
-                          className={`focus-ring w-8 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+                          className={`focus-ring w-11 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                             isExpanded
                               ? 'bg-surface-3 text-on-surface'
                               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-3'
@@ -2165,7 +2165,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                       e.stopPropagation();
                                       handleRevokeCard(c);
                                     }}
-                                    className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
                                     title="Karte zurücknehmen"
                                     aria-label="Karte zurücknehmen"
                                   >

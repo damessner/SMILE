@@ -73,7 +73,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         variant,
         message,
         action,
-        durationMs: action ? ACTION_DURATION : DEFAULT_DURATION,
+        durationMs: variant === 'error' ? 0 : action ? ACTION_DURATION : DEFAULT_DURATION,
         onDismiss,
       };
       // Keep the stack short so toasts never cover the pupil list.
@@ -138,9 +138,9 @@ function ToastViewport({
 }) {
   return (
     <div
-      // Bottom-centre: reachable with a thumb on a held iPad, and clear of the
-      // pupil rows in the middle of the screen.
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
+      // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
+      // so toasts are reachable with a thumb and never overlap bottom navigation.
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
                  items-center w-[min(28rem,calc(100vw-2rem))] pointer-events-none"
       role="region"
       aria-label="Benachrichtigungen"
@@ -154,6 +154,7 @@ function ToastViewport({
 }
 
 function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+  const isPersistent = toast.variant === 'error' || toast.durationMs <= 0;
   const [remaining, setRemaining] = useState(toast.durationMs);
   const [paused, setPaused] = useState(false);
   const startedAt = useRef(Date.now());
@@ -165,7 +166,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
   }, [toast.durationMs]);
 
   useEffect(() => {
-    if (paused) return;
+    if (isPersistent || paused) return;
     const interval = setInterval(() => {
       setRemaining((r) => {
         if (r <= 250) {
@@ -176,23 +177,23 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       });
     }, 250);
     return () => clearInterval(interval);
-  }, [paused]);
+  }, [isPersistent, paused]);
 
   useEffect(() => {
-    if (remaining <= 0) onDismiss(toast.id);
-  }, [remaining, toast.id, onDismiss]);
+    if (!isPersistent && remaining <= 0) onDismiss(toast.id);
+  }, [isPersistent, remaining, toast.id, onDismiss]);
 
   const handleAction = async () => {
     await toast.action?.onClick();
     onDismiss(toast.id);
   };
 
-  const seconds = Math.ceil(remaining / 1000);
+  const seconds = isPersistent ? 0 : Math.ceil(remaining / 1000);
 
   return (
     <div
-      className={`pointer-events-auto w-full rounded-2xl border px-4 py-3 shadow-lg
-                  backdrop-blur-md flex items-start gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
+      className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
+                  backdrop-blur-md flex items-center gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
       role="status"
       aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
       onMouseEnter={() => setPaused(true)}
@@ -202,12 +203,12 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
     >
       {style.icon}
 
-      <p className="flex-1 text-sm font-semibold leading-snug pt-0.5">{toast.message}</p>
+      <p className="flex-1 text-sm font-semibold leading-snug">{toast.message}</p>
 
       {toast.action && (
         <button
           onClick={handleAction}
-          className="pressable focus-ring shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl
+          className="pressable focus-ring shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-xl
                      bg-slate-800/10 hover:bg-slate-800/20 text-sm font-bold transition"
         >
           <Undo2 className="w-4 h-4" aria-hidden="true" />
@@ -215,8 +216,8 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
         </button>
       )}
 
-      {seconds > 0 && (
-        <span className="shrink-0 text-2xs tabular-nums opacity-60 pt-1 w-6 text-right">
+      {!isPersistent && seconds > 0 && (
+        <span className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">
           {seconds}
         </span>
       )}
@@ -224,7 +225,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       <button
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
-        className="pressable focus-ring shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg
+        className="pressable focus-ring shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg
                    hover:bg-slate-800/10 transition"
       >
         <X className="w-4 h-4 opacity-70" aria-hidden="true" />
