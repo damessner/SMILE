@@ -59,7 +59,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
     setError(null);
   };
 
-  const handleConnect = async (e: React.FormEvent) => {
+  const handleConnect = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username.trim() || !secret.trim()) {
       setError('Bitte geben Sie Ihren WebUntis-Benutzernamen und das Passwort ein.');
