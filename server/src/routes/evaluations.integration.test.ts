@@ -1463,6 +1463,512 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     });
   });
 
+  describe('WebSocket UPDATE_RATING shared advisory lock concurrency', () => {
+    const CONCURRENCY_PUPIL_IDS = Array.from({ length: 10 }, (_, idx) => 7101 + idx);
+
+    function teacher101User() {
+      return {
+        id: TEST_USER_IDS.teacher101,
+        username: 'teacher101',
+        role: 'teacher' as const,
+        teacherId: 101,
+        mustChangePassword: false,
+        sessionVersion: 0,
+      };
+    }
+
+    function adminToken() {
+      return app!.jwt.sign(
+        {
+          id: TEST_USER_IDS.admin,
+          username: 'test-admin',
+          role: 'admin',
+          sessionVersion: 0,
+          mustChangePassword: false,
+        },
+        { expiresIn: '1h' },
+      );
+    }
+
+    async function cleanupConcurrencyPupils(pupilIds: number[]) {
+      const targetIds = [...new Set([7001, ...pupilIds])];
+      await db.execute(sql`
+        DELETE FROM evaluation_items
+        WHERE evaluation_id IN (
+          SELECT id FROM evaluations WHERE pupil_id IN (${sql.join(targetIds.map((id) => sql`${id}`), sql`, `)})
+        )
+      `);
+      await db.delete(schema.evaluations).where(inArray(schema.evaluations.pupilId, targetIds));
+      if (pupilIds.length > 0) {
+        await db.delete(schema.pupils).where(inArray(schema.pupils.id, pupilIds));
+      }
+      await db.delete(schema.classRoundLocks).where(and(
+        eq(schema.classRoundLocks.roundId, testRoundId!),
+        eq(schema.classRoundLocks.classId, 501),
+      ));
+    }
+
+    async function waitForCondition(
+      check: () => Promise<boolean>,
+      timeoutMs = 5_000,
+      intervalMs = 15,
+    ): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for PostgreSQL lock condition`);
+    }
+
+    async function queryClassRoundAdvisoryLocks(observerClient: import('pg').PoolClient) {
+      const res = await observerClient.query<{ mode: string; granted: boolean }>(
+        `SELECT mode, granted
+           FROM pg_locks
+          WHERE locktype = 'advisory'
+            AND classid = hashtext($1)
+            AND objid = $2`,
+        [testRoundId!, 501],
+      );
+      return res.rows;
+    }
+
+    it('allows concurrent UPDATE_RATING writes for distinct pupils in the same class without blocking', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([7101]);
+      await db.insert(schema.pupils).values({
+        id: 7101,
+        classId: 501,
+        fullName: 'Concurrency Pupil 1',
+        isArchived: false,
+      });
+
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const blockerClient = await getPool().connect();
+      const observerClient = await getPool().connect();
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+      let blockerInTx = false;
+      let writeA: Promise<void> | undefined;
+      let writeB: Promise<void> | undefined;
+
+      try {
+        await blockerClient.query('BEGIN');
+        blockerInTx = true;
+        // Hold a row lock on pupil 7001's item only (no advisory lock).
+        await blockerClient.query('SELECT id FROM evaluation_items WHERE id = $1 FOR UPDATE', [seededItem.id]);
+
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        // Start UPDATE_RATING #1 on pupil 7001: it acquires the class-round advisory lock
+        // and then pauses on the row lock held by blockerClient.
+        writeA = socketA.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7001,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: '++',
+            expectedVersion: 1,
+            clientMutationId: 'mut-hold-a',
+          },
+        });
+
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          const rowWait = await observerClient.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`,
+          );
+          return locks.some((l) => l.granted) && rowWait.rows[0].cnt >= 1;
+        });
+
+        // While writeA is held open inside its transaction, writeB for pupil 7101 in the
+        // same class must commit without blocking on the class-round advisory lock.
+        writeB = socketB.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7101,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: 'smile',
+            expectedVersion: 0,
+            clientMutationId: 'mut-parallel-b',
+          },
+        });
+
+        const raceResult = await Promise.race([
+          writeB.then(() => 'committed' as const),
+          new Promise<'timed_out'>((resolve) => setTimeout(() => resolve('timed_out'), 1_500)),
+        ]);
+
+        expect(raceResult).toBe('committed');
+        expect(socketB.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-parallel-b' });
+        // writeA is still blocked on the row lock while writeB already committed.
+        expect(socketA.messages.some((m) => m.type === 'RATING_ACK')).toBe(false);
+
+        await blockerClient.query('ROLLBACK');
+        blockerInTx = false;
+        await writeA;
+
+        expect(socketA.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-hold-a' });
+      } finally {
+        if (blockerInTx) {
+          await blockerClient.query('ROLLBACK').catch(() => {});
+        }
+        await Promise.allSettled([writeA, writeB].filter(Boolean));
+        blockerClient.release();
+        observerClient.release();
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([7101]);
+      }
+    });
+
+    it('serializes POST /api/conferences/:classId/lock against in-flight and incoming UPDATE_RATING writes', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([7102]);
+      await db.insert(schema.pupils).values({
+        id: 7102,
+        classId: 501,
+        fullName: 'Concurrency Pupil 2',
+        isArchived: false,
+      });
+
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const blockerClient = await getPool().connect();
+      const observerClient = await getPool().connect();
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+      let blockerInTx = false;
+
+      try {
+        await blockerClient.query('BEGIN');
+        blockerInTx = true;
+        await blockerClient.query('SELECT id FROM evaluation_items WHERE id = $1 FOR UPDATE', [seededItem.id]);
+
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        const writeInFlight = socketA.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7001,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: '++',
+            expectedVersion: 1,
+            clientMutationId: 'mut-inflight-1',
+          },
+        });
+
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          const rowWait = await observerClient.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`,
+          );
+          return locks.some((l) => l.granted && l.mode === 'ShareLock') && rowWait.rows[0].cnt >= 1;
+        });
+
+        let lockCompleted = false;
+        const lockRequest = app!.inject({
+          method: 'POST',
+          url: '/api/conferences/501/lock',
+          headers: { cookie: `smile_session=${adminToken()}` },
+          payload: { isLocked: true },
+        }).then((res) => {
+          lockCompleted = true;
+          return res;
+        });
+
+        // Conference lock must wait for the in-flight shared lock holder.
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          return locks.some((l) => !l.granted && l.mode === 'ExclusiveLock');
+        });
+        expect(lockCompleted).toBe(false);
+
+        let queuedCompleted = false;
+        const writeQueued = socketB.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7102,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: 'smile',
+            expectedVersion: 0,
+            clientMutationId: 'mut-after-lock',
+          },
+        }).then(() => {
+          queuedCompleted = true;
+        });
+
+        // PostgreSQL lock queue blocks new ShareLock requests behind the waiting ExclusiveLock.
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          return locks.some((l) => !l.granted && l.mode === 'ShareLock');
+        });
+        expect(queuedCompleted).toBe(false);
+
+        // Release the in-flight rating transaction: writeInFlight commits, then conference lock
+        // commits isLocked=true, then writeQueued sees isLocked=true and rejects.
+        await blockerClient.query('ROLLBACK');
+        blockerInTx = false;
+
+        const [, lockRes] = await Promise.all([writeInFlight, lockRequest, writeQueued]);
+
+        expect(socketA.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-inflight-1' });
+        expect(lockRes.statusCode).toBe(200);
+        expect(lockRes.json().isLocked).toBe(true);
+        expect(socketB.messages).toContainEqual(expect.objectContaining({
+          type: 'ERROR',
+          code: 'CLASS_CONFERENCE_LOCKED',
+          clientMutationId: 'mut-after-lock',
+        }));
+        expect(socketB.messages.some((m) => m.type === 'RATING_ACK')).toBe(false);
+
+        const leakedEvals = await db
+          .select()
+          .from(schema.evaluations)
+          .where(eq(schema.evaluations.pupilId, 7102));
+        expect(leakedEvals).toHaveLength(0);
+      } finally {
+        if (blockerInTx) {
+          await blockerClient.query('ROLLBACK').catch(() => {});
+        }
+        blockerClient.release();
+        observerClient.release();
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([7102]);
+      }
+    });
+
+    it('preserves atomic OCC semantics when two concurrent UPDATE_RATING writes target the same cell', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([]);
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+
+      try {
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        await Promise.all([
+          socketA.receive({
+            type: 'UPDATE_RATING',
+            payload: {
+              classId: 501,
+              pupilId: 7001,
+              subjectCode: 'D',
+              itemKey: 'arb_selbstaendig',
+              rating: '++',
+              expectedVersion: 1,
+              clientMutationId: 'mut-occ-a',
+            },
+          }),
+          socketB.receive({
+            type: 'UPDATE_RATING',
+            payload: {
+              classId: 501,
+              pupilId: 7001,
+              subjectCode: 'D',
+              itemKey: 'arb_selbstaendig',
+              rating: '-',
+              expectedVersion: 1,
+              clientMutationId: 'mut-occ-b',
+            },
+          }),
+        ]);
+
+        const allMessages = [...socketA.messages, ...socketB.messages];
+        const acks = allMessages.filter((m) => m.type === 'RATING_ACK');
+        const conflicts = allMessages.filter((m) => m.type === 'CONFLICT');
+        const errors = allMessages.filter((m) => m.type === 'ERROR');
+
+        expect(acks).toHaveLength(1);
+        expect(conflicts).toHaveLength(1);
+        expect(errors).toHaveLength(0);
+
+        const [persisted] = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.id, seededItem.id))
+          .limit(1);
+        expect(persisted.version).toBe(2);
+        expect(['++', '-']).toContain(persisted.rating);
+        expect(conflicts[0]).toEqual(expect.objectContaining({
+          type: 'CONFLICT',
+          evaluationId: seededEval.id,
+          pupilId: 7001,
+          itemKey: 'arb_selbstaendig',
+          subjectCode: 'D',
+          currentRating: persisted.rating,
+          currentVersion: 2,
+        }));
+      } finally {
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([]);
+      }
+    });
+
+    it('completes 10 concurrent UPDATE_RATING writes for 10 distinct pupils with zero waiting advisory locks', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils(CONCURRENCY_PUPIL_IDS);
+      await db.insert(schema.pupils).values(
+        CONCURRENCY_PUPIL_IDS.map((id, idx) => ({
+          id,
+          classId: 501,
+          fullName: `Batch Pupil ${idx + 1}`,
+          isArchived: false,
+        })),
+      );
+
+      const sockets = CONCURRENCY_PUPIL_IDS.map(() => new IntegrationSocket());
+      const samplerClient = await getPool().connect();
+
+      try {
+        for (const socket of sockets) {
+          handleWebSocketConnection(socket, teacher101User(), 'Authorized Teacher');
+          await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        }
+
+        let sampling = true;
+        let maxWaitingAdvisoryLocks = 0;
+        let totalWaitingSamples = 0;
+        const samplerPromise = (async () => {
+          while (sampling) {
+            const res = await samplerClient.query<{ waiting: number }>(
+              `SELECT count(*)::int AS waiting
+                 FROM pg_locks
+                WHERE locktype = 'advisory'
+                  AND classid = hashtext($1)
+                  AND objid = $2
+                  AND NOT granted`,
+              [testRoundId!, 501],
+            );
+            const waiting = res.rows[0]?.waiting ?? 0;
+            if (waiting > maxWaitingAdvisoryLocks) maxWaitingAdvisoryLocks = waiting;
+            if (waiting > 0) totalWaitingSamples += 1;
+          }
+        })();
+
+        const latenciesMs: number[] = [];
+        const batchStart = performance.now();
+        await Promise.all(
+          CONCURRENCY_PUPIL_IDS.map(async (pupilId, idx) => {
+            const start = performance.now();
+            await sockets[idx].receive({
+              type: 'UPDATE_RATING',
+              payload: {
+                classId: 501,
+                pupilId,
+                subjectCode: 'D',
+                itemKey: 'arb_selbstaendig',
+                rating: 'smile',
+                expectedVersion: 0,
+                clientMutationId: `mut-batch-${idx}`,
+              },
+            });
+            latenciesMs.push(performance.now() - start);
+          }),
+        );
+        const batchWallClockMs = performance.now() - batchStart;
+        sampling = false;
+        await samplerPromise;
+
+        latenciesMs.sort((a, b) => a - b);
+        const p95Index = Math.min(latenciesMs.length - 1, Math.ceil(latenciesMs.length * 0.95) - 1);
+        const p95Ms = latenciesMs[p95Index];
+
+        console.info(
+          `[ws-concurrency-benchmark] writers=10 wallClockMs=${batchWallClockMs.toFixed(2)} p95Ms=${p95Ms.toFixed(2)} maxWaitingAdvisoryLocks=${maxWaitingAdvisoryLocks} waitingSamples=${totalWaitingSamples}`,
+        );
+
+        for (let idx = 0; idx < CONCURRENCY_PUPIL_IDS.length; idx++) {
+          expect(sockets[idx].messages).toContainEqual({
+            type: 'RATING_ACK',
+            clientMutationId: `mut-batch-${idx}`,
+          });
+        }
+        expect(maxWaitingAdvisoryLocks).toBe(0);
+      } finally {
+        samplerClient.release();
+        for (const socket of sockets) socket.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils(CONCURRENCY_PUPIL_IDS);
+      }
+    });
+  });
+
   describe('Fixture Isolation', () => {
     it('cleans only its own fixture rows', async () => {
       const EXTERNAL_TEACHER_ID = 9998;
