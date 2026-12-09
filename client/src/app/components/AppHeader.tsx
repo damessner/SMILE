@@ -281,6 +281,7 @@ export function AppHeader({
         <div className="relative" ref={menuRef}>
           <button
             type="button"
+            data-tour="user-menu-button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
