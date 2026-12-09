@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Users,
   Clock,
@@ -117,6 +117,8 @@ interface SchulalltagProps {
   viewMode?: 'class' | 'lw' | 'all';
   onViewModeChange?: (mode: 'class' | 'lw' | 'all') => void;
   onActiveTimeoutCountChange?: (count: number) => void;
+  /** Whether the WebSocket live-sync channel is currently connected. */
+  isLiveConnected?: boolean;
   /** Opens the teacher class report (Tagesprotokoll) modal. */
   onOpenClassReport?: () => void;
 }
@@ -146,6 +148,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   viewMode,
   onViewModeChange,
   onActiveTimeoutCountChange,
+  isLiveConnected = false,
   onOpenClassReport,
 }) => {
   const [cards, setCards] = useState<BehaviorCardItem[]>([]);
@@ -269,23 +272,68 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   }, [currentClass?.id]);
 
-  // Load active timeouts
-  const loadTimeoutsData = async () => {
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const isLwViewRef = useRef(isLwView);
+  const timeoutsInFlightRef = useRef(false);
+  const timeoutsPendingRef = useRef(false);
+  const onActiveTimeoutCountChangeRef = useRef(onActiveTimeoutCountChange);
+  useEffect(() => {
+    onActiveTimeoutCountChangeRef.current = onActiveTimeoutCountChange;
+  }, [onActiveTimeoutCountChange]);
+
+  // Load active timeouts (and 48h history only when the Lernwerkstatt subview is active)
+  const loadTimeoutsData = useCallback(async (options?: { queueIfBusy?: boolean }) => {
+    if (timeoutsInFlightRef.current) {
+      if (options?.queueIfBusy) {
+        timeoutsPendingRef.current = true;
+      }
+      return;
+    }
+
+    timeoutsInFlightRef.current = true;
     setLoadingTimeouts(true);
     try {
-      const [act, hist] = await Promise.all([
-        getActiveTimeouts(),
-        getTimeoutHistory(),
-      ]);
-      setActiveTimeouts(act || []);
-      onActiveTimeoutCountChange?.((act || []).length);
-      setTimeoutHistory(hist || []);
-    } catch (e) {
-      console.error('Error fetching timeouts:', e);
+      do {
+        timeoutsPendingRef.current = false;
+        const includeHistory = isLwViewRef.current;
+        try {
+          const [act, hist] = await Promise.all([
+            getActiveTimeouts(),
+            includeHistory ? getTimeoutHistory() : Promise.resolve(null),
+          ]);
+          if (!isMountedRef.current) return;
+          setActiveTimeouts(act || []);
+          onActiveTimeoutCountChangeRef.current?.((act || []).length);
+          if (includeHistory) {
+            setTimeoutHistory(hist || []);
+          }
+        } catch (e) {
+          console.error('Error fetching timeouts:', e);
+        }
+      } while (timeoutsPendingRef.current && isMountedRef.current);
     } finally {
-      setLoadingTimeouts(false);
+      timeoutsInFlightRef.current = false;
+      if (isMountedRef.current) {
+        setLoadingTimeouts(false);
+      }
     }
-  };
+  }, []);
+
+  const prevIsLwViewRef = useRef(isLwView);
+  useEffect(() => {
+    isLwViewRef.current = isLwView;
+    if (isLwView && !prevIsLwViewRef.current) {
+      void loadTimeoutsData({ queueIfBusy: true });
+    }
+    prevIsLwViewRef.current = isLwView;
+  }, [isLwView, loadTimeoutsData]);
 
   /** Load the school-wide "Alle Klassen" status model. */
   const loadAllClasses = async () => {
@@ -317,7 +365,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       await loadClassCards(classId);
       await onRefreshClassData();
     }
-    await loadTimeoutsData();
+    await loadTimeoutsData({ queueIfBusy: true });
     if (isAllClassesView) await loadAllClasses();
   };
 
@@ -331,10 +379,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   }, [currentClass?.id]);
 
   useEffect(() => {
-    loadTimeoutsData();
-    const interval = setInterval(loadTimeoutsData, 15000); // Poll every 15s for live updates
+    void loadTimeoutsData();
     const handleTimeoutsUpdated = () => {
-      void loadTimeoutsData();
+      void loadTimeoutsData({ queueIfBusy: true });
       const classId = currentClassIdRef.current;
       if (classId) void loadClassCards(classId);
       if (allClassesViewRef.current) void loadAllClasses();
@@ -344,14 +391,46 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       if (classId) void loadClassCards(classId);
       if (allClassesViewRef.current) void loadAllClasses();
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadTimeoutsData({ queueIfBusy: true });
+      }
+    };
     window.addEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
     window.addEventListener('smile:cards-updated', handleCardsUpdated);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      clearInterval(interval);
       window.removeEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
       window.removeEventListener('smile:cards-updated', handleCardsUpdated);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [loadTimeoutsData]);
+
+  // Fallback 15s polling only while WebSocket live sync is disconnected and tab is visible.
+  // On reconnect (false -> true), run one catch-up fetch if the tab is visible.
+  const prevIsLiveConnectedRef = useRef(isLiveConnected);
+  useEffect(() => {
+    const wasConnected = prevIsLiveConnectedRef.current;
+    prevIsLiveConnectedRef.current = isLiveConnected;
+
+    if (isLiveConnected) {
+      if (!wasConnected && document.visibilityState === 'visible') {
+        void loadTimeoutsData({ queueIfBusy: true });
+      }
+      return;
+    }
+
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible' || timeoutsInFlightRef.current) {
+        return;
+      }
+      void loadTimeoutsData();
+    }, 15000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isLiveConnected, loadTimeoutsData]);
 
   const rubricItemKeys = useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
@@ -802,7 +881,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         id,
         isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
       );
-      await loadTimeoutsData();
+      await loadTimeoutsData({ queueIfBusy: true });
       onRefreshClassData();
       toast.success(`${pupilName} ist zurück in der Klasse.`);
     } catch (e: any) {
@@ -829,7 +908,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
     try {
       await deleteTimeout(id);
-      await loadTimeoutsData();
+      await loadTimeoutsData({ queueIfBusy: true });
       if (currentClass) await loadClassCards(currentClass.id);
       onRefreshClassData();
       toast.success('Time-Out gelöscht.');
@@ -1528,7 +1607,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={loadTimeoutsData}
+                  onClick={() => void loadTimeoutsData({ queueIfBusy: true })}
                   className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
                 >
                   Aktualisieren

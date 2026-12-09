@@ -281,6 +281,7 @@ export function App() {
           submissionDeadline={submissionDeadline}
           ratingPupilId={null}
           isLockedByConference={live.isLockedByConference}
+          isLiveConnected={live.isConnected}
           canRateCurrentClass={canRateCurrentClass}
           schulalltagView={schulalltagView}
           onSchulalltagViewChange={setSchulalltagView}
