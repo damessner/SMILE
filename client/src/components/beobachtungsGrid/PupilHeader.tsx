@@ -51,11 +51,11 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
 }) => {
   return (
     /* Pupil Header */
-    <div className="pb-3 border-b border-slate-800 mb-3 shrink-0 space-y-2.5">
+    <div className="pb-3 border-b border-hairline mb-3 shrink-0 space-y-2.5">
       {/* Row 1: Identity & Primary Actions */}
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-50 truncate" title={pupil.fullName}>
+          <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-on-surface truncate" title={pupil.fullName}>
             {pupil.fullName}
           </h2>
           {isAllSubjectsMode ? (
@@ -89,14 +89,14 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               {showReopen && (
                 <button
                   onClick={onReopen}
-                  className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border border-slate-700 text-2xs font-bold transition flex items-center gap-1"
+                  className="px-2 py-0.5 rounded-md bg-surface-2 hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-hairline-strong text-2xs font-bold transition flex items-center gap-1"
                   title="Einreichung zurücknehmen und Bewertung weiter bearbeiten"
                 >
                   <RotateCcw className="w-3 h-3 text-amber-400" />
                   <span>Wieder öffnen</span>
                 </button>
               )}
-              <span className="text-2xs text-slate-400">Erst zurücknehmen, um zu ändern.</span>
+              <span className="text-2xs text-on-surface-muted">Erst zurücknehmen, um zu ändern.</span>
             </div>
           )}
         </div>
@@ -109,8 +109,8 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             title="Ranking einreichen und zum nächsten Schüler wechseln"
             className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 disabled:opacity-40 shrink-0 ${
               isSubmitted
-                ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
-                : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-sm'
+                ? 'bg-surface-2 hover:bg-surface-bright text-on-surface-variant border border-hairline-strong'
+                : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-sm'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -147,7 +147,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
 
           {/* Autosave Status Badge */}
           <div
-            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-950/70 border border-slate-800 text-sm shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-surface-0/70 border border-hairline text-sm shadow-sm transition-all"
             title="Automatisches Speichern: Alle Bewertungen und Eingaben werden sofort gesichert."
           >
             {ratingSaveError ? (
@@ -172,7 +172,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             ) : (
               <>
                 <span className="w-2 h-2 rounded-full bg-emerald-400/80 shrink-0" />
-                <span className="text-slate-400 text-2xs">Auto-Save aktiv</span>
+                <span className="text-on-surface-muted text-2xs">Auto-Save aktiv</span>
               </>
             )}
           </div>
@@ -180,12 +180,12 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
           {/* Weekly Lessons & Voting Weight Infochip */}
           {currentHoursInfo && (
             <div
-              className="px-2.5 py-0.5 rounded-lg text-sm font-semibold bg-slate-950/70 border border-slate-800 text-slate-300 flex items-center gap-1.5 shadow-sm"
+              className="px-2.5 py-0.5 rounded-lg text-sm font-semibold bg-surface-0/70 border border-hairline text-on-surface-variant flex items-center gap-1.5 shadow-sm"
               title={`Wochenstunden: ${currentHoursInfo.hours}h · Stimmgewicht in Konferenz: ${currentHoursInfo.weight}${currentHoursInfo.isTeamTeaching ? ' (Team-Teaching Kernfach x2)' : ''}`}
             >
               <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{currentHoursInfo.hours}h/Woche</span>
-              <span className="text-slate-600">·</span>
+              <span className="text-on-surface-muted/60">·</span>
               <span className="text-amber-300 font-bold">Gewicht: {currentHoursInfo.weight}</span>
               {currentHoursInfo.isTeamTeaching && (
                 <span className="text-2xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">
@@ -202,7 +202,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
           onClick={onReset}
           disabled={!canWrite || isLockedByConference || isPastDeadline || isSubmitted}
           title="Alle 18 Bewertungen leeren / zurücksetzen"
-          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-50 border border-slate-700 text-sm font-bold transition active:scale-95 flex items-center gap-1 disabled:opacity-40"
+          className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-bright text-on-surface-muted hover:text-on-surface border border-hairline-strong text-sm font-bold transition active:scale-95 flex items-center gap-1 disabled:opacity-40"
         >
           <RotateCcw className="w-3 h-3 text-amber-400" />
           <span>Reset</span>

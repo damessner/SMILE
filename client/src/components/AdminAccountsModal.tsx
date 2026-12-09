@@ -118,9 +118,9 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
     <Dialog
       onClose={onClose}
       labelledBy="admin-accounts-modal-title"
-      panelClassName="w-full max-w-4xl max-h-[90vh] bg-slate-900 border border-slate-800 rounded-2xl shadow-lg flex flex-col overflow-hidden text-slate-200"
+      panelClassName="w-full max-w-4xl max-h-[90vh] bg-surface-1 border border-hairline rounded-2xl shadow-lg flex flex-col overflow-hidden text-on-surface"
     >
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-2">
             <Users className="h-5 w-5 text-accent" />
             <h2 id="admin-accounts-modal-title" className="text-lg font-bold">Konten &amp; Zugangsdaten</h2>
@@ -129,7 +129,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
             type="button"
             onClick={onClose}
             aria-label="Schließen"
-            className="rounded-full p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+            className="rounded-full p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
           >
             <X className="h-5 w-5" />
           </button>
@@ -150,7 +150,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                 <button
                   type="button"
                   onClick={() => setIssued(null)}
-                  className="mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+                  className="mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-on-accent transition hover:bg-amber-400"
                 >
                   Notiert — schließen
                 </button>
@@ -160,7 +160,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
         )}
 
         <div className="flex items-center justify-between px-6 pt-4">
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-on-surface-muted">
             Konten mit <span className="text-amber-400">„Passwort offen“</span> haben ihre
             Zugangsdaten noch nicht selbst gewählt.
           </p>
@@ -169,7 +169,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
             onClick={() => void load()}
             disabled={loading}
             aria-label="Neu laden"
-            className="rounded-xl bg-slate-800 p-2 text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+            className="rounded-xl bg-surface-2 p-2 text-on-surface-variant transition hover:bg-surface-bright disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -182,7 +182,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
             </p>
           )}
           {loading && !loadError && (
-            <p className="px-1 py-6 text-center text-sm text-slate-400">Konten werden geladen…</p>
+            <p className="px-1 py-6 text-center text-sm text-on-surface-muted">Konten werden geladen…</p>
           )}
 
           {!loading && !loadError && (
@@ -190,7 +190,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
               {accounts.map((account) => (
                 <li
                   key={account.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/60 px-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2/60 px-4 py-3"
                 >
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 font-bold">
@@ -201,7 +201,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-slate-400">
+                    <p className="text-sm text-on-surface-muted">
                       {ROLE_LABEL[account.role]}
                       {account.teacherShort ? ` · ${account.teacherShort}` : ''}
                     </p>
@@ -224,7 +224,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                       type="button"
                       onClick={() => void handleIssue(account.username)}
                       disabled={busyUsername === account.username}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-on-accent transition hover:opacity-90 disabled:opacity-50"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       Einmal-Passwort
@@ -238,7 +238,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                           ? 'Sitzungen beenden und beim nächsten Anmelden zum Wechsel zwingen'
                           : 'Das Konto hat bereits ein eigenes Passwort gesetzt'
                       }
-                      className="rounded-xl bg-slate-700 px-3 py-1.5 text-sm font-bold text-slate-200 transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-xl bg-surface-3 px-3 py-1.5 text-sm font-bold text-on-surface transition hover:bg-surface-bright disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Passwortwechsel erzwingen
                     </button>

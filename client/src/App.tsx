@@ -151,7 +151,7 @@ export function App() {
 
   if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
         <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
@@ -175,7 +175,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-slate-200">
+    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-on-surface">
       {currentUser.viewAs && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-400 px-4 py-2 text-sm font-bold text-amber-950 shadow-sm">
           <span>

@@ -176,7 +176,7 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
       <div className={`${def.highlight ? 'text-3xl' : 'text-2xl'} font-black tabular ${def.textClass}`}>
         {def.format ? def.format(def.count, total) : def.count}
       </div>
-      <p className="text-2xs text-slate-400 mt-0.5">{def.sub}</p>
+      <p className="text-2xs text-on-surface-muted mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
         <Meter track value={sharePct} className={def.colorClass} />
       </div>
@@ -213,14 +213,14 @@ const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: str
                 vertical
                 value={Math.max(8, barHeightPct)}
                 className={`w-full rounded-lg transition-all duration-500 flex items-center justify-center text-2xs font-bold ${
-                  d.count > 0 ? `${activeClass} text-slate-950 shadow-sm` : 'bg-slate-800 text-slate-500'
+                  d.count > 0 ? `${activeClass} text-on-accent shadow-sm` : 'bg-surface-2 text-on-surface-muted/80'
                 }`}
               >
                 {d.count > 0 ? d.count : 0}
               </Meter>
             </div>
-            <span className="text-sm font-bold text-slate-300 mt-2">{d.label}</span>
-            {d.sub && <span className="text-2xs text-slate-500 truncate max-w-full">{d.sub}</span>}
+            <span className="text-sm font-bold text-on-surface-variant mt-2">{d.label}</span>
+            {d.sub && <span className="text-2xs text-on-surface-muted/80 truncate max-w-full">{d.sub}</span>}
           </div>
         );
       })}
@@ -243,7 +243,7 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
   const total = rowSums.reduce((a, b) => a + b, 0);
 
   if (total === 0) {
-    return <p className="text-sm text-slate-500 pt-2">Keine Vorfälle im gewählten Zeitraum.</p>;
+    return <p className="text-sm text-on-surface-muted/80 pt-2">Keine Vorfälle im gewählten Zeitraum.</p>;
   }
 
   return (
@@ -252,15 +252,15 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
         {/* header row: period labels */}
         <span />
         {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-bold text-slate-400" title={`${p + 1}. Stunde`}>
+          <span key={p} className="text-center text-2xs font-bold text-on-surface-muted" title={`${p + 1}. Stunde`}>
             {p + 1}.
           </span>
         ))}
-        <span className="text-center text-2xs font-bold text-slate-500">Σ</span>
+        <span className="text-center text-2xs font-bold text-on-surface-muted/80">Σ</span>
 
         {matrix.map((row, d) => (
           <React.Fragment key={d}>
-            <span className="text-2xs font-bold text-slate-400">{HEAT_DAYS[d]}</span>
+            <span className="text-2xs font-bold text-on-surface-muted">{HEAT_DAYS[d]}</span>
             {periods.map((p) => {
               const count = row[p] ?? 0;
               const intensity = count / max;
@@ -276,21 +276,21 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
                 </div>
               );
             })}
-            <span className="text-center text-2xs font-black text-slate-300 tabular">{rowSums[d]}</span>
+            <span className="text-center text-2xs font-black text-on-surface-variant tabular">{rowSums[d]}</span>
           </React.Fragment>
         ))}
 
         {/* footer row: column sums */}
         <span />
         {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-black text-slate-300 tabular">
+          <span key={p} className="text-center text-2xs font-black text-on-surface-variant tabular">
             {colSums[p] > 0 ? colSums[p] : ''}
           </span>
         ))}
         <span className="text-center text-2xs font-black text-accent tabular">{total}</span>
       </div>
 
-      <div className="flex items-center gap-2 mt-3 text-2xs text-slate-500">
+      <div className="flex items-center gap-2 mt-3 text-2xs text-on-surface-muted/80">
         <span>wenige</span>
         <div className="heat-legend h-2 flex-1 rounded-full border border-hairline" aria-hidden="true" />
         <span>viele</span>
@@ -324,11 +324,11 @@ const HotspotsPanel: React.FC<{
     <div className="surface-1 rounded-2xl p-4 shadow-lg">
       <div className="flex items-center gap-2 mb-3">
         <Flame className="w-4 h-4 text-critical" />
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">Hotspots</h3>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h3>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          <p className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted/80 mb-1.5">
             Klasse mit den meisten Einträgen pro Schüler
           </p>
           {hotspot ? (
@@ -336,26 +336,26 @@ const HotspotsPanel: React.FC<{
               <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-sm text-accent font-bold">
                 {hotspot.cb.className}
               </span>
-              <span className="text-sm text-slate-300">
+              <span className="text-sm text-on-surface-variant">
                 {hotspot.cb.totalCards} Einträge bei {hotspot.cb.pupilCount} Schülern
               </span>
               <Chip tone="rose">Ø {hotspot.ratio.toFixed(1)}/Schüler</Chip>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-on-surface-muted/80">Keine Einträge vorhanden.</p>
           )}
         </div>
         <div>
-          <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          <p className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted/80 mb-1.5">
             Schüler mit den meisten Einträgen
           </p>
           {topPupils.length > 0 ? (
             <ul className="space-y-1">
               {topPupils.map((p, i) => (
                 <li key={p.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-5 text-2xs font-black text-slate-500 tabular">{i + 1}.</span>
-                  <span className="font-bold text-slate-100 truncate">{p.fullName}</span>
-                  <span className="text-2xs text-slate-500">{p.className}</span>
+                  <span className="w-5 text-2xs font-black text-on-surface-muted/80 tabular">{i + 1}.</span>
+                  <span className="font-bold text-on-surface truncate">{p.fullName}</span>
+                  <span className="text-2xs text-on-surface-muted/80">{p.className}</span>
                   <span className="ml-auto">
                     <Chip tone={p.red > 0 ? 'rose' : p.yellow > 0 ? 'amber' : 'green'}>{p.total} gesamt</Chip>
                   </span>
@@ -363,7 +363,7 @@ const HotspotsPanel: React.FC<{
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-on-surface-muted/80">Keine Einträge vorhanden.</p>
           )}
         </div>
       </div>
@@ -386,7 +386,7 @@ const SortTh: React.FC<{
   <th
     aria-sort={currentKey === sortKey ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
     onClick={() => onSort(sortKey)}
-    className={`py-2.5 px-3 cursor-pointer select-none hover:text-slate-200 transition ${className}`}
+    className={`py-2.5 px-3 cursor-pointer select-none hover:text-on-surface transition ${className}`}
     title={`Nach ${label} sortieren`}
   >
     <span className="inline-flex items-center gap-1">
@@ -756,20 +756,20 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-slate-500 mb-0.5">
-                Schulverwaltung <span className="text-slate-600">/</span> Analytik &amp; Evaluation{' '}
-                <span className="text-slate-600">/</span>{' '}
+              <p className="text-2xs text-on-surface-muted/80 mb-0.5">
+                Schulverwaltung <span className="text-on-surface-muted/60">/</span> Analytik &amp; Evaluation{' '}
+                <span className="text-on-surface-muted/60">/</span>{' '}
                 <span className="text-accent font-bold">{SCHOOL_NAME}</span>
               </p>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg font-bold text-slate-50 leading-tight">Schulstatistik</h1>
+                <h1 className="text-lg font-bold text-on-surface leading-tight">Schulstatistik</h1>
                 {syncBadge && (
                   <Chip tone="green" title={`Letzter erfolgreicher WebUntis-Sync: ${syncBadge.full}`}>
                     ✓ Untis Sync: {syncBadge.label}
                   </Chip>
                 )}
               </div>
-              <p className="text-2xs text-slate-400">
+              <p className="text-2xs text-on-surface-muted">
                 Fakten &amp; Kennzahlen zur Verteilung von Karten und Vorfällen
               </p>
             </div>
@@ -830,10 +830,10 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Gesamte Farb- &amp; Vorfallsverteilung
               </h3>
-              <span className="text-2xs text-slate-400">
+              <span className="text-2xs text-on-surface-muted">
                 ({totals.total} Einträge)
               </span>
             </div>
@@ -854,14 +854,14 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <Meter
                   key={seg.key}
                   value={seg.pct}
-                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-slate-950 text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
+                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-on-accent text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
                   title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
                 >
                   {seg.pct >= 8 && `${seg.pct}%`}
                 </Meter>
               ))
             ) : (
-              <div className="w-full flex items-center justify-center text-sm text-slate-500">
+              <div className="w-full flex items-center justify-center text-sm text-on-surface-muted/80">
                 Keine Karten oder Vorfälle erfasst
               </div>
             )}
@@ -870,7 +870,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
           {totals.total > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-              <span className="text-2xs text-slate-500">
+              <span className="text-2xs text-on-surface-muted/80">
                 Positiv : Intervention = {ratioText} (Ziel: mindestens 4 : 1)
               </span>
               <Chip tone={goalMet ? 'green' : 'amber'}>{goalMet ? 'Ziel erreicht' : 'Noch unter Ziel'}</Chip>
@@ -889,11 +889,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Klassenübersicht (Karten &amp; Vorfälle)
               </h3>
             </div>
-            <span className="text-2xs text-slate-500 hidden sm:inline">
+            <span className="text-2xs text-on-surface-muted/80 hidden sm:inline">
               Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
             </span>
           </div>
@@ -901,7 +901,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
+                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
                   <th className="py-2.5 px-3">Klasse</th>
                   <th className="py-2.5 px-3 text-center">Schüler</th>
                   <th className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
@@ -939,29 +939,29 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           title={`${grade}. Jahrgang ein-/ausklappen`}
                           className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
                         >
-                          <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
+                          <td className="py-2 px-3 font-bold text-on-surface flex items-center gap-1.5">
                             <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
                               {grade}. Jg.
                             </span>
-                            <span className="text-slate-400 text-2xs">
+                            <span className="text-on-surface-muted text-2xs">
                               {items.length} Klassen · {agg.pupilCount} Sch.
                             </span>
                             {collapsed ? (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              <ChevronRight className="w-3.5 h-3.5 text-on-surface-muted/80" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              <ChevronDown className="w-3.5 h-3.5 text-on-surface-muted/80" aria-hidden="true" />
                             )}
                           </td>
-                          <td className="py-2 px-3 text-center text-slate-400">{agg.pupilCount}</td>
+                          <td className="py-2 px-3 text-center text-on-surface-muted">{agg.pupilCount}</td>
                           <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
                           <td className="py-2 px-3 text-center font-bold text-amber-400">{agg.yellow}</td>
                           <td className="py-2 px-3 text-center font-bold text-rose-400">{agg.red}</td>
                           <td className="py-2 px-3 text-center font-bold text-orange-400">{agg.timeout}</td>
                           <td className="py-2 px-3 text-center font-bold text-sky-400">{agg.cooldown}</td>
-                          <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                          <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                             {agg.totalCards}
                           </td>
-                          <td className="py-2 px-3 text-center text-slate-400 tabular">
+                          <td className="py-2 px-3 text-center text-on-surface-muted tabular">
                             {agg.pupilCount > 0 ? (agg.totalCards / agg.pupilCount).toFixed(1) : '—'}
                           </td>
                           <td className="py-2 px-3">
@@ -978,7 +978,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                   />
                                 ))
                               ) : (
-                                <div className="w-full text-center text-2xs text-slate-600">—</div>
+                                <div className="w-full text-center text-2xs text-on-surface-muted/60">—</div>
                               )}
                             </div>
                           </td>
@@ -1002,22 +1002,22 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 title={`Auf Klasse ${cb.className} filtern`}
                                 className="hover:bg-surface-2/40 cursor-pointer transition"
                               >
-                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100 flex items-center gap-1.5">
+                                <td className="py-2 pl-8 pr-3 font-bold text-on-surface flex items-center gap-1.5">
                                   <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
                                     {cb.className}
                                   </span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                  <ChevronRight className="w-3.5 h-3.5 text-on-surface-muted/80" aria-hidden="true" />
                                 </td>
-                                <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
+                                <td className="py-2 px-3 text-center text-on-surface-muted">{cb.pupilCount}</td>
                                 <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
                                 <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
                                 <td className="py-2 px-3 text-center font-bold text-rose-400">{cb.red}</td>
                                 <td className="py-2 px-3 text-center font-bold text-orange-400">{cb.timeout}</td>
                                 <td className="py-2 px-3 text-center font-bold text-sky-400">{cb.cooldown}</td>
-                                <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                                <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                                   {cb.totalCards}
                                 </td>
-                                <td className="py-2 px-3 text-center text-slate-400 tabular">
+                                <td className="py-2 px-3 text-center text-on-surface-muted tabular">
                                   {cb.pupilCount > 0 ? (cb.totalCards / cb.pupilCount).toFixed(1) : '—'}
                                 </td>
                                 <td className="py-2 px-3">
@@ -1034,7 +1034,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                         />
                                       ))
                                     ) : (
-                                      <div className="w-full text-center text-2xs text-slate-600">—</div>
+                                      <div className="w-full text-center text-2xs text-on-surface-muted/60">—</div>
                                     )}
                                   </div>
                                 </td>
@@ -1046,7 +1046,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={10} className="py-6 text-center text-slate-500">
+                    <td colSpan={10} className="py-6 text-center text-on-surface-muted/80">
                       Keine Klassen gefunden.
                     </td>
                   </tr>
@@ -1063,16 +1063,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-accent" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Wochentag
                 </h3>
               </div>
-              <span className="text-2xs text-slate-500">Montag – Freitag</span>
+              <span className="text-2xs text-on-surface-muted/80">Montag – Freitag</span>
             </div>
             {weekdayItems.length > 0 ? (
               <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-amber-500" />
             ) : (
-              <p className="text-sm text-slate-500 pt-2">Keine Daten.</p>
+              <p className="text-sm text-on-surface-muted/80 pt-2">Keine Daten.</p>
             )}
           </div>
 
@@ -1081,16 +1081,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-orange-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Unterrichtsstunde
                 </h3>
               </div>
-              <span className="text-2xs text-slate-500">1. bis 6. Stunde</span>
+              <span className="text-2xs text-on-surface-muted/80">1. bis 6. Stunde</span>
             </div>
             {periodItems.length > 0 ? (
               <MiniBars items={periodItems} colsClass="grid-cols-6" activeClass="bg-orange-500" />
             ) : (
-              <p className="text-sm text-slate-500 pt-2">Keine Daten.</p>
+              <p className="text-sm text-on-surface-muted/80 pt-2">Keine Daten.</p>
             )}
           </div>
         </div>
@@ -1101,12 +1101,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <CalendarClock className="w-4 h-4 text-critical" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Heatmap: Wochentag × Unterrichtsstunde
                 </h3>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xs text-slate-500">Gelbe/rote Karten &amp; Time-Outs</span>
+                <span className="text-2xs text-on-surface-muted/80">Gelbe/rote Karten &amp; Time-Outs</span>
                 {heatPeak && <Chip tone="amber">Schwerpunkt: {heatPeak}</Chip>}
               </div>
             </div>
@@ -1118,7 +1118,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
           <div className="p-3 border-b border-hairline flex flex-col sm:flex-row items-center justify-between gap-2.5">
             <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
@@ -1157,7 +1157,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
+                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
                   <SortTh label="Klasse" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <SortTh label="Schüler" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <th className="py-2.5 px-3 text-center" title="Bestätigter SMILE-Rang">Rang</th>
@@ -1196,11 +1196,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             {p.className}
                           </span>
                         </td>
-                        <td className="py-2 px-3 font-bold text-slate-100">{p.fullName}</td>
+                        <td className="py-2 px-3 font-bold text-on-surface">{p.fullName}</td>
                         <td className="py-2 px-3 text-center">
                           {(() => {
                             const r = rankByPupil.get(p.id);
-                            if (!r) return <span className="text-slate-600 text-2xs">—</span>;
+                            if (!r) return <span className="text-on-surface-muted/60 text-2xs">—</span>;
                             return (
                               <Chip tone={r === 'Meister' ? 'green' : r === 'Geselle' ? 'amber' : 'rose'}>
                                 {r}
@@ -1217,7 +1217,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               {p.stage.title}
                             </Chip>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted/60 text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 text-center font-bold text-emerald-400 tabular">{p.green}</td>
@@ -1225,7 +1225,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         <td className="py-2 px-3 text-center font-bold text-rose-400 tabular">{p.red}</td>
                         <td className="py-2 px-3 text-center font-bold text-orange-400 tabular">{p.timeout}</td>
                         <td className="py-2 px-3 text-center font-bold text-sky-400 tabular">{p.cooldown}</td>
-                        <td className="py-2 px-3 text-center font-black text-slate-200 tabular">{p.total}</td>
+                        <td className="py-2 px-3 text-center font-black text-on-surface tabular">{p.total}</td>
                         <td className="py-2 px-3 text-center">
                           {p.trend14d ? (
                             <span
@@ -1234,7 +1234,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                   ? 'text-rose-400'
                                   : p.trend14d.delta < 0
                                     ? 'text-emerald-400'
-                                    : 'text-slate-500'
+                                    : 'text-on-surface-muted/80'
                               }`}
                               title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
                             >
@@ -1248,19 +1248,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
                             </span>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted/60 text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 text-center">
                           {p.lastAction ? (
                             <span
-                              className="text-2xs text-slate-300"
+                              className="text-2xs text-on-surface-variant"
                               title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
                             >
                               {p.lastAction.stageTitle}
                             </span>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted/60 text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3">
@@ -1277,7 +1277,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 />
                               ))
                             ) : (
-                              <div className="w-full text-center text-2xs text-slate-600">—</div>
+                              <div className="w-full text-center text-2xs text-on-surface-muted/60">—</div>
                             )}
                           </div>
                         </td>
@@ -1298,7 +1298,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={14} className="py-6 text-center text-slate-500">
+                    <td colSpan={14} className="py-6 text-center text-on-surface-muted/80">
                       Keine Schüler gefunden.
                     </td>
                   </tr>

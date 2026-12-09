@@ -62,22 +62,22 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
   if (loading || !data) {
     return (
-      <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 text-slate-50">
+      <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex items-center justify-center bg-surface-0 text-on-surface">
         <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
   }
 
   return (
-    <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-50 p-6 overflow-hidden select-none">
+    <div data-force-dark data-mode="beamer" className="fixed inset-0 z-50 flex flex-col bg-surface-0 text-on-surface p-6 overflow-hidden select-none">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-6">
+      <div className="flex items-center justify-between border-b border-hairline pb-4 mb-6">
         <div>
           <span className="text-sm uppercase tracking-widest text-amber-400 font-bold">
             Beamer & Konferenz-Modus
           </span>
           <h1 className="text-4xl font-black tracking-tight">Klasse {className}</h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-on-surface-muted">
             {data.summary.length} Schüler/innen · {data.round?.name || 'Aktiver Zeitraum'}
           </p>
         </div>
@@ -98,7 +98,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
           <button
             onClick={onClose}
-            className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-slate-50 transition"
+            className="p-2.5 rounded-xl bg-surface-2 text-on-surface-muted hover:text-on-surface transition"
           >
             <X className="w-6 h-6" />
           </button>
@@ -115,11 +115,11 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
             return (
               <div
                 key={p.id}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-lg"
+                className="bg-surface-1 border border-hairline rounded-2xl p-5 flex items-center justify-between gap-4 shadow-lg"
               >
                 <div className="min-w-0">
-                  <h3 className="font-bold text-xl text-slate-50 mb-1 truncate">{p.fullName}</h3>
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                  <h3 className="font-bold text-xl text-on-surface mb-1 truncate">{p.fullName}</h3>
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-on-surface-variant">
                     <span>
                       Raster: <strong className="text-amber-400">{formatSubjectEvidence(p.subjectEvidence)}</strong>
                     </span>
@@ -153,7 +153,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                       })
                     }
                     title="Konferenzbeschluss / Überstimmen"
-                    className="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition"
+                    className="p-2 rounded-xl text-on-surface-muted hover:text-amber-400 hover:bg-surface-2 transition"
                   >
                     <Gavel className="w-4 h-4" />
                   </button>
@@ -167,20 +167,20 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
       {/* Override Modal */}
       {overrideModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg">
-            <h3 className="text-lg font-bold text-slate-50 mb-1">Konferenzbeschluss</h3>
+          <div className="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg">
+            <h3 className="text-lg font-bold text-on-surface mb-1">Konferenzbeschluss</h3>
             <p className="text-sm text-amber-400 mb-4">{overrideModal.name}</p>
 
             <div className="space-y-4 mb-6">
               <div>
-                <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                <label className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2">
                   Endgültiger Status
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { rank: 'Lehrling', active: 'bg-rose-500 text-slate-50' },
-                    { rank: 'Geselle', active: 'bg-blue-500 text-slate-50' },
-                    { rank: 'Meister', active: 'bg-amber-400 text-slate-950 font-bold' },
+                    { rank: 'Lehrling', active: 'bg-rose-500 text-white' },
+                    { rank: 'Geselle', active: 'bg-blue-500 text-white' },
+                    { rank: 'Meister', active: 'bg-amber-400 text-on-accent font-bold' },
                   ].map((btn) => (
                     <button
                       key={btn.rank}
@@ -188,7 +188,7 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                       className={`py-2.5 rounded-xl font-bold text-sm transition ${
                         overrideRank === btn.rank
                           ? btn.active
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          : 'bg-surface-2 text-on-surface-variant hover:bg-surface-bright'
                       }`}
                     >
                       {btn.rank}
@@ -198,14 +198,14 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                <label className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2">
                   Begründung / Protokollnotiz
                 </label>
                 <input
                   type="text"
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface text-sm"
                 />
               </div>
             </div>
@@ -213,13 +213,13 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
             <div className="flex gap-3">
               <button
                 onClick={() => setOverrideModal(null)}
-                className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition"
+                className="flex-1 py-3 rounded-xl bg-surface-2 hover:bg-surface-bright text-on-surface-variant font-semibold text-sm transition"
               >
                 Abbrechen
               </button>
               <button
                 onClick={handleSaveOverride}
-                className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition"
+                className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm transition"
               >
                 Beschluss sichern
               </button>

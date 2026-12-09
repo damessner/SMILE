@@ -68,22 +68,22 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
   };
 
   return (
-    <div className="w-full lg:w-80 bg-slate-900 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col max-h-[44vh] lg:max-h-[86vh] overflow-hidden shadow-lg shrink-0">
+    <div className="w-full lg:w-80 bg-surface-1 border border-hairline rounded-3xl p-3 sm:p-4 flex flex-col max-h-[44vh] lg:max-h-[86vh] overflow-hidden shadow-lg shrink-0">
       {/* Folder Tabs (Offen vs Bewertet) */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-950/80 rounded-2xl border border-slate-800 mb-3">
+      <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface-0/80 rounded-2xl border border-hairline mb-3">
         <button
           onClick={() => onSelectFolder('offen')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'offen'
-              ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-400 hover:text-slate-50'
+              ? 'bg-amber-500 text-on-accent shadow-md font-bold'
+              : 'text-on-surface-muted hover:text-on-surface'
           }`}
         >
           <Folder className="w-3.5 h-3.5" />
           <span>Offen</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'offen' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'offen' ? 'bg-on-accent/15 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
             }`}
           >
             {openCount}
@@ -94,15 +94,15 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           onClick={() => onSelectFolder('bewertet')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'bewertet'
-              ? 'bg-emerald-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-400 hover:text-slate-50'
+              ? 'bg-emerald-500 text-on-accent shadow-md font-bold'
+              : 'text-on-surface-muted hover:text-on-surface'
           }`}
         >
           <FolderCheck className="w-3.5 h-3.5" />
           <span>Bewertet</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'bewertet' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'bewertet' ? 'bg-on-accent/15 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
             }`}
           >
             {submittedCount}
@@ -112,21 +112,21 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
 
       {/* Subject Group Filter (Meine Schüler vs Ganze Klasse) when subject is split */}
       {isSubjectGrouped && totalPupilCount && myPupilCount !== undefined && myPupilCount < totalPupilCount && (
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/80 rounded-2xl border border-slate-800 mb-2.5">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-surface-0/80 rounded-2xl border border-hairline mb-2.5">
           <button
             type="button"
             onClick={() => onToggleGroupFilter?.('my_pupils')}
             className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
               groupFilterMode === 'my_pupils'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-100'
+                ? 'bg-sky-500 text-on-accent shadow-md font-bold'
+                : 'text-on-surface-muted hover:text-on-surface'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
             <span>Meine Schüler</span>
             <span
               className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'my_pupils' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+                groupFilterMode === 'my_pupils' ? 'bg-on-accent/15 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
               }`}
             >
               {myPupilCount}
@@ -137,14 +137,14 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             onClick={() => onToggleGroupFilter?.('all')}
             className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
               groupFilterMode === 'all'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-100'
+                ? 'bg-sky-500 text-on-accent shadow-md font-bold'
+                : 'text-on-surface-muted hover:text-on-surface'
             }`}
           >
             <span>Ganze Klasse</span>
             <span
               className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'all' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+                groupFilterMode === 'all' ? 'bg-on-accent/15 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
               }`}
             >
               {totalPupilCount}
@@ -156,21 +156,21 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
       {/* Quick Pupil Filter */}
       {currentList.length > 0 && (
         <div className="relative mb-2.5">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-on-surface-muted/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Schüler*in filtern..."
             aria-label="Schüler*in filtern"
-            className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            className="w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted/80 focus:outline-none focus:border-amber-400"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Filter zurücksetzen"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-100 rounded-md"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-on-surface-muted hover:text-on-surface rounded-md"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -186,22 +186,22 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
         className="flex-1 overflow-y-auto space-y-1.5 pr-1"
       >
         {filteredList.length === 0 ? (
-          <div className="py-12 text-center text-slate-500 text-sm px-2">
+          <div className="py-12 text-center text-on-surface-muted/80 text-sm px-2">
             {currentList.length > 0 ? (
               <div>
-                <strong className="text-slate-50 block mb-1">Keine Treffer</strong>
+                <strong className="text-on-surface block mb-1">Keine Treffer</strong>
                 <span>Keine Schüler*innen passen zum Filter &bdquo;{searchQuery.trim()}&ldquo;.</span>
               </div>
             ) : folderTab === 'offen' ? (
               <div>
                 <span className="text-2xl block mb-2">🎉</span>
-                <strong className="text-slate-50 block mb-1">Alle Schüler bewertet!</strong>
+                <strong className="text-on-surface block mb-1">Alle Schüler bewertet!</strong>
                 <span>Alle Schüler dieser Klasse wurden bereits eingereicht. Sie finden diese im Ordner &bdquo;Bewertet&ldquo;.</span>
               </div>
             ) : (
               <div>
                 <ClipboardList className="w-8 h-8 block mb-2 mx-auto opacity-60" aria-hidden="true" />
-                <strong className="text-slate-50 block mb-1">Noch keine Einreichungen</strong>
+                <strong className="text-on-surface block mb-1">Noch keine Einreichungen</strong>
                 <span>Bewerten Sie einen Schüler und klicken Sie auf &bdquo;Ranking einreichen&ldquo;.</span>
               </div>
             )}
@@ -219,9 +219,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                 className={`w-full p-3 rounded-2xl flex items-center justify-between text-left transition min-h-[48px] ${
                   isSelected
                     ? folderTab === 'offen'
-                      ? 'bg-amber-500/15 border border-amber-500/40 text-slate-50'
-                      : 'bg-emerald-500/15 border border-emerald-500/40 text-slate-50'
-                    : 'bg-slate-800/40 hover:bg-slate-800/80 border border-slate-800 text-slate-300'
+                      ? 'bg-amber-500/15 border border-amber-500/40 text-on-surface'
+                      : 'bg-emerald-500/15 border border-emerald-500/40 text-on-surface'
+                    : 'bg-surface-2/40 hover:bg-surface-2/80 border border-hairline text-on-surface-variant'
                 }`}
               >
                 <div className="min-w-0 pr-2">

@@ -52,9 +52,9 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
   onQuickGrade,
 }) => {
   return (
-    <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5">
+    <div className="bg-surface-0/70 border border-hairline rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+        <span className="text-sm font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           <span>Schnellbewertung (1-Klick)</span>
         </span>
@@ -66,7 +66,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
             </span>
           )}
           {onToggleAutoAdvance && (
-            <label className="inline-flex items-center gap-1.5 text-2xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer select-none">
+            <label className="inline-flex items-center gap-1.5 text-2xs font-semibold text-on-surface-muted hover:text-on-surface cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={Boolean(autoAdvance)}
@@ -100,13 +100,13 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
               className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between min-h-[82px] active:scale-98 ${
                 isSelected
                   ? opt.active
-                  : `bg-slate-900/60 ${opt.border} text-slate-300 hover:bg-slate-900`
+                  : `bg-surface-1/60 ${opt.border} text-on-surface-variant hover:bg-surface-1`
               }`}
             >
               <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                   <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
-                  <span className="font-bold text-sm text-slate-50">{opt.label}</span>
+                  <span className="font-bold text-sm text-on-surface">{opt.label}</span>
                 </div>
                 {isSelected && (
                   <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
@@ -114,7 +114,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-2xs text-slate-400 mt-2 block">
+              <span className="text-2xs text-on-surface-muted mt-2 block">
                 {opt.desc}
               </span>
             </button>

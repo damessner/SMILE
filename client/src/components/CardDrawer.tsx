@@ -85,16 +85,16 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       onClose={onClose}
       align="sheet"
       labelledBy="card-drawer-title"
-      panelClassName="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg relative animate-modal-in"
+      panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg relative animate-modal-in"
     >
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 id="card-drawer-title" className="text-lg font-bold text-slate-50">Karte vergeben</h3>
+            <h3 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h3>
             <p className="text-sm text-amber-400 font-medium">{pupilName}</p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-50 hover:bg-slate-800 transition"
+            className="p-2 rounded-xl text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -106,7 +106,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             <span className="text-sm font-semibold">Karte gespeichert ({undoCountdown}s)</span>
             <button
               onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
+              className="px-3 py-1.5 rounded-xl bg-amber-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Rückgängig</span>
@@ -115,7 +115,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         )}
 
         <div className="mb-4">
-          <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
+          <label className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2">
             Notiz (optional)
           </label>
           <input
@@ -123,7 +123,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400 text-sm"
+            className="w-full px-4 py-3 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted/80 focus:outline-none focus:border-amber-400 text-sm"
           />
         </div>
 

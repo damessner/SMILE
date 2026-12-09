@@ -94,15 +94,15 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="pupil-manager-modal-title"
-      panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-lg flex flex-col max-h-[85vh]"
+      panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg flex flex-col max-h-[85vh]"
     >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+        <div className="flex items-center justify-between pb-4 border-b border-hairline mb-4">
           <div>
-            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-slate-50">Schülerverwaltung</h3>
-            <p className="text-sm text-slate-400">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
+            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">Schülerverwaltung</h3>
+            <p className="text-sm text-on-surface-muted">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
           </div>
-          <button onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition">
+          <button onClick={onClose} className="p-2 rounded-xl text-on-surface-muted hover:text-on-surface transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -115,12 +115,12 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             value={newFullName}
             onChange={(e) => setNewFullName(e.target.value)}
             placeholder="Neuer Schülername (z.B. Mustermann Max)"
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted/80 text-sm focus:outline-none focus:border-amber-400"
           />
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow"
+            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow"
           >
             <UserPlus className="w-4 h-4" />
             <span>Hinzufügen</span>
@@ -135,7 +135,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             return (
               <div
                 key={p.id}
-                className="flex items-center justify-between p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-sm"
+                className="flex items-center justify-between p-3 rounded-2xl bg-surface-2/60 border border-hairline-strong/60 text-sm"
               >
                 {isEditing ? (
                   <div className="flex items-center gap-2 flex-1 mr-2">
@@ -143,12 +143,12 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       type="text"
                       value={editingPupil.fullName}
                       onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
-                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
+                      className="flex-1 px-3 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
                     />
                     <select
                       value={editingPupil.classId}
                       onChange={(e) => setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })}
-                      className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
+                      className="px-2 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
                     >
                       {classes.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -158,32 +158,32 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                     </select>
                     <button
                       onClick={handleUpdate}
-                      className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                      className="p-1.5 rounded-lg bg-emerald-500 text-on-accent hover:bg-emerald-400"
                     >
                       <Check className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setEditingPupil(null)}
-                      className="p-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      className="p-1.5 rounded-lg bg-surface-3 text-on-surface-variant hover:bg-surface-bright"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
                   <>
-                    <span className="font-semibold text-slate-50">{p.fullName}</span>
+                    <span className="font-semibold text-on-surface">{p.fullName}</span>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => setEditingPupil({ id: p.id, fullName: p.fullName, classId: p.classId })}
                         title="Bearbeiten / Klasse wechseln"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition"
+                        className="p-1.5 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-bright transition"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleArchive(p.id, p.fullName)}
                         title="Archivieren (Soft-Delete)"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition"
+                        className="p-1.5 rounded-lg text-on-surface-muted hover:text-red-400 hover:bg-surface-bright transition"
                       >
                         <Archive className="w-4 h-4" />
                       </button>

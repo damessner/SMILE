@@ -60,16 +60,16 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
-      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-lg">
+    <div className="min-h-screen flex items-center justify-center bg-surface-0 p-4">
+      <div className="w-full max-w-lg bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg">
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 mb-4 border border-amber-500/30">
             <KeyRound className="w-8 h-8" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-50 mb-2">
+          <h1 className="text-2xl font-extrabold tracking-tight text-on-surface mb-2">
             Passwort ändern
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-on-surface-muted">
             Guten Tag {user.teacher?.fullName || user.username}. Bevor Sie fortfahren
             können, muss das Startpasswort geändert werden.
           </p>
@@ -97,7 +97,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           <div>
             <label
               htmlFor="cur"
-              className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
             >
               Bisheriges Passwort
             </label>
@@ -108,14 +108,14 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 focus:outline-none focus:border-amber-400 focus-ring transition"
+              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:outline-none focus:border-amber-400 focus-ring transition"
             />
           </div>
 
           <div>
             <label
               htmlFor="new"
-              className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
             >
               Neues Passwort
             </label>
@@ -126,9 +126,9 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 focus:outline-none focus:border-amber-400 focus-ring transition"
+              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:outline-none focus:border-amber-400 focus-ring transition"
             />
-            <p className="mt-1.5 text-sm text-slate-500">
+            <p className="mt-1.5 text-sm text-on-surface-muted/80">
               Mindestens 12 Zeichen, davon Groß- und Kleinbuchstaben sowie eine Ziffer.
             </p>
           </div>
@@ -136,7 +136,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           <div>
             <label
               htmlFor="conf"
-              className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
             >
               Neues Passwort bestätigen
             </label>
@@ -147,7 +147,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 focus:outline-none focus:border-amber-400 focus-ring transition"
+              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:outline-none focus:border-amber-400 focus-ring transition"
             />
           </div>
 
@@ -155,7 +155,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold shadow-lg shadow-sm transition disabled:opacity-50"
+              className="flex-1 py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-on-accent font-bold shadow-lg shadow-sm transition disabled:opacity-50"
             >
               {loading ? 'Wird gespeichert …' : 'Passwort ändern'}
             </button>
@@ -163,7 +163,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               type="button"
               onClick={onLogout}
               title="Abmelden"
-              className="px-5 py-4 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition"
+              className="px-5 py-4 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface-variant hover:bg-surface-bright transition"
             >
               <LogOut className="w-5 h-5" />
             </button>

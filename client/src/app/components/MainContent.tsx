@@ -83,14 +83,14 @@ export function MainContent({
 
   if (activeTab === 'statistics') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Statistik wird geladen...</div>}>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Statistik wird geladen...</div>}>
         <SchoolStatistics currentUser={currentUser} />
       </Suspense>
     );
   }
   if (activeTab === 'webuntis') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">WebUntis wird geladen...</div>}>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">WebUntis wird geladen...</div>}>
         <WebUntisView
           currentClass={currentClass}
           classes={classes}
@@ -202,7 +202,7 @@ export function MainContent({
           <div
             role="status"
             aria-label="Klassendaten werden aktualisiert"
-            className="mb-2 h-1 overflow-hidden rounded-full bg-slate-800"
+            className="mb-2 h-1 overflow-hidden rounded-full bg-surface-2"
           >
             <div className="h-full w-1/3 animate-loading-bar rounded-full bg-amber-400" />
           </div>

@@ -257,7 +257,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           icon: '🔒',
           title: 'Sperre & Konferenz-Modus',
           text: 'Die Schulleitung (SLC, MED) moderiert die Konferenz auf Großleinwand und fixiert die Beschlüsse.',
-          border: 'border-slate-700 bg-slate-800/80 text-slate-300',
+          border: 'border-hairline-strong bg-surface-2/80 text-on-surface-variant',
         },
       ],
     },
@@ -404,7 +404,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             {/* Visual Pointer Arrow & Badge anchored on the highlight box */}
             {step.pointerText && (
               <div
-                className={`absolute pointer-events-none flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-slate-950 font-black text-sm shadow-2xl shadow-amber-400/50 whitespace-nowrap animate-bounce z-50 ${
+                className={`absolute pointer-events-none flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-on-accent font-black text-sm shadow-2xl shadow-amber-400/50 whitespace-nowrap animate-bounce z-50 ${
                   placement === 'bottom'
                     ? '-bottom-10 left-1/2 -translate-x-1/2'
                     : placement === 'top'
@@ -441,26 +441,26 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             : undefined
         }
       >
-        <div className="relative w-full max-w-xl bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        <div className="relative w-full max-w-xl bg-surface-1 border border-hairline-strong/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
           {/* Directional Arrow Nub on Card pointing towards highlight box */}
           {cutout && placement === 'bottom' && (
-            <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-b-8 border-b-slate-800" />
+            <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-b-8 border-b-surface-2" />
           )}
           {cutout && placement === 'top' && (
-            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-t-8 border-t-slate-800" />
+            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-t-8 border-t-surface-2" />
           )}
 
           {/* Header Bar */}
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-950/60">
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline bg-surface-0/60">
             <div className="flex items-center gap-2.5">
-              <div className="rounded-lg bg-white/95 px-2 py-1 border border-slate-200/60 shadow-sm flex items-center justify-center">
+              <div className="rounded-lg bg-white/95 px-2 py-1 border border-hairline/60 shadow-sm flex items-center justify-center">
                 <img src="/smile-logo.svg" alt="SMILE" className="h-4 w-auto" />
               </div>
               <div>
-                <span className="text-sm font-bold text-slate-400 block leading-none">
+                <span className="text-sm font-bold text-on-surface-muted block leading-none">
                   SMILE Tour & Hilfestellung
                 </span>
-                <span className="text-sm font-bold text-slate-100">
+                <span className="text-sm font-bold text-on-surface">
                   Schritt {currentStep + 1} von {steps.length}
                 </span>
               </div>
@@ -469,14 +469,14 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             <button
               onClick={handleFinish}
               title="Tour schließen"
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+              className="p-1.5 rounded-xl text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Progress Bar */}
-          <div className="w-full h-1 bg-slate-800">
+          <div className="w-full h-1 bg-surface-2">
             <Meter
               className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
                value={(((currentStep + 1) / steps.length) * 100)}
@@ -500,13 +500,13 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   </span>
                 )}
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-50 tracking-tight leading-tight">
+              <h2 className="text-xl sm:text-2xl font-black text-on-surface tracking-tight leading-tight">
                 {step.title}
               </h2>
               <p className="text-sm font-semibold text-amber-400 mt-0.5">{step.subtitle}</p>
             </div>
 
-            <p className="text-sm sm:text-sm text-slate-300 leading-relaxed">{step.description}</p>
+            <p className="text-sm sm:text-sm text-on-surface-variant leading-relaxed">{step.description}</p>
 
             {/* Highlights */}
             <div className="space-y-2.5 pt-0.5">
@@ -517,8 +517,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 >
                   <div className="text-lg flex-shrink-0 mt-0.5">{h.icon}</div>
                   <div>
-                    <h4 className="text-sm sm:text-sm font-bold text-slate-100">{h.title}</h4>
-                    <p className="text-sm text-slate-300/90 mt-0.5 leading-relaxed">{h.text}</p>
+                    <h4 className="text-sm sm:text-sm font-bold text-on-surface">{h.title}</h4>
+                    <p className="text-sm text-on-surface-variant/90 mt-0.5 leading-relaxed">{h.text}</p>
                   </div>
                 </div>
               ))}
@@ -526,7 +526,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           </div>
 
           {/* Footer Navigation Bar */}
-          <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-800 bg-slate-950/70">
+          <div className="flex items-center justify-between px-5 py-3.5 border-t border-hairline bg-surface-0/70">
             {/* Step Dots */}
             <div className="flex items-center gap-1.5">
               {steps.map((_, i) => (
@@ -535,7 +535,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   onClick={() => setCurrentStep(i)}
                   aria-label={`Gehe zu Schritt ${i + 1}`}
                   className={`h-2 rounded-full transition-all ${
-                    i === currentStep ? 'w-6 bg-amber-400' : 'w-2 bg-slate-700 hover:bg-slate-600'
+                    i === currentStep ? 'w-6 bg-amber-400' : 'w-2 bg-surface-3 hover:bg-surface-bright'
                   }`}
                 />
               ))}
@@ -546,7 +546,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               {currentStep > 0 && (
                 <button
                   onClick={() => setCurrentStep((s) => s - 1)}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 font-bold text-sm flex items-center gap-1 transition"
+                  className="px-3 py-2 rounded-xl bg-surface-2 hover:bg-surface-bright text-on-surface-variant hover:text-on-surface font-bold text-sm flex items-center gap-1 transition"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Zurück</span>
@@ -556,7 +556,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               {currentStep < steps.length - 1 ? (
                 <button
                   onClick={() => setCurrentStep((s) => s + 1)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition active:scale-95"
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition active:scale-95"
                 >
                   <span>Weiter</span>
                   <ChevronRight className="w-4 h-4" />
@@ -564,7 +564,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               ) : (
                 <button
                   onClick={handleFinish}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition active:scale-95"
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-on-accent font-black text-sm flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition active:scale-95"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>SMILE starten</span>

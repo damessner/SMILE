@@ -186,7 +186,7 @@ const RATING_TITLES = [
  *
  * Every selected rating button carries `border-2` from its active styling
  * (`BeobachtungsGrid.tsx:1578-1603`); an unselected one carries
- * `border border-slate-700/60` and no `border-2`, so its absence is the assertion.
+ * `border border-hairline-strong/60` and no `border-2`, so its absence is the assertion.
  */
 function selectedRating(): string | null {
   for (const title of RATING_TITLES) {

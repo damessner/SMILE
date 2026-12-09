@@ -109,23 +109,23 @@ export function useToast(): ToastApi {
 }
 
 /*
-  The toast surface follows the theme (slate-900 is the raised card colour in both
+  The toast surface follows the theme (surface-1 is the raised card colour in both
   themes); only the border and icon carry the semantic colour. The previous
   `bg-emerald-950/95` stayed dark green in light mode while the app around it turned
   white — a black-looking card with near-white text.
 */
 const VARIANT_STYLE: Record<ToastVariant, { wrap: string; icon: React.ReactNode }> = {
   success: {
-    wrap: 'bg-slate-900/95 border-emerald-500/50 text-slate-100',
+    wrap: 'bg-surface-1/95 border-emerald-500/50 text-on-surface',
     icon: <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />,
   },
   error: {
-    wrap: 'bg-slate-900/95 border-rose-500/50 text-slate-100',
+    wrap: 'bg-surface-1/95 border-rose-500/50 text-on-surface',
     icon: <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" aria-hidden="true" />,
   },
   info: {
-    wrap: 'bg-slate-900/95 border-slate-600/60 text-slate-100',
-    icon: <Info className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />,
+    wrap: 'bg-surface-1/95 border-hairline-strong/60 text-on-surface',
+    icon: <Info className="w-5 h-5 text-on-surface-muted shrink-0" aria-hidden="true" />,
   },
 };
 
@@ -208,7 +208,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
         <button
           onClick={handleAction}
           className="pressable focus-ring shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl
-                     bg-slate-800/10 hover:bg-slate-800/20 text-sm font-bold transition"
+                     bg-surface-2/10 hover:bg-surface-2/20 text-sm font-bold transition"
         >
           <Undo2 className="w-4 h-4" aria-hidden="true" />
           {toast.action.label}
@@ -225,7 +225,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
         className="pressable focus-ring shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg
-                   hover:bg-slate-800/10 transition"
+                   hover:bg-surface-2/10 transition"
       >
         <X className="w-4 h-4 opacity-70" aria-hidden="true" />
       </button>

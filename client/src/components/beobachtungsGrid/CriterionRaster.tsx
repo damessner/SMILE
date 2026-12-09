@@ -35,18 +35,18 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
       {criteria.map((crit) => (
         <div
           key={crit.id}
-          className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3 sm:p-3.5 shadow-sm"
+          className="bg-surface-0/60 border border-hairline/80 rounded-2xl p-3 sm:p-3.5 shadow-sm"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-800/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-hairline/60">
             <div>
-              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
+              <h3 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
                 <span>{crit.name}</span>
               </h3>
             </div>
 
             {/* Category Quick Fill Buttons */}
-            <div className="flex items-center gap-1 bg-slate-900 border border-slate-800/90 p-0.5 rounded-lg">
-              <span className="text-2xs text-slate-500 uppercase font-bold px-1 hidden sm:inline">Alle:</span>
+            <div className="flex items-center gap-1 bg-surface-1 border border-hairline/90 p-0.5 rounded-lg">
+              <span className="text-2xs text-on-surface-muted/80 uppercase font-bold px-1 hidden sm:inline">Alle:</span>
               <button
                 type="button"
                 disabled={writeBlocked}
@@ -97,7 +97,7 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, '')}
                 title="Kategorie leeren" aria-label="Kategorie leeren"
-                className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-400 text-sm flex items-center justify-center transition disabled:opacity-30"
+                className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-surface-2 hover:bg-surface-bright text-on-surface-muted text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 ✕
               </button>

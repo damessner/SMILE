@@ -9,21 +9,87 @@
  *   - no focus:ring utilities — use the .focus-ring primitive
  *   - no `dark:` variants — theming is data-attribute driven
  *   - no retired animation classes
+ *   - no raw `*-slate-*` utilities — use semantic surface/hairline/on-surface tokens
  *
  * Run: npm run lint:design --workspace=client
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 const HEX_ALLOWLIST = new Set(['lib/exportPalette.ts']);
+const SLATE_UTILITY_RE =
+  /\b(?:bg|text|border(?:-[trblxy])?|placeholder|divide(?:-[xy])?|ring(?:-offset)?|from|via|to|outline|accent|caret|fill|stroke|decoration|shadow)-slate-\d+(?:\/\d+)?\b/g;
 
 function walk(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
     else if (/\.(tsx|ts)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** Strips only JS/TS line and block comments while keeping string and template
+ *  literal contents intact (preserving line numbers) so class-name checks see
+ *  quoted JSX attributes and template expressions accurately. */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    const c2 = src[i + 1];
+    if (c === '/' && c2 === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && c2 === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const q = c;
+      out += q;
+      i++;
+      while (i < n && src[i] !== q) {
+        if (src[i] === '\\' && i + 1 < n) {
+          out += src[i] + src[i + 1];
+          i += 2;
+          continue;
+        }
+        out += src[i];
+        i++;
+      }
+      if (i < n) { out += q; i++; }
+      continue;
+    }
+    if (c === '`') {
+      out += '`';
+      i++;
+      let depth = 0;
+      while (i < n) {
+        if (src[i] === '\\' && i + 1 < n) {
+          out += src[i] + src[i + 1];
+          i += 2;
+          continue;
+        }
+        if (src[i] === '`' && depth === 0) { out += '`'; i++; break; }
+        if (src[i] === '$' && src[i + 1] === '{') { depth++; out += '${'; i += 2; continue; }
+        if (src[i] === '}' && depth > 0) { depth--; out += '}'; i++; continue; }
+        out += src[i];
+        i++;
+      }
+      continue;
+    }
+    out += c;
+    i++;
   }
   return out;
 }
@@ -44,7 +110,10 @@ function stripTemplates(src) {
     }
     if (c === '/' && c2 === '*') {
       i += 2;
-      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
       i += 2;
       continue;
     }
@@ -81,7 +150,6 @@ function stripTemplates(src) {
 }
 
 const violations = [];
-const report = {};
 
 for (const file of walk(SRC)) {
   const rel = relative(SRC, file).split('\\').join('/');
@@ -116,8 +184,15 @@ for (const file of walk(SRC)) {
         violations.push(`${at}  inline style with non-custom-property keys — pass values via CSS vars (--*)`);
       }
     }
-    for (const m of line.matchAll(/\b(?:bg|text|border)-slate-\d+/g)) {
-      report[m[0]] = (report[m[0]] || 0) + 1;
+  });
+
+  const noCommentsLines = stripComments(raw).split('\n');
+  noCommentsLines.forEach((line, idx) => {
+    const at = `${rel}:${idx + 1}`;
+    for (const m of line.matchAll(SLATE_UTILITY_RE)) {
+      violations.push(
+        `${at}  raw slate utility "${m[0]}" — use semantic surface/hairline/on-surface tokens`,
+      );
     }
   });
 }
@@ -128,8 +203,3 @@ if (violations.length > 0) {
   process.exit(1);
 }
 console.log('lint:design — clean.');
-const top = Object.entries(report).sort((a, b) => b[1] - a[1]).slice(0, 8);
-if (top.length) {
-  console.log('  remaining raw slate usages (migrate to surface-*/hairline tokens when touching a file):');
-  for (const [k, c] of top) console.log(`    ${String(c).padStart(5)}  ${k}`);
-}

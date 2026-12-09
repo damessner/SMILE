@@ -491,7 +491,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   if (!selectedPupil) {
     return (
-      <div className="p-8 text-center text-slate-500">
+      <div className="p-8 text-center text-on-surface-muted/80">
         Keine Schüler in dieser Klasse vorhanden.
       </div>
     );
@@ -546,7 +546,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
       />
 
       {/* Right Column: Observation Grid for Selected Pupil */}
-      <div className="flex-1 bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-5 flex flex-col max-h-[86vh] overflow-hidden shadow-lg">
+      <div className="flex-1 bg-surface-1 border border-hairline rounded-3xl p-4 sm:p-5 flex flex-col max-h-[86vh] overflow-hidden shadow-lg">
         {mySubjects.length > 1 && (
           <SubjectSwitcher
             mySubjects={mySubjects}
@@ -592,9 +592,9 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           />
 
           {/* Teacher Observation Comment Box (for conference & KEL) */}
-          <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm">
+          <div className="bg-surface-0/60 border border-hairline/80 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-bold text-slate-300 flex items-center gap-1.5">
+              <label className="text-sm font-bold text-on-surface-variant flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-amber-400" />
                 <span>Anmerkung / Begründung für die Konferenz (optional):</span>
               </label>
@@ -613,7 +613,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               disabled={!canWrite || isLockedByConference || isPastDeadline}
               rows={2}
               placeholder="z.B. Zeigt im Unterricht hohe Motivation, arbeitet verlässlich in Gruppen..."
-              className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 resize-none transition"
+              className="w-full p-2.5 rounded-xl bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted/80 focus:outline-none focus:border-amber-400 resize-none transition"
             />
           </div>
           {/* Beobachtungsbogen Accordion Button (On Click Only) */}
@@ -621,19 +621,19 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
             <button
               type="button"
               onClick={() => setShowDetailedRaster((prev) => !prev)}
-              className="w-full py-2.5 px-4 rounded-2xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800 text-slate-300 hover:text-slate-100 text-sm font-bold flex items-center justify-between transition shadow-xs group"
+              className="w-full py-2.5 px-4 rounded-2xl bg-surface-0/80 hover:bg-surface-1 border border-hairline text-on-surface-variant hover:text-on-surface text-sm font-bold flex items-center justify-between transition shadow-xs group"
             >
               <div className="flex items-center gap-2">
                 <ClipboardList className="w-4 h-4 text-amber-400 group-hover:scale-110 transition" />
                 <span>Beobachtungsbogen (18 Kriterien & Merkmale)</span>
-                <span className="text-2xs text-slate-400 font-normal">
+                <span className="text-2xs text-on-surface-muted font-normal">
                   · {showDetailedRaster ? 'Einklappen' : 'Auf Klick öffnen für Feinanpassung'}
                 </span>
               </div>
               {showDetailedRaster ? (
-                <ChevronUp className="w-4 h-4 text-slate-400" />
+                <ChevronUp className="w-4 h-4 text-on-surface-muted" />
               ) : (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
+                <ChevronDown className="w-4 h-4 text-on-surface-muted" />
               )}
             </button>
           </div>

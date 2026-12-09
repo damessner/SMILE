@@ -13,13 +13,13 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900/95 border border-emerald-500/50 shadow-2xl backdrop-blur-md text-slate-100 text-sm animate-fade-in fade-in slide-in-from-top-4 duration-300"
+      className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-surface-1/95 border border-emerald-500/50 shadow-2xl backdrop-blur-md text-on-surface text-sm animate-fade-in fade-in slide-in-from-top-4 duration-300"
     >
       <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
         <CheckCircle2 className="w-5 h-5" />
       </div>
       <div>
-        <p className="font-bold text-slate-100 leading-tight">
+        <p className="font-bold text-on-surface leading-tight">
           {notice.pendingSubjects ? (
             <>
               <span className="text-amber-300">{notice.pupilName}</span>{' '}
@@ -31,7 +31,7 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
             </>
           )}
         </p>
-        <p className="text-sm text-slate-400 mt-0.5">
+        <p className="text-sm text-on-surface-muted mt-0.5">
           {notice.pendingSubjects ? (
             <span>Offen: {notice.pendingSubjects.join(', ')}. Bitte ergänzen und erneut einreichen.</span>
           ) : notice.allDone ? (
@@ -45,7 +45,7 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
       </div>
       <button
         onClick={onDismiss}
-        className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition ml-2"
+        className="p-1 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition ml-2"
         title="Schließen"
       >
         <X className="w-4 h-4" />
@@ -61,14 +61,14 @@ interface ConflictBannerProps {
 
 export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClear }) => {
   return (
-    <div className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl bg-amber-500 text-slate-950 font-bold shadow-lg flex items-center justify-between gap-3 animate-bounce">
+    <div className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl bg-amber-500 text-on-accent font-bold shadow-lg flex items-center justify-between gap-3 animate-bounce">
       <div className="flex items-center gap-2">
         <AlertCircle className="w-5 h-5 flex-shrink-0" />
         <span className="text-sm">{conflict.message}</span>
       </div>
       <button
         onClick={onClear}
-        className="px-2.5 py-1 rounded-lg bg-slate-950 text-slate-50 text-sm hover:bg-slate-800"
+        className="px-2.5 py-1 rounded-lg bg-surface-0 text-on-surface text-sm hover:bg-surface-2"
       >
         OK
       </button>
