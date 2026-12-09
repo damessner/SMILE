@@ -286,7 +286,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-2xs text-slate-400 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
               <span>
-                Ihre Anmeldedaten werden mit AES-256-GCM verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
+                Ihre Anmeldedaten werden sicher verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
                 Echtzeit-Synchronisierung Ihres Klassenbuchs.
               </span>
             </div>

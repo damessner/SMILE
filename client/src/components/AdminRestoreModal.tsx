@@ -218,7 +218,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                     Das System erstellt vorab automatisch ein Sicherheits-Backup des aktuellen Ist-Zustands.
                   </li>
                   <li>
-                    Alle aktiven WebSocket-Sitzungen werden getrennt, um Datenkonsistenz zu gewährleisten.
+                    Alle aktuell angemeldeten Benutzer werden getrennt, um einheitliche Daten sicherzustellen.
                   </li>
                 </ul>
               </div>
