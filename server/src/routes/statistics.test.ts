@@ -1,40 +1,107 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
+interface RecordedQuery {
+  method: 'select' | 'selectDistinctOn';
+  distinctOn: unknown[] | null;
+  table: string;
+  hasWhere: boolean;
+  orderByArgs: unknown[];
+  limitCount: number | null;
+}
+
 const { database } = vi.hoisted(() => ({
   database: {
     rowsByTable: {} as Record<string, unknown[]>,
+    queries: [] as RecordedQuery[],
+    onQuery: null as null | ((record: RecordedQuery) => Promise<void> | void),
     select: vi.fn(),
+    selectDistinctOn: vi.fn(),
   },
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../db/index.js')>();
   const { getTableName } = await import('drizzle-orm');
-  let source = '';
-  const query: any = {
-    from(table: unknown) {
-      source = getTableName(table as never);
-      return query;
-    },
-    innerJoin() {
-      return query;
-    },
-    where() {
-      return query;
-    },
-    orderBy() {
-      return query;
-    },
-    limit(count: number) {
-      return Promise.resolve((database.rowsByTable[source] ?? []).slice(0, count));
-    },
-    then(resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) {
-      return Promise.resolve(database.rowsByTable[source] ?? []).then(resolve, reject);
-    },
-  };
 
-  database.select.mockImplementation(() => query);
+  function makeQuery(method: 'select' | 'selectDistinctOn', distinctOn: unknown[] | null) {
+    const record: RecordedQuery = {
+      method,
+      distinctOn,
+      table: '',
+      hasWhere: false,
+      orderByArgs: [],
+      limitCount: null,
+    };
+
+    const resolveRows = async (): Promise<unknown[]> => {
+      database.queries.push(record);
+      if (database.onQuery) {
+        await database.onQuery(record);
+      }
+      let rows = [...(database.rowsByTable[record.table] ?? [])];
+
+      if (record.table === 'webuntis_sync_outbox' && record.hasWhere) {
+        rows = rows.filter((r: any) => r.status === 'done');
+        if (record.orderByArgs.length > 0) {
+          rows.sort((a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        }
+      }
+
+      if (record.table === 'pupil_behavior_actions' && record.method === 'selectDistinctOn') {
+        if (record.orderByArgs.length >= 3) {
+          rows.sort((a: any, b: any) => {
+            if (a.pupilId !== b.pupilId) return a.pupilId - b.pupilId;
+            const d = new Date(b.actionDate).getTime() - new Date(a.actionDate).getTime();
+            if (d !== 0) return d;
+            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+          });
+        }
+        const seen = new Set<unknown>();
+        rows = rows.filter((r: any) => {
+          if (seen.has(r.pupilId)) return false;
+          seen.add(r.pupilId);
+          return true;
+        });
+      }
+
+      if (record.limitCount !== null) {
+        rows = rows.slice(0, record.limitCount);
+      }
+      return rows;
+    };
+
+    const query: any = {
+      from(table: unknown) {
+        record.table = getTableName(table as never);
+        return query;
+      },
+      innerJoin() {
+        return query;
+      },
+      where() {
+        record.hasWhere = true;
+        return query;
+      },
+      orderBy(...args: unknown[]) {
+        record.orderByArgs = args;
+        return query;
+      },
+      limit(count: number) {
+        record.limitCount = count;
+        return resolveRows();
+      },
+      then(resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) {
+        return resolveRows().then(resolve, reject);
+      },
+    };
+    return query;
+  }
+
+  database.select.mockImplementation(() => makeQuery('select', null));
+  database.selectDistinctOn.mockImplementation((cols: unknown[]) =>
+    makeQuery('selectDistinctOn', cols),
+  );
   return { ...actual, db: database };
 });
 
@@ -83,6 +150,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  database.queries = [];
+  database.onQuery = null;
   database.rowsByTable = {
     school_classes: [],
     observation_rounds: [],
@@ -260,5 +329,171 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(response.statusCode).toBe(200);
     expect(data.pupilCardStats[0].lastAction).toBeNull();
     expect(data.pupilCardStats[0].trend14d).toEqual({ prev: 0, curr: 0, delta: 0 });
+  });
+
+  it('bounds webuntis_sync_outbox with orderBy and limit(1) and picks the newest done row', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    const older = new Date('2026-10-01T08:00:00Z');
+    const newest = new Date('2026-11-15T12:30:00Z');
+    const failedNewer = new Date('2026-11-16T09:00:00Z');
+    database.rowsByTable.webuntis_sync_outbox = [
+      { updatedAt: older, status: 'done' },
+      { updatedAt: newest, status: 'done' },
+      { updatedAt: failedNewer, status: 'failed' },
+    ];
+
+    const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+
+    expect(response.statusCode).toBe(200);
+    expect(new Date(response.json().meta.lastUntisSyncAt).getTime()).toBe(newest.getTime());
+
+    const outboxQuery = database.queries.find((q) => q.table === 'webuntis_sync_outbox');
+    expect(outboxQuery).toBeDefined();
+    expect(outboxQuery!.hasWhere).toBe(true);
+    expect(outboxQuery!.orderByArgs.length).toBeGreaterThanOrEqual(1);
+    expect(outboxQuery!.limitCount).toBe(1);
+  });
+
+  it('uses selectDistinctOn with (pupilId, actionDate DESC, createdAt DESC) tie-breaking for pupil_behavior_actions', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+    ];
+    const sameActionDate = new Date('2026-11-10T00:00:00Z');
+    database.rowsByTable.pupil_behavior_actions = [
+      {
+        pupilId: 101,
+        stageLevel: -5,
+        stageTitle: 'Mahnstufe 1',
+        status: 'completed',
+        actionDate: sameActionDate,
+        notes: 'earlier-created',
+        createdAt: new Date('2026-11-10T08:00:00Z'),
+      },
+      {
+        pupilId: 101,
+        stageLevel: -6,
+        stageTitle: 'Mahnstufe 2',
+        status: 'pending',
+        actionDate: sameActionDate,
+        notes: 'later-created-tiebreaker',
+        createdAt: new Date('2026-11-10T14:00:00Z'),
+      },
+    ];
+
+    const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().pupilCardStats[0].lastAction).toMatchObject({
+      stageLevel: -6,
+      stageTitle: 'Mahnstufe 2',
+      status: 'pending',
+      notes: 'later-created-tiebreaker',
+    });
+
+    const actionsQuery = database.queries.find((q) => q.table === 'pupil_behavior_actions');
+    expect(actionsQuery).toBeDefined();
+    expect(actionsQuery!.method).toBe('selectDistinctOn');
+    expect(actionsQuery!.distinctOn).toHaveLength(1);
+    expect(actionsQuery!.orderByArgs).toHaveLength(3);
+  });
+
+  it('executes independent queries concurrently across Waves 1, 2, and 3', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.observation_rounds = [
+      { id: 'round-1', createdAt: new Date('2026-10-01T00:00:00Z'), isLocked: false },
+    ];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+    ];
+    database.rowsByTable.evaluations = [
+      { id: 'eval-1', pupilId: 101, classId: 10, roundId: 'round-1', subjectCode: 'D', teacherId: 1 },
+    ];
+
+    // Barrier per wave: every query in a wave must START before any query in that wave resolves.
+    // If any query in Waves 1, 2, or 3 is awaited sequentially, its barrier never releases and the test fails.
+    const waves: Array<Set<string>> = [
+      new Set(['webuntis_sync_outbox', 'school_classes', 'observation_rounds']),
+      new Set(['pupils', 'behavior_cards', 'timeout_incidents', 'teaching_assignments', 'teachers']),
+      new Set(['pupil_behavior_actions', 'final_ranks', 'evaluations', 'evaluation_items']),
+    ];
+
+    const startedInWave = waves.map(() => new Set<string>());
+    const resolvers = waves.map(() => [] as Array<() => void>);
+
+    database.onQuery = (record) => {
+      const waveIdx = waves.findIndex((w) => w.has(record.table));
+      if (waveIdx === -1) return;
+      startedInWave[waveIdx]!.add(record.table);
+      if (startedInWave[waveIdx]!.size === waves[waveIdx]!.size) {
+        const toRelease = resolvers[waveIdx]!.splice(0);
+        for (const release of toRelease) release();
+        return;
+      }
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Wave ${waveIdx + 1} did not start all queries concurrently. Started: [${[...startedInWave[waveIdx]!].join(', ')}], expected: [${[...waves[waveIdx]!].join(', ')}]`,
+            ),
+          );
+        }, 500);
+        resolvers[waveIdx]!.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    };
+
+    const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+
+    expect(response.statusCode).toBe(200);
+    expect([...startedInWave[0]!].sort()).toEqual([...waves[0]!].sort());
+    expect([...startedInWave[1]!].sort()).toEqual([...waves[1]!].sort());
+    expect([...startedInWave[2]!].sort()).toEqual([...waves[2]!].sort());
+  });
+
+  it('reuses school_classes without querying it twice when statisticsSchoolWide is false', async () => {
+    const { config } = await import('../config.js');
+    const { invalidateTeacherCache } = await import('../lib/guards.js');
+    invalidateTeacherCache();
+
+    const prevSchoolWide = config.statisticsSchoolWide;
+    (config as { statisticsSchoolWide: boolean }).statisticsSchoolWide = false;
+
+    try {
+      database.rowsByTable.teachers = [
+        { id: 1, shortName: 'MUS', fullName: 'Max Muster (MUS)', active: true },
+      ];
+      database.rowsByTable.teaching_assignments = [
+        { classId: 10, subjectCode: 'D', subjectName: 'Deutsch' },
+      ];
+      database.rowsByTable.school_classes = [
+        { id: 10, name: '3a', grade: 3, headTeacher1: 'Other (OTH)', headTeacher2: null },
+        { id: 11, name: '3b', grade: 3, headTeacher1: 'Max Muster (MUS)', headTeacher2: null },
+        { id: 12, name: '4a', grade: 4, headTeacher1: 'Other (OTH)', headTeacher2: null },
+      ];
+
+      const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+
+      expect(response.statusCode).toBe(200);
+      const data = response.json();
+      // Teacher 1 has class 10 via teaching_assignments and class 11 as homeroom teacher (KV)
+      expect(data.classes).toEqual([
+        { id: 10, name: '3a', grade: 3 },
+        { id: 11, name: '3b', grade: 3 },
+      ]);
+      expect(data.scope).toEqual({
+        restricted: true,
+        schoolWide: false,
+        classIds: [10, 11],
+      });
+
+      const schoolClassQueries = database.queries.filter((q) => q.table === 'school_classes');
+      expect(schoolClassQueries).toHaveLength(1);
+    } finally {
+      (config as { statisticsSchoolWide: boolean }).statisticsSchoolWide = prevSchoolWide;
+      invalidateTeacherCache();
+    }
   });
 });

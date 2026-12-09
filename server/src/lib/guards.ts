@@ -222,7 +222,24 @@ eq(timetableLessons.period, period),
 return rows[0]?.teacherId === teacherId;
 }
 
-export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
+export interface GlobalAccessOptions {
+  /**
+   * Optional pre-started `school_classes` query promise so callers that already
+   * load the class list in the same wave do not query `school_classes` twice.
+   */
+  schoolClassesPromise?: Promise<
+    Array<{
+      id: number;
+      headTeacher1: string | null;
+      headTeacher2: string | null;
+    }>
+  >;
+}
+
+export async function getGlobalAccess(
+  user: Identity,
+  options?: GlobalAccessOptions,
+): Promise<GlobalAccess> {
   const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
   const isAdmin = user.role === 'admin';
   const isHeadmaster = isHeadmasterUser(user, teacher);
@@ -236,15 +253,18 @@ export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
     return { isAdmin: false, isHeadmaster: false, teacherId: user.teacherId, classIds: [] };
   }
 
-  const assignments = await db
-    .select({ classId: teachingAssignments.classId })
-    .from(teachingAssignments)
-    .where(eq(teachingAssignments.teacherId, user.teacherId));
+  // Fetch assigned classes and homeroom metadata concurrently.
+  const [assignments, allClasses] = await Promise.all([
+    db
+      .select({ classId: teachingAssignments.classId })
+      .from(teachingAssignments)
+      .where(eq(teachingAssignments.teacherId, user.teacherId)),
+    options?.schoolClassesPromise ?? db.select().from(schoolClasses),
+  ]);
 
   const classIds = Array.from(new Set(assignments.map((a) => a.classId)));
 
   // Homeroom heads may act in their own class even without a teaching assignment row.
-  const allClasses = await db.select().from(schoolClasses);
   for (const cls of allClasses) {
     if (
       teacher &&

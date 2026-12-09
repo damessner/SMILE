@@ -35,7 +35,9 @@ export const pupils = pgTable('pupils', {
   fullName: text('full_name').notNull(), // e.g. "Alhardawi Hisham"
   isArchived: boolean('is_archived').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => ({
+  classArchivedIdx: index('pupils_class_archived_idx').on(t.classId, t.isArchived),
+}));
 
 // 4. Teaching Assignments (Class + Subject + Teacher)
 export const teachingAssignments = pgTable('teaching_assignments', {
@@ -319,6 +321,7 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
 }, (t) => ({
   // Escalation counting and the LW live view.
   pupilIdx: index('timeout_incidents_pupil_idx').on(t.pupilId),
+  classIdx: index('timeout_incidents_class_idx').on(t.classId),
   statusSentIdx: index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
   expiresAtActiveIdx: index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
@@ -357,6 +360,11 @@ export const pupilBehaviorActions = pgTable('pupil_behavior_actions', {
 }, (t) => ({
   pupilStageIdx: index('pupil_behavior_actions_pupil_stage_idx').on(t.pupilId, t.stageLevel),
   actionDateIdx: index('pupil_behavior_actions_date_idx').on(t.actionDate),
+  pupilActionDateCreatedIdx: index('pupil_behavior_actions_pupil_action_date_created_idx').on(
+    t.pupilId,
+    t.actionDate.desc(),
+    t.createdAt.desc(),
+  ),
 }));
 
 // 17. Class-Scoped Observation Round Locks
@@ -448,5 +456,6 @@ export const webuntisSyncOutbox = pgTable('webuntis_sync_outbox', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => ({
   pendingIdx: index('webuntis_sync_outbox_pending_idx').on(t.status, t.nextAttemptAt),
+  statusUpdatedIdx: index('webuntis_sync_outbox_status_updated_idx').on(t.status, t.updatedAt),
   userIdx: index('webuntis_sync_outbox_user_idx').on(t.userId),
 }));
