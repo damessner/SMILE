@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import * as api from './services/api';
 import { ConfirmProvider } from './components/ConfirmDialog';
@@ -338,5 +339,24 @@ describe('App session and alert recovery', () => {
     expect(alltagButton).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
+  });
+
+  it('reveals the skip link on first Tab and moves focus to #main-content on Enter', async () => {
+    const user = userEvent.setup();
+    renderApp();
+
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+    await user.tab();
+
+    const skipLink = screen.getByRole('link', { name: 'Zum Hauptinhalt springen' });
+    expect(document.activeElement).toBe(skipLink);
+    expect(skipLink).toHaveAttribute('href', '#main-content');
+    expect(skipLink).toHaveClass('sr-only', 'focus:not-sr-only', 'focus-ring');
+
+    await user.keyboard('{Enter}');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main-content');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(main);
   });
 });

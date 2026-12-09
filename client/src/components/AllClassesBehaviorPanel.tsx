@@ -207,7 +207,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
       {/* Status board: class buttons first, then search/filter. */}
       <section className="surface-1 rounded-2xl overflow-hidden shadow-lg">
         <div className="flex flex-col gap-3 p-4 border-b border-hairline">
-          <h2 className="sr-only">Schülerstatus der Klassen</h2>
+          <h1 className="sr-only">Schülerstatus der Klassen</h1>
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 mb-2 text-slate-400">

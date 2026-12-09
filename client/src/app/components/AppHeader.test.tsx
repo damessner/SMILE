@@ -1,0 +1,151 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AppHeader } from './AppHeader';
+import { ThemeProvider } from '../../components/ThemeToggle';
+import type { AppModals } from '../hooks/useAppModals';
+import type { SchoolClass, User } from '../../types';
+
+const mockModals: AppModals = {
+  conferenceModalOpen: false,
+  setConferenceModalOpen: vi.fn(),
+  pupilManagerOpen: false,
+  setPupilManagerOpen: vi.fn(),
+  allClassesExportOpen: false,
+  setAllClassesExportOpen: vi.fn(),
+  activeCardDrawer: null,
+  setActiveCardDrawer: vi.fn(),
+  activeKelPupil: null,
+  setActiveKelPupil: vi.fn(),
+  teacherReportModalOpen: false,
+  setTeacherReportModalOpen: vi.fn(),
+  adminAccountsOpen: false,
+  setAdminAccountsOpen: vi.fn(),
+  adminRestoreOpen: false,
+  setAdminRestoreOpen: vi.fn(),
+  timeoutEscalationOpen: false,
+  setTimeoutEscalationOpen: vi.fn(),
+  whatsNewOpen: false,
+  setWhatsNewOpen: vi.fn(),
+  releaseHistoryOpen: false,
+  setReleaseHistoryOpen: vi.fn(),
+  notificationSettingsOpen: false,
+  setNotificationSettingsOpen: vi.fn(),
+  onboardingOpen: false,
+  setOnboardingOpen: vi.fn(),
+  resetModals: vi.fn(),
+};
+
+const leadershipUser: User = {
+  id: 'u1',
+  username: 'slc',
+  role: 'head_teacher',
+  mustChangePassword: false,
+  teacher: {
+    id: 1,
+    shortName: 'SLC',
+    fullName: 'Schulleitung Test',
+  },
+};
+
+const sampleClass: SchoolClass = {
+  id: 1,
+  name: '1A',
+  grade: 1,
+  canRate: true,
+  canAccessRaster: true,
+  mySubjects: [],
+};
+
+function installDesktopVisibilityMock() {
+  const original = HTMLElement.prototype.getClientRects;
+  Object.defineProperty(HTMLElement.prototype, 'getClientRects', {
+    configurable: true,
+    value(this: HTMLElement) {
+      if (this.classList.contains('sm:hidden')) {
+        return [] as unknown as DOMRectList;
+      }
+      return [{ top: 0, left: 0, right: 200, bottom: 36, width: 200, height: 36 }] as unknown as DOMRectList;
+    },
+  });
+  return () => {
+    Object.defineProperty(HTMLElement.prototype, 'getClientRects', {
+      configurable: true,
+      value: original,
+    });
+  };
+}
+
+describe('AppHeader user menu accessibility', () => {
+  let restoreRects: (() => void) | null = null;
+
+  afterEach(() => {
+    restoreRects?.();
+    restoreRects = null;
+    vi.clearAllMocks();
+  });
+
+  it('skips sm:hidden items on desktop, supports arrow/Home/End keys, and returns focus on Escape', async () => {
+    restoreRects = installDesktopVisibilityMock();
+    const user = userEvent.setup();
+
+    render(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={leadershipUser}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isConnected={true}
+          connectionError={null}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={true}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={2}
+          modals={mockModals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+
+    const menu = screen.getByRole('menu', { name: 'Konto- und Systemwerkzeuge' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger).toHaveAttribute('aria-controls', menu.id);
+
+    // Konferenz-Modus and Mahnstufen & Elterngespräche are sm:hidden on desktop;
+    // initial focus must land on the first visible desktop item.
+    const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
+    const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
+    const pdfExport = screen.getByRole('menuitem', { name: 'Gesamtexport aller Klassen (PDF)' });
+    const logout = screen.getByRole('menuitem', { name: 'Abmelden' });
+
+    expect(document.activeElement).toBe(pupilMgmt);
+
+    // ArrowDown moves to E-Mail-Benachrichtigungen, then skips sm:hidden Hilfe & Änderungen.
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(notifications);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(pdfExport);
+
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(logout);
+
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(pupilMgmt);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+  });
+});

@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   Users,
   Download,
@@ -20,6 +19,7 @@ import {
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle } from '../../components/ThemeToggle';
+import { useMenuA11y } from '../../components/ui';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -76,28 +76,17 @@ export function AppHeader({
     setNotificationSettingsOpen,
   } = modals;
   const isHeadmaster = isSchoolLeadership;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      if (menuOpen && menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
+  const {
+    isOpen: menuOpen,
+    closeMenu,
+    menuId,
+    containerRef: menuContainerRef,
+    triggerRef: menuTriggerRef,
+    menuRef,
+    handleTriggerClick,
+    handleTriggerKeyDown,
+    handleMenuKeyDown,
+  } = useMenuA11y();
 
   const userShort =
     currentUser.teacher?.shortName ||
@@ -278,12 +267,15 @@ export function AppHeader({
         </div>
 
         {/* Consolidated User Avatar & Tools Menu */}
-        <div className="relative" ref={menuRef}>
+        <div className="relative" ref={menuContainerRef}>
           <button
+            ref={menuTriggerRef}
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={handleTriggerClick}
+            onKeyDown={handleTriggerKeyDown}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
+            aria-controls={menuOpen ? menuId : undefined}
             aria-label="Konto und Werkzeuge"
             className="pressable focus-ring flex items-center gap-2 rounded-full p-0.5 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
           >
@@ -305,8 +297,11 @@ export function AppHeader({
 
           {menuOpen && (
             <div
+              ref={menuRef}
+              id={menuId}
               role="menu"
               aria-label="Konto- und Systemwerkzeuge"
+              onKeyDown={handleMenuKeyDown}
               className="absolute right-0 mt-2 w-64 rounded-2xl surface-3 shadow-xl py-2 z-50 border border-hairline"
             >
               <div className="px-3.5 py-2 border-b border-hairline mb-1">
@@ -324,7 +319,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setConferenceModalOpen(true);
                   }}
                   className="menu-item sm:hidden"
@@ -339,7 +334,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setTimeoutEscalationOpen(true);
                   }}
                   className="menu-item sm:hidden justify-between"
@@ -361,7 +356,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setPupilManagerOpen(true);
                   }}
                   className="menu-item"
@@ -375,7 +370,7 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
                   setNotificationSettingsOpen(true);
                 }}
                 className="menu-item"
@@ -388,7 +383,7 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
                   setReleaseHistoryOpen(true);
                 }}
                 className="menu-item sm:hidden"
@@ -402,7 +397,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAllClassesExportOpen(true);
                   }}
                   className="menu-item"
@@ -417,7 +412,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAdminAccountsOpen(true);
                   }}
                   className="menu-item"
@@ -432,7 +427,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     onDownloadBackup();
                   }}
                   className="menu-item"
@@ -447,7 +442,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAdminRestoreOpen(true);
                   }}
                   className="menu-item"
@@ -464,7 +459,7 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
                   onLogout();
                 }}
                 className="menu-item"

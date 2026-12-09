@@ -176,6 +176,19 @@ export function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-slate-200">
+      <a
+        href="#main-content"
+        onClick={(event) => {
+          const main = document.getElementById('main-content');
+          if (main) {
+            event.preventDefault();
+            main.focus();
+          }
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-on-accent focus:shadow-lg focus-ring"
+      >
+        Zum Hauptinhalt springen
+      </a>
       {currentUser.viewAs && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-400 px-4 py-2 text-sm font-bold text-amber-950 shadow-sm">
           <span>
@@ -266,7 +279,11 @@ export function App() {
 
       {/* Main Body */}
       {/* safe-bottom keeps content clear of the home indicator in a Home Screen app. */}
-      <main className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom focus:outline-none"
+      >
         <MainContent
           activeTab={activeTab}
           loadingClass={loadingClass}
