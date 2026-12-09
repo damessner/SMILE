@@ -385,10 +385,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({ absences: await resolved.client.getAbsences(targetDate) });
       }
 
-      const lists = await Promise.all(
-        classIds.map((classId) => resolved.client.getAbsences(targetDate, classId)),
-      );
-      return reply.send({ absences: dedupeById(lists.flat()) });
+      const absences = await resolved.client.getAbsences(targetDate, classIds);
+      return reply.send({ absences: dedupeById(absences) });
     }),
   );
 
@@ -575,10 +573,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           });
         }
 
-        const lists = await Promise.all(
-          classIds.map((classId) => resolved.client.getRecentEvents(classId, categoryId)),
-        );
-        return reply.send({ events: dedupeById(lists.flat()) });
+        const events = await resolved.client.getRecentEvents(classIds, categoryId);
+        return reply.send({ events: dedupeById(events) });
       } catch (err) {
         if (isWebUntisError(err) && err.code === 'WEBUNTIS_PERMISSION_DENIED') {
           // Standard teacher accounts in WebUntis do not have permission to read getClassregEvents JSON-RPC.
