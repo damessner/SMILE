@@ -58,10 +58,10 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
   // Get background and border colors for green steps
   const getGreenStyles = (level: number, isActive: boolean, isSelected: boolean) => {
     if (isSelected) {
-      return 'bg-emerald-600/90 text-slate-50 border-emerald-300 ring-2 ring-emerald-400 shadow-lg shadow-emerald-950/50 scale-[1.02]';
+      return 'bg-(--btn-success-bg) text-(--btn-success-fg) border-emerald-300 ring-2 ring-emerald-400 shadow-lg scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-gradient-to-r from-emerald-600 to-teal-500 text-slate-50 border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950 shadow-md shadow-emerald-500/30 animate-pulse';
+      return 'bg-gradient-to-r from-emerald-700 to-teal-700 text-white border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950 shadow-md shadow-emerald-500/30 animate-pulse';
     }
     switch (level) {
       case 10:
@@ -91,10 +91,10 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
   // Get background and border colors for red steps
   const getRedStyles = (level: number, isActive: boolean, isSelected: boolean) => {
     if (isSelected) {
-      return 'bg-rose-700/90 text-slate-50 border-rose-300 ring-2 ring-rose-400 shadow-lg shadow-rose-950/50 scale-[1.02]';
+      return 'bg-(--btn-danger-bg) text-(--btn-danger-fg) border-rose-300 ring-2 ring-rose-400 shadow-lg scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-gradient-to-r from-rose-700 to-red-600 text-slate-50 border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-slate-950 shadow-md shadow-rose-500/30 animate-pulse';
+      return 'bg-gradient-to-r from-rose-700 to-red-700 text-white border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-slate-950 shadow-md shadow-rose-500/30 animate-pulse';
     }
     switch (level) {
       case -1:
@@ -194,7 +194,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             className={`flex-1 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
               currentGrade === 'Sehr gut'
                 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold shadow-sm'
-                : 'bg-slate-900/40 text-slate-500 border-slate-800/80 hover:text-emerald-400'
+                : 'bg-slate-900/40 text-on-surface-variant border-slate-800/80 hover:text-emerald-400'
             }`}
             title="Sehr gut: Vorbildliches Verhalten und Engagement (+2 bis +10)"
           >
@@ -209,7 +209,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             className={`h-24 md:h-28 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
               currentGrade === 'Gut'
                 ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-bold shadow-sm'
-                : 'bg-slate-900/40 text-slate-500 border-slate-800/80 hover:text-sky-400'
+                : 'bg-slate-900/40 text-on-surface-variant border-slate-800/80 hover:text-sky-400'
             }`}
             title="Gut: Zuverlässiges Regelverhalten (+1 bis -1)"
           >
@@ -224,7 +224,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             className={`h-24 md:h-28 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
               currentGrade === 'Zufriedenstellend'
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold shadow-sm'
-                : 'bg-slate-900/40 text-slate-500 border-slate-800/80 hover:text-amber-400'
+                : 'bg-slate-900/40 text-on-surface-variant border-slate-800/80 hover:text-amber-400'
             }`}
             title="Zufriedenstellend: Wiederholte Regelverstöße / Mitteilungsheft (-2 bis -4)"
           >
@@ -239,7 +239,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             className={`flex-1 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
               currentGrade === 'Wenig zufriedenstellend'
                 ? 'bg-rose-500/25 text-rose-300 border-rose-500/45 font-bold shadow-sm'
-                : 'bg-slate-900/40 text-slate-500 border-slate-800/80 hover:text-rose-400'
+                : 'bg-slate-900/40 text-on-surface-variant border-slate-800/80 hover:text-rose-400'
             }`}
             title="Wenig zufriedenstellend: Schwerwiegende Verstöße, Time-Outs, Direktion (-5 bis -10)"
           >
@@ -280,12 +280,12 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.thresholdLabel}
                   </span>
                   {isDominant && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-2xs flex items-center gap-0.5 shadow-sm">
+                    <span className="px-1.5 py-0.5 rounded bg-accent text-on-accent font-bold text-2xs flex items-center gap-0.5 shadow-sm">
                       <Star className="w-2.5 h-2.5 fill-current" /> Aktuell
                     </span>
                   )}
                   {isReached && !isDominant && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-bold text-2xs flex items-center gap-0.5 shadow-sm">
+                    <span className="px-1.5 py-0.5 rounded bg-(--btn-success-bg) text-(--btn-success-fg) font-bold text-2xs flex items-center gap-0.5 shadow-sm">
                       <CheckCircle2 className="w-2.5 h-2.5" /> Erreicht
                     </span>
                   )}
@@ -317,7 +317,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             <div className="flex items-center gap-1 text-2xs text-slate-400">
               <span className="hidden sm:inline">Normalitätsbereich</span>
               {activeCurrent === 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-sky-400 text-slate-950 font-bold text-2xs">
+                <span className="px-1.5 py-0.5 rounded bg-(--btn-info-bg) text-(--btn-info-fg) font-bold text-2xs">
                   Aktuelle Basis
                 </span>
               )}
@@ -354,12 +354,12 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.thresholdLabel}
                   </span>
                   {isDominant && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500 text-slate-50 font-bold text-2xs flex items-center gap-0.5 shadow-sm animate-pulse">
+                    <span className="px-1.5 py-0.5 rounded bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold text-2xs flex items-center gap-0.5 shadow-sm animate-pulse">
                       <AlertTriangle className="w-2.5 h-2.5" /> Aktive Mahnung
                     </span>
                   )}
                   {isReached && !isDominant && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-2xs flex items-center gap-0.5 shadow-sm">
+                    <span className="px-1.5 py-0.5 rounded bg-accent text-on-accent font-bold text-2xs flex items-center gap-0.5 shadow-sm">
                       <AlertTriangle className="w-2.5 h-2.5" /> Erreicht
                     </span>
                   )}

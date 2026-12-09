@@ -9,6 +9,7 @@ import {
 } from '../services/api';
 import { useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 
 interface Props {
   onClose: () => void;
@@ -147,13 +148,14 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                   {issued.password}
                 </p>
                 <p className="mt-2 text-sm text-amber-200/80">{issued.notice}</p>
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => setIssued(null)}
-                  className="mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+                  className="mt-3"
                 >
                   Notiert — schließen
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -220,15 +222,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                         Ansehen als
                       </button>
                     )}
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={() => void handleIssue(account.username)}
                       disabled={busyUsername === account.username}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       Einmal-Passwort
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       onClick={() => void handleForceReset(account.username)}

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getTimeoutEscalations, acknowledgeTimeoutEscalation } from '../services/api';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 
 interface PendingEscalation {
   pupilId: number;
@@ -136,7 +137,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               onClick={() => setActiveTab('pending')}
               className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition ${
                 activeTab === 'pending'
-                  ? 'bg-rose-500 text-slate-50 font-bold shadow-md shadow-sm'
+                  ? 'bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold shadow-md'
                   : 'bg-slate-800 text-slate-300 hover:text-slate-50'
               }`}
             >
@@ -148,7 +149,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               onClick={() => setActiveTab('handled')}
               className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition ${
                 activeTab === 'handled'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-sm'
+                  ? 'bg-(--btn-success-bg) text-(--btn-success-fg) font-bold shadow-md'
                   : 'bg-slate-800 text-slate-300 hover:text-slate-50'
               }`}
             >
@@ -173,7 +174,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {loading ? (
-            <div className="py-16 text-center text-slate-500 text-sm">
+            <div className="py-16 text-center text-on-surface-variant text-sm">
               Lade Mahnstufen-Daten...
             </div>
           ) : activeTab === 'pending' ? (
@@ -181,7 +182,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               <div className="py-16 text-center text-slate-400 text-sm bg-slate-950/40 rounded-3xl border border-slate-800">
                 <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2 opacity-80" />
                 <p className="font-bold text-slate-50 text-base">Keine offenen Time-Out Mahnstufen!</p>
-                <p className="text-sm text-slate-500 mt-1">
+                <p className="text-sm text-on-surface-variant mt-1">
                   Alle Schüler*innen mit $\ge 3$ Time-Outs wurden bereits von SLC bearbeitet.
                 </p>
               </div>
@@ -240,7 +241,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                                 <span className="font-bold text-amber-300">
                                   #{idx + 1} Time-Out · von {th.sent_by_short}
                                 </span>
-                                <span className="text-slate-500">
+                                <span className="text-on-surface-variant">
                                   {new Date(th.sent_at).toLocaleDateString('de-AT', {
                                     day: '2-digit',
                                     month: '2-digit',
@@ -276,10 +277,11 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                         />
                       </div>
 
-                      <button
+                      <Button
+                        variant="success"
                         onClick={() => handleAcknowledge(item)}
                         disabled={isSubmitting}
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-bold text-sm flex items-center gap-2 shadow-lg shadow-sm transition active:scale-95 flex-shrink-0"
+                        className="px-5 flex-shrink-0"
                       >
                         <PhoneCall className="w-4 h-4" />
                         <span>
@@ -287,7 +289,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                             ? 'Speichere...'
                             : 'Eltern verständigt & Nachholtermin vereinbart'}
                         </span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 );
@@ -296,7 +298,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           ) : (
             /* Handled Escalations Tab */
             handled.length === 0 ? (
-              <div className="py-16 text-center text-slate-500 text-sm">
+              <div className="py-16 text-center text-on-surface-variant text-sm">
                 Noch keine erledigten Vereinbarungen hinterlegt.
               </div>
             ) : (
@@ -318,7 +320,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                       </p>
                     </div>
 
-                    <div className="text-right text-2xs text-slate-500 flex-shrink-0">
+                    <div className="text-right text-2xs text-on-surface-variant flex-shrink-0">
                       <div>Bearbeitet von <strong className="text-slate-300">{h.handledByShort}</strong></div>
                       <div>
                         {new Date(h.handledAt).toLocaleDateString('de-AT', {

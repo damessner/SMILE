@@ -16,10 +16,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   action,
   className = '',
 }) => (
-  <div className={`surface-1 rounded-2xl px-6 py-14 text-center text-slate-400 ${className}`}>
-    {icon && <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-800/70 text-slate-400">{icon}</div>}
-    <p className="text-base font-bold text-slate-200">{title}</p>
-    {description && <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">{description}</p>}
+  <div className={`surface-1 rounded-2xl px-6 py-14 text-center text-on-surface-variant ${className}`}>
+    {icon && <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2 text-on-surface-variant">{icon}</div>}
+    <p className="text-base font-bold text-on-surface">{title}</p>
+    {description && <p className="mx-auto mt-1 max-w-md text-sm text-on-surface-variant">{description}</p>}
     {action && <div className="mt-4 flex justify-center">{action}</div>}
   </div>
 );

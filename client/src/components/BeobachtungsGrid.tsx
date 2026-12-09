@@ -491,7 +491,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
 
   if (!selectedPupil) {
     return (
-      <div className="p-8 text-center text-slate-500">
+      <div className="p-8 text-center text-on-surface-variant">
         Keine Schüler in dieser Klasse vorhanden.
       </div>
     );

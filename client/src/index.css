@@ -95,14 +95,14 @@
   --btn-secondary-fg: var(--color-slate-200);
   --btn-secondary-border: var(--color-hairline-strong);
   --btn-ghost-bg-hover: var(--color-surface-2);
-  --btn-danger-bg: #e11d48;
-  --btn-danger-bg-hover: #f43f5e;
+  --btn-danger-bg: #be123c;
+  --btn-danger-bg-hover: #9f1239;
   --btn-danger-fg: #fff1f2;
   --btn-success-bg: #10b981;
   --btn-success-bg-hover: #34d399;
   --btn-success-fg: #052e22;
-  --btn-info-bg: #0284c7;
-  --btn-info-bg-hover: #0ea5e9;
+  --btn-info-bg: #0369a1;
+  --btn-info-bg-hover: #075985;
   --btn-info-fg: #f0f9ff;
 
   /* --- Component tokens: chips -----------------------------------------
@@ -329,13 +329,13 @@
 
     /* --- Component tokens that need a real light value ----------------- */
     --btn-primary-bg: var(--color-accent);
-    --btn-primary-bg-hover: #d97706;
+    --btn-primary-bg-hover: #92400e;
     --btn-primary-fg: #ffffff;
     --btn-danger-bg: #be123c;
-    --btn-danger-bg-hover: #e11d48;
+    --btn-danger-bg-hover: #9f1239;
     --btn-danger-fg: #fff1f2;
-    --btn-success-bg: #059669;
-    --btn-success-bg-hover: #10b981;
+    --btn-success-bg: #047857;
+    --btn-success-bg-hover: #065f46;
     --btn-success-fg: #ecfdf5;
     --btn-info-bg: #1d4ed8;
     --btn-info-bg-hover: #2563eb;
@@ -398,14 +398,14 @@
     --btn-primary-bg: var(--color-accent);
     --btn-primary-bg-hover: color-mix(in srgb, var(--color-accent) 82%, white);
     --btn-primary-fg: var(--color-on-accent);
-    --btn-danger-bg: #e11d48;
-    --btn-danger-bg-hover: #f43f5e;
+    --btn-danger-bg: #be123c;
+    --btn-danger-bg-hover: #9f1239;
     --btn-danger-fg: #fff1f2;
     --btn-success-bg: #10b981;
     --btn-success-bg-hover: #34d399;
     --btn-success-fg: #052e22;
-    --btn-info-bg: #0284c7;
-    --btn-info-bg-hover: #0ea5e9;
+    --btn-info-bg: #0369a1;
+    --btn-info-bg-hover: #075985;
     --btn-info-fg: #f0f9ff;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
@@ -578,12 +578,10 @@
   .segmented-item[aria-pressed='true'] {
 
     background-color: var(--color-accent);
-    color: #131313;
+    color: var(--color-on-accent);
     font-weight: 700;
     box-shadow: var(--shadow-sm);
   }
-  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .segmented-item[aria-current='true'],
-.segmented-item[aria-pressed='true'] { color: #ffffff; }
 
   /* Square icon-only button in the header (44px target). */
   .icon-button {

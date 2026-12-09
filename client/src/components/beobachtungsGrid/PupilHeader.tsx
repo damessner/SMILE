@@ -110,7 +110,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 disabled:opacity-40 shrink-0 ${
               isSubmitted
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
-                : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-sm'
+                : 'bg-(--btn-success-bg) hover:bg-(--btn-success-bg-hover) text-(--btn-success-fg) shadow-sm'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -185,7 +185,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             >
               <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{currentHoursInfo.hours}h/Woche</span>
-              <span className="text-slate-600">·</span>
+              <span className="text-on-surface-variant">·</span>
               <span className="text-amber-300 font-bold">Gewicht: {currentHoursInfo.weight}</span>
               {currentHoursInfo.isTeamTeaching && (
                 <span className="text-2xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { User } from '../types';
 import type { AppTab } from '../app/types';
-import { Meter } from './ui';
+import { Button, Meter } from './ui';
 
 interface OnboardingTourProps {
   isOpen: boolean;
@@ -404,7 +404,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             {/* Visual Pointer Arrow & Badge anchored on the highlight box */}
             {step.pointerText && (
               <div
-                className={`absolute pointer-events-none flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-slate-950 font-black text-sm shadow-2xl shadow-amber-400/50 whitespace-nowrap animate-bounce z-50 ${
+                className={`absolute pointer-events-none flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent text-on-accent font-black text-sm shadow-2xl whitespace-nowrap animate-bounce z-50 ${
                   placement === 'bottom'
                     ? '-bottom-10 left-1/2 -translate-x-1/2'
                     : placement === 'top'
@@ -544,31 +544,35 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             {/* Action Buttons */}
             <div className="flex items-center gap-2">
               {currentStep > 0 && (
-                <button
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setCurrentStep((s) => s - 1)}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 font-bold text-sm flex items-center gap-1 transition"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Zurück</span>
-                </button>
+                </Button>
               )}
 
               {currentStep < steps.length - 1 ? (
-                <button
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => setCurrentStep((s) => s + 1)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition active:scale-95"
                 >
                   <span>Weiter</span>
                   <ChevronRight className="w-4 h-4" />
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
+                  variant="success"
+                  size="sm"
                   onClick={handleFinish}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition active:scale-95"
+                  className="font-black"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>SMILE starten</span>
-                </button>
+                </Button>
               )}
             </div>
           </div>

@@ -3,6 +3,7 @@ import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
+import { Button } from './ui/Button';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -130,7 +131,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             Empfängeradresse
           </label>
           <div className="relative max-w-xl">
-            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
             <input
               type="email"
               value={email}
@@ -152,7 +153,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           ) : null}
 
           {loading ? (
-            <div className="py-12 text-center text-sm text-slate-500">Lade Klassen…</div>
+            <div className="py-12 text-center text-sm text-on-surface-variant">Lade Klassen…</div>
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-800">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
@@ -168,7 +169,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                           title={`${flag.label}: alle Klassen ein-/ausschalten`}
                         >
                           <span>{flag.short}</span>
-                          <span className="text-2xs font-normal normal-case text-slate-600">
+                          <span className="text-2xs font-normal normal-case text-on-surface-variant">
                             alle
                           </span>
                         </button>
@@ -212,23 +213,16 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </span>
           </div>
           <div className="flex items-center justify-end gap-2">
-            <span className="mr-2 text-sm text-slate-500">
+            <span className="mr-2 text-sm text-on-surface-variant">
               {selectedCount} Klasse(n) aktiv
             </span>
-            <button
-              onClick={onClose}
-              className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-bold text-slate-300 transition hover:bg-slate-700"
-            >
+            <Button variant="secondary" onClick={onClose}>
               Abbrechen
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={saving || loading}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-slate-950 shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:opacity-50"
-            >
+            </Button>
+            <Button variant="primary" onClick={handleSave} disabled={saving || loading}>
               <Save className="h-4 w-4" />
               {saving ? 'Speichere…' : 'Speichern'}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

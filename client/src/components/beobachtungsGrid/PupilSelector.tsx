@@ -75,7 +75,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           onClick={() => onSelectFolder('offen')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'offen'
-              ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+              ? 'bg-accent text-on-accent shadow-md font-bold'
               : 'text-slate-400 hover:text-slate-50'
           }`}
         >
@@ -83,7 +83,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           <span>Offen</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'offen' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'offen' ? 'bg-black/15 text-on-accent' : 'bg-slate-800 text-slate-400'
             }`}
           >
             {openCount}
@@ -94,7 +94,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           onClick={() => onSelectFolder('bewertet')}
           className={`py-2 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
             folderTab === 'bewertet'
-              ? 'bg-emerald-500 text-slate-950 shadow-md font-bold'
+              ? 'bg-(--btn-success-bg) text-(--btn-success-fg) shadow-md font-bold'
               : 'text-slate-400 hover:text-slate-50'
           }`}
         >
@@ -102,7 +102,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           <span>Bewertet</span>
           <span
             className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-              folderTab === 'bewertet' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+              folderTab === 'bewertet' ? 'bg-black/15 text-(--btn-success-fg)' : 'bg-slate-800 text-slate-400'
             }`}
           >
             {submittedCount}
@@ -118,7 +118,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             onClick={() => onToggleGroupFilter?.('my_pupils')}
             className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
               groupFilterMode === 'my_pupils'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
+                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -126,7 +126,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             <span>Meine Schüler</span>
             <span
               className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'my_pupils' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+                groupFilterMode === 'my_pupils' ? 'bg-black/15 text-(--btn-info-fg)' : 'bg-slate-800 text-slate-400'
               }`}
             >
               {myPupilCount}
@@ -137,14 +137,14 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             onClick={() => onToggleGroupFilter?.('all')}
             className={`py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition ${
               groupFilterMode === 'all'
-                ? 'bg-sky-500 text-slate-950 shadow-md font-bold'
+                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             <span>Ganze Klasse</span>
             <span
               className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                groupFilterMode === 'all' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+                groupFilterMode === 'all' ? 'bg-black/15 text-(--btn-info-fg)' : 'bg-slate-800 text-slate-400'
               }`}
             >
               {totalPupilCount}
@@ -156,7 +156,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
       {/* Quick Pupil Filter */}
       {currentList.length > 0 && (
         <div className="relative mb-2.5">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -186,7 +186,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
         className="flex-1 overflow-y-auto space-y-1.5 pr-1"
       >
         {filteredList.length === 0 ? (
-          <div className="py-12 text-center text-slate-500 text-sm px-2">
+          <div className="py-12 text-center text-on-surface-variant text-sm px-2">
             {currentList.length > 0 ? (
               <div>
                 <strong className="text-slate-50 block mb-1">Keine Treffer</strong>

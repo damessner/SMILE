@@ -9,21 +9,72 @@
  *   - no focus:ring utilities — use the .focus-ring primitive
  *   - no `dark:` variants — theming is data-attribute driven
  *   - no retired animation classes
+ *   - no contrast-breaking raw slate text classes (text-slate-950, text-slate-500/600,
+ *     or text-slate-50 on solid accent backgrounds)
  *
  * Run: npm run lint:design --workspace=client
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 const HEX_ALLOWLIST = new Set(['lib/exportPalette.ts']);
+const SOLID_ACCENT_BG_RE =
+  /\b(?:bg|from)-(?:amber|rose|emerald|sky|blue|orange|red|green|teal)-[4567]00(?![/\w-])/;
 
 function walk(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
     else if (/\.(tsx|ts)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** Strips JS/TS comments while preserving string literals and line numbers
+ *  so Tailwind class checks inspect className="..." and template literals. */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    const c2 = src[i + 1];
+    if (c === '/' && c2 === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && c2 === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      const q = c;
+      out += q;
+      i++;
+      while (i < n && src[i] !== q) {
+        if (src[i] === '\\') {
+          out += src[i] + (src[i + 1] ?? '');
+          i += 2;
+          continue;
+        }
+        out += src[i];
+        i++;
+      }
+      if (i < n) {
+        out += q;
+        i++;
+      }
+      continue;
+    }
+    out += c;
+    i++;
   }
   return out;
 }
@@ -85,6 +136,7 @@ const report = {};
 
 for (const file of walk(SRC)) {
   const rel = relative(SRC, file).split('\\').join('/');
+  const isTestFile = /\.test\.tsx?$/.test(rel);
   const raw = readFileSync(file, 'utf8');
   const src = stripTemplates(raw);
   const lines = src.split('\n');
@@ -120,6 +172,28 @@ for (const file of walk(SRC)) {
       report[m[0]] = (report[m[0]] || 0) + 1;
     }
   });
+
+  if (!isTestFile) {
+    const commentStripped = stripComments(raw);
+    commentStripped.split('\n').forEach((line, idx) => {
+      const at = `${rel}:${idx + 1}`;
+      if (/\btext-slate-950\b/.test(line)) {
+        violations.push(
+          `${at}  text-slate-950 inverts to near-white in light theme — use ui/Button, text-on-accent, or text-(--btn-*-fg)`,
+        );
+      }
+      if (/\btext-slate-(?:500|600)\b/.test(line)) {
+        violations.push(
+          `${at}  text-slate-500/600 fails WCAG AA contrast in light theme — use text-on-surface-variant`,
+        );
+      }
+      if (/\btext-slate-50\b/.test(line) && SOLID_ACCENT_BG_RE.test(line)) {
+        violations.push(
+          `${at}  text-slate-50 on solid accent background inverts in light theme — use ui/Button, text-(--btn-*-fg), or text-white`,
+        );
+      }
+    });
+  }
 }
 
 if (violations.length > 0) {

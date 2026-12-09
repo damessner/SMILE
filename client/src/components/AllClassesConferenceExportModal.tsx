@@ -19,7 +19,7 @@ import { getConferenceSummary, getAllClasses } from '../services/api';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
 import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
-import { Meter } from './ui';
+import { Button, Meter } from './ui';
 
 interface TeacherVote {
   teacherId: number;
@@ -408,7 +408,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('all')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'all'
-                    ? 'bg-amber-500 text-slate-950 font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -418,7 +418,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('before')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'before'
-                    ? 'bg-amber-500 text-slate-950 font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
                 title="Fokus auf abgegebene Lehrkräfte-Voten vor dem Notenbeschluss"
@@ -429,7 +429,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('after')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'after'
-                    ? 'bg-amber-500 text-slate-950 font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
                 title="Fokus auf bestätigte Konferenz-Endränge und Beschlüsse"
@@ -438,14 +438,15 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               </button>
             </div>
 
-            <button
+            <Button
+              variant="primary"
               onClick={handlePrint}
               disabled={loadingAll || hasLoadErrors}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-md"
+              className="shadow-md"
             >
               <Printer className="w-4 h-4" />
               <span>Drucken / Als PDF speichern</span>
-            </button>
+            </Button>
             <button
               onClick={handleDownloadHtml}
               disabled={loadingAll || hasLoadErrors}
@@ -526,14 +527,14 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="flex items-start justify-between border-b-2 border-slate-900 pb-2 mb-2.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base tracking-tight text-slate-950">SMILE</span>
-                        <span className="text-2xs px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-bold text-slate-700">
+                        <span className="font-extrabold text-base tracking-tight text-gray-950">SMILE</span>
+                        <span className="text-2xs px-2 py-0.5 rounded bg-gray-100 border border-gray-300 font-bold text-gray-700">
                           MS Weissenbach
                         </span>
-                        <span className="text-2xs text-slate-500 font-medium">· Schuljahr 2026/27</span>
+                        <span className="text-2xs text-gray-600 font-medium">· Schuljahr 2026/27</span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
-                        <h1 className="text-lg font-black uppercase tracking-tight text-slate-950">
+                        <h1 className="text-lg font-black uppercase tracking-tight text-gray-950">
                           Klasse {cls.name}
                         </h1>
                         <span className="text-sm px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 border border-amber-300">
@@ -541,7 +542,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                         </span>
                       </div>
                     </div>
-                    <div className="text-right text-2xs text-slate-600 leading-tight">
+                    <div className="text-right text-2xs text-gray-600 leading-tight">
                       <div><strong>Klassenvorstand:</strong> {kvInfo}</div>
                       <div><strong>Schülerzahl:</strong> {totalPupils} · <strong>Lehrkräfte:</strong> {totalClassTeachers}</div>
                       <div><strong>Stichtag:</strong> 30.10.2026 · <strong>Konferenz:</strong> 03.11.2026</div>
@@ -554,7 +555,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                       <span>
                         Klassenstatistik ({totalPupils} Schüler*innen · {confirmedCount} Beschlüsse bestätigt, {openDecisionCount} offen)
                       </span>
-                      <span className="text-slate-600 font-normal text-2xs">
+                      <span className="text-gray-600 font-normal text-2xs">
                         Stand: {currentDateStr}
                       </span>
                     </div>
@@ -565,8 +566,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1 align-middle" />
                           Lehrling
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{lehrlingCount}</strong>
-                        <span className="text-2xs text-slate-500 ml-1">({pctLehrling}%)</span>
+                        <strong className="text-sm font-extrabold text-gray-900">{lehrlingCount}</strong>
+                        <span className="text-2xs text-gray-600 ml-1">({pctLehrling}%)</span>
                       </div>
 
                       <div className="bg-white border border-blue-200 rounded-lg p-1 shadow-2xs">
@@ -574,8 +575,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1 align-middle" />
                           Geselle
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{geselleCount}</strong>
-                        <span className="text-2xs text-slate-500 ml-1">({pctGeselle}%)</span>
+                        <strong className="text-sm font-extrabold text-gray-900">{geselleCount}</strong>
+                        <span className="text-2xs text-gray-600 ml-1">({pctGeselle}%)</span>
                       </div>
 
                       <div className="bg-white border border-amber-200 rounded-lg p-1 shadow-2xs">
@@ -583,8 +584,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                           <span className="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1 align-middle" />
                           Meister
                         </span>
-                        <strong className="text-sm font-extrabold text-slate-900">{meisterCount}</strong>
-                        <span className="text-2xs text-slate-500 ml-1">({pctMeister}%)</span>
+                        <strong className="text-sm font-extrabold text-gray-900">{meisterCount}</strong>
+                        <span className="text-2xs text-gray-600 ml-1">({pctMeister}%)</span>
                       </div>
                     </div>
 
@@ -644,7 +645,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                 pIdx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'
                               }`}
                             >
-                              <td className="py-1 px-1.5 border-r border-slate-200 text-center text-slate-500 text-2xs">
+                              <td className="py-1 px-1.5 border-r border-gray-200 text-center text-gray-600 text-2xs">
                                 {pIdx + 1}
                               </td>
                               <td className="py-1 px-1.5 border-r border-slate-200 font-bold text-slate-900 truncate max-w-[130px]">
@@ -664,7 +665,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                       {pctM > 0 && <Meter value={(pctM)} className="bg-amber-400 h-full" title={`Meister: ${vStats.Meister} (${pctM}%)`} />}
                                     </div>
                                     {/* Vote counts & % label */}
-                                    <div className="flex items-center justify-between text-2xs font-bold text-slate-600">
+                                    <div className="flex items-center justify-between text-2xs font-bold text-gray-600">
                                       <span className={vStats.Lehrling > 0 ? 'text-rose-700' : 'text-slate-400'}>
                                         {vStats.Lehrling} L {pctL > 0 ? `(${pctL}%)` : ''}
                                       </span>
@@ -708,7 +709,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                 )}
                               </td>
                               {/* Cards & Notes */}
-                              <td className="py-1 px-1.5 text-2xs text-slate-600">
+                              <td className="py-1 px-1.5 text-2xs text-gray-600">
                                 <div className="flex items-center gap-1">
                                   {p.cards.red.length > 0 && (
                                     <span className="px-1 rounded bg-rose-600 text-white font-bold text-2xs">
@@ -720,7 +721,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                       {p.cards.yellow.length} Gelb
                                     </span>
                                   )}
-                                  <span className="truncate max-w-[120px] text-slate-500">
+                                  <span className="truncate max-w-[120px] text-gray-600">
                                     {p.overrideReason || (p.teacherVotes[0]?.comment ?? '') || '—'}
                                   </span>
                                 </div>
@@ -734,7 +735,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 </div>
 
                 {/* Class Page Signature Footer */}
-                <div className="mt-3 pt-2 border-t border-slate-300 flex items-center justify-between text-2xs text-slate-600">
+                <div className="mt-3 pt-2 border-t border-gray-300 flex items-center justify-between text-2xs text-gray-600">
                   <div>
                     <span>Erstellt am: {currentDateStr} um {currentTimeStr} Uhr · SMILE Konferenzprotokoll</span>
                   </div>

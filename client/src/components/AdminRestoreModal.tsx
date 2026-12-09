@@ -15,6 +15,7 @@ import {
 import { listBackups, restoreBackup, type BackupFileItem } from '../services/api';
 import { useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 
 interface Props {
   onClose: () => void;
@@ -178,12 +179,9 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                 <p className="text-sm text-slate-400 animate-pulse">
                   Die Anwendung lädt in wenigen Sekunden automatisch neu...
                 </p>
-                <button
-                  onClick={() => window.location.reload()}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/40 transition"
-                >
+                <Button variant="success" onClick={() => window.location.reload()} className="px-5">
                   Jetzt neu laden
-                </button>
+                </Button>
               </div>
             </div>
           ) : selectedBackup ? (
@@ -245,19 +243,14 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCancelConfirmation}
-                  disabled={restoring}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition disabled:opacity-40"
-                >
+                <Button variant="secondary" onClick={handleCancelConfirmation} disabled={restoring}>
                   Abbrechen
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="danger"
                   onClick={handleExecuteRestore}
                   disabled={confirmInput !== 'WIEDERHERSTELLEN' || restoring}
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-sm transition flex items-center gap-2 shadow-lg shadow-rose-900/40"
+                  className="px-5"
                 >
                   {restoring ? (
                     <>
@@ -270,7 +263,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                       <span>Jetzt wiederherstellen</span>
                     </>
                   )}
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
@@ -308,13 +301,14 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                       <span className="text-sm text-slate-400 font-normal">({latestBackup.sizeFormatted})</span>
                     </p>
                   </div>
-                  <button
+                  <Button
+                    variant="danger"
                     onClick={() => handleStartRestore(latestBackup)}
-                    className="pressable px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-rose-900/40 transition shrink-0"
+                    className="px-4 shrink-0"
                   >
                     <Zap className="w-4 h-4" />
                     <span>Neuestes Backup wiederherstellen</span>
-                  </button>
+                  </Button>
                 </div>
               )}
 
@@ -336,7 +330,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                     {loadError}
                   </div>
                 ) : backups.length === 0 ? (
-                  <div className="py-12 text-center text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">
+                  <div className="py-12 text-center text-on-surface-variant text-sm border border-dashed border-slate-800 rounded-xl">
                     Keine Backup-Dateien im Backup-Verzeichnis gefunden.
                   </div>
                 ) : (
@@ -365,7 +359,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                             </div>
                             <div className="flex items-center gap-4 text-2xs text-slate-400">
                               <span className="flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-slate-500" />
+                                <Clock className="w-3 h-3 text-on-surface-variant" />
                                 {formatTimestamp(b.timestamp)}
                               </span>
                               <span>{b.sizeFormatted}</span>

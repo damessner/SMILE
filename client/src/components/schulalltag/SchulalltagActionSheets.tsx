@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { Dialog } from '../ui/Dialog';
+import { Button } from '../ui/Button';
 
 export const RETROACTIVE_TIMEOUT_DAYS = 7;
 
@@ -168,17 +169,13 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             >
               Abbrechen
             </button>
-            <button
+            <Button
+              variant={activeCardModal.cardType === 'green' ? 'success' : 'primary'}
               onClick={onConfirmCard}
               disabled={submittingCard}
-              className={`px-4 py-2 rounded-xl text-slate-950 font-bold text-sm transition shadow-md ${
-                activeCardModal.cardType === 'green'
-                  ? 'bg-emerald-500 hover:bg-emerald-400 shadow-sm'
-                  : 'bg-amber-500 hover:bg-amber-400 shadow-sm'
-              }`}
             >
               {submittingCard ? 'Speichere...' : 'Karte jetzt vergeben'}
-            </button>
+            </Button>
           </div>
         </Dialog>
       )}
@@ -257,13 +254,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 >
                   Abbrechen
                 </button>
-                <button
-                  onClick={() => onRedCardStepChange(2)}
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-slate-50 font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5"
-                >
+                <Button variant="danger" onClick={() => onRedCardStepChange(2)} className="px-5">
                   <span>Ja, weiter zur Vorfallsbeschreibung</span>
                   <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -318,14 +312,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   >
                     Abbrechen
                   </button>
-                  <button
+                  <Button
+                    variant="danger"
                     onClick={onConfirmRedCard}
                     disabled={submittingRedCard || !redCardNote.trim()}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-slate-50 font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40"
+                    className="px-5"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />
                     <span>{submittingRedCard ? 'Speichere...' : 'Rote Karte & Degradierung bestätigen'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -472,14 +467,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 >
                   Abbrechen
                 </button>
-                <button
+                <Button
+                  variant={isCooldown ? 'info' : 'danger'}
                   onClick={onConfirmTimeout}
                   disabled={
                     submittingTimeout ||
                     (!isCooldown && !timeoutTask.trim()) ||
                     (!isCooldown && timeoutRetroactive && (!timeoutRetroDate || !timeoutRetroPeriod))
                   }
-                  className={`px-5 py-2.5 rounded-xl ${isCooldown ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-slate-950'} font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40`}
+                  className="px-5"
                 >
                   {isCooldown ? <Snowflake className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                   <span>
@@ -491,7 +487,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                           ? 'Time-Out nachtragen'
                           : 'Ins Time-Out schicken'}
                   </span>
-                </button>
+                </Button>
               </div>
             </div>
           </Dialog>

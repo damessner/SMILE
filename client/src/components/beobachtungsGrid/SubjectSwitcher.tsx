@@ -27,7 +27,7 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
         onClick={() => onSelectSubject('__ALL__')}
         className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition active:scale-95 shrink-0 ${
           isAllSubjectsMode
-            ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold ring-1 ring-amber-400'
+            ? 'bg-accent text-on-accent shadow-md font-extrabold ring-1 ring-amber-400'
             : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
         }`}
       >
@@ -44,8 +44,8 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
             className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition active:scale-95 shrink-0 ${
               isActive
                 ? s.isCoreSmile
-                  ? 'bg-amber-400 text-slate-950 shadow-md font-extrabold ring-1 ring-amber-300'
-                  : 'bg-sky-400 text-slate-950 shadow-md font-extrabold ring-1 ring-sky-300'
+                  ? 'bg-accent text-on-accent shadow-md font-extrabold ring-1 ring-amber-300'
+                  : 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-extrabold ring-1 ring-sky-300'
                 : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
             }`}
           >
@@ -54,7 +54,11 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
             {typeof s.hours === 'number' && s.hours > 0 && (
               <span
                 className={`text-2xs px-1.5 py-0.5 rounded font-mono font-bold ${
-                  isActive ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-400'
+                  isActive
+                    ? s.isCoreSmile
+                      ? 'bg-black/15 text-on-accent'
+                      : 'bg-black/15 text-(--btn-info-fg)'
+                    : 'bg-slate-800 text-slate-400'
                 }`}
               >
                 {s.hours}h

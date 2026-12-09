@@ -3,6 +3,7 @@ import { LogIn } from 'lucide-react';
 import { login } from '../services/api';
 import { User } from '../types';
 import { SCHOOL_NAME } from '../lib/school';
+import { Button } from './ui/Button';
 
 interface LoginModalProps {
   onSuccess: (user: User) => void;
@@ -95,20 +96,22 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
             />
           </div>
 
-          <button
+          <Button
             type="submit"
+            variant="primary"
+            size="lg"
             disabled={loading}
-            className="w-full py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 active:scale-[0.99] text-slate-950 font-bold flex items-center justify-center gap-2 shadow-lg shadow-sm transition disabled:opacity-50"
+            className="w-full"
           >
             {loading ? (
-              <span className="inline-block w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+              <span className="inline-block w-5 h-5 border-2 border-(--btn-primary-fg) border-t-transparent rounded-full animate-spin" />
             ) : (
               <>
                 <LogIn className="w-5 h-5" />
                 <span>Anmelden</span>
               </>
             )}
-          </button>
+          </Button>
         </form>
 
         {/*
@@ -117,11 +120,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
           password and must change it at first login.
         */}
         <div className="mt-8 pt-6 border-t border-slate-800/80 text-center space-y-1">
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-on-surface-variant">
             Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim
             ersten Anmelden geändert werden.
           </p>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-on-surface-variant">
             Passwort vergessen? Bitte die Schulleitung kontaktieren.
           </p>
         </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
 import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
+import { Button } from './ui/Button';
 
 interface Props {
   user: User;
@@ -128,7 +129,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               onChange={(e) => setNewPassword(e.target.value)}
               className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 focus:outline-none focus:border-amber-400 focus-ring transition"
             />
-            <p className="mt-1.5 text-sm text-slate-500">
+            <p className="mt-1.5 text-sm text-on-surface-variant">
               Mindestens 12 Zeichen, davon Groß- und Kleinbuchstaben sowie eine Ziffer.
             </p>
           </div>
@@ -152,21 +153,23 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           </div>
 
           <div className="flex gap-3 pt-2">
-            <button
+            <Button
               type="submit"
+              variant="primary"
+              size="lg"
               disabled={loading}
-              className="flex-1 py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold shadow-lg shadow-sm transition disabled:opacity-50"
+              className="flex-1"
             >
               {loading ? 'Wird gespeichert …' : 'Passwort ändern'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
               onClick={onLogout}
               title="Abmelden"
-              className="px-5 py-4 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition"
             >
               <LogOut className="w-5 h-5" />
-            </button>
+            </Button>
           </div>
         </form>
       </div>

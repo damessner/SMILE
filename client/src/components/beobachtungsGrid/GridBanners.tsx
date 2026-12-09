@@ -61,7 +61,7 @@ interface ConflictBannerProps {
 
 export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClear }) => {
   return (
-    <div className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl bg-amber-500 text-slate-950 font-bold shadow-lg flex items-center justify-between gap-3 animate-bounce">
+    <div className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl bg-accent text-on-accent font-bold shadow-lg flex items-center justify-between gap-3 animate-bounce">
       <div className="flex items-center gap-2">
         <AlertCircle className="w-5 h-5 flex-shrink-0" />
         <span className="text-sm">{conflict.message}</span>

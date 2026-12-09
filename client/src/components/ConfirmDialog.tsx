@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Button } from './ui/Button';
 
 /**
  * Promise-based confirmation dialog.
@@ -105,36 +106,34 @@ function ConfirmDialog({
               <AlertTriangle className="w-5 h-5" aria-hidden="true" />
             </div>
           )}
-          <h3 id="confirm-title" className="text-lg font-extrabold text-slate-50 pt-1.5 leading-tight">
+          <h3 id="confirm-title" className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight">
             {title}
           </h3>
         </div>
 
         {message && (
-          <p id="confirm-message" className="text-sm text-slate-300 leading-relaxed mb-6">
+          <p id="confirm-message" className="text-sm text-on-surface-variant leading-relaxed mb-6">
             {message}
           </p>
         )}
 
         <div className="flex gap-3">
-          <button
+          <Button
             ref={cancelRef}
+            variant="secondary"
             onClick={() => onSettle(false)}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-800 border border-slate-700
-                       text-slate-200 font-bold hover:bg-slate-700 transition"
+            className="flex-1"
           >
             {cancelLabel}
-          </button>
-          <button
+          </Button>
+          <Button
             ref={confirmRef}
+            variant={danger ? 'danger' : 'primary'}
             onClick={() => onSettle(true)}
-            className={`flex-1 min-h-[44px] px-4 rounded-xl font-bold text-slate-50 transition
-              ${danger
-                ? 'bg-rose-600 hover:bg-rose-500 shadow-lg shadow-sm'
-                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'}`}
+            className="flex-1"
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

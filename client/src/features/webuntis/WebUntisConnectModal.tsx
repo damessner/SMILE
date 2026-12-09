@@ -15,6 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
+import { Button } from '../../components/ui/Button';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -179,7 +180,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             <div className="space-y-1.5">
               <label className="text-sm font-semibold text-slate-400 flex items-center justify-between">
                 <span>Schul-Server</span>
-                <span className="text-2xs text-slate-500">Schnellauswahl:</span>
+                <span className="text-2xs text-on-surface-variant">Schnellauswahl:</span>
               </label>
               <div className="flex gap-2">
                 <button
@@ -293,18 +294,10 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
             {/* Submit Button */}
             <div className="pt-2 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
-              >
+              <Button variant="ghost" onClick={onClose}>
                 Abbrechen
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-5 py-2 rounded-xl text-sm font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition flex items-center gap-2 shadow-md shadow-sky-500/20 disabled:opacity-50"
-              >
+              </Button>
+              <Button type="submit" variant="info" disabled={loading} className="px-5">
                 {loading ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -316,7 +309,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                     <span>Verbindung testen & verknüpfen</span>
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </form>
         </div>

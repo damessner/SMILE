@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { Dialog } from './ui';
+import { Button, Dialog } from './ui';
 import { useToast } from './Toast';
 
 interface CardDrawerProps {
@@ -104,13 +104,10 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         {undoCardId && undoCountdown !== null && (
           <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-between animate-pulse">
             <span className="text-sm font-semibold">Karte gespeichert ({undoCountdown}s)</span>
-            <button
-              onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
-            >
+            <Button variant="primary" size="sm" onClick={handleUndo}>
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Rückgängig</span>
-            </button>
+            </Button>
           </div>
         )}
 

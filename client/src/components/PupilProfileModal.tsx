@@ -24,6 +24,7 @@ import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAc
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 
 interface PupilProfileModalProps {
   pupilId: number;
@@ -208,7 +209,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             onClick={() => setActiveTab('pyramid')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'pyramid'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+                ? 'bg-accent text-on-accent shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
             }`}
           >
@@ -220,7 +221,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             onClick={() => setActiveTab('actions')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'actions'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+                ? 'bg-accent text-on-accent shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
             }`}
           >
@@ -232,7 +233,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             onClick={() => setActiveTab('history')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'history'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+                ? 'bg-accent text-on-accent shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
             }`}
           >
@@ -322,14 +323,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           rows={2}
                           className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
                         />
-                        <button
+                        <Button
+                          variant="primary"
                           onClick={() => handleRecordAction(selectedStage)}
                           disabled={submittingAction}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-950/20"
+                          className="w-full shadow-md shadow-amber-950/20"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Maßnahme festhalten</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -368,10 +370,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               </div>
 
               {actions.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 bg-slate-900/40 rounded-2xl border border-slate-800/80">
-                  <FileText className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-                  <p className="font-semibold text-slate-400">Noch keine Maßnahmen dokumentiert</p>
-                  <p className="text-sm text-slate-500 mt-0.5">
+                <div className="py-12 text-center text-on-surface-variant bg-slate-900/40 rounded-2xl border border-slate-800/80">
+                  <FileText className="w-10 h-10 text-on-surface-variant mx-auto mb-2" />
+                  <p className="font-semibold text-on-surface">Noch keine Maßnahmen dokumentiert</p>
+                  <p className="text-sm text-on-surface-variant mt-0.5">
                     Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu protokollieren.
                   </p>
                 </div>
@@ -456,7 +458,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 </h3>
 
                 {cards.length === 0 ? (
-                  <p className="text-sm text-slate-500 italic py-2">
+                  <p className="text-sm text-on-surface-variant italic py-2">
                     Keine Verhaltenskarten erfasst.
                   </p>
                 ) : (
@@ -543,7 +545,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 </h3>
 
                 {timeouts.length === 0 ? (
-                  <p className="text-sm text-slate-500 italic py-2">
+                  <p className="text-sm text-on-surface-variant italic py-2">
                     Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.
                   </p>
                 ) : (

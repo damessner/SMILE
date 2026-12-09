@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, GraduationCap, History, Sparkles, X } from 'lucide-react';
 import type { User } from '../types';
-import { Dialog } from './ui';
+import { Button, Dialog } from './ui';
 import {
   LATEST_RELEASE,
   RELEASES,
@@ -96,29 +96,21 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
         </p>
         <p className="text-sm leading-relaxed text-slate-300">{release.summary}</p>
         <ReleaseNoteList release={release} />
-        <p className="text-2xs leading-relaxed text-slate-500">
+        <p className="text-2xs leading-relaxed text-on-surface-variant">
           Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
           du jederzeit über das Fragezeichen (?) in der Kopfzeile.
         </p>
       </div>
 
       <div className="flex flex-col-reverse gap-2 border-t border-slate-800 bg-slate-950/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <button
-          type="button"
-          onClick={onOpenHistory}
-          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-sm font-bold text-slate-200 transition hover:bg-slate-700"
-        >
+        <Button variant="secondary" onClick={onOpenHistory}>
           <History className="h-4 w-4" aria-hidden="true" />
           <span>Alle Änderungen ansehen</span>
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-slate-950 shadow-md transition hover:bg-amber-400"
-        >
+        </Button>
+        <Button variant="primary" onClick={onClose} className="px-4 font-black">
           <span>Verstanden</span>
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </Dialog>
   );
@@ -209,22 +201,14 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
     </div>
 
     <div className="flex flex-col-reverse gap-2 border-t border-slate-800 bg-slate-950/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <button
-        type="button"
-        onClick={onStartTour}
-        className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-sm font-bold text-slate-200 transition hover:bg-slate-700"
-      >
+      <Button variant="secondary" onClick={onStartTour}>
         <GraduationCap className="h-4 w-4" aria-hidden="true" />
         <span>Einführung &amp; Tour starten</span>
-      </button>
-      <button
-        type="button"
-        onClick={onClose}
-        className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-slate-950 shadow-md transition hover:bg-amber-400"
-      >
+      </Button>
+      <Button variant="primary" onClick={onClose} className="px-4 font-black">
         <span>Schließen</span>
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   </Dialog>
 );

@@ -23,7 +23,7 @@ import { SchoolClass, User } from '../types';
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { Meter, useDialogA11y } from './ui';
+import { Button, Meter, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import {
   getRankVisuals,
@@ -497,7 +497,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     onClick={() => setSelectedClassId(cls.id)}
                     className={`px-3 py-1 rounded-xl font-bold text-sm transition flex items-center gap-1 ${
                       selectedClassId === cls.id
-                        ? 'bg-amber-500 text-slate-950 shadow-md shadow-sm'
+                        ? 'bg-accent text-on-accent shadow-md'
                         : 'text-slate-400 hover:text-slate-50 hover:bg-slate-800'
                     }`}
                   >
@@ -579,14 +579,16 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           )}
 
           {isAuthorized && pupils.length > 0 && (
-            <button
+            <Button
+              variant="success"
+              size="sm"
               onClick={handleAcceptAllProposals}
               disabled={batchSubmitting}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-lg shadow-sm disabled:opacity-50"
+              className="shadow-sm"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{batchSubmitting ? 'Speichere...' : 'Alle annehmen'}</span>
-            </button>
+            </Button>
           )}
 
           <button
@@ -615,7 +617,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           Lade Konferenzdaten für Klasse {currentClass?.name}...
         </div>
       ) : pupils.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">
+        <div className="flex-1 flex items-center justify-center text-on-surface-variant text-sm">
           Keine aktiven Schüler in Klasse {currentClass?.name} gefunden.
         </div>
       ) : viewMode === 'walkthrough' && currentPupil ? (
@@ -830,7 +832,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-slate-500 py-3 italic text-center">
+                    <p className="text-sm text-on-surface-variant py-3 italic text-center">
                       Noch keine detaillierten Beobachtungsbögen der Fachlehrer für diesen Schüler abgegeben.
                     </p>
                   )}
@@ -863,7 +865,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-variant py-4 text-center italic">
                           Keine grünen Karten vorhanden.
                         </p>
                       )}
@@ -899,7 +901,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-variant py-4 text-center italic">
                           Keine gelben Karten vorhanden.
                         </p>
                       )}
@@ -938,7 +940,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-variant py-4 text-center italic">
                           Keine roten Karten erfasst.
                         </p>
                       )}
@@ -971,7 +973,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             onClick={() => handleRankChange(p.id, 'Meister')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Meister'
-                                ? 'bg-amber-400 text-slate-950 shadow-md ring-1 ring-amber-300'
+                                ? 'bg-accent text-on-accent shadow-md ring-1 ring-amber-300'
                                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
                             }`}
                           >
@@ -983,7 +985,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             onClick={() => handleRankChange(p.id, 'Geselle')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Geselle'
-                                ? 'bg-blue-500 text-slate-50 shadow-md ring-1 ring-blue-400'
+                                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md ring-1 ring-blue-400'
                                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
                             }`}
                           >
@@ -995,7 +997,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             onClick={() => handleRankChange(p.id, 'Lehrling')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Lehrling'
-                                ? 'bg-rose-500 text-slate-50 shadow-md ring-1 ring-rose-400'
+                                ? 'bg-(--btn-danger-bg) text-(--btn-danger-fg) shadow-md ring-1 ring-rose-400'
                                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
                             }`}
                           >
@@ -1046,10 +1048,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             >
                               <span className="font-bold text-slate-300">{d.teacherShort}</span>
                               <span>{d.subjectCode}</span>
-                              <span className="text-slate-500">→ {d.proposedStatus}</span>
-                              <span className="text-slate-500">({d.hours}h)</span>
+                              <span className="text-on-surface-variant">→ {d.proposedStatus}</span>
+                              <span className="text-on-surface-variant">({d.hours}h)</span>
                               {d.comment && (
-                                <span className="text-slate-500 italic truncate max-w-[280px]">„{d.comment}“</span>
+                                <span className="text-on-surface-variant italic truncate max-w-[280px]">„{d.comment}“</span>
                               )}
                             </div>
                           ))}
@@ -1069,9 +1071,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       ) : (
                         <div className="text-sm font-bold text-slate-50">
                           <span className="text-rose-300">Lehrling {participation.share.Lehrling}%</span>
-                          <span className="text-slate-500">{' · '}</span>
+                          <span className="text-on-surface-variant">{' · '}</span>
                           <span className="text-blue-300">Geselle {participation.share.Geselle}%</span>
-                          <span className="text-slate-500">{' · '}</span>
+                          <span className="text-on-surface-variant">{' · '}</span>
                           <span className="text-amber-300">Meister {participation.share.Meister}%</span>
                           <span className="text-slate-400 block text-sm font-normal">
                             {participation.totalVotedHours} gewichtete Stunden
@@ -1111,7 +1113,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <button
                             onClick={() => handleToggleVoteSingle(p)}
                             disabled={isSubmitting}
-                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-lg transition active:scale-95"
+                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-(--btn-success-bg) hover:bg-(--btn-success-bg-hover) text-(--btn-success-fg) shadow-lg transition active:scale-95"
                           >
                             <Check className="w-4 h-4" />
                             <span>{isSubmitting ? 'Speichere...' : 'Als Beschluss annehmen'}</span>
@@ -1161,7 +1163,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                 type="button"
                 onClick={() => void handleAcceptAllProposals()}
                 disabled={loading || batchSubmitting || missingRankCount > 0}
-                className="min-h-[44px] shrink-0 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-[44px] shrink-0 rounded-xl bg-(--btn-success-bg) px-4 py-2 text-sm font-extrabold text-(--btn-success-fg) shadow-lg transition hover:bg-(--btn-success-bg-hover) disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {batchSubmitting
                   ? 'Speichere...'
@@ -1188,7 +1190,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               >
                 <div className="w-full md:w-80">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-500 font-mono text-sm w-6">{idx + 1}.</span>
+                    <span className="text-on-surface-variant font-mono text-sm w-6">{idx + 1}.</span>
                     <button
                       onClick={() => {
                         setCurrentPupilIndex(idx);
@@ -1301,9 +1303,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     ) : (
                       <div className="text-sm font-bold text-slate-50">
                         <span className="text-rose-300">L {participation.share.Lehrling}%</span>
-                        <span className="text-slate-500">{" · "}</span>
+                        <span className="text-on-surface-variant">{" · "}</span>
                         <span className="text-blue-300">G {participation.share.Geselle}%</span>
-                        <span className="text-slate-500">{" · "}</span>
+                        <span className="text-on-surface-variant">{" · "}</span>
                         <span className="text-amber-300">M {participation.share.Meister}%</span>
                         <span className="text-slate-400 block text-2xs font-normal">
                           {participation.totalVotedHours} gewichtete Stunden

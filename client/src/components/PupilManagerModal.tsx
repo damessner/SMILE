@@ -4,6 +4,7 @@ import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 import { PupilWithData, SchoolClass } from '../types';
 
 interface PupilManagerModalProps {
@@ -117,14 +118,10 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             placeholder="Neuer Schülername (z.B. Mustermann Max)"
             className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
           />
-          <button
-            type="submit"
-            disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow"
-          >
+          <Button type="submit" variant="primary" disabled={loading}>
             <UserPlus className="w-4 h-4" />
             <span>Hinzufügen</span>
-          </button>
+          </Button>
         </form>
 
         {/* Pupil List */}
@@ -158,7 +155,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                     </select>
                     <button
                       onClick={handleUpdate}
-                      className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                      className="p-1.5 rounded-lg bg-(--btn-success-bg) text-(--btn-success-fg) hover:bg-(--btn-success-bg-hover)"
                     >
                       <Check className="w-4 h-4" />
                     </button>

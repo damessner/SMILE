@@ -1,5 +1,6 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { Dialog } from '../../components/ui/Dialog';
+import { Button } from '../../components/ui/Button';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -719,7 +720,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               className={`px-3 py-1.5 rounded-xl text-sm font-bold border transition flex items-center gap-2 shadow-sm ${
                 accountStatus?.connected
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
-                  : 'bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-slate-950 border-transparent shadow-sky-500/20 font-extrabold'
+                  : 'bg-(--btn-info-bg) hover:bg-(--btn-info-bg-hover) text-(--btn-info-fg) border-transparent font-extrabold'
               }`}
               title={
                 accountStatus?.connected
@@ -879,13 +880,14 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               </p>
             </div>
           </div>
-          <button
+          <Button
+            variant="info"
             onClick={() => setIsConnectModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-slate-950 font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
+            className="shrink-0 shadow-md"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Jetzt verknüpfen</span>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -934,7 +936,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             onClick={() => setActiveSubTab('timetable')}
             className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
               activeSubTab === 'timetable'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
+                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
@@ -943,7 +945,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             {filteredLessons.length > 0 && (
               <span
                 className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'timetable' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                  activeSubTab === 'timetable' ? 'bg-black/20 text-(--btn-info-fg)' : 'bg-slate-800 text-slate-400'
                 }`}
               >
                 {filteredLessons.length}
@@ -955,7 +957,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             onClick={() => setActiveSubTab('absences')}
             className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
               activeSubTab === 'absences'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
+                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
@@ -964,7 +966,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             {absences.length > 0 && (
               <span
                 className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'absences' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                  activeSubTab === 'absences' ? 'bg-black/20 text-(--btn-info-fg)' : 'bg-slate-800 text-slate-400'
                 }`}
               >
                 {absences.length}
@@ -976,7 +978,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             onClick={() => setActiveSubTab('events')}
             className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
               activeSubTab === 'events'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
+                ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
@@ -985,7 +987,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             {events.length > 0 && (
               <span
                 className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'events' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                  activeSubTab === 'events' ? 'bg-black/20 text-(--btn-info-fg)' : 'bg-slate-800 text-slate-400'
                 }`}
               >
                 {events.length}
@@ -1074,18 +1076,18 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
           </div>
 
           {loadingLessons ? (
-            <div className="py-20 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
+            <div className="py-20 text-center text-on-surface-variant flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-8 h-8 animate-spin text-sky-400" />
               <span className="text-sm font-semibold">Stundenplan wird aus WebUntis synchronisiert...</span>
             </div>
           ) : filteredLessons.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80 space-y-2">
-              <Calendar className="w-10 h-10 mx-auto text-slate-600" />
+            <div className="py-16 text-center text-on-surface-variant bg-slate-900/50 rounded-2xl border border-slate-800/80 space-y-2">
+              <Calendar className="w-10 h-10 mx-auto text-on-surface-variant" />
               <p className="font-semibold text-slate-300">
                 {dataError ? 'Stundenplan konnte nicht geladen werden.' : 'Keine Stunden für diesen Zeitraum gefunden.'}
               </p>
               {!dataError && (
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-on-surface-variant">
                   Wählen Sie eine andere Schulwoche oder überprüfen Sie Ihre verknüpften Kontodaten.
                 </p>
               )}
@@ -1119,7 +1121,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                         <div className="flex items-center gap-1.5">
                           <span className="font-extrabold text-sm">{day.dayName}</span>
                           {day.isToday && (
-                            <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-sky-500 text-slate-950">
+                            <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-(--btn-info-bg) text-(--btn-info-fg)">
                               Heute
                             </span>
                           )}
@@ -1149,7 +1151,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                     {/* Day Column Lessons */}
                     <div className="p-2.5 flex-1 space-y-2.5">
                       {dayLessons.length === 0 ? (
-                        <div className="py-10 text-center text-2xs text-slate-600 border border-dashed border-slate-800/60 rounded-xl">
+                        <div className="py-10 text-center text-2xs text-on-surface-variant border border-dashed border-slate-800/60 rounded-xl">
                           Keine Stunden
                         </div>
                       ) : (
@@ -1206,10 +1208,10 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
                               <div className="flex items-center justify-between text-2xs text-slate-400 font-mono">
                                 <span className="flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-slate-500" />
+                                  <Clock className="w-3 h-3 text-on-surface-variant" />
                                   {timeLabel}
                                 </span>
-                                {teacher && <span className="text-2xs text-slate-500">{teacher}</span>}
+                                {teacher && <span className="text-2xs text-on-surface-variant">{teacher}</span>}
                               </div>
 
                               {/* Status Badges */}
@@ -1275,7 +1277,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                                     <button
                                       onClick={() => handleSaveTeachingContent(lesson)}
                                       disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                                      className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold transition shrink-0"
+                                      className="p-1.5 rounded-lg bg-(--btn-info-bg) hover:bg-(--btn-info-bg-hover) disabled:opacity-40 text-(--btn-info-fg) font-bold transition shrink-0"
                                       title="Lehrstoff in WebUntis speichern"
                                     >
                                       {isSaving ? (
@@ -1349,10 +1351,10 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                       </div>
                       <div className="text-right">
                         <span className="text-sm font-semibold text-slate-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-slate-500" />
+                          <Clock className="w-3 h-3 text-on-surface-variant" />
                           {timeLabel}
                         </span>
-                        <span className="text-2xs text-slate-500">{teacher}</span>
+                        <span className="text-2xs text-on-surface-variant">{teacher}</span>
                       </div>
                     </div>
 
@@ -1416,10 +1418,12 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                             placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
                             className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
                           />
-                          <button
+                          <Button
+                            variant="info"
+                            size="sm"
                             onClick={() => handleSaveTeachingContent(lesson)}
                             disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                            className="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shrink-0"
+                            className="shrink-0"
                             title="Lehrstoff in WebUntis speichern"
                           >
                             {isSaving ? (
@@ -1428,7 +1432,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                               <Send className="w-3.5 h-3.5" />
                             )}
                             <span>Speichern</span>
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     )}
@@ -1474,7 +1478,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
             {/* Search */}
             <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
               <input
                 type="text"
                 value={absenceSearch}
@@ -1486,17 +1490,17 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
           </div>
 
           {loadingAbsences ? (
-            <div className="py-16 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
+            <div className="py-16 text-center text-on-surface-variant flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
               <span>Abwesenheiten werden geladen...</span>
             </div>
           ) : filteredAbsences.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80">
+            <div className="py-16 text-center text-on-surface-variant bg-slate-900/50 rounded-2xl border border-slate-800/80">
               <UserCheck className="w-10 h-10 mx-auto mb-2 text-emerald-400" />
               <p className="font-semibold text-slate-300">
                 {dataError ? 'Abwesenheiten konnten nicht geladen werden.' : 'Keine Abwesenheiten verzeichnet.'}
               </p>
-              {!dataError && <p className="text-sm text-slate-500 mt-1">Alle Schüler sind anwesend.</p>}
+              {!dataError && <p className="text-sm text-on-surface-variant mt-1">Alle Schüler sind anwesend.</p>}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
@@ -1562,7 +1566,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             <div className="flex items-center gap-2">
               {/* Search */}
               <div className="relative w-48 sm:w-64">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
                 <input
                   type="text"
                   value={eventSearch}
@@ -1573,29 +1577,31 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               </div>
 
               {/* Action: Neuer Klassenbucheintrag */}
-              <button
+              <Button
+                variant="info"
+                size="sm"
                 onClick={() => setIsNewEventModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow transition"
+                className="shadow"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Neuer Eintrag</span>
-              </button>
+              </Button>
             </div>
           </div>
 
           {loadingEvents ? (
-            <div className="py-16 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
+            <div className="py-16 text-center text-on-surface-variant flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
               <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
             </div>
           ) : filteredEvents.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80">
-              <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-slate-600" />
+            <div className="py-16 text-center text-on-surface-variant bg-slate-900/50 rounded-2xl border border-slate-800/80">
+              <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-on-surface-variant" />
               <p className="font-semibold text-slate-300">
                 {dataError ? 'Klassenbucheinträge konnten nicht geladen werden.' : 'Keine Vorfälle im Klassenbuch verzeichnet.'}
               </p>
               {!dataError && (
-                <p className="text-sm text-slate-500 mt-1">Keine aktuellen Einträge in den letzten 14 Tagen.</p>
+                <p className="text-sm text-on-surface-variant mt-1">Keine aktuellen Einträge in den letzten 14 Tagen.</p>
               )}
             </div>
           ) : (
@@ -1656,7 +1662,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                     <div className="text-left sm:text-right shrink-0">
                       <span className="text-sm font-mono text-slate-400 block">{formattedDate}</span>
                       {event.teacherName && (
-                        <span className="text-2xs text-slate-500">{event.teacherName}</span>
+                        <span className="text-2xs text-on-surface-variant">{event.teacherName}</span>
                       )}
                     </div>
                   </div>
@@ -1760,17 +1766,18 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setIsNewEventModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition"
                 >
                   Abbrechen
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  variant="info"
                   disabled={submittingEvent}
-                  className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow transition"
+                  className="shadow"
                 >
                   {submittingEvent ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1778,7 +1785,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                     <Send className="w-3.5 h-3.5" />
                   )}
                   <span>In WebUntis eintragen</span>
-                </button>
+                </Button>
               </div>
             </form>
         </Dialog>

@@ -11,31 +11,31 @@ const RATING_BUTTONS = [
         <span className="text-sm leading-none">😊</span>
       </div>
     ),
-    activeBg: 'bg-amber-400 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
+    activeBg: 'bg-accent text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
     title: 'Hervorragend (Krone)',
   },
   {
     val: 'smile',
     label: <span className="text-lg leading-none">😊</span>,
-    activeBg: 'bg-emerald-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
+    activeBg: 'bg-(--btn-success-bg) text-(--btn-success-fg) font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
     title: 'Gut (😊)',
   },
   {
     val: 'struggle',
     label: <span className="text-lg leading-none">😖</span>,
-    activeBg: 'bg-amber-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
+    activeBg: 'bg-accent text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
     title: 'Mit Mühe (😖)',
   },
   {
     val: 'sad',
     label: <span className="text-lg leading-none">😢</span>,
-    activeBg: 'bg-rose-500 text-slate-50 font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
+    activeBg: 'bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
     title: 'Traurig (😢)',
   },
   {
     val: 'newstart',
     label: <span className="text-lg leading-none">🔄</span>,
-    activeBg: 'bg-sky-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
+    activeBg: 'bg-(--btn-info-bg) text-(--btn-info-fg) font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
     title: 'Neustart (🔄)',
   },
 ];
@@ -103,7 +103,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
     >
       <div>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-2xs font-bold text-slate-500 uppercase tracking-wider">
+          <span className="text-2xs font-bold text-on-surface-variant uppercase tracking-wider">
             {itemKey}
           </span>
           {softLock && (
@@ -157,7 +157,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
             disabled={isLocked}
             title="Bewertung löschen (Leer)" aria-label="Bewertung löschen"
             onClick={() => onSelectRating('')}
-            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-slate-800/40 hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 border border-slate-700/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
+            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-slate-800/40 hover:bg-rose-500/20 text-on-surface-variant hover:text-rose-300 border border-slate-700/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
           >
             ✕
           </button>

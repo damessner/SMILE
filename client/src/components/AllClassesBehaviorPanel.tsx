@@ -225,13 +225,13 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                   aria-pressed={classFilter === 'all'}
                   className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
                     classFilter === 'all'
-                      ? 'bg-sky-500 text-slate-950 shadow-md'
+                      ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md'
                       : 'bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 hover:text-slate-50'
                   }`}
                 >
                   <span>Alle</span>
                   <span
-                    className={`text-2xs tabular ${classFilter === 'all' ? 'text-slate-900/70' : 'text-slate-500'}`}
+                    className={`text-2xs tabular ${classFilter === 'all' ? 'text-(--btn-info-fg)/80' : 'text-on-surface-variant'}`}
                   >
                     {data?.pupils.length ?? 0}
                   </span>
@@ -248,13 +248,13 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                       title={`Klasse ${cls.name}: ${classCounts.get(cls.id) ?? 0} Schüler*innen`}
                       className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
                         active
-                          ? 'bg-sky-500 text-slate-950 shadow-md'
+                          ? 'bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md'
                           : 'bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 hover:text-slate-50'
                       }`}
                     >
                       <span>{cls.name}</span>
                       <span
-                        className={`text-2xs tabular ${active ? 'text-slate-900/70' : 'text-slate-500'}`}
+                        className={`text-2xs tabular ${active ? 'text-(--btn-info-fg)/80' : 'text-on-surface-variant'}`}
                       >
                         {classCounts.get(cls.id) ?? 0}
                       </span>
@@ -265,7 +265,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
               <p className="mt-2 text-2xs text-slate-400 truncate">
                 {statusText}
                 {updatedAt && !loading && (
-                  <span className="text-slate-500">
+                  <span className="text-on-surface-variant">
                     {' '}
                     · Stand{' '}
                     {updatedAt.toLocaleTimeString('de-AT', {
@@ -323,7 +323,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                     <div className={`mt-0.5 text-2xl font-black tabular leading-none ${tone.value}`}>
                       {tile.value}
                     </div>
-                    <div className="mt-1 h-3 text-2xs font-semibold text-slate-500 truncate">
+                    <div className="mt-1 h-3 text-2xs font-semibold text-on-surface-variant truncate">
                       {tile.hint ?? ''}
                     </div>
                   </div>
@@ -381,7 +381,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                 {group.pupils.length} Schüler*innen
               </span>
             </div>
-            <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
+            <span className="text-2xs font-bold uppercase tracking-wider text-on-surface-variant">
               Status · Aktionen
             </span>
           </div>

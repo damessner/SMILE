@@ -119,7 +119,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             type="button"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-2xs font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg bg-(--btn-primary-bg) px-2.5 py-1 text-2xs font-bold text-(--btn-primary-fg) transition hover:bg-(--btn-primary-bg-hover) disabled:opacity-50"
           >
             <Check className="h-3 w-3" aria-hidden="true" />
             <span>{saving ? 'Speichere...' : 'Speichern'}</span>
@@ -134,7 +134,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
       {note ? (
         <p className="text-slate-300 text-sm italic break-words">&bdquo;{note}&ldquo;</p>
       ) : (
-        <p className="text-slate-500 text-2xs italic">{emptyLabel}</p>
+        <p className="text-on-surface-variant text-2xs italic">{emptyLabel}</p>
       )}
       {canEdit && (
         <button

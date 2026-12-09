@@ -3,6 +3,7 @@ import { Lock, Unlock, Gavel, X, CheckCircle2, AlertCircle, RefreshCw } from 'lu
 import { getConferenceSummary, lockVoting, conferenceOverride } from '../services/api';
 import { useToast } from './Toast';
 import { formatSubjectEvidence } from '../lib/conferenceEvidence';
+import { Button } from './ui/Button';
 
 interface BeamerModeProps {
   classId: number;
@@ -178,9 +179,9 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { rank: 'Lehrling', active: 'bg-rose-500 text-slate-50' },
-                    { rank: 'Geselle', active: 'bg-blue-500 text-slate-50' },
-                    { rank: 'Meister', active: 'bg-amber-400 text-slate-950 font-bold' },
+                    { rank: 'Lehrling', active: 'bg-(--btn-danger-bg) text-(--btn-danger-fg)' },
+                    { rank: 'Geselle', active: 'bg-(--btn-info-bg) text-(--btn-info-fg)' },
+                    { rank: 'Meister', active: 'bg-accent text-on-accent font-bold' },
                   ].map((btn) => (
                     <button
                       key={btn.rank}
@@ -211,18 +212,12 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
             </div>
 
             <div className="flex gap-3">
-              <button
-                onClick={() => setOverrideModal(null)}
-                className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition"
-              >
+              <Button variant="secondary" onClick={() => setOverrideModal(null)} className="flex-1">
                 Abbrechen
-              </button>
-              <button
-                onClick={handleSaveOverride}
-                className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition"
-              >
+              </Button>
+              <Button variant="primary" onClick={handleSaveOverride} className="flex-1">
                 Beschluss sichern
-              </button>
+              </Button>
             </div>
           </div>
         </div>
