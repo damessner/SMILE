@@ -21,6 +21,16 @@ vi.mock('../services/api', () => ({
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
   deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
+  getPupilBehaviorProfile: vi.fn().mockResolvedValue({
+    pupil: { id: 1, fullName: 'Anna Multi', className: '3a', currentRank: 'Meister' },
+    calculation: { currentStage: 0, behaviorGrade: 'Sehr gut', positiveCount: 0, negativeCount: 0 },
+    stages: [],
+    cards: [],
+    timeouts: [],
+    actions: [],
+  }),
+  savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
+  deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 const CLASS_ID = 3;
@@ -1067,6 +1077,219 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t9');
       });
+    });
+  });
+
+  describe('Error recovery, class-scoped intervention queue bar, and safe shortcuts', () => {
+    it('renders shimmer placeholders on card counters while initial class cards load', async () => {
+      const api = await import('../services/api');
+      let resolveCards!: (value: any) => void;
+      vi.mocked(api.getClassCards).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveCards = resolve;
+        }) as any,
+      );
+      vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValueOnce([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValueOnce([]);
+
+      renderSchulalltag([pupil(1, 'Anna Shimmer')]);
+
+      expect(screen.getAllByTestId('card-counter-shimmer').length).toBeGreaterThan(0);
+
+      resolveCards([]);
+      await waitFor(() => {
+        expect(screen.queryByTestId('card-counter-shimmer')).toBeNull();
+      });
+    });
+
+    it('shows an inline German error banner with Neu laden on getClassCards failure and clears it on retry', async () => {
+      const api = await import('../services/api');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(api.getClassCards)
+        .mockRejectedValueOnce(new Error('Network down'))
+        .mockResolvedValueOnce([]);
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Anna Error')]);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Verhaltenskarten konnten nicht geladen werden/i);
+
+      await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows an inline German error banner with Neu laden on getActiveTimeouts failure and clears it on retry', async () => {
+      const api = await import('../services/api');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(api.getClassCards).mockResolvedValue([]);
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getActiveTimeouts)
+        .mockRejectedValueOnce(new Error('Timeout fetch failed'))
+        .mockResolvedValueOnce([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Anna TimeoutErr')]);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Lernwerkstatt-Daten konnten nicht geladen werden/i);
+
+      await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('scopes the class intervention bar to currentClass, cycles multiple queued pupils, and resolves the selected pupil', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.resolveTimeout).mockClear();
+      vi.mocked(api.getClassCards).mockResolvedValue([]);
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        {
+          id: 'to-other',
+          pupil_id: 99,
+          class_id: 999,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Andere Klasse Aufgabe',
+          kind: 'timeout',
+          status: 'active',
+          pupil_name: 'Fremder Schüler',
+          class_name: '4b',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+        },
+        {
+          id: 'to-1',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Mathe S. 42',
+          kind: 'timeout',
+          status: 'active',
+          pupil_name: 'Lukas Berger',
+          class_name: '3a',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+        },
+        {
+          id: 'to-2',
+          pupil_id: 2,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Deutsch Lesetext',
+          kind: 'timeout',
+          status: 'active',
+          pupil_name: 'Tobias Maier',
+          class_name: '3a',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+        },
+      ] as any);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Lukas Berger'), pupil(2, 'Tobias Maier')]);
+
+      await screen.findByText('1 / 2 in 3a');
+      expect(screen.queryByText('Fremder Schüler')).toBeNull();
+      expect(screen.getByText(/Mathe S\. 42/)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Nächste Intervention' }));
+      expect(screen.getByText('2 / 2 in 3a')).toBeInTheDocument();
+      expect(screen.getByText(/Deutsch Lesetext/)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Rückkehr' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Zurück schicken' }));
+      await waitFor(() => {
+        expect(api.resolveTimeout).toHaveBeenCalledWith(
+          'to-2',
+          'Arbeitsauftrag in Lernwerkstatt erledigt',
+        );
+      });
+    });
+
+    it('shows the calm empty state with a Lernwerkstatt link when only other classes have active interventions', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassCards).mockResolvedValue([]);
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        {
+          id: 'to-other',
+          pupil_id: 99,
+          class_id: 999,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Andere Klasse',
+          kind: 'timeout',
+          status: 'active',
+          pupil_name: 'Fremder Schüler',
+          class_name: '4b',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+        },
+      ] as any);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Anna Calm')]);
+
+      await screen.findByText(/Keine aktiven Interventionen in 3a/i);
+      expect(screen.queryByText('Fremder Schüler')).toBeNull();
+      const lwLink = screen.getByRole('button', {
+        name: /Lernwerkstatt öffnen \(1 in anderen Klassen\)/i,
+      });
+      await userEvent.click(lwLink);
+      expect(await screen.findByText(/Lernwerkstatt – Aktive Time-Out/i)).toBeInTheDocument();
+    });
+
+    it('targets only visible filteredPupils with keyboard shortcuts and ignores shortcuts while PupilProfileModal is open', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassCards).mockResolvedValue([]);
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderSchulalltag([pupil(1, 'Anna Alpha'), pupil(2, 'Zoe Zebra')]);
+
+      await screen.findByText('Anna Alpha');
+      const searchInput = screen.getByLabelText('Lernende suchen');
+      await userEvent.type(searchInput, 'Zoe');
+      searchInput.blur();
+
+      expect(screen.queryByText('Anna Alpha')).toBeNull();
+      expect(screen.getByText('Zoe Zebra')).toBeInTheDocument();
+
+      // Pressing '1' should target Zoe Zebra (filteredPupils[0]), not Anna Alpha
+      fireEvent.keyDown(window, { key: '1' });
+      const cardDialog = await screen.findByRole('dialog');
+      expect(cardDialog).toHaveTextContent('Zoe Zebra');
+      expect(cardDialog).not.toHaveTextContent('Anna Alpha');
+
+      // Close card modal
+      await userEvent.click(within(cardDialog).getByRole('button', { name: /Abbrechen/i }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+
+      // Open PupilProfileModal for Zoe Zebra
+      await userEvent.click(screen.getByText('Zoe Zebra'));
+      await screen.findByText(/Pädagogisches Verhaltensprofil/i);
+
+      // Pressing '1' or 'g' while PupilProfileModal is open must not open the card modal
+      fireEvent.keyDown(window, { key: '1' });
+      fireEvent.keyDown(window, { key: 'g' });
+      expect(screen.queryByText(/Grüne Karte vergeben/i)).toBeNull();
     });
   });
 });

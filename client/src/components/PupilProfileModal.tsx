@@ -44,6 +44,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const confirm = useConfirm();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<PupilBehaviorProfile | null>(null);
   const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>('pyramid');
   const [selectedStage, setSelectedStage] = useState<BehaviorStage | null>(null);
@@ -56,14 +57,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const loadProfile = async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await getPupilBehaviorProfile(pupilId);
       setProfile(data);
       // Select the pupil's active dominant stage by default
       const dominant = data.stages.find((s) => s.level === data.calculation.currentStage);
       if (dominant) setSelectedStage(dominant);
       else if (data.stages.length > 0) setSelectedStage(data.stages[0]);
-    } catch (err: any) {
-      toast.error(err.message || 'Fehler beim Laden des Schülerprofils');
+    } catch {
+      const message = 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -132,7 +136,43 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     );
   }
 
-  if (!profile) return null;
+  if (!profile) {
+    return (
+      <Dialog
+        onClose={onClose}
+        labelledBy="pupil-profile-error-title"
+        panelClassName="bg-surface-1 border border-hairline rounded-2xl p-6 max-w-md w-full text-center space-y-4 shadow-xl"
+      >
+        <div className="w-12 h-12 rounded-2xl bg-critical/15 border border-critical/30 text-critical flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <h2 id="pupil-profile-error-title" className="text-base font-bold text-on-surface">
+            Schülerprofil konnte nicht geladen werden
+          </h2>
+          <p className="text-sm text-on-surface-variant">
+            {error || 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => void loadProfile()}
+            className="pressable focus-ring px-4 py-2 rounded-xl bg-accent hover:brightness-110 text-on-accent text-sm font-bold transition"
+          >
+            Erneut versuchen
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="pressable focus-ring px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-semibold transition"
+          >
+            Schließen
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
 
   const { pupil, calculation, stages, cards, timeouts, actions } = profile;
   const grade = calculation.behaviorGrade;
