@@ -1386,7 +1386,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="w-full h-9 pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-accent transition selectable"
+                  className="w-full h-9 pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
@@ -1447,7 +1447,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-9 pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
+                  className="h-9 pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -2255,7 +2255,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
                             }}
-                            className="h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:outline-none focus:border-accent selectable"
+                            className="h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:border-accent selectable"
                           />
                           <button
                             type="button"

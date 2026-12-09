@@ -320,7 +320,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           onChange={(e) => setActionNotes(e.target.value)}
                           placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
                           rows={2}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400"
                         />
                         <button
                           onClick={() => handleRecordAction(selectedStage)}

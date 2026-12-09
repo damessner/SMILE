@@ -115,7 +115,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             value={newFullName}
             onChange={(e) => setNewFullName(e.target.value)}
             placeholder="Neuer Schülername (z.B. Mustermann Max)"
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:border-amber-400"
           />
           <button
             type="submit"

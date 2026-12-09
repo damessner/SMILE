@@ -123,7 +123,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400 text-sm"
+            className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:border-amber-400 text-sm"
           />
         </div>
 

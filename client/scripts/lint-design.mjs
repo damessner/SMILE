@@ -7,6 +7,7 @@
  *   - no text-[Npx] arbitrary sizes — use the --text-* scale (text-2xs floor)
  *   - no inline style={{...}} except custom-property assignments (--*)
  *   - no focus:ring utilities — use the .focus-ring primitive
+ *   - no outline-none utilities — global :focus-visible provides the --ring outline
  *   - no `dark:` variants — theming is data-attribute driven
  *   - no retired animation classes
  *
@@ -80,6 +81,51 @@ function stripTemplates(src) {
   return out;
 }
 
+/** Blanks out // and /* ... *\/ comments while keeping string and template
+ *  literal contents intact (preserving line numbers) so className checks catch
+ *  forbidden Tailwind utilities like `outline-none`. */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    const c2 = src[i + 1];
+    if (c === '/' && c2 === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && c2 === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      const q = c;
+      out += q;
+      i++;
+      while (i < n && src[i] !== q) {
+        if (src[i] === '\\' && i + 1 < n) {
+          out += src[i] + src[i + 1];
+          i += 2;
+          continue;
+        }
+        out += src[i];
+        i++;
+      }
+      if (i < n) { out += q; i++; }
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
 const violations = [];
 const report = {};
 
@@ -88,6 +134,7 @@ for (const file of walk(SRC)) {
   const raw = readFileSync(file, 'utf8');
   const src = stripTemplates(raw);
   const lines = src.split('\n');
+  const rawLines = stripComments(raw).split('\n');
   lines.forEach((line, idx) => {
     const at = `${rel}:${idx + 1}`;
     if (file.endsWith('.tsx') && /#[0-9a-fA-F]{6}\b/.test(line) && !HEX_ALLOWLIST.has(rel)) {
@@ -101,6 +148,9 @@ for (const file of walk(SRC)) {
     }
     if (/focus(-visible)?:ring/.test(line)) {
       violations.push(`${at}  focus:ring utility — use the .focus-ring primitive`);
+    }
+    if (/\boutline-none\b/.test(rawLines[idx] ?? '')) {
+      violations.push(`${at}  outline-none utility — do not suppress focus outlines (global :focus-visible uses --ring)`);
     }
     if (/\bdark:/.test(line)) {
       violations.push(`${at}  dark: variant — theming is data-attribute driven (index.css)`);

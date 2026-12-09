@@ -136,7 +136,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="lehrkraft@schule.at"
-              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400"
               autoComplete="email"
             />
           </div>
