@@ -3,6 +3,7 @@ import { Lock, Unlock, Gavel, X, CheckCircle2, AlertCircle, RefreshCw } from 'lu
 import { getConferenceSummary, lockVoting, conferenceOverride } from '../services/api';
 import { useToast } from './Toast';
 import { formatSubjectEvidence } from '../lib/conferenceEvidence';
+import { FormField, IconButton } from './ui';
 
 interface BeamerModeProps {
   classId: number;
@@ -96,12 +97,15 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
             <span>{isLocked ? 'Abstimmung GESPERRT' : 'Abstimmung OFFEN'}</span>
           </button>
 
-          <button
+          <IconButton
+            label="Schließen"
+            variant="secondary"
+            size="lg"
             onClick={onClose}
-            className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-slate-50 transition"
+            className="bg-slate-800 text-slate-400 hover:text-slate-50 border-transparent"
           >
             <X className="w-6 h-6" />
-          </button>
+          </IconButton>
         </div>
       </div>
 
@@ -144,7 +148,9 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                     {p.finalRank}
                   </span>
 
-                  <button
+                  <IconButton
+                    label="Konferenzbeschluss / Überstimmen"
+                    tooltip
                     onClick={() =>
                       setOverrideModal({
                         pupilId: p.id,
@@ -152,11 +158,10 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                         currentRank: p.finalRank,
                       })
                     }
-                    title="Konferenzbeschluss / Überstimmen"
-                    className="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition"
+                    className="text-slate-400 hover:text-amber-400 hover:bg-slate-800"
                   >
                     <Gavel className="w-4 h-4" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
             );
@@ -173,10 +178,17 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
 
             <div className="space-y-4 mb-6">
               <div>
-                <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                <p
+                  id="beamer-override-rank-label"
+                  className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+                >
                   Endgültiger Status
-                </label>
-                <div className="grid grid-cols-3 gap-2">
+                </p>
+                <div
+                  role="group"
+                  aria-labelledby="beamer-override-rank-label"
+                  className="grid grid-cols-3 gap-2"
+                >
                   {[
                     { rank: 'Lehrling', active: 'bg-rose-500 text-slate-50' },
                     { rank: 'Geselle', active: 'bg-blue-500 text-slate-50' },
@@ -197,17 +209,18 @@ export const BeamerMode: React.FC<BeamerModeProps> = ({ classId, className, onCl
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                  Begründung / Protokollnotiz
-                </label>
+              <FormField
+                label="Begründung / Protokollnotiz"
+                labelClassName="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+                className=""
+              >
                 <input
                   type="text"
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 text-sm"
                 />
-              </div>
+              </FormField>
             </div>
 
             <div className="flex gap-3">

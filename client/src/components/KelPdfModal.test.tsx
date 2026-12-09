@@ -124,5 +124,8 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     // Status counts only real entered cells (configured length 6, not 18)
     expect(screen.getByText(/Status: 6 positiv · 6 bewertet/i)).toBeInTheDocument();
     expect(screen.queryByText(/18 bewertet/i)).toBeNull();
+
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(closeBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 });

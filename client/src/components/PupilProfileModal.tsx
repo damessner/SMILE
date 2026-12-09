@@ -23,7 +23,7 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog } from './ui/Dialog';
+import { Dialog, FormField, IconButton } from './ui';
 
 interface PupilProfileModalProps {
   pupilId: number;
@@ -184,21 +184,25 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               <span>Verhaltensnote: {grade}</span>
             </span>
 
-            <button
+            <IconButton
+              label="Drucken / PDF"
+              tooltip
+              variant="secondary"
               onClick={handlePrint}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border border-slate-700 transition print:hidden"
-              title="Drucken / PDF"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border-slate-700 print:hidden"
             >
               <Printer className="w-4 h-4" />
-            </button>
+            </IconButton>
 
-            <button
+            <IconButton
+              label="Schließen"
+              tooltip
+              variant="secondary"
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border border-slate-700 transition print:hidden"
-              title="Schließen"
+              className="bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border-slate-700 print:hidden"
             >
               <X className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
@@ -312,16 +316,19 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
                       {/* Action recording box */}
                       <div className="pt-3 border-t border-slate-800 space-y-2">
-                        <label className="text-slate-300 font-bold text-2xs block">
-                          Maßnahme zu dieser Stufe dokumentieren:
-                        </label>
-                        <textarea
-                          value={actionNotes}
-                          onChange={(e) => setActionNotes(e.target.value)}
-                          placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
-                          rows={2}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                        />
+                        <FormField
+                          label="Maßnahme zu dieser Stufe dokumentieren:"
+                          labelClassName="text-slate-300 font-bold text-2xs block"
+                          className="space-y-2"
+                        >
+                          <textarea
+                            value={actionNotes}
+                            onChange={(e) => setActionNotes(e.target.value)}
+                            placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
+                            rows={2}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                          />
+                        </FormField>
                         <button
                           onClick={() => handleRecordAction(selectedStage)}
                           disabled={submittingAction}
@@ -429,13 +436,14 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         </div>
                       </div>
 
-                      <button
+                      <IconButton
+                        label="Eintrag entfernen"
+                        tooltip
                         onClick={() => handleDeleteAction(act)}
-                        className="p-2 rounded-xl text-slate-400 hover:text-rose-300 hover:bg-rose-950/30 transition self-end md:self-center"
-                        title="Eintrag entfernen"
+                        className="text-slate-400 hover:text-rose-300 hover:bg-rose-950/30 self-end md:self-center"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </IconButton>
                     </div>
                   ))}
                 </div>

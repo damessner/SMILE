@@ -15,6 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
+import { FormField } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -177,11 +178,18 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
           <form onSubmit={handleConnect} className="space-y-4">
             {/* Server & School Preset Chips */}
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-400 flex items-center justify-between">
+              <div
+                id="webuntis-server-preset-label"
+                className="text-sm font-semibold text-slate-400 flex items-center justify-between"
+              >
                 <span>Schul-Server</span>
                 <span className="text-2xs text-slate-500">Schnellauswahl:</span>
-              </label>
-              <div className="flex gap-2">
+              </div>
+              <div
+                role="group"
+                aria-labelledby="webuntis-server-preset-label"
+                className="flex gap-2"
+              >
                 <button
                   type="button"
                   onClick={() => handleSelectPreset('telfs')}
@@ -211,8 +219,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
             {/* Server Host & School Identifier */}
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Server Host</label>
+              <FormField
+                label="Server Host"
+                labelClassName="block text-2xs font-semibold text-slate-400 mb-1"
+                className=""
+              >
                 <input
                   type="text"
                   value={server}
@@ -221,9 +232,12 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
                   required
                 />
-              </div>
-              <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Schulname / ID</label>
+              </FormField>
+              <FormField
+                label="Schulname / ID"
+                labelClassName="block text-2xs font-semibold text-slate-400 mb-1"
+                className=""
+              >
                 <input
                   type="text"
                   value={school}
@@ -232,15 +246,16 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
                   required
                 />
-              </div>
+              </FormField>
             </div>
 
             {/* Username & Secret */}
             <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
-                  WebUntis Benutzername
-                </label>
+              <FormField
+                label="WebUntis Benutzername"
+                labelClassName="block text-sm font-semibold text-slate-300 mb-1"
+                className=""
+              >
                 <input
                   type="text"
                   value={username}
@@ -250,12 +265,13 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   required
                   autoFocus
                 />
-              </div>
+              </FormField>
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
-                  WebUntis Passwort
-                </label>
+              <FormField
+                label="WebUntis Passwort"
+                labelClassName="block text-sm font-semibold text-slate-300 mb-1"
+                className=""
+              >
                 <input
                   type="password"
                   value={secret}
@@ -264,7 +280,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
                   required
                 />
-              </div>
+              </FormField>
             </div>
 
             {/* Error & Success Feedback */}

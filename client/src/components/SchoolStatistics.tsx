@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
-import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
+import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
 import type { User } from '../types';
@@ -1117,16 +1117,28 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         {/* Pupil-Level Overview (searchable, filterable, sortable table) */}
         <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
           <div className="p-3 border-b border-hairline flex flex-col sm:flex-row items-center justify-between gap-2.5">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Schüler nach Name suchen..."
-                className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
-              />
-            </div>
+            <FormField
+              label="Schüler nach Name suchen"
+              visuallyHiddenLabel
+              className="w-full sm:w-72"
+            >
+              {(fieldProps) => (
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    {...fieldProps}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Schüler nach Name suchen..."
+                    className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
+                  />
+                </div>
+              )}
+            </FormField>
 
             <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
               <div className="segmented w-max">
@@ -1283,14 +1295,15 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         </td>
                         <td className="py-2 px-3 text-right">
                           {currentUser && (
-                            <button
-                              type="button"
+                            <IconButton
+                              label="Profil & Historie anzeigen"
+                              tooltip
+                              size="sm"
                               onClick={() => setSelectedPupilForModal(p.id)}
-                              className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5"
-                              title="Profil & Historie anzeigen"
+                              className="icon-button !min-h-8 !min-w-8 !p-1.5"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
-                            </button>
+                            </IconButton>
                           )}
                         </td>
                       </tr>

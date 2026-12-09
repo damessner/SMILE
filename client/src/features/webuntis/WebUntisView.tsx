@@ -1,5 +1,5 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
-import { Dialog } from '../../components/ui/Dialog';
+import { Dialog, FormField, IconButton } from '../../components/ui';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -738,23 +738,28 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               )}
             </button>
 
-            <button
+            <IconButton
+              label="Daten aus WebUntis neu laden"
+              tooltip
+              variant="secondary"
               onClick={refreshData}
               disabled={loadingLessons || loadingAbsences || loadingEvents}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
-              title="Daten aus WebUntis neu laden"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loadingLessons || loadingAbsences || loadingEvents ? 'animate-spin text-sky-400' : ''}`}
               />
-            </button>
+            </IconButton>
           </div>
         </div>
 
         {/* Filter Bar: Class Selector & Week/Date Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-slate-400">Filter:</span>
+          <FormField
+            label="Filter:"
+            labelClassName="text-sm font-semibold text-slate-400"
+            className="flex items-center gap-2"
+          >
             <select
               value={selectedClassId}
               onChange={(e) => setSelectedClassId(e.target.value === 'all' ? 'all' : Number(e.target.value))}
@@ -767,30 +772,34 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
 
           {/* Navigation Controls: School Week for Calendar vs Day Picker for List/Absences */}
           {activeSubTab === 'timetable' && timetableMode === 'calendar' ? (
             <div className="flex items-center gap-1.5 bg-slate-800/70 p-1 rounded-xl border border-slate-700">
-              <button
+              <IconButton
+                label="Vorherige Schulwoche"
+                tooltip
+                size="sm"
                 onClick={() => handleShiftWeek(-1)}
-                className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition"
-                title="Vorherige Schulwoche"
+                className="hover:bg-slate-700 text-slate-400 hover:text-slate-100"
               >
                 <ChevronLeft className="w-4 h-4" />
-              </button>
+              </IconButton>
 
               <span className="text-sm font-bold text-slate-200 px-2 py-0.5 whitespace-nowrap">
                 {schoolWeek.label}
               </span>
 
-              <button
+              <IconButton
+                label="Nächste Schulwoche"
+                tooltip
+                size="sm"
                 onClick={() => handleShiftWeek(1)}
-                className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition"
-                title="Nächste Schulwoche"
+                className="hover:bg-slate-700 text-slate-400 hover:text-slate-100"
               >
                 <ChevronRight className="w-4 h-4" />
-              </button>
+              </IconButton>
 
               <button
                 onClick={handleResetToCurrentWeek}
@@ -801,28 +810,34 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           ) : (
             <div className="flex items-center gap-1.5 bg-slate-800/70 p-1 rounded-xl border border-slate-700">
-              <button
+              <IconButton
+                label="Vorheriger Tag"
+                tooltip
+                size="sm"
                 onClick={() => handleShiftDate(-1)}
-                className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition"
-                title="Vorheriger Tag"
+                className="hover:bg-slate-700 text-slate-400 hover:text-slate-100"
               >
                 <ChevronLeft className="w-4 h-4" />
-              </button>
+              </IconButton>
 
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-sm font-bold text-slate-200 px-2 py-0.5 focus:outline-none cursor-pointer"
-              />
+              <FormField label="Datum auswählen" visuallyHiddenLabel>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="bg-transparent text-sm font-bold text-slate-200 px-2 py-0.5 focus:outline-none cursor-pointer"
+                />
+              </FormField>
 
-              <button
+              <IconButton
+                label="Nächster Tag"
+                tooltip
+                size="sm"
                 onClick={() => handleShiftDate(1)}
-                className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition"
-                title="Nächster Tag"
+                className="hover:bg-slate-700 text-slate-400 hover:text-slate-100"
               >
                 <ChevronRight className="w-4 h-4" />
-              </button>
+              </IconButton>
 
               {!isToday && (
                 <button
@@ -1263,27 +1278,36 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                                     )}
                                   </div>
                                   <div className="flex items-center gap-1.5">
-                                    <input
-                                      type="text"
-                                      value={lessonEdits[lesson.id] ?? ''}
-                                      onChange={(e) =>
-                                        setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
-                                      }
-                                      placeholder="Thema / Lehrstoff..."
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-2xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
-                                    />
-                                    <button
+                                    <FormField
+                                      label={`Lehrstoff für ${subject}`}
+                                      visuallyHiddenLabel
+                                      className="flex-1 min-w-0"
+                                    >
+                                      <input
+                                        type="text"
+                                        value={lessonEdits[lesson.id] ?? ''}
+                                        onChange={(e) =>
+                                          setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
+                                        }
+                                        placeholder="Thema / Lehrstoff..."
+                                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-2xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
+                                      />
+                                    </FormField>
+                                    <IconButton
+                                      label="Lehrstoff in WebUntis speichern"
+                                      tooltip
+                                      variant="info"
+                                      size="sm"
                                       onClick={() => handleSaveTeachingContent(lesson)}
                                       disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                                      className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold transition shrink-0"
-                                      title="Lehrstoff in WebUntis speichern"
+                                      className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold shrink-0"
                                     >
                                       {isSaving ? (
                                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                                       ) : (
                                         <Send className="w-3.5 h-3.5" />
                                       )}
-                                    </button>
+                                    </IconButton>
                                   </div>
                                 </div>
                               )}
@@ -1397,40 +1421,46 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
                     {/* Lehrstoff Input (only for teaching lessons, not duty slots) */}
                     {!dutyBadge && (
-                      <div className="space-y-1.5">
-                        <label className="text-2xs font-semibold text-slate-400 flex items-center justify-between">
-                          <span>Lehrstoff (Was wurde gemacht?):</span>
-                          {isSaved && (
+                      <FormField
+                        label="Lehrstoff (Was wurde gemacht?):"
+                        labelClassName="text-2xs font-semibold text-slate-400"
+                        labelAside={
+                          isSaved ? (
                             <span className="text-emerald-400 flex items-center gap-1 font-bold text-2xs">
-                              <CheckCircle2 className="w-3 h-3" /> In WebUntis gespeichert
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> In WebUntis gespeichert
                             </span>
-                          )}
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={lessonEdits[lesson.id] ?? ''}
-                            onChange={(e) =>
-                              setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
-                            }
-                            placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
-                            className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
-                          />
-                          <button
-                            onClick={() => handleSaveTeachingContent(lesson)}
-                            disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                            className="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shrink-0"
-                            title="Lehrstoff in WebUntis speichern"
-                          >
-                            {isSaving ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5" />
-                            )}
-                            <span>Speichern</span>
-                          </button>
-                        </div>
-                      </div>
+                          ) : undefined
+                        }
+                        className="space-y-1.5"
+                      >
+                        {(fieldProps) => (
+                          <div className="flex items-center gap-2">
+                            <input
+                              {...fieldProps}
+                              type="text"
+                              value={lessonEdits[lesson.id] ?? ''}
+                              onChange={(e) =>
+                                setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
+                              }
+                              placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
+                              className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
+                            />
+                            <button
+                              onClick={() => handleSaveTeachingContent(lesson)}
+                              disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
+                              className="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shrink-0"
+                              title="Lehrstoff in WebUntis speichern"
+                            >
+                              {isSaving ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>Speichern</span>
+                            </button>
+                          </div>
+                        )}
+                      </FormField>
                     )}
                   </div>
                 );
@@ -1473,16 +1503,28 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </h2>
 
             {/* Search */}
-            <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={absenceSearch}
-                onChange={(e) => setAbsenceSearch(e.target.value)}
-                placeholder="Schüler / Klasse suchen..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </div>
+            <FormField
+              label="Abwesenheiten nach Schüler oder Klasse suchen"
+              visuallyHiddenLabel
+              className="w-64"
+            >
+              {(fieldProps) => (
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    aria-hidden="true"
+                  />
+                  <input
+                    {...fieldProps}
+                    type="text"
+                    value={absenceSearch}
+                    onChange={(e) => setAbsenceSearch(e.target.value)}
+                    placeholder="Schüler / Klasse suchen..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              )}
+            </FormField>
           </div>
 
           {loadingAbsences ? (
@@ -1561,16 +1603,28 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
             <div className="flex items-center gap-2">
               {/* Search */}
-              <div className="relative w-48 sm:w-64">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="text"
-                  value={eventSearch}
-                  onChange={(e) => setEventSearch(e.target.value)}
-                  placeholder="Eintrag suchen..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
-                />
-              </div>
+              <FormField
+                label="Klassenbucheinträge suchen"
+                visuallyHiddenLabel
+                className="w-48 sm:w-64"
+              >
+                {(fieldProps) => (
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                      aria-hidden="true"
+                    />
+                    <input
+                      {...fieldProps}
+                      type="text"
+                      value={eventSearch}
+                      onChange={(e) => setEventSearch(e.target.value)}
+                      placeholder="Eintrag suchen..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                )}
+              </FormField>
 
               {/* Action: Neuer Klassenbucheintrag */}
               <button
@@ -1713,10 +1767,11 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
             <form onSubmit={handleCreateEvent} className="space-y-4">
               {/* Pupil Selector */}
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-400">
-                  Schüler*in{eventTargetClass ? ` (${eventTargetClass.name})` : ''}:
-                </label>
+              <FormField
+                label={`Schüler*in${eventTargetClass ? ` (${eventTargetClass.name})` : ''}:`}
+                labelClassName="text-sm font-semibold text-slate-400"
+                className="space-y-1.5"
+              >
                 <select
                   value={modalPupilId}
                   onChange={(e) => setModalPupilId(Number(e.target.value))}
@@ -1732,11 +1787,14 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                     </option>
                   ))}
                 </select>
-              </div>
+              </FormField>
 
               {/* Category */}
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-400">Kategorie:</label>
+              <FormField
+                label="Kategorie:"
+                labelClassName="text-sm font-semibold text-slate-400"
+                className="space-y-1.5"
+              >
                 <select
                   value={modalCategoryId}
                   onChange={(e) => setModalCategoryId(Number(e.target.value))}
@@ -1745,11 +1803,14 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                   <option value={2}>Verhalten (Disziplinar)</option>
                   <option value={3}>Sonstiges</option>
                 </select>
-              </div>
+              </FormField>
 
               {/* Text */}
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-400">Beschreibung / Vorfall:</label>
+              <FormField
+                label="Beschreibung / Vorfall:"
+                labelClassName="text-sm font-semibold text-slate-400"
+                className="space-y-1.5"
+              >
                 <textarea
                   rows={4}
                   value={modalText}
@@ -1757,7 +1818,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                   placeholder="Beschreibung des Vorfalls im Unterricht..."
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-sky-500"
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
