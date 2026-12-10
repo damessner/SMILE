@@ -14,11 +14,13 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  Sun,
+  Moon,
   User as UserIcon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
-import { ThemeToggle } from '../../components/ThemeToggle';
+import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
 import { StatusBanner, useMenuA11y } from '../../components/ui';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
@@ -76,6 +78,7 @@ export function AppHeader({
     setNotificationSettingsOpen,
   } = modals;
   const isHeadmaster = isSchoolLeadership;
+  const { theme, toggle } = useTheme();
   const {
     isOpen: menuOpen,
     closeMenu,
@@ -232,7 +235,7 @@ export function AppHeader({
             type="button"
             data-tour="conference-button"
             onClick={() => setConferenceModalOpen(true)}
-            className="hidden sm:inline-flex pressable focus-ring min-h-[36px] px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
+            className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
             title="Klassenkonferenz & Notenbeschluss im Vollbildmodus (Schulleitung & Administrator)"
           >
             <Scale className="w-3.5 h-3.5 shrink-0" />
@@ -245,7 +248,7 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => setTimeoutEscalationOpen(true)}
-            className="hidden sm:inline-flex pressable focus-ring min-h-[36px] px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
+            className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
             title="Time-Out Mahnstufen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -283,7 +286,7 @@ export function AppHeader({
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? menuId : undefined}
             aria-label="Konto und Werkzeuge"
-            className="pressable focus-ring flex items-center gap-2 rounded-full p-0.5 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
+            className="pressable focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center gap-2 rounded-full p-1 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
           >
             <span className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center font-bold text-2xs shrink-0">
               {currentUser.teacher?.shortName ? (
@@ -383,6 +386,23 @@ export function AppHeader({
               >
                 <Bell className="w-4 h-4 text-info" />
                 <span>E-Mail-Benachrichtigungen</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  withViewTransition(toggle);
+                  closeMenu();
+                }}
+                className="menu-item sm:hidden"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-accent" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4 text-accent" aria-hidden="true" />
+                )}
+                <span>{theme === 'dark' ? 'Helles Design' : 'Dunkles Design'}</span>
               </button>
 
               <button
