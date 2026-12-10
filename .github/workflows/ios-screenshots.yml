@@ -6,10 +6,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   capture-screenshots:
     name: Capture Simulator Screenshots (iPhone & 13-inch iPad)
     runs-on: xcode-27
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios

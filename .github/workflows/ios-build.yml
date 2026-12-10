@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     name: Build, Sign & Upload to TestFlight
@@ -19,6 +23,7 @@ jobs:
     # SDK / Xcode 27 is mandatory for App Store Connect). The plain macos-26 image only
     # ships Xcode <= 26.6 (iOS 26.5 SDK).
     runs-on: xcode-27
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
