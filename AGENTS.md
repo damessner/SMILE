@@ -13,6 +13,9 @@ Run commands from the repository root:
 
 ```bash
 npm ci
+npm run lint
+npm run format:check
+npm run lint:design
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
@@ -20,6 +23,8 @@ npm run test:scripts
 npm run build
 python3 scripts/deploy.py --dry-run
 ```
+
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` forwards to `npm run lint:design --workspace=client` to match CI.
 
 When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
