@@ -35,9 +35,9 @@ export const pupils = pgTable('pupils', {
   fullName: text('full_name').notNull(), // e.g. "Alhardawi Hisham"
   isArchived: boolean('is_archived').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-}, (t) => ({
-  classArchivedIdx: index('pupils_class_archived_idx').on(t.classId, t.isArchived),
-}));
+}, (t) => [
+  index('pupils_class_archived_idx').on(t.classId, t.isArchived),
+]);
 
 // 4. Teaching Assignments (Class + Subject + Teacher)
 export const teachingAssignments = pgTable('teaching_assignments', {

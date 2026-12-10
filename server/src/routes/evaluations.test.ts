@@ -823,8 +823,12 @@ describe('audit rows commit with the data write they record', () => {
     // Archived pupils keep counting in pupil-wide aggregates but are invisible
     // on rosters; new rating writes on them must be refused by the default
     // findPupilInClass behaviour (only correction paths pass allowArchived).
+    const helperBody = helperCode('authorizePupilSubjectWrite');
+    expect(helperBody).toContain('findPupilInClass(pupilId, classId)');
+    expect(helperBody).not.toContain('allowArchived: true');
+
     for (const route of ['/status', '/submit', '/reopen', '/batch-items']) {
-      expect(routeCode(route)).toContain('findPupilInClass(pupilId, classId)');
+      expect(routeCode(route)).toContain('authorizePupilSubjectWrite(');
       expect(routeCode(route)).not.toContain('allowArchived: true');
     }
   });

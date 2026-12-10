@@ -174,10 +174,11 @@ beforeAll(async () => {
   Object.assign(process.env, TEST_ENV);
   configModule = await import('../config.js');
   const { buildServer } = await import('../index.js');
-  app = await buildServer(async () => ({
+  app = await buildServer(async (userId) => ({
     sessionVersion: 0,
     mustChangePassword: false,
     teacherActive: true,
+    ...(userId === 'leader-1' ? { role: 'teacher' as const, teacherShortName: 'SLC' } : {}),
   }));
   await app.ready();
 }, 30_000);
