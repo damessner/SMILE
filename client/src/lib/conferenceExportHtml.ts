@@ -7,8 +7,10 @@
  */
 
 import { exportPalette } from './exportPalette';
+import type { ConferencePupilSummary, SchoolClass } from '../types';
 
 export interface ConferenceExportPupil {
+  id?: number;
   index: number;
   name: string;
   participation: string;
@@ -27,6 +29,7 @@ export interface ConferenceExportPupil {
 }
 
 export interface ConferenceExportClass {
+  classId?: number;
   className: string;
   kvInfo: string;
   totalPupils: number;
@@ -40,6 +43,12 @@ export interface ConferenceExportClass {
   pctGeselle: number;
   pctMeister: number;
   pupils: ConferenceExportPupil[];
+}
+
+export interface ConferenceExportClassSource {
+  classInfo: Pick<SchoolClass, 'id' | 'name' | 'headTeacher1' | 'headTeacher2'>;
+  totalClassTeachers: number;
+  summary: ConferencePupilSummary[];
 }
 
 export interface ConferenceExportOptions {
@@ -67,6 +76,84 @@ export function formatParticipation(submittedTeachers: number, eligibleTeachers:
   if (eligibleTeachers <= 0) return '—';
   const pct = Math.round((submittedTeachers / eligibleTeachers) * 100);
   return `${submittedTeachers}/${eligibleTeachers} (${pct} %)`;
+}
+
+function participationLabel(p: ConferencePupilSummary, classTotalTeachers: number): string {
+  const submitted =
+    p.participation?.submittedTeachers ??
+    new Set((p.teacherVotes ?? []).filter((v) => v.isSubmitted).map((v) => v.teacherId)).size;
+  const eligible = p.participation?.eligibleTeachers ?? classTotalTeachers;
+  return formatParticipation(submitted, eligible);
+}
+
+/**
+ * Pure builder that computes all class and pupil export metrics once so both
+ * the print preview and the standalone HTML export render identical figures.
+ */
+export function buildConferenceExportClass(
+  source: ConferenceExportClassSource,
+): ConferenceExportClass {
+  const { classInfo, totalClassTeachers, summary } = source;
+  const totalPupils = summary.length;
+  const confirmedCount = summary.filter((p) => p.isConfirmed).length;
+  const lehrlingCount = summary.filter(
+    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling',
+  ).length;
+  const geselleCount = summary.filter(
+    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle',
+  ).length;
+  const meisterCount = summary.filter(
+    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister',
+  ).length;
+  const classPct = (n: number) => (totalPupils > 0 ? Math.round((n / totalPupils) * 100) : 0);
+
+  return {
+    classId: classInfo.id,
+    className: classInfo.name,
+    kvInfo:
+      [classInfo.headTeacher1, classInfo.headTeacher2].filter(Boolean).join(' & ') ||
+      'Klassenvorstand',
+    totalPupils,
+    totalClassTeachers,
+    confirmedCount,
+    openDecisionCount: totalPupils - confirmedCount,
+    lehrlingCount,
+    geselleCount,
+    meisterCount,
+    pctLehrling: classPct(lehrlingCount),
+    pctGeselle: classPct(geselleCount),
+    pctMeister: classPct(meisterCount),
+    pupils: summary.map((p, pIdx) => {
+      const vStats = p.voteStats || { Lehrling: 0, Geselle: 0, Meister: 0 };
+      const totalVotes = vStats.Lehrling + vStats.Geselle + vStats.Meister;
+      const votePct = (n: number) => (totalVotes > 0 ? Math.round((n / totalVotes) * 100) : 0);
+
+      return {
+        id: p.id,
+        index: pIdx + 1,
+        name: p.fullName,
+        participation: participationLabel(p, totalClassTeachers),
+        lehrlingVotes: vStats.Lehrling,
+        geselleVotes: vStats.Geselle,
+        meisterVotes: vStats.Meister,
+        pctLehrling: vStats.pctLehrling ?? votePct(vStats.Lehrling),
+        pctGeselle: vStats.pctGeselle ?? votePct(vStats.Geselle),
+        pctMeister: vStats.pctMeister ?? votePct(vStats.Meister),
+        suggestedRank: p.suggestedRank,
+        hasRedCardDemotion: p.hasRedCardDemotion,
+        confirmedRank: p.isConfirmed ? p.finalRank : null,
+        redCards: p.cards?.red?.length ?? 0,
+        yellowCards: p.cards?.yellow?.length ?? 0,
+        note: p.overrideReason || p.teacherVotes?.[0]?.comment || '—',
+      };
+    }),
+  };
+}
+
+export function buildConferenceExportClasses(
+  sources: ConferenceExportClassSource[],
+): ConferenceExportClass[] {
+  return sources.map(buildConferenceExportClass);
 }
 
 function voteBar(pupil: ConferenceExportPupil): string {

@@ -19,41 +19,19 @@ import {
   FileText,
   UserCheck,
 } from 'lucide-react';
-import { SchoolClass, User } from '../types';
+import {
+  type ConferencePupilSummary,
+  type ConferenceRank,
+  type ConferenceTeacherVote,
+  SchoolClass,
+  User,
+} from '../types';
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
 import { Meter, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
-import {
-  getRankVisuals,
-  type SubjectEvidenceItem,
-} from '../lib/conferenceEvidence';
-
-interface TeacherVote {
-  teacherId: number;
-  teacherShort: string;
-  teacherName: string;
-  subjectCode: string;
-  proposedStatus?: string | null;
-  nextStep?: string | null;
-  comment?: string | null;
-  isSubmitted: boolean;
-  submittedAt?: string | null;
-  positiveCount: number;
-  totalRated: number;
-  hours?: number;
-  weight?: number;
-  isTeamTeaching?: boolean;
-}
-
-interface CardItem {
-  id: string;
-  teacherShort: string;
-  teacherName: string;
-  note?: string | null;
-  createdAt: string;
-}
+import { getRankVisuals } from '../lib/conferenceEvidence';
 
 /** One teacher who proposed a rank other than the one the board decided on. */
 export interface DissentingVote {
@@ -76,7 +54,7 @@ export interface DissentingVote {
  * a teacher who never cast a ballot is missing, not dissenting.
  */
 export function dissentingVotes(
-  teacherVotes: TeacherVote[],
+  teacherVotes: ConferenceTeacherVote[],
   decidedRank: string | null | undefined,
 ): DissentingVote[] {
   if (!decidedRank) return [];
@@ -108,58 +86,7 @@ export function describeDissent(dissenters: DissentingVote[]): string | null {
   return `${dissenters.length} Gegenstimme${dissenters.length === 1 ? '' : 'n'} (${positions})`;
 }
 
-interface ConferencePupil {
-  id: number;
-  fullName: string;
-  /**
-   * The 18-item raster per subject, as decision *support*. It is deliberately not
-   * aggregated into a rank: summing it across core subjects made three teachers who
-   * each rated a pupil 6/18 produce a "Meister", and that number was what the screen
-   * fell back to whenever nobody had confirmed anything.
-   */
-  subjectEvidence: SubjectEvidenceItem[];
-  /** null = no teacher has voted yet. Never back-filled with a computed value. */
-  suggestedRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  /** null = the conference has not decided this pupil. */
-  finalRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  hasRedCardDemotion: boolean;
-  isConfirmed: boolean;
-  confirmedAt?: string | null;
-  /**
-   * Measured only from submitted evaluations. The previous votesYes/votesNo/totalVoters
-   * triple was derived from the class roster minus a number an administrator typed, so a
-   * teacher who never voted counted as agreeing.
-   */
-  participation?: {
-    submittedTeachers: number;
-    eligibleTeachers: number;
-    teachersMissing: number;
-  };
-  overrideReason?: string | null;
-  evaluationsCount: number;
-  teacherVotes: TeacherVote[];
-  voteStats: {
-    Lehrling: number;
-    Geselle: number;
-    Meister: number;
-    hoursLehrling?: number;
-    hoursGeselle?: number;
-    hoursMeister?: number;
-    totalVotedHours?: number;
-    pctLehrling?: number;
-    pctGeselle?: number;
-    pctMeister?: number;
-    suggestedRankByHours?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-    weightedRank?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  };
-  cards: {
-    green: CardItem[];
-    yellow: CardItem[];
-    red: CardItem[];
-  };
-}
-
-type VoteRank = 'Lehrling' | 'Geselle' | 'Meister' | null;
+type VoteRank = ConferenceRank | null;
 
 /**
  * Rebuild the vote map from a fresh summary without discarding the chair's work.
@@ -173,7 +100,7 @@ type VoteRank = 'Lehrling' | 'Geselle' | 'Meister' | null;
  * still appear.
  */
 function mergeVotes(
-  summary: ConferencePupil[],
+  summary: ConferencePupilSummary[],
   previous: Record<number, { rank: VoteRank }>,
 ): Record<number, { rank: VoteRank }> {
   const next: Record<number, { rank: VoteRank }> = {};
@@ -210,7 +137,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [totalTeachers, setTotalTeachers] = useState(1);
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [pupils, setPupils] = useState<ConferencePupil[]>([]);
+  const [pupils, setPupils] = useState<ConferencePupilSummary[]>([]);
   const [currentPupilIndex, setCurrentPupilIndex] = useState<number>(0);
   const [submittingId, setSubmittingId] = useState<number | null>(null);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
@@ -264,7 +191,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       const data = await getConferenceSummary(cid);
       if (generation !== loadGenerationRef.current) return;
       if (cid !== selectedClassIdRef.current) return;
-      const summary: ConferencePupil[] = data.summary || [];
+      const summary: ConferencePupilSummary[] = data.summary || [];
       setTotalTeachers(data.totalClassTeachers || 1);
       setIsAuthorized(data.isAuthorized);
       setPupils(summary);
@@ -339,7 +266,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   };
 
   // Toggle acceptance (Angenommen / Zurücknehmen)
-  const handleToggleVoteSingle = async (p: ConferencePupil) => {
+  const handleToggleVoteSingle = async (p: ConferencePupilSummary) => {
     const cur = pupilVotes[p.id] || { rank: p.finalRank ?? p.suggestedRank ?? null };
     if (!p.isConfirmed && !cur.rank) {
       setError('Für diese Schüler/in liegt noch kein Rangvorschlag vor. Bitte zuerst einen Rang wählen.');
@@ -444,7 +371,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   } = useDialogA11y({ onClose, labelledBy: 'conference-mode-title' });
 
   const confirmedCount = pupils.filter((p) => p.isConfirmed).length;
-  const rankForPupil = (p: ConferencePupil) =>
+  const rankForPupil = (p: ConferencePupilSummary) =>
     pupilVotes[p.id]?.rank ?? p.finalRank ?? p.suggestedRank ?? null;
   const missingRankCount = pupils.filter((p) => !rankForPupil(p)).length;
   const currentPupil = pupils[currentPupilIndex];
