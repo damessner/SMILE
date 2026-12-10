@@ -167,9 +167,9 @@ function commentBox(): HTMLTextAreaElement {
   return screen.getByPlaceholderText(/Zeigt im Unterricht hohe Motivation, arbeitet verlässlich/);
 }
 
-/** The roster row button for one pupil. */
+/** The roster row option for one pupil inside the pupil listbox. */
 function rosterRow(name: string): HTMLElement {
-  return screen.getByRole('button', { name: new RegExp(name) });
+  return screen.getByRole('option', { name: new RegExp(name) });
 }
 
 /** The five rating buttons' titles, in render order. */

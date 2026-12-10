@@ -6,3 +6,12 @@ export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Dialog, type DialogProps } from './Dialog';
 export { useDialogA11y, type DialogA11yOptions } from './useDialogA11y';
 export { useMenuA11y, type MenuA11yOptions } from './useMenuA11y';
+export { SortableHeader, type SortableHeaderProps, type SortDirection } from './SortableHeader';
+export { Listbox, ListboxOption, type ListboxProps, type ListboxOptionProps } from './Listbox';
+export {
+  SegmentedTabs,
+  type SegmentedTabsProps,
+  type SegmentedTabItem,
+  type SegmentedTabsMode,
+  type SegmentedTabsVariant,
+} from './SegmentedTabs';

@@ -753,4 +753,59 @@ describe('WebUntisView', () => {
     fireEvent.change(filterSelect, { target: { value: 'all' } });
     expect(onSelectClass).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes accessible tablist/tabpanel semantics, arrow-key tab navigation, and aria-pressed mode toggles', async () => {
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    expect(await screen.findByText('WebUntis-Integration')).toBeInTheDocument();
+
+    const tablist = screen.getByRole('tablist', { name: 'WebUntis-Bereiche' });
+    expect(tablist).toBeInTheDocument();
+
+    const timetableTab = screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/ });
+    const absencesTab = screen.getByRole('tab', { name: /Abwesenheiten/ });
+    const eventsTab = screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/ });
+
+    expect(timetableTab).toHaveAttribute('aria-selected', 'true');
+    expect(timetableTab).toHaveAttribute('aria-controls', 'webuntis-panel-timetable');
+    expect(timetableTab).toHaveAttribute('tabindex', '0');
+    expect(absencesTab).toHaveAttribute('aria-selected', 'false');
+    expect(absencesTab).toHaveAttribute('tabindex', '-1');
+
+    const initialPanel = screen.getByRole('tabpanel');
+    expect(initialPanel).toHaveAttribute('id', 'webuntis-panel-timetable');
+    expect(initialPanel).toHaveAttribute('aria-labelledby', 'webuntis-tab-timetable');
+
+    // Mode toggle group exposes aria-pressed
+    const calendarBtn = screen.getByRole('button', { name: 'Wochen-Kalender' });
+    const listBtn = screen.getByRole('button', { name: 'Tages-Liste' });
+    expect(calendarBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(listBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(listBtn);
+    expect(calendarBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Keyboard navigation across tabs updates selection, active panel, and DOM focus
+    timetableTab.focus();
+    fireEvent.keyDown(timetableTab, { key: 'ArrowRight' });
+    expect(absencesTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(absencesTab);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'webuntis-panel-absences');
+
+    fireEvent.keyDown(absencesTab, { key: 'ArrowRight' });
+    expect(eventsTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(eventsTab);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'webuntis-panel-events');
+
+    fireEvent.keyDown(eventsTab, { key: 'ArrowLeft' });
+    expect(absencesTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(absencesTab);
+  });
 });
