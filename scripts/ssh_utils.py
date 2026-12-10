@@ -1,13 +1,17 @@
 """
 SSH connection utilities with strict host key verification and shared Proxmox helpers.
 """
+from __future__ import annotations
+
 import base64
 import getpass
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import paramiko
+if TYPE_CHECKING:
+    import paramiko
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
 DEFAULT_PROXMOX_USER = 'root'
@@ -53,6 +57,8 @@ def create_ssh_client(known_hosts_file: str | None = None) -> paramiko.SSHClient
     or the path specified by the SSH_KNOWN_HOSTS environment variable.
     Enforces RejectPolicy to reject unknown host keys.
     """
+    import paramiko
+
     client = paramiko.SSHClient()
     client.load_system_host_keys()
 
@@ -92,6 +98,8 @@ def connect_proxmox_ssh(
         connect_kwargs['password'] = cfg.password
     else:
         connect_kwargs['key_filename'] = cfg.key_file
+
+    import paramiko
 
     client = create_ssh_client(known_hosts_file=known_hosts_file)
     try:

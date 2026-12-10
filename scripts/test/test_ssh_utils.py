@@ -1,5 +1,6 @@
 import base64
 import os
+import subprocess
 import sys
 import unittest
 from unittest.mock import MagicMock, patch
@@ -48,6 +49,26 @@ class TestProxmoxConfig(unittest.TestCase):
         self.assertEqual(cfg.password, 'secret')
         self.assertEqual(cfg.container_id, '205')
         self.assertEqual(cfg.key_file, '/tmp/custom_key')
+
+    def test_import_ssh_utils_and_deploy_without_paramiko(self):
+        script_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        code = (
+            'import sys\n'
+            'sys.modules["paramiko"] = None\n'
+            f'sys.path.insert(0, {script_dir!r})\n'
+            'import ssh_utils\n'
+            'import deploy\n'
+            'cfg = ssh_utils.load_proxmox_config(env={})\n'
+            'assert cfg.container_id == "115"\n'
+            'assert deploy.HOST == cfg.host\n'
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
 
 
 class TestConnectProxmoxSsh(unittest.TestCase):
