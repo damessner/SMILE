@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
@@ -31,28 +31,43 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   const [classes, setClasses] = useState<NotificationClassSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadReqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadPreferences = useCallback(() => {
+    const reqId = ++loadReqRef.current;
     setLoading(true);
+    setLoadError(null);
     getNotificationPreferences()
       .then((data) => {
-        if (cancelled) return;
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
         setEmail(data.email ?? '');
         setClasses(data.classes ?? []);
       })
-      .catch((e: any) => {
-        if (!cancelled) setError(e.message || 'Benachrichtigungen konnten nicht geladen werden.');
+      .catch((e: unknown) => {
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
+        const message =
+          e instanceof Error && e.message
+            ? e.message
+            : 'Server nicht erreichbar. Bitte später erneut versuchen.';
+        setLoadError(message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
+        setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    loadPreferences();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [loadPreferences]);
+
+  const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
 
   const setFlag = (classId: number, key: FlagKey, value: boolean) => {
@@ -67,6 +82,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   };
 
   const handleSave = async () => {
+    if (loading || loadFailed) return;
+
     const active = classes.filter(hasAnyFlag);
     if (active.length > 0 && !EMAIL_RE.test(email.trim())) {
       toast.error('Bitte eine gültige E-Mail-Adresse eingeben.');
@@ -135,8 +152,9 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              disabled={loading || loadFailed}
               placeholder="lehrkraft@schule.at"
-              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               autoComplete="email"
             />
           </div>
@@ -145,14 +163,37 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben.
           </p>
 
-          {error ? (
-            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-              {error}
-            </div>
-          ) : null}
-
           {loading ? (
             <div className="py-12 text-center text-sm text-slate-500">Lade Klassen…</div>
+          ) : loadFailed ? (
+            <div
+              role="alert"
+              className="mt-5 flex items-start gap-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5"
+            >
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-rose-300">
+                <AlertCircle className="h-5 w-5" />
+              </div>
+              <div className="flex-1 space-y-3">
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold text-slate-100">
+                    Benachrichtigungen konnten nicht geladen werden
+                  </h3>
+                  <p className="text-sm leading-relaxed text-slate-300">
+                    {loadError} Ihre gespeicherten Einstellungen bleiben unverändert.
+                  </p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    onClick={loadPreferences}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-100 transition hover:bg-slate-700"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>Erneut laden</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-800">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
@@ -212,9 +253,11 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </span>
           </div>
           <div className="flex items-center justify-end gap-2">
-            <span className="mr-2 text-sm text-slate-500">
-              {selectedCount} Klasse(n) aktiv
-            </span>
+            {!loadFailed && (
+              <span className="mr-2 text-sm text-slate-500">
+                {selectedCount} Klasse(n) aktiv
+              </span>
+            )}
             <button
               onClick={onClose}
               className="min-h-[44px] rounded-xl bg-slate-800 px-4 text-sm font-bold text-slate-300 transition hover:bg-slate-700"
@@ -223,8 +266,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-slate-950 shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:opacity-50"
+              disabled={saving || loading || loadFailed}
+              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-slate-950 shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Speichere…' : 'Speichern'}

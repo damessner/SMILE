@@ -86,6 +86,15 @@ function errorMessage(err: unknown): string {
     : 'WebUntis ist derzeit nicht erreichbar.';
 }
 
+function isPermissionError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'status' in err &&
+    (err as { status?: unknown }).status === 403
+  );
+}
+
 export interface DutyBadgeInfo {
   label: string;
   icon: string;
@@ -190,17 +199,19 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   // Status
   const [status, setStatus] = useState<WebUntisStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<boolean>(true);
-  const [dataError, setDataError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Personal WebUntis Account
   const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
   const [loadingAccount, setLoadingAccount] = useState<boolean>(true);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState<boolean>(false);
 
   // Timetable & Teaching Content
   const [lessons, setLessons] = useState<WebUntisLessonItem[]>([]);
   const [loadingLessons, setLoadingLessons] = useState<boolean>(false);
+  const [lessonsError, setLessonsError] = useState<string | null>(null);
   const [lessonEdits, setLessonEdits] = useState<Record<number, string>>({});
   const [savingLessonId, setSavingLessonId] = useState<number | null>(null);
   const [savedLessonIds, setSavedLessonIds] = useState<Record<number, boolean>>({});
@@ -208,11 +219,14 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   // Absences
   const [absences, setAbsences] = useState<WebUntisAbsenceItem[]>([]);
   const [loadingAbsences, setLoadingAbsences] = useState<boolean>(false);
+  const [absencesError, setAbsencesError] = useState<string | null>(null);
   const [absenceSearch, setAbsenceSearch] = useState<string>('');
 
   // Events / Disciplinary
   const [events, setEvents] = useState<WebUntisEventItem[]>([]);
   const [loadingEvents, setLoadingEvents] = useState<boolean>(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventsPermissionDenied, setEventsPermissionDenied] = useState<boolean>(false);
   const [eventSearch, setEventSearch] = useState<string>('');
 
   // Modal: New Event
@@ -312,10 +326,11 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   const loadAccount = async () => {
     try {
       setLoadingAccount(true);
+      setAccountError(null);
       const acc = await getWebUntisAccount();
       setAccountStatus(acc);
-    } catch {
-      setAccountStatus(null);
+    } catch (err) {
+      setAccountError(errorMessage(err));
     } finally {
       setLoadingAccount(false);
     }
@@ -325,10 +340,11 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   const loadStatus = async () => {
     try {
       setLoadingStatus(true);
+      setStatusError(null);
       const s = await getWebUntisStatus();
       setStatus(s);
-    } catch {
-      setStatus(null);
+    } catch (err) {
+      setStatusError(errorMessage(err));
     } finally {
       setLoadingStatus(false);
     }
@@ -363,7 +379,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
     const reqId = ++lessonsReqRef.current;
     try {
       setLoadingLessons(true);
-      setDataError(null);
+      setLessonsError(null);
       const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
 
       let res: { lessons: WebUntisLessonItem[] };
@@ -392,7 +408,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
       if (reqId !== lessonsReqRef.current) return;
       // An outage is not an empty timetable. Keep the previous data visible and
       // show why it could not be refreshed.
-      setDataError(errorMessage(err));
+      setLessonsError(errorMessage(err));
     } finally {
       if (reqId === lessonsReqRef.current) {
         setLoadingLessons(false);
@@ -436,14 +452,14 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
     const reqId = ++absencesReqRef.current;
     try {
       setLoadingAbsences(true);
-      setDataError(null);
+      setAbsencesError(null);
       const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
       const res = await getWebUntisAbsences(selectedDate, classIdParam);
       if (reqId !== absencesReqRef.current) return;
       setAbsences(res.absences || []);
     } catch (err) {
       if (reqId !== absencesReqRef.current) return;
-      setDataError(errorMessage(err));
+      setAbsencesError(errorMessage(err));
     } finally {
       if (reqId === absencesReqRef.current) {
         setLoadingAbsences(false);
@@ -456,15 +472,29 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
     const reqId = ++eventsReqRef.current;
     try {
       setLoadingEvents(true);
+      setEventsError(null);
+      setEventsPermissionDenied(false);
       const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
       const res = await getWebUntisEvents(classIdParam);
       if (reqId !== eventsReqRef.current) return;
       setEvents(res.events || []);
-    } catch {
+    } catch (err) {
       if (reqId !== eventsReqRef.current) return;
-      // Event reading permissions may not be granted to standard teacher accounts.
-      // Keep events empty rather than masking the timetable or absences.
-      setEvents([]);
+      if (isPermissionError(err)) {
+        // Standard teacher accounts may lack read permission for class-register events.
+        // Surface this only on the events tab instead of masking timetable/absences.
+        setEvents([]);
+        setEventsPermissionDenied(true);
+        setEventsError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Ihr WebUntis-Konto hat keine Leseberechtigung für Klassenbucheinträge.',
+        );
+      } else {
+        // Keep previous events visible on transient failures and show why refresh failed.
+        setEventsPermissionDenied(false);
+        setEventsError(errorMessage(err));
+      }
     } finally {
       if (reqId === eventsReqRef.current) {
         setLoadingEvents(false);
@@ -837,16 +867,35 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
         </div>
       </div>
 
-      {/* Load / write errors are stated, not rendered as an empty day. */}
-      {dataError && (
+      {/* Status & account load errors (scoped to their own endpoints, with independent retry) */}
+      {statusError && (
         <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{dataError}</span>
+            <span>WebUntis-Status konnte nicht geladen werden: {statusError}</span>
           </span>
           <button
-            onClick={refreshData}
-            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0"
+            type="button"
+            onClick={loadStatus}
+            disabled={loadingStatus}
+            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+          >
+            Erneut versuchen
+          </button>
+        </div>
+      )}
+
+      {accountError && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>WebUntis-Kontostatus konnte nicht geladen werden: {accountError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={loadAccount}
+            disabled={loadingAccount}
+            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
           >
             Erneut versuchen
           </button>
@@ -1073,6 +1122,26 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           </div>
 
+          {lessonsError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{lessonsError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={loadLessons}
+                disabled={loadingLessons}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          )}
+
           {loadingLessons ? (
             <div className="py-20 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-8 h-8 animate-spin text-sky-400" />
@@ -1080,11 +1149,15 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           ) : filteredLessons.length === 0 ? (
             <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80 space-y-2">
-              <Calendar className="w-10 h-10 mx-auto text-slate-600" />
+              {lessonsError ? (
+                <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
+              ) : (
+                <Calendar className="w-10 h-10 mx-auto text-slate-600" />
+              )}
               <p className="font-semibold text-slate-300">
-                {dataError ? 'Stundenplan konnte nicht geladen werden.' : 'Keine Stunden für diesen Zeitraum gefunden.'}
+                {lessonsError ? 'Stundenplan konnte nicht geladen werden.' : 'Keine Stunden für diesen Zeitraum gefunden.'}
               </p>
-              {!dataError && (
+              {!lessonsError && (
                 <p className="text-sm text-slate-500">
                   Wählen Sie eine andere Schulwoche oder überprüfen Sie Ihre verknüpften Kontodaten.
                 </p>
@@ -1485,6 +1558,26 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           </div>
 
+          {absencesError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{absencesError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={loadAbsences}
+                disabled={loadingAbsences}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          )}
+
           {loadingAbsences ? (
             <div className="py-16 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
@@ -1492,11 +1585,15 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           ) : filteredAbsences.length === 0 ? (
             <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80">
-              <UserCheck className="w-10 h-10 mx-auto mb-2 text-emerald-400" />
+              {absencesError ? (
+                <AlertCircle className="w-10 h-10 mx-auto mb-2 text-rose-400" />
+              ) : (
+                <UserCheck className="w-10 h-10 mx-auto mb-2 text-emerald-400" />
+              )}
               <p className="font-semibold text-slate-300">
-                {dataError ? 'Abwesenheiten konnten nicht geladen werden.' : 'Keine Abwesenheiten verzeichnet.'}
+                {absencesError ? 'Abwesenheiten konnten nicht geladen werden.' : 'Keine Abwesenheiten verzeichnet.'}
               </p>
-              {!dataError && <p className="text-sm text-slate-500 mt-1">Alle Schüler sind anwesend.</p>}
+              {!absencesError && <p className="text-sm text-slate-500 mt-1">Alle Schüler sind anwesend.</p>}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
@@ -1583,21 +1680,71 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
           </div>
 
+          {eventsError && !eventsPermissionDenied && filteredEvents.length > 0 && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{eventsError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={loadEvents}
+                disabled={loadingEvents}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          )}
+
           {loadingEvents ? (
             <div className="py-16 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
               <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
               <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
             </div>
           ) : filteredEvents.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80">
-              <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-slate-600" />
-              <p className="font-semibold text-slate-300">
-                {dataError ? 'Klassenbucheinträge konnten nicht geladen werden.' : 'Keine Vorfälle im Klassenbuch verzeichnet.'}
-              </p>
-              {!dataError && (
+            eventsPermissionDenied ? (
+              <div className="py-12 px-6 text-center bg-amber-500/10 rounded-2xl border border-amber-500/30 space-y-2">
+                <Info className="w-10 h-10 mx-auto text-amber-400" />
+                <p className="font-semibold text-amber-200">
+                  Keine Berechtigung für Klassenbucheinträge
+                </p>
+                <p className="text-sm text-slate-300 max-w-lg mx-auto">
+                  {eventsError}
+                </p>
+              </div>
+            ) : eventsError ? (
+              <div
+                role="alert"
+                className="py-12 px-6 text-center bg-rose-500/10 rounded-2xl border border-rose-500/30 space-y-3"
+              >
+                <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-slate-100">
+                    Klassenbucheinträge konnten nicht geladen werden.
+                  </p>
+                  <p className="text-sm text-rose-200">{eventsError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadEvents}
+                  disabled={loadingEvents}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-100 text-sm font-semibold transition disabled:opacity-50"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Erneut versuchen</span>
+                </button>
+              </div>
+            ) : (
+              <div className="py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800/80">
+                <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-slate-600" />
+                <p className="font-semibold text-slate-300">Keine Vorfälle im Klassenbuch verzeichnet.</p>
                 <p className="text-sm text-slate-500 mt-1">Keine aktuellen Einträge in den letzten 14 Tagen.</p>
-              )}
-            </div>
+              </div>
+            )
           ) : (
             <div className="space-y-2.5">
               {filteredEvents.map((event) => {
@@ -1668,19 +1815,21 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
       )}
 
       {/* MODAL: WebUntis Personal Account Connect Wizard */}
-      <WebUntisConnectModal
-        isOpen={isConnectModalOpen}
-        onClose={() => setIsConnectModalOpen(false)}
-        accountStatus={accountStatus}
-        onSuccess={() => {
-          loadAccount();
-          refreshData();
-        }}
-        onDisconnected={() => {
-          loadAccount();
-          refreshData();
-        }}
-      />
+      {isConnectModalOpen && (
+        <WebUntisConnectModal
+          isOpen={isConnectModalOpen}
+          onClose={() => setIsConnectModalOpen(false)}
+          accountStatus={accountStatus}
+          onSuccess={() => {
+            loadAccount();
+            refreshData();
+          }}
+          onDisconnected={() => {
+            loadAccount();
+            refreshData();
+          }}
+        />
+      )}
 
       {/* MODAL: Neuer Klassenbucheintrag */}
       {isNewEventModalOpen && (

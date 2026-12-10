@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   KeyRound,
@@ -24,6 +24,11 @@ interface WebUntisConnectModalProps {
   onDisconnected: () => void;
 }
 
+const TELFS_SERVER = 'ms-telfs.webuntis.com';
+const TELFS_SCHOOL = 'ms-telfs';
+const PLAYGROUND_SERVER = 'playground.webuntis.com';
+const PLAYGROUND_SCHOOL = 'PG6ef0f7d3-abdf-49b5-ab74-044ef932d877';
+
 export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   isOpen,
   onClose,
@@ -31,8 +36,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   onSuccess,
   onDisconnected,
 }) => {
-  const currentServer = accountStatus?.account?.server || 'ms-telfs.webuntis.com';
-  const currentSchool = accountStatus?.account?.school || 'ms-telfs';
+  const currentServer = accountStatus?.account?.server || TELFS_SERVER;
+  const currentSchool = accountStatus?.account?.school || TELFS_SCHOOL;
   const currentUsername = accountStatus?.account?.username || '';
   const currentTeacherShort = accountStatus?.account?.teacherShort || '';
 
@@ -46,15 +51,25 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setServer(currentServer);
+    setSchool(currentSchool);
+    setUsername(currentUsername);
+    setSecret('');
+    setError(null);
+    setSuccessInfo(null);
+  }, [isOpen, currentServer, currentSchool, currentUsername]);
+
   if (!isOpen) return null;
 
   const handleSelectPreset = (preset: 'telfs' | 'playground') => {
     if (preset === 'telfs') {
-      setServer('ms-telfs.webuntis.com');
-      setSchool('ms-telfs');
+      setServer(TELFS_SERVER);
+      setSchool(TELFS_SCHOOL);
     } else {
-      setServer('playground.webuntis.com');
-      setSchool('PG6ef0f7d3-abdf-49b5-ab74-044ef932d877');
+      setServer(PLAYGROUND_SERVER);
+      setSchool(PLAYGROUND_SCHOOL);
     }
     setError(null);
   };
@@ -186,7 +201,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   type="button"
                   onClick={() => handleSelectPreset('telfs')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === 'ms-telfs'
+                    school === TELFS_SCHOOL
                       ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
                       : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
                   }`}
@@ -198,7 +213,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   type="button"
                   onClick={() => handleSelectPreset('playground')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school !== 'ms-telfs'
+                    school === PLAYGROUND_SCHOOL
                       ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                       : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
                   }`}
