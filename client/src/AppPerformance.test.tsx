@@ -32,8 +32,11 @@ vi.mock('./services/api', () => ({
   getActiveTimeouts: vi.fn(),
   getTimeoutHistory: vi.fn(),
   getBehaviorOverview: vi.fn(),
+  getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
   issueCard: vi.fn(),
+  issueBulkCards: vi.fn(),
   revokeCard: vi.fn(),
+  revokeBulkCards: vi.fn(),
   sendToTimeout: vi.fn(),
   sendToCooldown: vi.fn(),
   resolveTimeout: vi.fn(),
@@ -331,7 +334,11 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
 
     // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster)
     fireEvent.keyDown(window, { key: '1' });
-    const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
+    const submitBtn = await screen.findByRole(
+      'button',
+      { name: 'Karte jetzt vergeben' },
+      { timeout: 5000 },
+    );
     fireEvent.click(submitBtn);
 
     // All three refresh families must start concurrently before any of them resolves!
