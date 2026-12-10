@@ -30,6 +30,7 @@ export interface MainContentProps {
   pupils: PupilWithData[];
   criteria: RubricCriterion[];
   selectedClassId: number | null;
+  classSelectVersion?: number;
   classListError: string | null;
   classLoadError: string | null;
   submissionDeadline: string | null;
@@ -61,6 +62,7 @@ export function MainContent({
   pupils,
   criteria,
   selectedClassId,
+  classSelectVersion = 0,
   classListError,
   classLoadError,
   submissionDeadline,
@@ -86,7 +88,13 @@ export function MainContent({
   if (activeTab === 'statistics') {
     return (
       <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Statistik wird geladen...</div>}>
-        <SchoolStatistics currentUser={currentUser} />
+        <SchoolStatistics
+          currentUser={currentUser}
+          classes={classes}
+          selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
+          onSelectClass={onSelectClass}
+        />
       </Suspense>
     );
   }
@@ -96,6 +104,9 @@ export function MainContent({
         <WebUntisView
           currentClass={currentClass}
           classes={classes}
+          selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
+          onSelectClass={onSelectClass}
           currentUser={currentUser}
           pupils={pupils}
         />

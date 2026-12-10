@@ -29,6 +29,7 @@ export function App() {
   const { activeTab, setActiveTab, showAllModules, toggleAllModules } = useModuleVisibility();
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
   const [lwActiveCount, setLwActiveCount] = useState(0);
+  const [classSelectVersion, setClassSelectVersion] = useState(0);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -259,11 +260,9 @@ export function App() {
               isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
               onSelectClass={(classId) => {
                 classData.setSelectedClassId(classId);
-                // Selecting a class always lands on that class's Schulalltag view —
-                // never on a stale LW/Alle view left over from earlier.
-                setSchulalltagView('class');
-                if (activeTab !== 'schulalltag') {
-                  setActiveTab('schulalltag');
+                setClassSelectVersion((v) => v + 1);
+                if (activeTab === 'schulalltag') {
+                  setSchulalltagView('class');
                 }
               }}
             />
@@ -295,6 +294,7 @@ export function App() {
           pupils={pupils}
           criteria={criteria}
           selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
           classListError={classListError}
           classLoadError={classLoadError}
           submissionDeadline={submissionDeadline}

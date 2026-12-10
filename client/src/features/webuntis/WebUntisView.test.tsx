@@ -673,4 +673,84 @@ describe('WebUntisView', () => {
     // Previous event remains visible
     expect(screen.getByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
   });
+
+  it('syncs local class filter when classSelectVersion increases, including repeated clicks after selecting all', async () => {
+    const class2A = { id: 440, name: '2A', grade: 2 };
+    const { rerender } = render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass, class2A]}
+        selectedClassId={430}
+        classSelectVersion={0}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    const filterSelect = (await screen.findByDisplayValue(
+      'Alle meine Klassen & Stunden',
+    )) as HTMLSelectElement;
+    expect(filterSelect.value).toBe('all');
+
+    // Clicking class 440 pill in ClassNavBar increments classSelectVersion -> syncs to 440
+    rerender(
+      <WebUntisView
+        currentClass={class2A}
+        classes={[mockClass, class2A]}
+        selectedClassId={440}
+        classSelectVersion={1}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('440');
+    });
+
+    // User switches back to 'all'
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(filterSelect.value).toBe('all');
+
+    // Repeated click on already-selected class 440 pill increments classSelectVersion -> switches back to 440
+    rerender(
+      <WebUntisView
+        currentClass={class2A}
+        classes={[mockClass, class2A]}
+        selectedClassId={440}
+        classSelectVersion={2}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('440');
+    });
+  });
+
+  it('calls onSelectClass when picking a specific class and ignores selecting all', async () => {
+    const class2A = { id: 440, name: '2A', grade: 2 };
+    const onSelectClass = vi.fn();
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass, class2A]}
+        selectedClassId={430}
+        classSelectVersion={0}
+        onSelectClass={onSelectClass}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    const filterSelect = await screen.findByDisplayValue('Alle meine Klassen & Stunden');
+    fireEvent.change(filterSelect, { target: { value: '440' } });
+    expect(onSelectClass).toHaveBeenCalledTimes(1);
+    expect(onSelectClass).toHaveBeenCalledWith(440);
+
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(onSelectClass).toHaveBeenCalledTimes(1);
+  });
 });
