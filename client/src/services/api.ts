@@ -6,8 +6,10 @@ import type {
   NotificationClassSubscription,
 } from '../types';
 
+import { SESSION_EXPIRED_EVENT } from './networkErrors';
+
 const API_BASE = '/api';
-export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
+export { SESSION_EXPIRED_EVENT };
 
 
 /**
@@ -22,35 +24,71 @@ export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
  * access logs and browser history.
  */
 const API_TIMEOUT_MS = 30_000;
+const GET_MAX_RETRIES = 2;
+const GET_RETRY_BASE_DELAY_MS = 200;
+
+function isIdempotentGet(options: RequestInit): boolean {
+  const method = (options.method ?? 'GET').toUpperCase();
+  return method === 'GET';
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      credentials: 'include',
-      signal: options.signal ?? controller.signal,
-      headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers ?? {}),
-      },
-    });
-  } catch (error) {
-    if (options.signal?.aborted) {
-      throw error;
-    }
-    if (controller.signal.aborted) {
-      throw new ApiError('Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.', 0, 'TIMEOUT');
-    }
-    if (error instanceof ApiError) {
-      throw error;
-    }
-    throw new ApiError('Server nicht erreichbar. Bitte später erneut versuchen.', 0, 'NETWORK_ERROR');
-  } finally {
-    clearTimeout(timeout);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError('Keine Internetverbindung. Bitte prüfen Sie Ihre Verbindung.', 0, 'OFFLINE');
   }
+
+  const maxAttempts = isIdempotentGet(options) ? GET_MAX_RETRIES + 1 : 1;
+  let response: Response | undefined;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    try {
+      response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        credentials: 'include',
+        signal: options.signal ?? controller.signal,
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers ?? {}),
+        },
+      });
+      break;
+    } catch (error) {
+      const callerAborted = Boolean(options.signal?.aborted);
+      const timedOut = controller.signal.aborted && !callerAborted;
+      const errToThrow = callerAborted
+        ? error
+        : timedOut
+        ? new ApiError('Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.', 0, 'TIMEOUT')
+        : error instanceof ApiError
+        ? error
+        : new ApiError('Server nicht erreichbar. Bitte später erneut versuchen.', 0, 'NETWORK_ERROR');
+
+      const canRetry =
+        attempt + 1 < maxAttempts &&
+        !callerAborted &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
+
+      if (!canRetry) {
+        throw errToThrow;
+      }
+
+      const backoffMs = GET_RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
+      await sleep(backoffMs);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (!response) {
+    throw new ApiError('Anfrage fehlgeschlagen.', 0, 'NETWORK_ERROR');
+  }
+
   if (
     typeof window !== 'undefined' &&
     ((response.status === 401 && path !== '/auth/login') || response.status === 403)

@@ -903,3 +903,129 @@ describe('useLiveSync per-class write permission', () => {
     });
   });
 });
+
+describe('useLiveSync manual reconnect and transient buffering', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+    MockWebSocket.autoOpen = true;
+  });
+
+  it('manual reconnect() resets the reconnect timer and opens a new socket immediately', async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useLiveSync(101, mockUser));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const first = MockWebSocket.instances[0]!;
+      act(() => first.simulateClose(1006));
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      // Reconnect timer is pending (250ms); manual reconnect fires immediately without waiting.
+      act(() => result.current.reconnect());
+      expect(MockWebSocket.instances).toHaveLength(2);
+    } finally {
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it('buffers in-flight rating writes across a transient disconnect and replays them on SYNCED', async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useLiveSync(101, mockUser));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const first = MockWebSocket.instances[0]!;
+
+      let write: Promise<void> | undefined;
+      act(() => {
+        write = result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 1, 'D');
+      });
+      const initialMsg = JSON.parse(String(first.send.mock.calls.at(-1)?.[0]));
+      const mutationId = initialMsg.payload.clientMutationId;
+
+      // Transient disconnect before RATING_ACK arrives must NOT reject immediately.
+      let settled = false;
+      void write!.then(
+        () => { settled = true; },
+        () => { settled = true; },
+      );
+      act(() => first.simulateClose(1006));
+      await Promise.resolve();
+      expect(settled).toBe(false);
+
+      // Reconnect and receive SYNCED (unlocked) -> replays UPDATE_RATING with same clientMutationId.
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      const second = MockWebSocket.instances[1]!;
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      act(() => {
+        second.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: false,
+          canRate: true,
+        });
+      });
+
+      const replayedCalls = second.send.mock.calls.map(([m]) => JSON.parse(String(m)));
+      expect(replayedCalls).toContainEqual(
+        expect.objectContaining({
+          type: 'UPDATE_RATING',
+          payload: expect.objectContaining({
+            classId: 101,
+            pupilId: 1,
+            itemKey: 'org_1',
+            rating: 'smile',
+            clientMutationId: mutationId,
+          }),
+        }),
+      );
+
+      await act(async () => {
+        second.simulateMessage({ type: 'RATING_ACK', clientMutationId: mutationId });
+        await write;
+      });
+      await expect(write).resolves.toBeUndefined();
+    } finally {
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects buffered rating writes when SYNCED reports isLockedByConference=true after reconnect', async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useLiveSync(101, mockUser));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const first = MockWebSocket.instances[0]!;
+
+      let write: Promise<void> | undefined;
+      act(() => {
+        write = result.current.sendRating(1, 'criterion-1', 'org_1', 'smile', 1, 'D');
+      });
+      const rejection = expect(write).rejects.toMatchObject({ code: 'CLASS_CONFERENCE_LOCKED' });
+
+      act(() => first.simulateClose(1006));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      const second = MockWebSocket.instances[1]!;
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+
+      act(() => {
+        second.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: true,
+          canRate: false,
+        });
+      });
+
+      await rejection;
+      const sentTypes = second.send.mock.calls.map(([m]) => JSON.parse(String(m)).type);
+      expect(sentTypes).not.toContain('UPDATE_RATING');
+    } finally {
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+});

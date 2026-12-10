@@ -3,12 +3,26 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from './Toast';
 
-function ToastHarness() {
+function ToastHarness({ onRetry }: { onRetry?: () => void }) {
   const toast = useToast();
   return (
     <div>
       <button type="button" onClick={() => toast.error('Speichern fehlgeschlagen.')}>
         Trigger Error
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          toast.error('Bewertung für Lukas Berger konnte nicht gesendet werden', {
+            action: {
+              label: 'Erneut versuchen',
+              icon: 'retry',
+              onClick: onRetry ?? vi.fn(),
+            },
+          })
+        }
+      >
+        Trigger Error Retry
       </button>
       <button type="button" onClick={() => toast.success('Gespeichert.')}>
         Trigger Success
@@ -114,5 +128,64 @@ describe('Toast', () => {
     const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
     expect(viewport.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]');
     expect(viewport.className).toContain('md:bottom-4');
+  });
+
+  it('renders an inline Erneut versuchen button on error toasts, stays visible, and invokes onClick', () => {
+    const onRetry = vi.fn();
+    render(
+      <ToastProvider>
+        <ToastHarness onRetry={onRetry} />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger Error Retry' }));
+
+    const retryBtn = screen.getByRole('button', { name: 'Erneut versuchen' });
+    expect(retryBtn).toBeInTheDocument();
+    expect(screen.getByText('Bewertung für Lukas Berger konnte nicht gesendet werden')).toBeInTheDocument();
+
+    // Error toasts stay visible past 4 seconds until retried or dismissed.
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
+
+    // Clicking the retry action invokes the callback.
+    fireEvent.click(retryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses the 8-second auto-dismiss timer on hover and focus for action toasts', () => {
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger Action' }));
+    const toastStatus = screen.getByRole('status');
+    const undoBtn = screen.getByRole('button', { name: 'Rückgängig' });
+
+    // Hover pauses the timer even past 8 seconds.
+    fireEvent.mouseEnter(toastStatus);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeInTheDocument();
+
+    // Focus also pauses the timer after mouse leaves.
+    fireEvent.mouseLeave(toastStatus);
+    fireEvent.focus(undoBtn);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeInTheDocument();
+
+    // Blur resumes countdown and dismisses after 8 seconds.
+    fireEvent.blur(undoBtn);
+    act(() => {
+      vi.advanceTimersByTime(8_500);
+    });
+    expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
   });
 });
