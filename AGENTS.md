@@ -30,8 +30,16 @@ bash scripts/test/run-all.sh
 ```
 
 PostgreSQL integration tests require `TEST_DATABASE_URL` (a throwaway loopback
-database named `smile_db_test`). If none is available, set
-`SKIP_POSTGRES_INTEGRATION=true` explicitly; a silent skip is not evidence.
+database named `smile_db_test`). CI runs `postgres:17.12` (digest-pinned in
+`.github/workflows/ci.yml`), so match PostgreSQL 17 locally when running
+integration tests (for example, `docker run --rm -e POSTGRES_PASSWORD=password -e POSTGRES_DB=smile_db_test -p 5432:5432 postgres:17.12`).
+If none is available, set `SKIP_POSTGRES_INTEGRATION=true` explicitly; a silent
+skip is not evidence.
+
+For iOS project generation, CI installs pinned `xcodegen` `2.49.0` via
+`.github/actions/setup-xcodegen`. Locally on macOS, verify your version with
+`xcodegen --version` and regenerate the project from `ios/` with
+`xcodegen generate`.
 
 ## Git hooks and pre-commit guard
 

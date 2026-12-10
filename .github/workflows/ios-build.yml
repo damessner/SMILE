@@ -39,7 +39,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Select latest installed Xcode and print SDK version
         run: |
@@ -49,26 +49,14 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i 'iphonesimulator' | tail -3
 
-      - name: Cache Homebrew downloads for XcodeGen
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/Homebrew
-          key: ${{ runner.os }}-homebrew-xcodegen-${{ hashFiles('ios/project.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-homebrew-xcodegen-
+      - name: Setup XcodeGen
+        uses: ./.github/actions/setup-xcodegen
 
       - name: Generate Xcode project with XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-          xcodegen generate
+        run: xcodegen generate
 
       - name: Upload generated SMILE.xcodeproj artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: SMILE-xcodeproj
           path: ios/SMILE.xcodeproj
@@ -288,7 +276,7 @@ jobs:
             --apiIssuer "$ISSUER_ID"
 
       - name: Upload IPA & Checksum Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: SMILE-ipa-${{ steps.version.outputs.marketing_version }}-build-${{ steps.version.outputs.build_number }}
           path: |
