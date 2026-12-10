@@ -25,7 +25,7 @@ import { PupilProfileModal } from './PupilProfileModal';
 import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
-import type { User } from '../types';
+import type { SchoolClass, User } from '../types';
 
 export interface CardsSummaryTotals {
   green: number;
@@ -108,6 +108,10 @@ export interface StatData {
 
 export interface SchoolStatisticsProps {
   initialClassId?: number | null;
+  selectedClassId?: number | null;
+  classSelectVersion?: number;
+  classes?: SchoolClass[];
+  onSelectClass?: (classId: number) => void;
   currentUser?: User;
 }
 
@@ -402,6 +406,10 @@ const SortTh: React.FC<{
 
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
+  selectedClassId: externalSelectedClassId,
+  classSelectVersion = 0,
+  classes,
+  onSelectClass,
   currentUser,
 }) => {
   const [data, setData] = useState<StatData | null>(null);
@@ -412,6 +420,14 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [selectedClassId, setSelectedClassId] = useState<string>(() =>
     initialClassId != null ? String(initialClassId) : 'all',
   );
+  const lastClassSelectVersionRef = useRef(classSelectVersion);
+
+  useEffect(() => {
+    if (classSelectVersion > lastClassSelectVersionRef.current && externalSelectedClassId != null) {
+      withViewTransition(() => setSelectedClassId(String(externalSelectedClassId)));
+    }
+    lastClassSelectVersionRef.current = classSelectVersion;
+  }, [classSelectVersion, externalSelectedClassId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [pupilFilter, setPupilFilter] = useState<'all' | 'has_cards' | 'green' | 'yellow' | 'red' | 'timeout'>('all');
   const [selectedPupilForModal, setSelectedPupilForModal] = useState<number | null>(null);
@@ -448,7 +464,18 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   /** Class switch cross-fades the whole stats region (view transition). */
-  const selectClass = (cid: string) => withViewTransition(() => setSelectedClassId(cid));
+  const selectClass = (cid: string) => {
+    withViewTransition(() => setSelectedClassId(cid));
+    if (cid !== 'all') {
+      const numericId = Number(cid);
+      if (
+        Number.isFinite(numericId) &&
+        (!classes || classes.some((cls) => cls.id === numericId))
+      ) {
+        onSelectClass?.(numericId);
+      }
+    }
+  };
 
   const totals = data?.cardsSummary?.totals || {
     green: 0,

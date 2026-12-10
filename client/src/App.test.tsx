@@ -27,6 +27,13 @@ vi.mock('./services/api', () => ({
   saveNotificationPreferences: vi.fn(),
   logout: vi.fn(),
   exportBackup: vi.fn(),
+  getStatistics: vi.fn(),
+  getWebUntisStatus: vi.fn(),
+  getWebUntisAccount: vi.fn(),
+  getWebUntisTimetable: vi.fn(),
+  getWebUntisAbsences: vi.fn(),
+  getWebUntisEvents: vi.fn(),
+  getWebUntisOutbox: vi.fn(),
 }));
 
 const liveSyncMock = {
@@ -338,5 +345,157 @@ describe('App session and alert recovery', () => {
     expect(alltagButton).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
+  });
+
+  it('keeps the active tab open on Einstufung when clicking a class pill and loads the new roster in place', async () => {
+    const class1A = {
+      id: 1,
+      name: '1A',
+      grade: 1,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+    };
+    const class2B = {
+      id: 2,
+      name: '2B',
+      grade: 2,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [{ code: 'M', name: 'Mathematik', isCoreSmile: true }],
+    };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockImplementation(async (classId: number) => ({
+      pupils: [
+        {
+          id: classId === 1 ? 101 : 202,
+          classId,
+          fullName: classId === 1 ? 'Anna 1A' : 'Berta 2B',
+          isArchived: false,
+          evaluations: [],
+          cards: [],
+          greenCardCount: 0,
+          yellowCardCount: 0,
+          redCardCount: 0,
+        },
+      ],
+      submissionDeadline: '2099-01-01T00:00:00.000Z',
+    }) as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({
+      criteria: [{ id: 'org', name: 'Organisation', position: 1, items: [{ key: 'org_1' }] }],
+    } as any);
+
+    renderApp();
+
+    // Wait for Einstufung tab (default in this suite) and 1A roster
+    const bewertungBtn = await screen.findByRole('button', { name: 'Einstufung' });
+    expect(bewertungBtn).toHaveAttribute('aria-current', 'true');
+    expect((await screen.findAllByText('Anna 1A')).length).toBeGreaterThanOrEqual(1);
+
+    // Click 2B pill in ClassNavBar -> stays on Einstufung and loads 2B roster
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    expect((await screen.findAllByText('Berta 2B')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: 'Einstufung' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps Statistik active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getStatistics).mockResolvedValue({
+      classes: [
+        { id: 1, name: '1A', grade: 1 },
+        { id: 2, name: '2B', grade: 2 },
+      ],
+      cardsSummary: {
+        totals: { green: 1, yellow: 0, red: 0, cooldown: 0, timeout: 0, total: 1 },
+        incidentsByDayOfWeek: [],
+        incidentsByPeriod: [],
+      },
+      classBreakdown: [],
+      pupilCardStats: [],
+    } as any);
+
+    renderApp();
+
+    // Switch to Statistik tab
+    const statsTabBtn = await screen.findByRole('button', { name: 'Statistik' });
+    fireEvent.click(statsTabBtn);
+    await screen.findByText('Schulstatistik');
+    expect(statsTabBtn).toHaveAttribute('aria-current', 'true');
+
+    // Click 2B pill in ClassNavBar -> stays on Statistik and syncs to class 2
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('2');
+    });
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+
+    // Switch SchoolStatistics back to 'all', then click already-selected 2B pill again
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+    });
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps WebUntis active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getWebUntisStatus).mockResolvedValue({
+      connected: true,
+      environment: 'production',
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      account: 'service',
+    } as any);
+    vi.mocked(api.getWebUntisAccount).mockResolvedValue({ connected: false } as any);
+    vi.mocked(api.getWebUntisTimetable).mockResolvedValue({ lessons: [] } as any);
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValue({ absences: [] } as any);
+    vi.mocked(api.getWebUntisEvents).mockResolvedValue({ events: [] } as any);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({ items: [], pendingCount: 0, failedCount: 0 } as any);
+
+    renderApp();
+
+    // Switch to WebUntis tab
+    const webuntisTabBtn = await screen.findByRole('button', { name: 'WebUntis' });
+    fireEvent.click(webuntisTabBtn);
+    await screen.findByText('WebUntis-Integration');
+    expect(webuntisTabBtn).toHaveAttribute('aria-current', 'true');
+
+    const filterSelect = (await screen.findByDisplayValue(
+      'Alle meine Klassen & Stunden',
+    )) as HTMLSelectElement;
+
+    // Click 2B pill in ClassNavBar -> stays on WebUntis and syncs filter to class 2
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('2');
+    });
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
+
+    // Switch WebUntis back to 'all', then click already-selected 2B pill again
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(filterSelect.value).toBe('all');
+
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('2');
+    });
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
   });
 });

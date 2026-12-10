@@ -45,6 +45,9 @@ import {
 interface WebUntisViewProps {
   currentClass: SchoolClass | null;
   classes: SchoolClass[];
+  selectedClassId?: number | null;
+  classSelectVersion?: number;
+  onSelectClass?: (classId: number) => void;
   currentUser: User;
   pupils: PupilWithData[];
 }
@@ -178,9 +181,25 @@ export function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonI
   return result;
 }
 
-export function WebUntisView({ currentClass, classes, currentUser, pupils }: WebUntisViewProps) {
+export function WebUntisView({
+  currentClass,
+  classes,
+  selectedClassId: externalSelectedClassId,
+  classSelectVersion = 0,
+  onSelectClass,
+  currentUser,
+  pupils,
+}: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
+  const lastClassSelectVersionRef = useRef(classSelectVersion);
+
+  useEffect(() => {
+    if (classSelectVersion > lastClassSelectVersionRef.current && externalSelectedClassId != null) {
+      setSelectedClassId(externalSelectedClassId);
+    }
+    lastClassSelectVersionRef.current = classSelectVersion;
+  }, [classSelectVersion, externalSelectedClassId]);
   const [timetableMode, setTimetableMode] = useState<TimetableMode>('calendar');
 
   // Dates
@@ -757,7 +776,13 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             <span className="text-sm font-semibold text-slate-400">Filter:</span>
             <select
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+              onChange={(e) => {
+                const nextValue = e.target.value === 'all' ? 'all' : Number(e.target.value);
+                setSelectedClassId(nextValue);
+                if (nextValue !== 'all' && classes.some((c) => c.id === nextValue)) {
+                  onSelectClass?.(nextValue);
+                }
+              }}
               className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-sm font-bold text-slate-100 focus:outline-none focus:border-sky-500"
             >
               <option value="all">Alle meine Klassen & Stunden</option>
