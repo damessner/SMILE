@@ -86,6 +86,24 @@ export interface Evaluation {
   items: EvaluationItem[];
 }
 
+export type BehaviorTagTargetType =
+  | 'green'
+  | 'yellow'
+  | 'red'
+  | 'timeout'
+  | 'cooldown'
+  | 'stage_action';
+
+export interface BehaviorTag {
+  id: string;
+  targetType: BehaviorTagTargetType;
+  label: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface BehaviorCard {
   id: string;
   pupilId: number;
@@ -93,6 +111,8 @@ export interface BehaviorCard {
   teacherId: number;
   cardType: 'green' | 'yellow' | 'red' | 'cooldown';
   note?: string | null;
+  tagId?: string | null;
+  tagLabel?: string | null;
   createdAt: string;
   revokedAt?: string | null;
 }
@@ -151,6 +171,8 @@ export interface PupilBehaviorAction {
   teacher_short?: string;
   teacher_name?: string;
   notes?: string | null;
+  tag_id?: string | null;
+  tag_label?: string | null;
   created_at: string;
 }
 
@@ -168,6 +190,8 @@ export interface PupilBehaviorProfile {
     id: string;
     card_type: 'green' | 'yellow' | 'red' | 'cooldown';
     note?: string | null;
+    tag_id?: string | null;
+    tag_label?: string | null;
     created_at: string;
     teacher_id?: number;
     teacher_short?: string;
@@ -183,6 +207,8 @@ export interface PupilBehaviorProfile {
     status: string;
     resolved_at?: string | null;
     resolution_note?: string | null;
+    tag_id?: string | null;
+    tag_label?: string | null;
     sent_by_short?: string;
   }>;
   actions: PupilBehaviorAction[];

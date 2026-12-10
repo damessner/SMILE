@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { BehaviorStage, PupilBehaviorProfile, PupilBehaviorAction, User } from '../types';
 import { BehaviorPyramid } from './BehaviorPyramid';
+import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
@@ -51,7 +53,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
   // New action form state
   const [actionNotes, setActionNotes] = useState('');
+  const [actionTagId, setActionTagId] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
+  const { tags: stageActionTags } = useBehaviorTags('stage_action');
 
   const loadProfile = async () => {
     try {
@@ -82,9 +86,11 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         stageTitle: stage.title,
         notes: actionNotes.trim() || undefined,
         status: 'completed',
+        ...(actionTagId ? { tagId: actionTagId } : {}),
       });
       toast.success(`Maßnahme „${stage.title}“ erfolgreich dokumentiert.`);
       setActionNotes('');
+      setActionTagId(null);
       await loadProfile();
       onRefreshParent?.();
     } catch (err: any) {
@@ -311,10 +317,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       </div>
 
                       {/* Action recording box */}
-                      <div className="pt-3 border-t border-slate-800 space-y-2">
+                      <div className="pt-3 border-t border-slate-800 space-y-2.5">
                         <label className="text-slate-300 font-bold text-2xs block">
                           Maßnahme zu dieser Stufe dokumentieren:
                         </label>
+                        <BehaviorTagPicker
+                          targetType="stage_action"
+                          tags={stageActionTags}
+                          selectedTagId={actionTagId}
+                          onSelectTag={setActionTagId}
+                          compact
+                        />
                         <textarea
                           value={actionNotes}
                           onChange={(e) => setActionNotes(e.target.value)}
@@ -389,7 +402,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       }`}
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`px-2 py-0.5 rounded-lg text-sm font-bold ${
                               act.stage_level > 0
@@ -402,6 +415,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
                           </span>
                           <h4 className="font-bold text-slate-50 text-sm">{act.stage_title}</h4>
+                          {act.tag_label && (
+                            <BehaviorTagBadge label={act.tag_label} targetType="stage_action" />
+                          )}
                         </div>
 
                         {act.notes && (
@@ -501,10 +517,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             </span>
                           </div>
 
+                          {c.tag_label && (
+                            <div className="mb-1.5">
+                              <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
+                            </div>
+                          )}
+
                           <CardNoteEditor
                             cardId={c.id}
                             cardType={c.card_type}
                             note={c.note}
+                            hasTag={Boolean(c.tag_id || c.tag_label)}
                             canEdit={canEditCardNote(c, currentUser, isKv)}
                             isEditing={editingCardId === c.id}
                             onStartEdit={() => setEditingCardId(c.id)}
@@ -553,15 +576,23 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         key={ti.id}
                         className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'}`}>
-                            {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
-                          </span>
-                          {ti.retroactive && (
-                            <span className="rounded-md bg-slate-700 px-2 py-0.5 text-2xs font-bold text-slate-200">
-                              Nachtrag
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'}`}>
+                              {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
                             </span>
-                          )}
+                            {ti.tag_label && (
+                              <BehaviorTagBadge
+                                label={ti.tag_label}
+                                targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                              />
+                            )}
+                            {ti.retroactive && (
+                              <span className="rounded-md bg-slate-700 px-2 py-0.5 text-2xs font-bold text-slate-200">
+                                Nachtrag
+                              </span>
+                            )}
+                          </div>
                           <span className="text-slate-400 text-2xs">
                             {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
                             {new Date(ti.sent_at).toLocaleTimeString('de-AT', {

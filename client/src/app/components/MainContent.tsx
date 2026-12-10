@@ -169,6 +169,7 @@ export function MainContent({
           onViewModeChange={onSchulalltagViewChange}
           onActiveTimeoutCountChange={onLwActiveCountChange}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
+          onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
         />
       );
     }

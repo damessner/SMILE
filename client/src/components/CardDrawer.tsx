@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
+import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
 import { Dialog } from './ui';
 import { useToast } from './Toast';
+import { BehaviorTagPicker } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 
 interface CardDrawerProps {
   pupilId: number;
   classId: number;
   pupilName: string;
+  canManageTags?: boolean;
+  onManageTags?: () => void;
   onCardUpdated: () => void;
   onClose: () => void;
 }
@@ -16,10 +20,15 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   pupilId,
   classId,
   pupilName,
+  canManageTags = false,
+  onManageTags,
   onCardUpdated,
   onClose,
 }) => {
   const [note, setNote] = useState('');
+  const [tagTab, setTagTab] = useState<'green' | 'yellow'>('green');
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const { tags: behaviorTags } = useBehaviorTags();
   const [undoCardId, setUndoCardId] = useState<string | null>(null);
   const [undoCountdown, setUndoCountdown] = useState<number | null>(null);
   const toast = useToast();
@@ -33,9 +42,11 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   const handleIssue = async (type: 'green' | 'yellow') => {
     setLoading(true);
     try {
-      const res = await issueCard(pupilId, classId, type, note);
+      const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
+      const res = await issueCard(pupilId, classId, type, note.trim() || undefined, matchedTag?.id);
       onCardUpdated();
       setNote('');
+      setSelectedTagId(null);
 
       // Set 5-second undo buffer
       setUndoCardId(res.card.id);
@@ -113,6 +124,50 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             </button>
           </div>
         )}
+
+        {/* Preset behavior tags (Green / Yellow) for two-tap card issuance */}
+        <div className="mb-4 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setTagTab('green');
+                setSelectedTagId(null);
+              }}
+              aria-pressed={tagTab === 'green'}
+              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+                tagTab === 'green'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : 'bg-slate-800/70 text-slate-400 border border-slate-700/60 hover:text-slate-200'
+              }`}
+            >
+              Grüne Tags
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTagTab('yellow');
+                setSelectedTagId(null);
+              }}
+              aria-pressed={tagTab === 'yellow'}
+              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+                tagTab === 'yellow'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'bg-slate-800/70 text-slate-400 border border-slate-700/60 hover:text-slate-200'
+              }`}
+            >
+              Gelbe Tags
+            </button>
+          </div>
+          <BehaviorTagPicker
+            targetType={tagTab}
+            tags={behaviorTags}
+            selectedTagId={selectedTagId}
+            onSelectTag={setSelectedTagId}
+            canManage={canManageTags}
+            onManageTags={onManageTags}
+          />
+        </div>
 
         <div className="mb-4">
           <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">

@@ -15,6 +15,7 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  Tag,
   User as UserIcon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
@@ -74,6 +75,7 @@ export function AppHeader({
     setTimeoutEscalationOpen,
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
+    setBehaviorTagManagerOpen,
   } = modals;
   const isHeadmaster = isSchoolLeadership;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -424,6 +426,21 @@ export function AppHeader({
                 >
                   <KeyRound className="w-4 h-4 text-accent" />
                   <span>Konten verwalten</span>
+                </button>
+              )}
+
+              {(currentUser.role === 'admin' || currentUser.role === 'head_teacher' || isSchoolLeadership) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setBehaviorTagManagerOpen(true);
+                  }}
+                  className="menu-item"
+                >
+                  <Tag className="w-4 h-4 text-accent" />
+                  <span>Verhaltenstags verwalten</span>
                 </button>
               )}
 

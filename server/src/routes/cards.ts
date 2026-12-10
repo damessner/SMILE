@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, behaviorCards } from '../db/schema.js';
+import { auditLogs, behaviorCards, behaviorTags } from '../db/schema.js';
+import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { config } from '../config.js';
 import {
   assertPasswordCurrent,
@@ -61,6 +62,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             classId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
             cardType: { enum: ['green', 'yellow', 'red'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -69,11 +71,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const user = requireAuth(request);
     if (!assertPasswordCurrent(user, reply)) return;
 
-    const { pupilId, classId, cardType, note } = (request.body ?? {}) as {
+    const { pupilId, classId, cardType, note, tagId } = (request.body ?? {}) as {
       pupilId?: number;
       classId?: number;
       cardType?: string;
       note?: string;
+      tagId?: string | null;
     };
 
     if (!pupilId || !classId || !cardType) {
@@ -88,11 +91,21 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     if (cleanNote && cleanNote.length > 2000) {
       return badRequest(reply, 'Die Begründung ist zu lang.');
     }
-    // A red card costs the pupil a rank, so it must be justified.
-    if (typedCard === 'red' && !cleanNote) {
+
+    let selectedTag: { id: string; label: string } | null = null;
+    if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+      const validation = await validateBehaviorTag(tagId, typedCard);
+      if (!validation.ok) {
+        return badRequest(reply, validation.error);
+      }
+      selectedTag = { id: validation.tag.id, label: validation.tag.label };
+    }
+
+    // A red card costs the pupil a rank, so it must be justified by a preset tag or note.
+    if (typedCard === 'red' && !cleanNote && !selectedTag) {
       return badRequest(
         reply,
-        'Für eine Rote Karte (Rangverlust) ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
+        'Für eine Rote Karte (Rangverlust) ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
       );
     }
 
@@ -129,6 +142,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
+    const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
+
     // A red card costs the pupil a rank, so the card and its audit row commit
     // together; a rank loss with no RED_CARD_ISSUED row cannot be explained later.
     const card = await db.transaction(async (tx) => {
@@ -139,6 +154,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           classId,
           teacherId: actorId,
           cardType: typedCard,
+          tagId: selectedTag?.id ?? null,
           note: cleanNote || null,
         })
         .returning();
@@ -149,7 +165,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           action: 'RED_CARD_ISSUED',
           entity: 'pupil',
           entityId: String(pupilId),
-          payload: { classId, note: cleanNote, reason: 'Instant rank loss' },
+          payload: {
+            classId,
+            tagId: selectedTag?.id ?? null,
+            tagLabel: selectedTag?.label ?? null,
+            note: cleanNote ?? null,
+            reason: 'Instant rank loss',
+          },
         });
       }
 
@@ -162,12 +184,23 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           action: 'CROSS_CLASS_BEHAVIOUR_CARD',
           entity: 'pupil',
           entityId: String(pupilId),
-          payload: { classId, cardType: typedCard, note: cleanNote ?? null },
+          payload: {
+            classId,
+            cardType: typedCard,
+            tagId: selectedTag?.id ?? null,
+            tagLabel: selectedTag?.label ?? null,
+            note: cleanNote ?? null,
+          },
         });
       }
 
       return issued;
     });
+
+    const cardWithTag = {
+      ...card,
+      tagLabel: selectedTag?.label ?? null,
+    };
 
     // Yellow-card escalation alert.
     let alertTriggered = false;
@@ -188,14 +221,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       alertTriggered = (row?.count ?? 0) >= config.yellowCardAlertThreshold;
     }
 
-    broadcastToClass(classId, { type: 'CARD_ISSUED', card, alertTriggered });
+    broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
 
     queueClassEventNotification({
       type: typedCard,
       classId,
       pupilName: pupil.fullName,
       teacherId: actorId,
-      note: cleanNote ?? null,
+      note: combinedNote,
     });
 
     if (typedCard === 'yellow' || typedCard === 'red') {
@@ -203,7 +236,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         pupilId,
         classId,
         type: typedCard,
-        note: cleanNote ?? null,
+        note: combinedNote,
         teacherUserId: user.id,
         sourceId: card.id,
       });
@@ -221,11 +254,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           typedCard === 'red'
             ? 'Rote Karte'
             : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-        note: cleanNote ?? null,
+        note: combinedNote,
       });
     }
 
-    return reply.status(201).send({ card, alertTriggered });
+    return reply.status(201).send({ card: cardWithTag, alertTriggered });
   });
 
   /**
@@ -253,6 +286,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           additionalProperties: false,
           properties: {
             note: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -292,26 +326,48 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
       }
 
-      const { note } = (request.body ?? {}) as { note?: string | null };
+      const { note, tagId } = (request.body ?? {}) as {
+        note?: string | null;
+        tagId?: string | null;
+      };
       const cleanNote = note?.trim() || null;
       if (cleanNote && cleanNote.length > 2000) {
         return badRequest(reply, 'Die Begründung ist zu lang.');
       }
-      if (existing.cardType === 'red' && !cleanNote) {
+
+      let nextTagId: string | null = existing.tagId ?? null;
+      let nextTagLabel: string | null | undefined;
+      if (tagId !== undefined) {
+        if (tagId === null || tagId.trim() === '') {
+          nextTagId = null;
+          nextTagLabel = null;
+        } else {
+          const validation = await validateBehaviorTag(tagId, existing.cardType, {
+            allowInactiveId: existing.tagId ?? null,
+          });
+          if (!validation.ok) {
+            return badRequest(reply, validation.error);
+          }
+          nextTagId = validation.tag.id;
+          nextTagLabel = validation.tag.label;
+        }
+      }
+
+      if (existing.cardType === 'red' && !cleanNote && !nextTagId) {
         return badRequest(
           reply,
-          'Für eine Rote Karte (Rangverlust) ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
+          'Für eine Rote Karte (Rangverlust) ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
         );
       }
 
-      if ((existing.note ?? null) === cleanNote) {
+      if ((existing.note ?? null) === cleanNote && (existing.tagId ?? null) === nextTagId) {
         return reply.send({ success: true, card: existing });
       }
 
       const updated = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(behaviorCards)
-          .set({ note: cleanNote })
+          .set({ note: cleanNote, tagId: nextTagId })
           .where(and(eq(behaviorCards.id, id), isNull(behaviorCards.revokedAt)))
           .returning();
 
@@ -328,6 +384,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             cardType: existing.cardType,
             previousNote: existing.note ?? null,
             note: cleanNote,
+            previousTagId: existing.tagId ?? null,
+            tagId: nextTagId,
             wasIssuer: isIssuer,
           },
         });
@@ -339,9 +397,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Diese Karte wurde soeben zurückgezogen.');
       }
 
-      broadcastToClass(existing.classId, { type: 'CARD_NOTE_UPDATED', card: updated });
+      const responseCard =
+        nextTagLabel !== undefined ? { ...updated, tagLabel: nextTagLabel } : updated;
 
-      return reply.send({ success: true, card: updated });
+      broadcastToClass(existing.classId, { type: 'CARD_NOTE_UPDATED', card: responseCard });
+
+      return reply.send({ success: true, card: responseCard });
     },
   );
 
@@ -504,11 +565,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
               t.short_name AS teacher_short,
               COALESCE(t.full_name, 'Schulleitung') AS teacher_name,
               bc.card_type,
+              bc.tag_id,
+              bt.label AS tag_label,
               bc.note,
               bc.created_at,
               bc.revoked_at
          FROM behavior_cards bc
          LEFT JOIN teachers t ON t.id = bc.teacher_id
+         LEFT JOIN behavior_tags bt ON bt.id = bc.tag_id
         WHERE bc.class_id = $1
           AND bc.revoked_at IS NULL
         ORDER BY bc.created_at DESC`,
@@ -537,12 +601,15 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       .select({
         id: behaviorCards.id,
         cardType: behaviorCards.cardType,
+        tagId: behaviorCards.tagId,
+        tagLabel: behaviorTags.label,
         note: behaviorCards.note,
         createdAt: behaviorCards.createdAt,
         revokedAt: behaviorCards.revokedAt,
         teacherId: behaviorCards.teacherId,
       })
       .from(behaviorCards)
+      .leftJoin(behaviorTags, eq(behaviorTags.id, behaviorCards.tagId))
       .where(eq(behaviorCards.pupilId, pid))
       .orderBy(desc(behaviorCards.createdAt));
 

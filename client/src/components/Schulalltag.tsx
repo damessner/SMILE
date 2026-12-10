@@ -30,6 +30,8 @@ import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { PupilProfileModal } from './PupilProfileModal';
+import { BehaviorTagBadge } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import {
   SchulalltagActionSheets,
@@ -68,6 +70,8 @@ interface BehaviorCardItem {
   teacher_name: string;
   card_type: 'green' | 'yellow' | 'red' | 'cooldown';
   note?: string | null;
+  tag_id?: string | null;
+  tag_label?: string | null;
   created_at: string;
 }
 
@@ -104,6 +108,8 @@ interface TimeoutItem {
   resolved_at?: string;
   resolved_by?: number;
   resolution_note?: string;
+  tag_id?: string | null;
+  tag_label?: string | null;
 }
 
 interface SchulalltagProps {
@@ -119,6 +125,8 @@ interface SchulalltagProps {
   onActiveTimeoutCountChange?: (count: number) => void;
   /** Opens the teacher class report (Tagesprotokoll) modal. */
   onOpenClassReport?: () => void;
+  /** Opens the school-wide behavior tag catalog manager (admin / head teacher). */
+  onManageBehaviorTags?: () => void;
 }
 
 function getInitials(name: string): string {
@@ -147,7 +155,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   onViewModeChange,
   onActiveTimeoutCountChange,
   onOpenClassReport,
+  onManageBehaviorTags,
 }) => {
+  const { tags: behaviorTags } = useBehaviorTags();
+  const canManageBehaviorTags =
+    currentUser.role === 'admin' ||
+    currentUser.role === 'head_teacher' ||
+    isSchoolLeadershipUser(currentUser);
   const [cards, setCards] = useState<BehaviorCardItem[]>([]);
   const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
   const [, setLoadingCards] = useState(false);
@@ -187,6 +201,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     className: string;
   } | null>(null);
   const [cardNote, setCardNote] = useState('');
+  const [cardTagId, setCardTagId] = useState<string | null>(null);
   const [submittingCard, setSubmittingCard] = useState(false);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
@@ -204,6 +219,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   } | null>(null);
   const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
   const [redCardNote, setRedCardNote] = useState('');
+  const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
   const [submittingRedCard, setSubmittingRedCard] = useState(false);
 
   // TIMEOUT Modal
@@ -215,6 +231,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     className: string;
   } | null>(null);
   const [timeoutTask, setTimeoutTask] = useState('');
+  const [timeoutTagId, setTimeoutTagId] = useState<string | null>(null);
   const [timeoutRetroactive, setTimeoutRetroactive] = useState(false);
   const [timeoutRetroDate, setTimeoutRetroDate] = useState(localDateKey());
   const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
@@ -509,11 +526,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setSubmittingCard(true);
     const target = activeCardModal;
     const note = cardNote.trim() || undefined;
+    const tagId = cardTagId || undefined;
     try {
-      const res = await issueCard(target.pupilId, target.classId, target.cardType, note);
+      const res = tagId
+        ? await issueCard(target.pupilId, target.classId, target.cardType, note, tagId)
+        : await issueCard(target.pupilId, target.classId, target.cardType, note);
       await refreshAfterBehaviourAction(target.classId);
       setActiveCardModal(null);
       setCardNote('');
+      setCardTagId(null);
 
       // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
       const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
@@ -554,6 +575,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setRedCardTarget(target);
     setRedCardStep(1);
     setRedCardNote('');
+    setRedCardTagId(null);
   };
 
   /** Class view: compute the per-subject demotion preview from the loaded pupil. */
@@ -614,19 +636,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Confirm Red Card (Step 2 submit)
   const handleConfirmRedCard = async () => {
     if (!redCardTarget) return;
-    if (!redCardNote.trim()) {
-      toast.error('Bitte geben Sie eine Beschreibung des Vorfalls an.');
+    if (!redCardNote.trim() && !redCardTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
       return;
     }
 
     setSubmittingRedCard(true);
     const target = redCardTarget;
-    const note = redCardNote.trim();
+    const note = redCardNote.trim() || undefined;
+    const tagId = redCardTagId || undefined;
     try {
-      const res = await issueCard(target.pupilId, target.classId, 'red', note);
+      const res = tagId
+        ? await issueCard(target.pupilId, target.classId, 'red', note, tagId)
+        : await issueCard(target.pupilId, target.classId, 'red', note);
       await refreshAfterBehaviourAction(target.classId);
       setRedCardTarget(null);
       setRedCardNote('');
+      setRedCardTagId(null);
 
       // A red card costs a rank, so it carries the same undo window as the others.
       const summary =
@@ -672,6 +698,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       className: classInfo.className,
     });
     setTimeoutTask('');
+    setTimeoutTagId(null);
     setTimeoutRetroactive(false);
     setTimeoutRetroDate(localDateKey());
     const currentPeriod = Number(timetableData?.period ?? 1);
@@ -682,29 +709,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const handleConfirmTimeout = async () => {
     if (!timeoutTarget || !currentClass) return;
     const isCooldown = timeoutTarget.kind === 'cooldown';
-    if (!isCooldown && !timeoutTask.trim()) {
-      toast.error('Bitte geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
+    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
       return;
     }
 
     setSubmittingTimeout(true);
     const target = timeoutTarget;
     const task = timeoutTask.trim();
+    const tagId = timeoutTagId || undefined;
     const isRetroactive = !isCooldown && timeoutRetroactive;
     try {
+      const retroPayload = isRetroactive
+        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
+        : undefined;
       const res = isCooldown
-        ? await sendToCooldown(target.pupilId, target.classId, task || undefined)
-        : await sendToTimeout(
-            target.pupilId,
-            target.classId,
-            task,
-            isRetroactive
-              ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-              : undefined,
-          );
+        ? tagId
+          ? await sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
+          : await sendToCooldown(target.pupilId, target.classId, task || undefined)
+        : tagId
+          ? await sendToTimeout(target.pupilId, target.classId, task, retroPayload, tagId)
+          : await sendToTimeout(target.pupilId, target.classId, task, retroPayload);
       await refreshAfterBehaviourAction(target.classId);
       setTimeoutTarget(null);
       setTimeoutTask('');
+      setTimeoutTagId(null);
 
       if (isRetroactive) {
         toast.success(
@@ -757,6 +786,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const classInfo = { classId: pupil.classId, className: pupil.className };
     if (action === 'green' || action === 'yellow') {
       setCardNote('');
+      setCardTagId(null);
       setActiveCardModal({
         pupilId: pupil.id,
         pupilName: pupil.fullName,
@@ -917,6 +947,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         case 'G':
           e.preventDefault();
           setExpandedPupilId(pupil.id);
+          setCardNote('');
+          setCardTagId(null);
           setActiveCardModal({
             pupilId: pupil.id,
             pupilName: pupil.fullName,
@@ -930,6 +962,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         case 'Y':
           e.preventDefault();
           setExpandedPupilId(pupil.id);
+          setCardNote('');
+          setCardTagId(null);
           setActiveCardModal({
             pupilId: pupil.id,
             pupilName: pupil.fullName,
@@ -1924,6 +1958,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               className: currentClass.name,
                             });
                             setCardNote('');
+                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCards.length}`}
@@ -1954,6 +1989,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               className: currentClass.name,
                             });
                             setCardNote('');
+                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCards.length}`}
@@ -2121,14 +2157,19 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                     />
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center justify-between gap-2 text-2xs">
-                                        <span className="font-bold">
-                                          {c.card_type === 'green'
-                                            ? 'Grüne Karte'
-                                            : c.card_type === 'yellow'
-                                            ? 'Gelbe Karte'
-                                            : c.card_type === 'cooldown'
-                                            ? 'Cool-Down'
-                                            : 'Rote Karte'}
+                                        <span className="font-bold flex items-center gap-1.5 flex-wrap">
+                                          <span>
+                                            {c.card_type === 'green'
+                                              ? 'Grüne Karte'
+                                              : c.card_type === 'yellow'
+                                              ? 'Gelbe Karte'
+                                              : c.card_type === 'cooldown'
+                                              ? 'Cool-Down'
+                                              : 'Rote Karte'}
+                                          </span>
+                                          {c.tag_label && (
+                                            <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
+                                          )}
                                         </span>
                                         <span className="opacity-80 tabular shrink-0">
                                           {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
@@ -2142,6 +2183,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         cardId={c.id}
                                         cardType={c.card_type}
                                         note={c.note}
+                                        hasTag={Boolean(c.tag_id || c.tag_label)}
                                         canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
                                         isEditing={editingCardId === c.id}
                                         onStartEdit={() => setEditingCardId(c.id)}
@@ -2196,6 +2238,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2 text-2xs flex-wrap">
                                       <span className="font-bold">Time-Out</span>
+                                      {ti.tag_label && (
+                                        <BehaviorTagBadge
+                                          label={ti.tag_label}
+                                          targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                                        />
+                                      )}
                                       <span
                                         className={`rounded-full px-1.5 py-0.5 font-bold ${
                                           ti.status === 'active'
@@ -2326,24 +2374,42 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       )}
 
       <SchulalltagActionSheets
+        behaviorTags={behaviorTags}
+        canManageTags={canManageBehaviorTags}
+        onManageTags={onManageBehaviorTags}
         activeCardModal={activeCardModal}
-        onCloseCardModal={() => setActiveCardModal(null)}
+        onCloseCardModal={() => {
+          setActiveCardModal(null);
+          setCardTagId(null);
+        }}
         cardNote={cardNote}
         onCardNoteChange={setCardNote}
+        cardTagId={cardTagId}
+        onCardTagIdChange={setCardTagId}
         submittingCard={submittingCard}
         onConfirmCard={handleConfirmCard}
         redCardTarget={redCardTarget}
-        onCloseRedCard={() => setRedCardTarget(null)}
+        onCloseRedCard={() => {
+          setRedCardTarget(null);
+          setRedCardTagId(null);
+        }}
         redCardStep={redCardStep}
         onRedCardStepChange={setRedCardStep}
         redCardNote={redCardNote}
         onRedCardNoteChange={setRedCardNote}
+        redCardTagId={redCardTagId}
+        onRedCardTagIdChange={setRedCardTagId}
         submittingRedCard={submittingRedCard}
         onConfirmRedCard={handleConfirmRedCard}
         timeoutTarget={timeoutTarget}
-        onCloseTimeout={() => setTimeoutTarget(null)}
+        onCloseTimeout={() => {
+          setTimeoutTarget(null);
+          setTimeoutTagId(null);
+        }}
         timeoutTask={timeoutTask}
         onTimeoutTaskChange={setTimeoutTask}
+        timeoutTagId={timeoutTagId}
+        onTimeoutTagIdChange={setTimeoutTagId}
         timeoutRetroactive={timeoutRetroactive}
         onTimeoutRetroactiveChange={setTimeoutRetroactive}
         timeoutRetroDate={timeoutRetroDate}
