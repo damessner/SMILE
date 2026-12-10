@@ -294,7 +294,7 @@ describe('isHeadmasterUser fails closed on role', () => {
 
 describe('buildSessionGuard durable identity', () => {
   function fakeReply() {
-    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const calls: Array<{ status?: number; body?: unknown; clearedCookie?: boolean }> = [];
     const reply = {
       status(code: number) {
         calls.push({ status: code });
@@ -305,6 +305,7 @@ describe('buildSessionGuard durable identity', () => {
         return reply;
       },
       clearCookie() {
+        calls.push({ clearedCookie: true });
         return reply;
       },
     };
@@ -371,6 +372,125 @@ describe('buildSessionGuard durable identity', () => {
     await runGuard(guard, request, reply);
 
     expect(calls).toEqual([]);
+  });
+
+  describe('viewAs actor leadership privileges', () => {
+    const targetState = {
+      sessionVersion: 2,
+      mustChangePassword: false,
+      teacherActive: true,
+      role: 'teacher',
+      teacherId: 10,
+      teacherShortName: 'LOM',
+    };
+
+    function viewAsRequest(act = 'actor-1') {
+      return {
+        authUser: {
+          id: 'target-1',
+          username: 'target_teacher',
+          role: 'teacher',
+          teacherId: 10,
+          sessionVersion: 2,
+          viewAs: true,
+          act,
+          actSessionVersion: 1,
+        },
+        method: 'GET',
+        url: '/api/auth/session',
+      };
+    }
+
+    it('allows an active admin actor even when teacherActive is false', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: false, role: 'admin', teacherId: 1, teacherShortName: 'ADM' }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toEqual([]);
+    });
+
+    it('allows a headmaster actor via teacherShortName (SLC/MED)', async () => {
+      for (const shortName of ['SLC', 'MED', ' slc ', 'med']) {
+        const guard = buildSessionGuard(async (userId) =>
+          userId === 'actor-1'
+            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 183, teacherShortName: shortName }
+            : targetState,
+        );
+        const { reply, calls } = fakeReply();
+        await runGuard(guard, viewAsRequest(), reply);
+        expect(calls).toEqual([]);
+      }
+    });
+
+    it('falls back to lookupTeacher when teacherShortName is omitted on actorState', async () => {
+      const guard = buildSessionGuard(
+        async (userId) =>
+          userId === 'actor-1'
+            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 183 }
+            : targetState,
+        async (teacherId) =>
+          teacherId === 183
+            ? { id: 183, shortName: 'MED', fullName: 'Maria Meier', active: true }
+            : null,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toEqual([]);
+    });
+
+    it('ends the session with 401 when the actor is demoted from admin to a regular teacher', async () => {
+      const guard = buildSessionGuard(
+        async (userId) =>
+          userId === 'actor-1'
+            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 42 }
+            : targetState,
+        async () => ({ id: 42, shortName: 'ZIA', fullName: 'Alfred Zimmermann', active: true }),
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+      expect(calls).toContainEqual({ body: { error: 'Nicht authentifiziert' } });
+    });
+
+    it('ends the session with 401 when the actor is re-linked away from SLC/MED', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 42, teacherShortName: 'ZIA' }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
+
+    it('ends the session with 401 when the actor role is pupil even if linked to SLC', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'pupil', teacherId: 183, teacherShortName: 'SLC' }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
+
+    it('fails closed with 401 when the actor role is missing', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, teacherShortName: 'SLC' }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
   });
 });
 
