@@ -70,6 +70,7 @@ jobs:
       - name: Guard script unit tests
         run: node --test scripts/test/pre-commit-check.test.mjs
       - run: npm run typecheck
+      - run: npm run lint:design --workspace=client
       - name: Shell syntax
         run: |
           for f in scripts/*.sh scripts/test/*.sh scripts/https/*.sh; do bash -n "$f"; done
