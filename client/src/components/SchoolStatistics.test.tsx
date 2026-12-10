@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { SchoolStatistics } from './SchoolStatistics';
 import * as api from '../services/api';
@@ -267,6 +268,48 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     // expand again
     fireEvent.click(screen.getByText('3. Jg.'));
     expect(classTable.textContent).toContain('3a');
+  });
+
+  it('exposes native keyboard-accessible buttons for grade expansion and class filtering', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<SchoolStatistics initialClassId={null} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('3. Jg.')).toBeInTheDocument();
+    });
+
+    const classTable = container.querySelectorAll('table')[0]!;
+
+    // Grade summary row exposes a native button with aria-expanded
+    const gradeButton = within(classTable).getByRole('button', { name: /3\. Jg\./i });
+    expect(gradeButton).toHaveAttribute('type', 'button');
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'true');
+    expect(gradeButton).toHaveClass('focus-ring');
+
+    // Keyboard activation (Enter) collapses the grade group
+    gradeButton.focus();
+    await user.keyboard('{Enter}');
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'false');
+    expect(classTable.textContent).not.toContain('3a');
+
+    // Keyboard activation (Space) expands the grade group again
+    await user.keyboard(' ');
+    expect(gradeButton).toHaveAttribute('aria-expanded', 'true');
+    expect(classTable.textContent).toContain('3a');
+
+    // Class row exposes a native button with class name in aria-label and aria-current state
+    const classButton = within(classTable).getByRole('button', { name: /Auf Klasse 3a filtern/i });
+    expect(classButton).toHaveAttribute('type', 'button');
+    expect(classButton).toHaveClass('focus-ring');
+    expect(classButton).not.toHaveAttribute('aria-current');
+
+    // Keyboard activation filters to class 3a and marks aria-current="true"
+    classButton.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10');
+      expect(classButton).toHaveAttribute('aria-current', 'true');
+    });
   });
 
   it('renders Rang, Mahnstufe, Trend 14T and Maßnahme columns in the pupil table', async () => {

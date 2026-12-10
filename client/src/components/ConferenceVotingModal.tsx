@@ -31,9 +31,6 @@ import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
 import { Meter, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
-<<<<<<< HEAD
-import { getRankVisuals } from '../lib/conferenceEvidence';
-=======
 import {
   getRankVisuals,
   type SubjectEvidenceItem,
@@ -62,32 +59,6 @@ function formatConferenceRoundLabel(round: ConferenceRound | null): string {
 
   return new Date().toLocaleDateString('de-AT');
 }
-
-interface TeacherVote {
-  teacherId: number;
-  teacherShort: string;
-  teacherName: string;
-  subjectCode: string;
-  proposedStatus?: string | null;
-  nextStep?: string | null;
-  comment?: string | null;
-  isSubmitted: boolean;
-  submittedAt?: string | null;
-  positiveCount: number;
-  totalRated: number;
-  hours?: number;
-  weight?: number;
-  isTeamTeaching?: boolean;
-}
-
-interface CardItem {
-  id: string;
-  teacherShort: string;
-  teacherName: string;
-  note?: string | null;
-  createdAt: string;
-}
->>>>>>> origin/stitch/harden-conference-modal-retire-beamer-mode-jm0-fbde8c66-645c-451b-9fa3-b06405c855e4
 
 /** One teacher who proposed a rank other than the one the board decided on. */
 export interface DissentingVote {
@@ -250,12 +221,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       const data = await getConferenceSummary(cid);
       if (generation !== loadGenerationRef.current) return;
       if (cid !== selectedClassIdRef.current) return;
-<<<<<<< HEAD
       const summary: ConferencePupilSummary[] = data.summary || [];
-=======
-      const summary: ConferencePupil[] = data.summary || [];
       setRound(data.round ?? null);
->>>>>>> origin/stitch/harden-conference-modal-retire-beamer-mode-jm0-fbde8c66-645c-451b-9fa3-b06405c855e4
       setTotalTeachers(data.totalClassTeachers || 1);
       setIsAuthorized(data.isAuthorized);
       setPupils(summary);

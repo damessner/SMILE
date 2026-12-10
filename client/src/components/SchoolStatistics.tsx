@@ -1080,12 +1080,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 <td className="py-2 pl-8 pr-3 font-bold text-slate-100">
                                   <button
                                     type="button"
+                                    aria-current={selectedClassId === String(cb.classId) ? 'true' : undefined}
                                     aria-label={`Auf Klasse ${cb.className} filtern`}
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       selectClass(String(cb.classId));
                                     }}
-                                    className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 hover:text-slate-50 transition focus-ring cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-slate-50 transition focus-ring cursor-pointer"
                                   >
                                     <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
                                       {cb.className}
