@@ -83,6 +83,7 @@ BUNDLE_BUILT = ['client/dist', 'server/dist']
 SHIP_EXCLUDE = {
     'docs/PREFLIGHT-admin-actor.sql': 'operator-run SQL, not needed at runtime (*.sql is forbidden)',
     'scripts/capture_guide_assets.py': 'mints JWTs from the production secret; operator tool only',
+    'scripts/requirements-test.txt': 'CI/test Python requirements, not needed at runtime (*.txt is forbidden)',
     'scripts/reset_lxc_defaults.py': 'destructive production reset; never ship',
 }
 

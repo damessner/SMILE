@@ -308,6 +308,13 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_missing_paramiko_only_fails_when_creating_ssh_client(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            cfg = ssh_utils.load_proxmox_config(env={})
+            self.assertEqual(cfg.host, ssh_utils.DEFAULT_PROXMOX_HOST)
+            with self.assertRaises(ModuleNotFoundError):
+                ssh_utils.create_ssh_client()
+
 
 if __name__ == '__main__':
     unittest.main()

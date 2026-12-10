@@ -146,6 +146,9 @@ class TestDeployHardening(unittest.TestCase):
         self.assertIn('package-lock.json', deploy.BUNDLE_TRACKED)
         self.assertIn('package-lock.json', deploy.REQUIRED_IN_BUNDLE)
 
+    def test_requirements_test_txt_excluded_from_bundle(self):
+        self.assertIn('scripts/requirements-test.txt', deploy.SHIP_EXCLUDE)
+
 
 if __name__ == '__main__':
     unittest.main()
