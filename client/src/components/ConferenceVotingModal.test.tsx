@@ -495,4 +495,31 @@ describe('conference mode dialog semantics', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('marks stacked vote meters decorative and exposes a named img summary on the compact bar', async () => {
+    mockSummary([pupil()]);
+    const { container } = render(
+      <ConfirmProvider>
+        <ConferenceVotingModal
+          classes={CLASSES}
+          initialClassId={1}
+          initialViewMode="walkthrough"
+          currentUser={{ id: 't-1', role: 'teacher', teacherId: 1 } as User}
+          onClose={vi.fn()}
+        />
+      </ConfirmProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Anna Muster')).toBeInTheDocument());
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    const walkthroughFills = container.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(walkthroughFills.length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTitle('Liste zum Bearbeiten: Vorschläge vorausgewählt'));
+    const summaryBar = await screen.findByRole('img', {
+      name: 'Stimmenverteilung: Meister 67 %, Geselle 0 %, Lehrling 33 %',
+    });
+    expect(summaryBar).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
 });

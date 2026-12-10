@@ -197,13 +197,13 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                 {/* Compact Color Balken */}
                 <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden flex border border-slate-300">
                   {sr.percentLehrling > 0 && (
-                    <Meter value={(sr.percentLehrling)} className="bg-rose-500 h-full" />
+                    <Meter decorative value={(sr.percentLehrling)} className="bg-rose-500 h-full" />
                   )}
                   {sr.percentGeselle > 0 && (
-                    <Meter value={(sr.percentGeselle)} className="bg-blue-500 h-full" />
+                    <Meter decorative value={(sr.percentGeselle)} className="bg-blue-500 h-full" />
                   )}
                   {sr.percentMeister > 0 && (
-                    <Meter value={(sr.percentMeister)} className="bg-amber-400 h-full" />
+                    <Meter decorative value={(sr.percentMeister)} className="bg-amber-400 h-full" />
                   )}
                 </div>
               </div>

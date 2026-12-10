@@ -479,7 +479,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           <div className="w-full h-1 bg-slate-800">
             <Meter
               className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
-               value={(((currentStep + 1) / steps.length) * 100)}
+              value={(((currentStep + 1) / steps.length) * 100)}
+              label="Einführungstour Fortschritt"
+              valueText={`Schritt ${currentStep + 1} von ${steps.length}`}
             />
           </div>
 

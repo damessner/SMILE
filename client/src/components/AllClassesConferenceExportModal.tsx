@@ -590,9 +590,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
 
                     {/* Progress Bar */}
                     <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden flex border border-slate-300">
-                      {pctLehrling > 0 && <Meter value={(pctLehrling)} className="bg-rose-500 h-full" />}
-                      {pctGeselle > 0 && <Meter value={(pctGeselle)} className="bg-blue-500 h-full" />}
-                      {pctMeister > 0 && <Meter value={(pctMeister)} className="bg-amber-400 h-full" />}
+                      {pctLehrling > 0 && <Meter decorative value={(pctLehrling)} className="bg-rose-500 h-full" />}
+                      {pctGeselle > 0 && <Meter decorative value={(pctGeselle)} className="bg-blue-500 h-full" />}
+                      {pctMeister > 0 && <Meter decorative value={(pctMeister)} className="bg-amber-400 h-full" />}
                     </div>
                   </div>
 
@@ -659,9 +659,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                   <div className="flex flex-col gap-0.5">
                                     {/* Mini visual distribution bar */}
                                     <div className="w-full h-2 rounded bg-slate-200 overflow-hidden flex border border-slate-300">
-                                      {pctL > 0 && <Meter value={(pctL)} className="bg-rose-500 h-full" title={`Lehrling: ${vStats.Lehrling} (${pctL}%)`} />}
-                                      {pctG > 0 && <Meter value={(pctG)} className="bg-blue-500 h-full" title={`Geselle: ${vStats.Geselle} (${pctG}%)`} />}
-                                      {pctM > 0 && <Meter value={(pctM)} className="bg-amber-400 h-full" title={`Meister: ${vStats.Meister} (${pctM}%)`} />}
+                                      {pctL > 0 && <Meter decorative value={(pctL)} className="bg-rose-500 h-full" title={`Lehrling: ${vStats.Lehrling} (${pctL}%)`} />}
+                                      {pctG > 0 && <Meter decorative value={(pctG)} className="bg-blue-500 h-full" title={`Geselle: ${vStats.Geselle} (${pctG}%)`} />}
+                                      {pctM > 0 && <Meter decorative value={(pctM)} className="bg-amber-400 h-full" title={`Meister: ${vStats.Meister} (${pctM}%)`} />}
                                     </div>
                                     {/* Vote counts & % label */}
                                     <div className="flex items-center justify-between text-2xs font-bold text-slate-600">

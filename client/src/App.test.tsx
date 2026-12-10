@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
 import * as api from './services/api';
 import { ConfirmProvider } from './components/ConfirmDialog';
@@ -25,6 +25,11 @@ vi.mock('./services/api', () => ({
   getTimeoutEscalations: vi.fn(),
   getNotificationPreferences: vi.fn(),
   saveNotificationPreferences: vi.fn(),
+  getClassCards: vi.fn().mockResolvedValue([]),
+  getClassTimeouts: vi.fn().mockResolvedValue([]),
+  getActiveTimeouts: vi.fn().mockResolvedValue([]),
+  getTimeoutHistory: vi.fn().mockResolvedValue([]),
+  getAllTimeouts: vi.fn().mockResolvedValue([]),
   logout: vi.fn(),
   exportBackup: vi.fn(),
 }));
@@ -338,5 +343,96 @@ describe('App session and alert recovery', () => {
     expect(alltagButton).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
+  });
+});
+
+describe('App document title updates', () => {
+  const schoolClass = {
+    id: 1,
+    name: '3a',
+    grade: 3,
+    canRate: true,
+    canAccessRaster: true,
+    mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+  };
+
+  beforeEach(() => {
+    localStorage.setItem('smile_show_all_modules_v2', 'false');
+    setTabVisibilityOverrideForTests(() => true);
+    vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      submissionDeadline: null,
+      roundId: 'round-1',
+      isLockedByConference: false,
+      canRate: true,
+    } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({} as any);
+    vi.mocked(api.getYellowCardAlerts).mockResolvedValue([] as any);
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+    setTabVisibilityOverrideForTests(null);
+  });
+
+  it('sets loading and login titles before authentication completes', async () => {
+    let resolveAuth: (value: unknown) => void = () => {};
+    vi.mocked(api.getMe).mockImplementation(
+      () => new Promise((resolve) => { resolveAuth = resolve; }) as any,
+    );
+
+    const { unmount } = renderApp();
+    expect(document.title).toBe('Laden | SMILE');
+
+    await act(async () => {
+      resolveAuth(null);
+    });
+    await waitFor(() => expect(document.title).toBe('Anmeldung | SMILE'));
+
+    unmount();
+    expect(document.title).toBe('SMILE — Bewertung & Konferenz');
+  });
+
+  it('sets the password-change title when mustChangePassword is true', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({
+      ...user,
+      mustChangePassword: true,
+    } as any);
+
+    renderApp();
+    await waitFor(() => expect(document.title).toBe('Passwort ändern | SMILE'));
+  });
+
+  it('updates document.title across Schulalltag views and top-level tabs', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({
+      ...user,
+      schoolWideBehaviour: true,
+    } as any);
+    window.history.replaceState(null, '', '/?tab=schulalltag');
+
+    renderApp();
+    await waitFor(() => expect(document.title).toBe('Schulalltag (3a) | SMILE'));
+
+    const mainNav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
+
+    fireEvent.click(mainNav.getByRole('button', { name: /Lernwerkstatt/i }));
+    await waitFor(() => expect(document.title).toBe('Lernwerkstatt | SMILE'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Alle Klassen/i }));
+    await waitFor(() => expect(document.title).toBe('Schulalltag (Alle Klassen) | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'Statistik' }));
+    await waitFor(() => expect(document.title).toBe('Statistik | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'WebUntis' }));
+    await waitFor(() => expect(document.title).toBe('WebUntis | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'Einstufung' }));
+    await waitFor(() => expect(document.title).toBe('Bewertung (3a) | SMILE'));
   });
 });

@@ -178,7 +178,13 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
       </div>
       <p className="text-2xs text-slate-400 mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
-        <Meter track value={sharePct} className={def.colorClass} />
+        <Meter
+          track
+          value={sharePct}
+          className={def.colorClass}
+          label={`${def.label} Anteil`}
+          valueText={`${sharePct} % aller Einträge`}
+        />
       </div>
     </div>
   );
@@ -211,6 +217,7 @@ const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: str
             <div className="w-full h-24 bg-surface-0/60 rounded-xl p-1 flex items-end justify-center border border-hairline">
               <Meter
                 vertical
+                decorative
                 value={Math.max(8, barHeightPct)}
                 className={`w-full rounded-lg transition-all duration-500 flex items-center justify-center text-2xs font-bold ${
                   d.count > 0 ? `${activeClass} text-slate-950 shadow-sm` : 'bg-slate-800 text-slate-500'
@@ -853,6 +860,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               globalSegments.map((seg) => (
                 <Meter
                   key={seg.key}
+                  decorative
                   value={seg.pct}
                   className={`${seg.colorClass} rounded-lg flex items-center justify-center text-slate-950 text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
                   title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
@@ -973,6 +981,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 segments.map((seg) => (
                                   <Meter
                                     key={seg.key}
+                                    decorative
                                     value={seg.pct}
                                     className={`${seg.colorClass} rounded-sm`}
                                   />
@@ -1029,6 +1038,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                       segs.map((seg) => (
                                         <Meter
                                           key={seg.key}
+                                          decorative
                                           value={seg.pct}
                                           className={`${seg.colorClass} rounded-sm`}
                                         />
@@ -1272,6 +1282,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               segments.map((seg) => (
                                 <Meter
                                   key={seg.key}
+                                  decorative
                                   value={seg.pct}
                                   className={`${seg.colorClass} rounded-sm`}
                                 />

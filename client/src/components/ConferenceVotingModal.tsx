@@ -710,6 +710,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         <div className="w-full h-3.5 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800 divide-x divide-slate-950/60 shadow-inner">
                           {(p.voteStats.pctMeister || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctMeister || 0)}
                               className="h-full bg-amber-400 transition-all duration-300"
                               title={`Meister: ${p.voteStats.hoursMeister}h (${p.voteStats.pctMeister}%)`}
@@ -717,6 +718,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           )}
                           {(p.voteStats.pctGeselle || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctGeselle || 0)}
                               className="h-full bg-blue-500 transition-all duration-300"
                               title={`Geselle: ${p.voteStats.hoursGeselle}h (${p.voteStats.pctGeselle}%)`}
@@ -724,6 +726,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           )}
                           {(p.voteStats.pctLehrling || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctLehrling || 0)}
                               className="h-full bg-rose-500 transition-all duration-300"
                               title={`Lehrling: ${p.voteStats.hoursLehrling}h (${p.voteStats.pctLehrling}%)`}
@@ -1219,10 +1222,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             {pupil.suggestedRank ?? 'keine Mehrheit'}
                           </span>
                         </div>
-                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800">
-                          <Meter value={(pupil.voteStats.pctMeister || 0)} className="h-full bg-amber-400" />
-                          <Meter value={(pupil.voteStats.pctGeselle || 0)} className="h-full bg-blue-500" />
-                          <Meter value={(pupil.voteStats.pctLehrling || 0)} className="h-full bg-rose-500" />
+                        <div
+                          role="img"
+                          aria-label={`Stimmenverteilung: Meister ${pupil.voteStats.pctMeister || 0} %, Geselle ${pupil.voteStats.pctGeselle || 0} %, Lehrling ${pupil.voteStats.pctLehrling || 0} %`}
+                          className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800"
+                        >
+                          <Meter decorative value={(pupil.voteStats.pctMeister || 0)} className="h-full bg-amber-400" />
+                          <Meter decorative value={(pupil.voteStats.pctGeselle || 0)} className="h-full bg-blue-500" />
+                          <Meter decorative value={(pupil.voteStats.pctLehrling || 0)} className="h-full bg-rose-500" />
                         </div>
                       </div>
                     ) : null}

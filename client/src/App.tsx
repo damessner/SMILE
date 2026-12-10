@@ -11,6 +11,7 @@ import { useClassData } from './app/hooks/useClassData';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
+import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
@@ -148,6 +149,31 @@ export function App() {
   const reloadSelectedClass = () => {
     if (selectedClassId) loadClassData(selectedClassId);
   };
+
+  let viewTitle: string;
+  if (loadingAuth) {
+    viewTitle = 'Laden';
+  } else if (!currentUser) {
+    viewTitle = 'Anmeldung';
+  } else if (currentUser.mustChangePassword) {
+    viewTitle = 'Passwort ändern';
+  } else if (activeTab === 'statistics') {
+    viewTitle = 'Statistik';
+  } else if (activeTab === 'webuntis') {
+    viewTitle = 'WebUntis';
+  } else if (activeTab === 'schulalltag') {
+    if (schulalltagView === 'lw') {
+      viewTitle = 'Lernwerkstatt';
+    } else if (schulalltagView === 'all') {
+      viewTitle = 'Schulalltag (Alle Klassen)';
+    } else {
+      viewTitle = currentClass?.name ? `Schulalltag (${currentClass.name})` : 'Schulalltag';
+    }
+  } else {
+    viewTitle = currentClass?.name ? `Bewertung (${currentClass.name})` : 'Bewertung';
+  }
+
+  useDocumentTitle(viewTitle);
 
   if (loadingAuth) {
     return (
