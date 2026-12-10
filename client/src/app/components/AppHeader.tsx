@@ -92,6 +92,10 @@ export function AppHeader({
   } = modals;
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
+  const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
+  const avatarAriaLabel = hasMobileEscalationBadge
+    ? `Konto und Werkzeuge (${pendingTimeoutCount} ${pendingTimeoutCount === 1 ? 'offene Time-Out-Eskalation' : 'offene Time-Out-Eskalationen'})`
+    : 'Konto und Werkzeuge';
   const {
     isOpen: menuOpen,
     closeMenu,
@@ -327,8 +331,8 @@ export function AppHeader({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? menuId : undefined}
-            aria-label="Konto und Werkzeuge"
-            className="pressable focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center gap-2 rounded-full p-1 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
+            aria-label={avatarAriaLabel}
+            className="relative pressable focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center gap-2 rounded-full p-1 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
           >
             <span className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center font-bold text-2xs shrink-0">
               {currentUser.teacher?.shortName ? (
@@ -337,6 +341,14 @@ export function AppHeader({
                 <UserIcon className="w-4 h-4" aria-hidden="true" />
               )}
             </span>
+            {hasMobileEscalationBadge && (
+              <span
+                aria-hidden="true"
+                className="sm:hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-critical text-surface-lowest text-2xs font-bold flex items-center justify-center leading-none"
+              >
+                {pendingTimeoutCount}
+              </span>
+            )}
             <span className="hidden lg:inline text-sm font-semibold text-on-surface truncate max-w-[110px]">
               {userShort}
             </span>
