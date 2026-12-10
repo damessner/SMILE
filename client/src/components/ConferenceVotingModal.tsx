@@ -29,6 +29,7 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
+import { StatusBanner } from './ui/StatusBanner';
 import { Meter, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import {
@@ -572,24 +573,24 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
       {/* Error notification */}
       {error && (
-        <div
-          role="alert"
-          className="px-6 py-2.5 bg-red-500/15 border-b border-red-500/30 text-sm text-red-300 flex items-center justify-between gap-3 flex-shrink-0"
+        <StatusBanner
+          tone="error"
+          icon={<AlertCircle className="w-4 h-4" />}
+          action={
+            <button
+              type="button"
+              onClick={() => void loadData(selectedClassId)}
+              disabled={loading}
+              className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 font-bold text-sm flex items-center gap-1.5 flex-shrink-0 transition disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Erneut laden</span>
+            </button>
+          }
+          className="rounded-none border-x-0 border-t-0 border-b border-red-500/30 bg-red-500/15 px-6 py-2.5 text-red-300 flex-shrink-0"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadData(selectedClassId)}
-            disabled={loading}
-            className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 font-bold text-sm flex items-center gap-1.5 flex-shrink-0 transition disabled:opacity-50"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Erneut laden</span>
-          </button>
-        </div>
+          {error}
+        </StatusBanner>
       )}
 
       {/* Main Content Area */}

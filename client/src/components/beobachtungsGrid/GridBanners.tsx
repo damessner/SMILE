@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { ConflictEvent } from '../../hooks/useLiveSync';
 import type { SubmitNotice } from './types';
+import { StatusBanner } from '../ui/StatusBanner';
 
 interface SubmitToastBannerProps {
   notice: SubmitNotice;
@@ -61,17 +62,22 @@ interface ConflictBannerProps {
 
 export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClear }) => {
   return (
-    <div className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl bg-amber-500 text-slate-950 font-bold shadow-lg flex items-center justify-between gap-3 animate-bounce">
-      <div className="flex items-center gap-2">
-        <AlertCircle className="w-5 h-5 flex-shrink-0" />
-        <span className="text-sm">{conflict.message}</span>
-      </div>
-      <button
-        onClick={onClear}
-        className="px-2.5 py-1 rounded-lg bg-slate-950 text-slate-50 text-sm hover:bg-slate-800"
-      >
-        OK
-      </button>
-    </div>
+    <StatusBanner
+      tone="warning"
+      liveMode="assertive"
+      icon={<AlertCircle className="w-5 h-5" />}
+      action={
+        <button
+          type="button"
+          onClick={onClear}
+          className="focus-ring px-2.5 py-1 rounded-lg bg-slate-950 text-slate-50 text-sm hover:bg-slate-800"
+        >
+          OK
+        </button>
+      }
+      className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-0 bg-amber-500 text-slate-950 font-bold shadow-lg animate-bounce"
+    >
+      <span className="text-sm">{conflict.message}</span>
+    </StatusBanner>
   );
 };

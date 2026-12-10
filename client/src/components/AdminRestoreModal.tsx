@@ -15,6 +15,7 @@ import {
 import { listBackups, restoreBackup, type BackupFileItem } from '../services/api';
 import { useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface Props {
   onClose: () => void;
@@ -158,9 +159,12 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {/* Success Overlay View */}
           {restoreSuccess ? (
-            <div className="p-6 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-center space-y-4">
+            <StatusBanner
+              tone="success"
+              className="p-6 bg-emerald-500/10 border-emerald-500/30 rounded-2xl text-center space-y-4"
+            >
               <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                <CheckCircle2 className="w-6 h-6" />
+                <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
               </div>
               <h3 className="text-lg font-bold text-emerald-300">
                 Wiederherstellung erfolgreich abgeschlossen!
@@ -179,13 +183,14 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                   Die Anwendung lädt in wenigen Sekunden automatisch neu...
                 </p>
                 <button
+                  type="button"
                   onClick={() => window.location.reload()}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/40 transition"
+                  className="focus-ring px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/40 transition"
                 >
                   Jetzt neu laden
                 </button>
               </div>
-            </div>
+            </StatusBanner>
           ) : selectedBackup ? (
             /* Confirmation Step Dialog */
             <div className="p-6 bg-rose-500/10 border border-rose-500/30 rounded-2xl space-y-5 animate-fade-in">
@@ -224,9 +229,12 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
               </div>
 
               {restoreError && (
-                <div className="p-3 bg-red-950/80 border border-red-500/40 rounded-xl text-sm text-red-200">
+                <StatusBanner
+                  tone="error"
+                  className="p-3 bg-red-950/80 border-red-500/40 text-red-200"
+                >
                   {restoreError}
-                </div>
+                </StatusBanner>
               )}
 
               <div className="space-y-2">
@@ -332,9 +340,12 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                     <span>Backups werden geladen...</span>
                   </div>
                 ) : loadError ? (
-                  <div className="p-4 bg-red-950/50 border border-red-800/60 rounded-xl text-sm text-red-300">
+                  <StatusBanner
+                    tone="error"
+                    className="p-4 bg-red-950/50 border-red-800/60 text-red-300"
+                  >
                     {loadError}
-                  </div>
+                  </StatusBanner>
                 ) : backups.length === 0 ? (
                   <div className="py-12 text-center text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">
                     Keine Backup-Dateien im Backup-Verzeichnis gefunden.

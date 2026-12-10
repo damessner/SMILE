@@ -19,7 +19,7 @@ import {
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle } from '../../components/ThemeToggle';
-import { useMenuA11y } from '../../components/ui';
+import { StatusBanner, useMenuA11y } from '../../components/ui';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -198,27 +198,33 @@ export function AppHeader({
       {/* Right: LIVE Pill + Leadership Shortcuts + Theme + Help + User Avatar */}
       <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
         {/* Live Sync Status Pill (always compact & legible) */}
-        <div
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold uppercase tracking-wider ${
+        <StatusBanner
+          density="inline"
+          tone={connectionError ? 'error' : isConnected ? 'success' : 'warning'}
+          liveMode={connectionError ? 'assertive' : 'polite'}
+          persistRegion
+          icon={
+            <span
+              className={`w-2 h-2 rounded-full ${
+                connectionError
+                  ? 'bg-critical'
+                  : isConnected
+                  ? 'bg-positive animate-pulse-soft'
+                  : 'bg-accent animate-pulse-soft'
+              }`}
+            />
+          }
+          title={connectionError || (isConnected ? 'Live Sync aktiv' : 'Verbinde...')}
+          className={`gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold uppercase tracking-wider ${
             connectionError
               ? 'bg-critical/20 text-critical-soft'
               : isConnected
               ? 'bg-positive-dim/20 text-positive'
               : 'bg-accent-dim/20 text-accent'
           }`}
-          title={connectionError || (isConnected ? 'Live Sync aktiv' : 'Verbinde...')}
         >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              connectionError
-                ? 'bg-critical'
-                : isConnected
-                ? 'bg-positive animate-pulse-soft'
-                : 'bg-accent animate-pulse-soft'
-            }`}
-          />
-          <span>{connectionError ? 'Störung' : isConnected ? 'Live' : 'Sync'}</span>
-        </div>
+          {connectionError ? 'Störung' : isConnected ? 'Live' : 'Sync'}
+        </StatusBanner>
 
         {/* Conference Button (school leadership only) */}
         {canAccessConference && (

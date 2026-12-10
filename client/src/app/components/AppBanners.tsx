@@ -1,3 +1,5 @@
+import { StatusBanner } from '../../components/ui/StatusBanner';
+
 export interface YellowCardAlert {
   pupil_id: number;
   pupil_name: string;
@@ -18,26 +20,32 @@ export function AppBanners({ yellowAlertError, onRetryAlerts, isLockedByConferen
     <>
       {/* Alert Load Error Banner */}
       {yellowAlertError && (
-        <div
-          role="alert"
-          className="bg-rose-500/15 border-b border-rose-500/30 px-6 py-2 text-sm text-rose-200 flex items-center justify-between gap-3"
+        <StatusBanner
+          tone="error"
+          action={
+            <button
+              type="button"
+              onClick={onRetryAlerts}
+              className="focus-ring underline underline-offset-2 font-bold shrink-0"
+            >
+              Erneut versuchen
+            </button>
+          }
+          className="rounded-none border-x-0 border-t-0 border-b border-rose-500/30 bg-rose-500/15 px-6 py-2 text-rose-200"
         >
-          <span>Gelbe-Karten-Alarm konnte nicht geladen werden: {yellowAlertError}</span>
-          <button
-            type="button"
-            onClick={onRetryAlerts}
-            className="underline underline-offset-2 font-bold shrink-0"
-          >
-            Erneut versuchen
-          </button>
-        </div>
+          Gelbe-Karten-Alarm konnte nicht geladen werden: {yellowAlertError}
+        </StatusBanner>
       )}
 
       {/* Conference Locked Banner */}
       {isLockedByConference && (
-        <div className="bg-red-500/20 border-b border-red-500/40 px-6 py-2 text-sm text-red-300 text-center font-bold">
+        <StatusBanner
+          tone="error"
+          liveMode="polite"
+          className="rounded-none border-x-0 border-t-0 border-b border-red-500/40 bg-red-500/20 px-6 py-2 text-red-300 text-center font-bold"
+        >
           🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt. Änderungen sind deaktiviert.
-        </div>
+        </StatusBanner>
       )}
     </>
   );

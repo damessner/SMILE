@@ -546,6 +546,7 @@ describe('WebUntisView', () => {
 
     expect(await screen.findByText(/1 fehlgeschlagen/)).toBeInTheDocument();
     expect(screen.getByText(/WebUntis timeout/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 fehlgeschlagen/);
 
     fireEvent.click(screen.getByRole('button', { name: /Erneut senden/ }));
     await waitFor(() => {
@@ -807,5 +808,69 @@ describe('WebUntisView', () => {
     fireEvent.keyDown(eventsTab, { key: 'ArrowLeft' });
     expect(absencesTab).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(absencesTab);
+  });
+
+  it('uses role="status" when outbox has only pending items', async () => {
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'ob-2',
+          kind: 'classreg_event',
+          status: 'pending',
+          attempts: 1,
+          maxAttempts: 5,
+          lastError: null,
+          nextAttemptAt: '2026-11-14T00:00:00Z',
+          createdAt: '2026-11-14T00:00:00Z',
+          date: '2026-11-14',
+          time: '08:15',
+          eventKind: 'yellow',
+          text: '[Gelbe Karte]',
+        },
+      ],
+      pendingCount: 2,
+      failedCount: 0,
+    });
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    const pendingBanner = await screen.findByText(/2 ausstehend/);
+    expect(pendingBanner.closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders Lehrstoff saved status outside the label element with role="status"', async () => {
+    vi.mocked(api.saveWebUntisTeachingContent).mockResolvedValueOnce({ success: true } as any);
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        currentUser={mockUser}
+        pupils={[]}
+      />,
+    );
+
+    const listModeButton = await screen.findByRole('button', { name: /Tages-Liste/i });
+    fireEvent.click(listModeButton);
+
+    const input = await screen.findByLabelText('Lehrstoff (Was wurde gemacht?):');
+    expect(input).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+
+    await waitFor(() => {
+      const savedStatus = screen.getByText('In WebUntis gespeichert');
+      expect(savedStatus.closest('[role="status"]')).toBeInTheDocument();
+      expect(savedStatus.closest('label')).toBeNull();
+    });
+    expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
 });

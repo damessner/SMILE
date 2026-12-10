@@ -100,6 +100,7 @@ describe('AdminAccountsModal', () => {
     );
 
     await waitFor(() => expect(screen.getByText('kQ7bTn2pLmZ9xR4w')).toBeInTheDocument());
+    expect(screen.getByText('kQ7bTn2pLmZ9xR4w').closest('[role="status"]')).toBeInTheDocument();
     expect(resetStartPassword).toHaveBeenCalledWith('maria');
 
     // A clipboard copy would outlive the dialog and defeat "shown once".
@@ -115,7 +116,7 @@ describe('AdminAccountsModal', () => {
     vi.mocked(getAdminUsers).mockRejectedValue(new Error('Zugriff verweigert'));
     renderModal();
 
-    await waitFor(() => expect(screen.getByText('Zugriff verweigert')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Zugriff verweigert'));
     // An empty list would read as "no accounts exist", which is a different claim.
     expect(screen.queryByRole('button', { name: /einmal-passwort/i })).not.toBeInTheDocument();
   });

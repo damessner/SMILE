@@ -15,3 +15,10 @@ export {
   type SegmentedTabsMode,
   type SegmentedTabsVariant,
 } from './SegmentedTabs';
+export {
+  StatusBanner,
+  type StatusBannerProps,
+  type StatusBannerTone,
+  type StatusBannerDensity,
+  type StatusBannerLiveMode,
+} from './StatusBanner';

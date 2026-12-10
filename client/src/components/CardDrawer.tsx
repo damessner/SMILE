@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { Dialog } from './ui';
+import { Dialog, StatusBanner } from './ui';
 import { useToast } from './Toast';
 
 interface CardDrawerProps {
@@ -102,13 +102,26 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
 
         {/* Undo Toast */}
         {undoCardId && undoCountdown !== null && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-between animate-pulse">
-            <span className="text-sm font-semibold">Karte gespeichert ({undoCountdown}s)</span>
+          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-between gap-3 animate-pulse">
+            <div className="flex items-center gap-1.5 text-sm font-semibold">
+              <StatusBanner
+                density="inline"
+                tone="warning"
+                liveMode="polite"
+                className="text-sm font-semibold text-amber-300"
+              >
+                Karte gespeichert
+              </StatusBanner>
+              <span aria-live="off" className="tabular-nums">
+                ({undoCountdown}s)
+              </span>
+            </div>
             <button
+              type="button"
               onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
+              className="focus-ring px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rückgängig</span>
             </button>
           </div>

@@ -3,7 +3,7 @@ import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucid
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog } from './ui/Dialog';
+import { Dialog, StatusBanner } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -170,6 +170,14 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben.
           </p>
 
+          {error && !loadFailed ? (
+            <StatusBanner
+              tone="error"
+              className="mt-4 border-rose-500/40 bg-rose-500/10 py-2 text-rose-200"
+            >
+              {error}
+            </StatusBanner>
+          ) : null}
           {loading ? (
             <div className="py-12 text-center text-sm text-slate-500">Lade Klassen…</div>
           ) : loadFailed ? (

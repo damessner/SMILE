@@ -10,6 +10,7 @@ import {
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface Props {
   onClose: () => void;
@@ -165,27 +166,26 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
         </div>
 
         {issued && (
-          <div className="mx-6 mt-4 rounded-2xl border-2 border-amber-500/60 bg-amber-500/10 p-4">
-            <div className="flex items-start gap-2">
-              <ShieldAlert className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-400" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-amber-200">
-                  Einmal-Passwort für {issued.username}
-                </p>
-                <p className="mt-2 font-mono text-xl tracking-wider text-amber-100 select-all">
-                  {issued.password}
-                </p>
-                <p className="mt-2 text-sm text-amber-200/80">{issued.notice}</p>
-                <button
-                  type="button"
-                  onClick={() => setIssued(null)}
-                  className="mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
-                >
-                  Notiert — schließen
-                </button>
-              </div>
-            </div>
-          </div>
+          <StatusBanner
+            tone="warning"
+            icon={<ShieldAlert className="mt-0.5 h-5 w-5 text-amber-400" />}
+            className="mx-6 mt-4 items-start rounded-2xl border-2 border-amber-500/60 bg-amber-500/10 p-4"
+          >
+            <p className="text-sm font-bold text-amber-200">
+              Einmal-Passwort für {issued.username}
+            </p>
+            <p className="mt-2 font-mono text-xl tracking-wider text-amber-100 select-all">
+              {issued.password}
+            </p>
+            <p className="mt-2 text-sm text-amber-200/80">{issued.notice}</p>
+            <button
+              type="button"
+              onClick={() => setIssued(null)}
+              className="focus-ring mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+            >
+              Notiert — schließen
+            </button>
+          </StatusBanner>
         )}
 
         <div className="flex items-center justify-between px-6 pt-4">
@@ -206,9 +206,12 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
 
         <div className="mt-3 flex-1 overflow-y-auto px-6 pb-6">
           {loadError && (
-            <p className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
+            <StatusBanner
+              tone="error"
+              className="rounded-2xl border-0 bg-red-500/10 px-4 py-3 text-red-300"
+            >
               {loadError}
-            </p>
+            </StatusBanner>
           )}
           {loading && !loadError && (
             <p className="px-1 py-6 text-center text-sm text-slate-400">Konten werden geladen…</p>

@@ -5,6 +5,7 @@ import { scoreSubject, type AssessmentRank } from '../../lib/pupilItems';
 import type { PupilWithData } from '../../types';
 import type { HoursInfo } from './helpers';
 import type { GridSubject } from './types';
+import { StatusBanner } from '../ui/StatusBanner';
 
 interface PupilHeaderProps {
   pupil: PupilWithData;
@@ -150,31 +151,48 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-950/70 border border-slate-800 text-sm shadow-sm transition-all"
             title="Automatisches Speichern: Alle Bewertungen und Eingaben werden sofort gesichert."
           >
-            {ratingSaveError ? (
-              <span role="alert" className="text-rose-300 font-medium text-2xs">
+            {ratingSaveError && (
+              <StatusBanner
+                density="inline"
+                tone="error"
+                className="font-medium text-rose-300"
+              >
                 Speichern fehlgeschlagen: {ratingSaveError}
-              </span>
-            ) : isSaving ? (
-              <>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                </span>
-                <span className="text-amber-300 font-medium text-2xs">Wird gesichert...</span>
-              </>
-            ) : lastSavedTime ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-medium text-2xs">
-                  Gesichert ({lastSavedTime.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="w-2 h-2 rounded-full bg-emerald-400/80 shrink-0" />
-                <span className="text-slate-400 text-2xs">Auto-Save aktiv</span>
-              </>
+              </StatusBanner>
             )}
+            <StatusBanner
+              density="inline"
+              tone={isSaving ? 'warning' : 'success'}
+              liveMode="polite"
+              persistRegion
+              icon={
+                isSaving ? (
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+                  </span>
+                ) : lastSavedTime ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400/80" />
+                )
+              }
+              className={
+                isSaving
+                  ? 'gap-1.5 font-medium text-amber-300'
+                  : lastSavedTime
+                  ? 'gap-1.5 font-medium text-emerald-300'
+                  : 'gap-1.5 font-normal text-slate-400'
+              }
+            >
+              {ratingSaveError
+                ? null
+                : isSaving
+                ? 'Wird gesichert...'
+                : lastSavedTime
+                ? `Gesichert (${lastSavedTime.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
+                : 'Auto-Save aktiv'}
+            </StatusBanner>
           </div>
 
           {/* Weekly Lessons & Voting Weight Infochip */}
