@@ -114,6 +114,7 @@ describe('getRankVisuals', () => {
     expect(visuals.badgeBg).toBe('bg-amber-400/20 text-amber-300 border-amber-400/40');
     expect(visuals.barColor).toBe('bg-amber-400');
     expect(visuals.textColor).toBe('text-amber-300');
+    expect(visuals.label).toBe('Meister');
   });
 
   it('gives Geselle its blue badge and bar', () => {
@@ -121,6 +122,7 @@ describe('getRankVisuals', () => {
     expect(visuals.badgeBg).toBe('bg-blue-500/20 text-blue-300 border-blue-500/40');
     expect(visuals.barColor).toBe('bg-blue-500');
     expect(visuals.textColor).toBe('text-blue-300');
+    expect(visuals.label).toBe('Geselle');
   });
 
   it('gives Lehrling its rose badge and bar', () => {
@@ -128,6 +130,7 @@ describe('getRankVisuals', () => {
     expect(visuals.badgeBg).toBe('bg-rose-500/20 text-rose-300 border-rose-500/40');
     expect(visuals.barColor).toBe('bg-rose-500');
     expect(visuals.textColor).toBe('text-rose-300');
+    expect(visuals.label).toBe('Lehrling');
   });
 
   it('stays neutral for an undecided pupil so a pending subject never borrows the lowest rank red', () => {
@@ -135,6 +138,15 @@ describe('getRankVisuals', () => {
     expect(visuals.badgeBg).toBe('bg-slate-800/50 text-slate-400 border-slate-700');
     expect(visuals.barColor).toBe('bg-slate-600');
     expect(visuals.textColor).toBe('text-slate-400');
+    expect(visuals.label).toBe('Offen');
+    expect(visuals.neutral).toBe(true);
+  });
+
+  it('treats undefined rank identically to null with neutral Offen visuals', () => {
+    const visuals = getRankVisuals(undefined);
+    expect(visuals.badgeBg).toBe('bg-slate-800/50 text-slate-400 border-slate-700');
+    expect(visuals.barColor).toBe('bg-slate-600');
+    expect(visuals.label).toBe('Offen');
     expect(visuals.neutral).toBe(true);
   });
 
