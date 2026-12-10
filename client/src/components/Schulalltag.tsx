@@ -21,6 +21,9 @@ import {
   DoorOpen,
   Printer,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
@@ -163,9 +166,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     cards,
     setCards,
     classTimeouts,
+    loadingCards,
+    loadedClassId,
+    cardsError,
     activeTimeouts,
     timeoutHistory,
     loadingTimeouts,
+    timeoutsError,
     loadClassCards,
     loadTimeoutsData,
   } = behaviorData ?? internalBehaviorData;
@@ -183,6 +190,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [allClassesLoading, setAllClassesLoading] = useState(false);
   const [allClassesError, setAllClassesError] = useState<string | null>(null);
 
+  const [activeInterventionIndex, setActiveInterventionIndex] = useState(0);
   // Modal for standard green or yellow card
   const [activeCardModal, setActiveCardModal] = useState<{
     pupilId: number;
@@ -233,15 +241,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const toast = useToast();
   const confirm = useConfirm();
 
-  /** Keyboard shortcuts act on the pupil whose row is expanded, else the first row. */
-  const targetPupil = useMemo(() => {
-    if (expandedPupilId != null) return pupils.find((p) => p.id === expandedPupilId) ?? null;
-    return pupils[0] ?? null;
-  }, [expandedPupilId, pupils]);
-
   useEffect(() => {
     setEditingCardId(null);
+    setActiveInterventionIndex(0);
   }, [currentClass?.id]);
+
+  const handleRetryFailedLoads = async () => {
+    const tasks: Array<Promise<void>> = [];
+    if (cardsError && currentClass?.id) {
+      tasks.push(loadClassCards(currentClass.id, { rerunIfInFlight: true }));
+    }
+    if (timeoutsError) {
+      tasks.push(loadTimeoutsData({ rerunIfInFlight: true }));
+    }
+    if (tasks.length === 0 && currentClass?.id) {
+      tasks.push(
+        loadClassCards(currentClass.id, { rerunIfInFlight: true }),
+        loadTimeoutsData({ rerunIfInFlight: true }),
+      );
+    }
+    await Promise.all(tasks);
+  };
   /** Load the school-wide "Alle Klassen" status model. */
   const loadAllClasses = async (options?: RunRefreshOptions) => {
     return coordinator.run(
@@ -941,105 +961,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  // --- Keyboard shortcuts ----------------------------------------------------
-  // Teachers using an iPad with a keyboard can record the common actions without
-  // reaching for a 44px target. Keys act on the expanded pupil row, or the first
-  // pupil when nothing is expanded.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Never hijack typing.
-      const el = e.target as HTMLElement | null;
-      if (
-        el &&
-        (el.tagName === 'INPUT' ||
-          el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
-      ) {
-        return;
-      }
-      // A modal is open: the dialog owns the keyboard.
-      if (activeCardModal || redCardTarget || timeoutTarget) return;
-      if (isLwView || isAllClassesView) return;
-
-      // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-        return;
-      }
-      // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-      const pupil = targetPupil;
-      if (!pupil) return;
-
-      switch (e.key) {
-        case '1':
-        case 'g':
-        case 'G':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            cardType: 'green',
-            classId: currentClass.id,
-            className: currentClass.name,
-          });
-          break;
-        case '2':
-        case 'y':
-        case 'Y':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            cardType: 'yellow',
-            classId: currentClass.id,
-            className: currentClass.name,
-          });
-          break;
-        case '3':
-        case 'r':
-        case 'R':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenRedCardModal(pupil);
-          break;
-        case '4':
-        case 't':
-        case 'T':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenTimeoutModal(pupil, 'timeout');
-          break;
-        case '5':
-        case 'c':
-        case 'C':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenTimeoutModal(pupil, 'cooldown');
-          break;
-        default:
-          break;
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    targetPupil,
-    activeCardModal,
-    redCardTarget,
-    timeoutTarget,
-    isLwView,
-    isAllClassesView,
-    currentClass.id,
-    currentClass.name,
-  ]);
-
   // The tile shows the pupil-level vote rank. This subject is only the fallback
   // for pupils without submitted votes, and the evidence panel below still shows
   // every subject's rubric result.
@@ -1371,6 +1292,138 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     sortMode,
   ]);
 
+  const classActiveTimeouts = useMemo(
+    () => activeTimeouts.filter((ti) => ti.class_id === currentClass.id),
+    [activeTimeouts, currentClass.id],
+  );
+  const otherClassesActiveTimeoutsCount = Math.max(
+    0,
+    activeTimeouts.length - classActiveTimeouts.length,
+  );
+
+  useEffect(() => {
+    setActiveInterventionIndex((prev) =>
+      classActiveTimeouts.length === 0 ? 0 : Math.min(prev, classActiveTimeouts.length - 1),
+    );
+  }, [classActiveTimeouts.length]);
+
+  const safeInterventionIndex =
+    classActiveTimeouts.length > 0
+      ? Math.min(activeInterventionIndex, classActiveTimeouts.length - 1)
+      : 0;
+  const currentClassIntervention = classActiveTimeouts[safeInterventionIndex] ?? null;
+
+  const isInitialCardsLoading = loadingCards && loadedClassId !== currentClass?.id;
+
+  /** Keyboard shortcuts act on the expanded visible pupil row, else the first visible filtered row. */
+  const targetPupil = useMemo(() => {
+    if (expandedPupilId != null) {
+      const visibleExpanded = filteredPupils.find((p) => p.id === expandedPupilId);
+      if (visibleExpanded) return visibleExpanded;
+    }
+    return filteredPupils[0] ?? null;
+  }, [expandedPupilId, filteredPupils]);
+
+  // --- Keyboard shortcuts ----------------------------------------------------
+  // Teachers using an iPad with a keyboard can record the common actions without
+  // reaching for a 44px target. Keys act on the expanded visible pupil row, or
+  // the first visible row in filteredPupils when nothing is expanded.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Never hijack typing.
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      // A modal is open: the dialog owns the keyboard.
+      if (activeCardModal || redCardTarget || timeoutTarget || activeProfilePupilId !== null) return;
+      if (isLwView || isAllClassesView) return;
+
+      // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const pupil = targetPupil;
+      if (!pupil) return;
+
+      switch (e.key) {
+        case '1':
+        case 'g':
+        case 'G':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          setActiveCardModal({
+            pupilId: pupil.id,
+            pupilName: pupil.fullName,
+            cardType: 'green',
+            classId: currentClass.id,
+            className: currentClass.name,
+          });
+          break;
+        case '2':
+        case 'y':
+        case 'Y':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          setActiveCardModal({
+            pupilId: pupil.id,
+            pupilName: pupil.fullName,
+            cardType: 'yellow',
+            classId: currentClass.id,
+            className: currentClass.name,
+          });
+          break;
+        case '3':
+        case 'r':
+        case 'R':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenRedCardModal(pupil);
+          break;
+        case '4':
+        case 't':
+        case 'T':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenTimeoutModal(pupil, 'timeout');
+          break;
+        case '5':
+        case 'c':
+        case 'C':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenTimeoutModal(pupil, 'cooldown');
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    targetPupil,
+    activeCardModal,
+    redCardTarget,
+    timeoutTarget,
+    activeProfilePupilId,
+    isLwView,
+    isAllClassesView,
+    currentClass.id,
+    currentClass.name,
+  ]);
+
   // Day names helper
   const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
 
@@ -1449,52 +1502,95 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-1 border border-hairline/60"
                   >
                     <span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />
-                    <span className={`tabular font-bold text-sm ${s.valueClass}`}>{s.value}</span>
+                    {isInitialCardsLoading ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid="card-counter-shimmer"
+                        className="inline-block w-5 h-4 rounded skeleton"
+                      />
+                    ) : (
+                      <span className={`tabular font-bold text-sm ${s.valueClass}`}>{s.value}</span>
+                    )}
                     <span className="text-2xs text-on-surface-variant">{s.label}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Active intervention (Lernwerkstatt / Cool-Down) */}
-            <div className="xl:col-span-4 surface-2 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
-              {activeTimeouts.length > 0 ? (
+            {/* Active intervention (Lernwerkstatt / Cool-Down) — scoped to currentClass */}
+            <div className="xl:col-span-4 surface-2 rounded-2xl p-3.5 flex flex-col justify-between gap-2.5 shadow-sm">
+              {currentClassIntervention ? (
                 <>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-critical/15 border border-critical/30 flex items-center justify-center shrink-0 text-critical">
-                      <DoorOpen className="w-5 h-5" aria-hidden="true" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-2xs font-bold shrink-0 ${
+                          currentClassIntervention.kind === 'cooldown'
+                            ? 'bg-info/15 text-info border border-info/30'
+                            : 'bg-critical/20 text-critical-soft border border-critical/30'
+                        }`}
+                      >
+                        {currentClassIntervention.kind === 'cooldown' ? 'CD aktiv' : 'LW aktiv'}
+                      </span>
+                      {classActiveTimeouts.length >= 2 && (
+                        <span className="text-2xs font-semibold text-on-surface-variant tabular truncate">
+                          {safeInterventionIndex + 1} / {classActiveTimeouts.length} in {currentClass.name}
+                        </span>
+                      )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-on-surface truncate text-sm">
-                          {activeTimeouts[0]!.pupil_name}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-2xs font-bold shrink-0 ${
-                            activeTimeouts[0]!.kind === 'cooldown'
-                              ? 'bg-info/15 text-info'
-                              : 'bg-critical/20 text-critical-soft'
-                          }`}
+                    {classActiveTimeouts.length >= 2 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInterventionIndex(
+                              (prev) => (prev - 1 + classActiveTimeouts.length) % classActiveTimeouts.length,
+                            )
+                          }
+                          aria-label="Vorherige Intervention"
+                          className="pressable focus-ring w-7 h-7 rounded-lg bg-surface-1 hover:bg-surface-3 border border-hairline text-on-surface-variant hover:text-on-surface flex items-center justify-center transition"
                         >
-                          {activeTimeouts[0]!.kind === 'cooldown' ? 'CD aktiv' : 'LW aktiv'}
-                        </span>
+                          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInterventionIndex((prev) => (prev + 1) % classActiveTimeouts.length)
+                          }
+                          aria-label="Nächste Intervention"
+                          className="pressable focus-ring w-7 h-7 rounded-lg bg-surface-1 hover:bg-surface-3 border border-hairline text-on-surface-variant hover:text-on-surface flex items-center justify-center transition"
+                        >
+                          <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
-                      <p className="text-2xs text-on-surface-variant truncate">
-                        seit {formatElapsedMinutes(activeTimeouts[0]!.sent_at)} · {activeTimeouts[0]!.task_assignment}
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-critical/15 border border-critical/30 flex items-center justify-center shrink-0 text-critical">
+                      <DoorOpen className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-on-surface truncate text-sm">
+                        {currentClassIntervention.pupil_name}
+                      </p>
+                      <p className="text-2xs text-on-surface-variant truncate tabular">
+                        seit {formatElapsedMinutes(currentClassIntervention.sent_at)} · {currentClassIntervention.task_assignment}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
                         handleResolveTimeout(
-                          activeTimeouts[0]!.id,
-                          activeTimeouts[0]!.pupil_name,
-                          activeTimeouts[0]!.kind,
+                          currentClassIntervention.id,
+                          currentClassIntervention.pupil_name,
+                          currentClassIntervention.kind,
                         )
                       }
-                      className="pressable focus-ring px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors"
+                      className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
                     </button>
@@ -1505,15 +1601,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     >
                       Details
                     </button>
-                    {canDeleteTimeout(activeTimeouts[0]!) && (
+                    {canDeleteTimeout(currentClassIntervention) && (
                       <button
                         type="button"
                         onClick={() =>
-                          handleDeleteTimeout(activeTimeouts[0]!.id, activeTimeouts[0]!.pupil_name)
+                          handleDeleteTimeout(
+                            currentClassIntervention.id,
+                            currentClassIntervention.pupil_name,
+                          )
                         }
                         className="icon-button pressable focus-ring text-critical-soft"
                         title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
-                        aria-label={`Time-Out von ${activeTimeouts[0]!.pupil_name} löschen`}
+                        aria-label={`Time-Out von ${currentClassIntervention.pupil_name} löschen`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1521,17 +1620,61 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-positive/10 border border-positive/25 flex items-center justify-center shrink-0 text-positive">
-                    <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-3 my-auto">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-positive/10 border border-positive/25 flex items-center justify-center shrink-0 text-positive">
+                      <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-2xs text-on-surface-variant">
+                        Keine aktiven Interventionen in {currentClass.name} — alle Lernenden sind in der Klasse.
+                      </p>
+                      {otherClassesActiveTimeoutsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('lw')}
+                          className="pressable focus-ring mt-1 inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline"
+                        >
+                          <span>
+                            Lernwerkstatt öffnen ({otherClassesActiveTimeoutsCount} in anderen Klassen)
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-2xs text-on-surface-variant">
-                    Keine aktiven Interventionen — alle Lernenden sind in der Klasse.
-                  </p>
                 </div>
               )}
             </div>
           </section>
+
+          {/* Inline error recovery banner */}
+          {(cardsError || timeoutsError) && (
+            <div
+              role="alert"
+              className="w-full rounded-2xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3 shadow-sm"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+                <p className="text-sm text-critical-soft font-medium">
+                  {cardsError && timeoutsError
+                    ? 'Aktuelle Verhaltenskarten und Lernwerkstatt-Daten konnten nicht geladen werden. Angezeigte Daten sind möglicherweise veraltet.'
+                    : cardsError ?? timeoutsError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRetryFailedLoads()}
+                disabled={loadingCards || loadingTimeouts}
+                className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loadingCards || loadingTimeouts ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Neu laden</span>
+              </button>
+            </div>
+          )}
 
           {/* Unified action bar: search + filter segments | sort + LW + scope */}
           <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:items-center gap-2.5 shadow-sm">
@@ -1699,6 +1842,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </div>
 
             {/* Active Timeouts Grid */}
+            {timeoutsError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+                  <p className="text-sm text-critical-soft font-medium">{timeoutsError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadTimeoutsData()}
+                  disabled={loadingTimeouts}
+                  className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
+                >
+                  Neu laden
+                </button>
+              </div>
+            )}
             <div className="pt-4">
               {loadingTimeouts && activeTimeouts.length === 0 ? (
                 <div className="py-12 text-center text-on-surface-variant text-sm">
@@ -1973,11 +2135,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                     : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
+                const isKeyboardTarget = targetPupil?.id === pupil.id;
+
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
+                    data-keyboard-target={isKeyboardTarget ? 'true' : undefined}
                     className={`rounded-2xl border transition-all ${rankBorder} ${
+                      isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''
+                    } ${
                       isExpanded
                         ? 'bg-surface-2 shadow-md overflow-hidden'
                         : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
@@ -2089,14 +2256,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         >
                           <div className="flex items-center gap-1">
                             <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {greenCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {greenCount}
+                              </span>
+                            )}
                           </div>
                           <span>Grün</span>
                         </button>
@@ -2119,14 +2293,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         >
                           <div className="flex items-center gap-1">
                             <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {yellowCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {yellowCount}
+                              </span>
+                            )}
                           </div>
                           <span>Gelb</span>
                         </button>
@@ -2139,14 +2320,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {redCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {redCount}
+                              </span>
+                            )}
                           </div>
                           <span>Rot</span>
                         </button>
@@ -2159,14 +2347,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         >
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {timeoutCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {timeoutCount}
+                              </span>
+                            )}
                           </div>
                           <span>Time-Out</span>
                         </button>
@@ -2179,14 +2374,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         >
                           <div className="flex items-center gap-1">
                             <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {cooldownCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {cooldownCount}
+                              </span>
+                            )}
                           </div>
                           <span>Cool-Down</span>
                         </button>

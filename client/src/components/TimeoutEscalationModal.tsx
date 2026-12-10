@@ -61,6 +61,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   const [notesInput, setNotesInput] = useState<Record<number, string>>({});
   const [submittingId, setSubmittingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -69,8 +70,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
       const res = await getTimeoutEscalations();
       setPending(res.pendingEscalations || []);
       setHandled(res.handledEscalations || []);
-    } catch (e: any) {
-      setError(e.message || 'Fehler beim Laden der Time-Out-Eskalationen');
+      setHasLoaded(true);
+    } catch {
+      setError('Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut.');
     } finally {
       setLoading(false);
     }
@@ -164,12 +166,22 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           </span>
         </div>
 
-        {/* Error notification */}
-        {error && (
+        {/* Error notification when data was already loaded */}
+        {error && hasLoaded && (
           <StatusBanner
             tone="error"
             icon={<AlertTriangle className="w-4 h-4" />}
-            className="rounded-none border-x-0 border-t-0 border-b border-red-500/30 bg-red-500/15 px-6 py-2 text-red-300 flex-shrink-0"
+            action={
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="pressable focus-ring shrink-0 px-3 py-1 rounded-lg bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
+              >
+                Erneut versuchen
+              </button>
+            }
+            className="rounded-none border-x-0 border-t-0 border-b border-critical/30 bg-critical/15 px-6 py-2.5 text-critical-soft flex-shrink-0"
           >
             {error}
           </StatusBanner>
@@ -180,6 +192,32 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           {loading ? (
             <div className="py-16 text-center text-slate-500 text-sm">
               Lade Time-Out-Eskalationen...
+            </div>
+          ) : error && !hasLoaded ? (
+            <div
+              role="alert"
+              className="py-12 px-6 text-center bg-surface-2 rounded-3xl border border-critical/35 space-y-3"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-critical/15 border border-critical/30 text-critical flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-bold text-on-surface text-base">
+                  Time-Out-Eskalationen konnten nicht geladen werden
+                </p>
+                <p className="text-sm text-on-surface-variant max-w-md mx-auto">
+                  {error}
+                </p>
+              </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="pressable focus-ring px-4 py-2 rounded-xl bg-accent hover:brightness-110 text-on-accent font-bold text-sm transition"
+                >
+                  Erneut versuchen
+                </button>
+              </div>
             </div>
           ) : activeTab === 'pending' ? (
             pending.length === 0 ? (

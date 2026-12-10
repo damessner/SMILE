@@ -58,9 +58,12 @@ export interface UseBehaviorDataResult {
   setCards: Dispatch<SetStateAction<BehaviorCardItem[]>>;
   classTimeouts: TimeoutItem[];
   loadingCards: boolean;
+  loadedClassId: number | null;
+  cardsError: string | null;
   activeTimeouts: TimeoutItem[];
   timeoutHistory: TimeoutItem[];
   loadingTimeouts: boolean;
+  timeoutsError: string | null;
   loadClassCards: (cid: number, options?: RunRefreshOptions) => Promise<void>;
   loadTimeoutsData: (options?: RunRefreshOptions) => Promise<void>;
   clearBehaviorState: () => void;
@@ -85,9 +88,12 @@ export function useBehaviorData({
   const [cards, setCards] = useState<BehaviorCardItem[]>([]);
   const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
   const [loadingCards, setLoadingCards] = useState(false);
+  const [loadedClassId, setLoadedClassId] = useState<number | null>(null);
+  const [cardsError, setCardsError] = useState<string | null>(null);
   const [activeTimeouts, setActiveTimeouts] = useState<TimeoutItem[]>([]);
   const [timeoutHistory, setTimeoutHistory] = useState<TimeoutItem[]>([]);
   const [loadingTimeouts, setLoadingTimeouts] = useState(false);
+  const [timeoutsError, setTimeoutsError] = useState<string | null>(null);
 
   const loadedClassIdRef = useRef<number | null>(null);
   const classCardsGenerationRef = useRef(0);
@@ -105,6 +111,7 @@ export function useBehaviorData({
       if (loadedClassIdRef.current !== cid) {
         setCards([]);
         setClassTimeouts([]);
+        setCardsError(null);
       }
 
       return coordinator.run(
@@ -121,11 +128,16 @@ export function useBehaviorData({
             ]);
             if (!isCurrent()) return;
             loadedClassIdRef.current = cid;
+            setLoadedClassId(cid);
             setCards(Array.isArray(cardsRes) ? cardsRes : []);
             setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
+            setCardsError(null);
           } catch (e) {
             if (!isCurrent()) return;
             console.error('Error fetching cards/timeouts:', e);
+            setCardsError(
+              'Aktuelle Verhaltenskarten konnten nicht geladen werden. Angezeigte Zähler sind möglicherweise veraltet.',
+            );
           } finally {
             if (isCurrent()) setLoadingCards(false);
           }
@@ -156,8 +168,12 @@ export function useBehaviorData({
             if (includeHistory) {
               setTimeoutHistory(hist || []);
             }
+            setTimeoutsError(null);
           } catch (e) {
             console.error('Error fetching timeouts:', e);
+            setTimeoutsError(
+              'Aktuelle Lernwerkstatt-Daten konnten nicht geladen werden. Angezeigte Einträge sind möglicherweise veraltet.',
+            );
           } finally {
             setLoadingTimeouts(false);
           }
@@ -238,10 +254,13 @@ export function useBehaviorData({
   const clearBehaviorState = useCallback(() => {
     classCardsGenerationRef.current += 1;
     loadedClassIdRef.current = null;
+    setLoadedClassId(null);
     setCards([]);
     setClassTimeouts([]);
+    setCardsError(null);
     setActiveTimeouts([]);
     setTimeoutHistory([]);
+    setTimeoutsError(null);
     setLoadingCards(false);
     setLoadingTimeouts(false);
     onActiveTimeoutCountChangeRef.current?.(0);
@@ -252,9 +271,12 @@ export function useBehaviorData({
     setCards,
     classTimeouts,
     loadingCards,
+    loadedClassId,
+    cardsError,
     activeTimeouts,
     timeoutHistory,
     loadingTimeouts,
+    timeoutsError,
     loadClassCards,
     loadTimeoutsData,
     clearBehaviorState,
