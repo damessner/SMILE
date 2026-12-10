@@ -57,7 +57,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-**iOS** (requires macOS, Xcode, and XcodeGen):
+**iOS** (requires macOS, Xcode, and XcodeGen; matches `.github/workflows/ios-build.yml`):
 
 ```bash
 cd ios
@@ -70,6 +70,13 @@ xcodebuild build \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY=""
+```
+
+To verify a downloaded CI IPA artifact (`SMILE.ipa` and `SMILE.ipa.sha256`):
+
+```bash
+shasum -a 256 -c SMILE.ipa.sha256
+gh attestation verify SMILE.ipa --repo damessner/SMILE
 ```
 
 ## Non-negotiables
