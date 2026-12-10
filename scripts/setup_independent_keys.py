@@ -107,7 +107,7 @@ def main():
             raise RuntimeError("Decryption verification failed!")
 
         # Step 5: Setup off-host sync cron on Proxmox Host to pull independent backups automatically
-        sync_script = """
+        sync_script = r"""
         cat > /usr/local/bin/smile-sync-independent-backups.sh << 'EOF_SYNC'
 #!/bin/bash
 set -euo pipefail
@@ -118,16 +118,19 @@ chmod 700 "$DEST_DIR"
 
 pct status 115 2>/dev/null | grep -q "status: running" || exit 0
 
-FILES=$(pct exec 115 -- find /var/backups/smile-independent -maxdepth 1 -name "*.independent.enc" 2>/dev/null || true)
-
-for f in $FILES; do
-  fname=$(basename "$f")
+while IFS= read -r -d '' f; do
+  [ -n "$f" ] || continue
+  fname=$(basename -- "$f")
+  if [[ ! "$fname" =~ ^smile_db_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}\.independent\.enc$ ]]; then
+    echo "Skipping unexpected backup filename: $fname" >&2
+    continue
+  fi
   if [ ! -f "$DEST_DIR/$fname" ]; then
-    pct pull 115 "$f" "$DEST_DIR/$fname"
-    chmod 600 "$DEST_DIR/$fname"
+    pct pull 115 "/var/backups/smile-independent/$fname" "$DEST_DIR/$fname"
+    chmod 600 -- "$DEST_DIR/$fname"
     echo "Pulled $fname to host $DEST_DIR"
   fi
-done
+done < <(pct exec 115 -- find /var/backups/smile-independent -maxdepth 1 -type f -name "smile_db_*.independent.enc" -print0 2>/dev/null || true)
 
 # Prune files older than 14 days on host
 find "$DEST_DIR" -type f -name "*.independent.enc" -mtime +14 -delete 2>/dev/null || true
