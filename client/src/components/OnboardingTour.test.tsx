@@ -1,5 +1,7 @@
+import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OnboardingTour } from './OnboardingTour';
 import type { User } from '../types';
 
@@ -51,12 +53,64 @@ describe('OnboardingTour dismissal', () => {
     setItem.mockRestore();
   });
 
-  it('closes from the Escape key as well', () => {
+  it('closes from the Escape key as well', async () => {
+    const keyboardUser = userEvent.setup();
     const onClose = vi.fn();
     renderTour(onClose);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    await keyboardUser.keyboard('{Escape}');
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes dialog semantics, supports ArrowRight/ArrowLeft navigation, traps Tab, and restores focus', async () => {
+    const keyboardUser = userEvent.setup();
+
+    function TourHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Tour starten
+          </button>
+          <OnboardingTour
+            isOpen={open}
+            onClose={() => setOpen(false)}
+            currentUser={user}
+            activeTab="schulalltag"
+            setActiveTab={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    render(<TourHarness />);
+    const launcher = screen.getByRole('button', { name: 'Tour starten' });
+    await keyboardUser.click(launcher);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'onboarding-tour-title');
+
+    const closeBtn = screen.getByRole('button', { name: 'Tour schließen' });
+    expect(closeBtn).toHaveFocus();
+
+    // ArrowRight advances step, ArrowLeft goes back
+    expect(screen.getByText(/Schritt 1 von/i)).toBeInTheDocument();
+    await keyboardUser.keyboard('{ArrowRight}');
+    expect(screen.getByText(/Schritt 2 von/i)).toBeInTheDocument();
+    await keyboardUser.keyboard('{ArrowLeft}');
+    expect(screen.getByText(/Schritt 1 von/i)).toBeInTheDocument();
+
+    // Tab wraps from the last button ("Weiter") back to the close button
+    const nextBtn = screen.getByRole('button', { name: /Weiter/i });
+    nextBtn.focus();
+    await keyboardUser.tab();
+    expect(closeBtn).toHaveFocus();
+
+    // Escape closes and restores focus to launcher
+    await keyboardUser.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(launcher).toHaveFocus();
   });
 });

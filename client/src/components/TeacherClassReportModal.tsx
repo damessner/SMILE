@@ -2,7 +2,7 @@ import React from 'react';
 import { X, Printer, Award, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { PupilWithData, RubricCriterion, User, SchoolClass } from '../types';
 import { dedupeSubjectCodes, evaluationForSubject, hasSubmittedForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
-import { Meter } from './ui';
+import { Dialog, Meter } from './ui';
 
 interface TeacherClassReportModalProps {
   currentClass: SchoolClass;
@@ -94,33 +94,37 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 scrim backdrop-blur-md overflow-y-auto">
-      {/* Container */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-4xl max-h-[96vh] flex flex-col shadow-lg overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none">
-        {/* Modal Controls (Hidden in Print) */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/80 print:hidden">
-          <div className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-amber-400" />
-            <h3 className="font-bold text-slate-50 text-sm">
-              1-Seiten Lehrer-Export (Druckansicht Klasse {currentClass.name})
-            </h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-md shadow-sm"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Drucken / Als PDF speichern</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+    <Dialog
+      onClose={onClose}
+      labelledBy="teacher-class-report-title"
+      backdropClassName="p-2 sm:p-4 backdrop-blur-md overflow-y-auto"
+      panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-4xl max-h-[96vh] flex flex-col shadow-lg overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none"
+    >
+      {/* Modal Controls (Hidden in Print) */}
+      <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/80 print:hidden">
+        <div className="flex items-center gap-2">
+          <FileText className="w-5 h-5 text-amber-400" />
+          <h3 id="teacher-class-report-title" className="font-bold text-slate-50 text-sm">
+            1-Seiten Lehrer-Export (Druckansicht Klasse {currentClass.name})
+          </h3>
         </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handlePrint}
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-md shadow-sm"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Drucken / Als PDF speichern</span>
+          </button>
+          <button
+            onClick={onClose}
+            aria-label="Schließen"
+            className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
 
         {/* Printable 1-Page Content */}
         <div
@@ -272,7 +276,6 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

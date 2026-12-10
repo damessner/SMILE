@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   KeyRound,
@@ -15,6 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
+import { Dialog } from '../../components/ui/Dialog';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -50,6 +51,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -124,14 +126,14 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="connect-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 scrim backdrop-blur-sm animate-fade-in"
+    <Dialog
+      onClose={onClose}
+      labelledBy="connect-modal-title"
+      initialFocusRef={usernameInputRef}
+      backdropClassName="backdrop-blur-sm animate-fade-in"
+      panelClassName="relative w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
-      <div className="relative w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
+      {/* Header */}
         <div className="px-6 py-4 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
@@ -257,13 +259,13 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   WebUntis Benutzername
                 </label>
                 <input
+                  ref={usernameInputRef}
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:border-sky-500"
                   required
-                  autoFocus
                 />
               </div>
 
@@ -335,7 +337,6 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             </div>
           </form>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };
