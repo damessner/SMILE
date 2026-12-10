@@ -3,6 +3,9 @@ name: SMILE iOS App Store Screenshots
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   capture-screenshots:
     name: Capture Simulator Screenshots (iPhone & 13-inch iPad)

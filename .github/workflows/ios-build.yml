@@ -8,6 +8,9 @@ on:
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-deploy:
     name: Build, Sign & Upload to TestFlight
@@ -168,3 +171,28 @@ jobs:
           name: SMILE-ipa
           path: ios/build/export/SMILE.ipa
           if-no-files-found: ignore
+
+      - name: Clean up signing certificates and keys
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: |
+          KEYCHAIN_PATH="${KEYCHAIN_PATH:-${RUNNER_TEMP:+$RUNNER_TEMP/build.keychain}}"
+          if [ -n "$KEYCHAIN_PATH" ] && { [ -f "$KEYCHAIN_PATH" ] || [ -f "${KEYCHAIN_PATH}-db" ]; }; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+
+          if [ -n "${RUNNER_TEMP:-}" ]; then
+            rm -f \
+              "$RUNNER_TEMP/certificate.p12" \
+              "$RUNNER_TEMP/bundle.pem" \
+              "$RUNNER_TEMP/apple_cert.p12" \
+              "$RUNNER_TEMP/profile.mobileprovision"
+          fi
+
+          if [ -n "${PROFILE_UUID:-}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          fi
+
+          rm -f \
+            "$HOME/.appstoreconnect/private_keys"/AuthKey_*.p8 \
+            "$HOME/.private_keys"/AuthKey_*.p8
