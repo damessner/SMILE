@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AlertTriangle, CheckCircle2, Info, X, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, X, Undo2 } from 'lucide-react';
 
 /**
  * Toast system.
@@ -24,6 +24,8 @@ export type ToastVariant = 'success' | 'error' | 'info';
 export interface ToastAction {
   label: string;
   onClick: () => void | Promise<void>;
+  /** Optional icon hint; defaults to 'retry' for error toasts and 'undo' otherwise. */
+  icon?: 'undo' | 'retry';
 }
 
 export interface Toast {
@@ -38,7 +40,7 @@ export interface Toast {
 
 interface ToastApi {
   success: (message: string, opts?: { action?: ToastAction }) => number;
-  error: (message: string) => number;
+  error: (message: string, opts?: { action?: ToastAction }) => number;
   info: (message: string, opts?: { action?: ToastAction }) => number;
   /** Show a toast with an explicit action button, e.g. a 5-second undo window. */
   withAction: (message: string, action: ToastAction, variant?: ToastVariant) => number;
@@ -86,7 +88,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo<ToastApi>(
     () => ({
       success: (message, opts) => push('success', message, opts?.action),
-      error: (message) => push('error', message),
+      error: (message, opts) => push('error', message, opts?.action),
       info: (message, opts) => push('info', message, opts?.action),
       withAction: (message, action, variant = 'info') => push(variant, message, action),
       dismiss,
@@ -141,7 +143,7 @@ function ToastViewport({
       // Bottom-centre: reachable with a thumb on a held iPad, and clear of the
       // pupil rows in the middle of the screen.
       className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
-                 items-center w-[min(28rem,calc(100vw-2rem))] pointer-events-none"
+                 items-center w-[min(36rem,calc(100vw-2rem))] pointer-events-none"
       role="region"
       aria-label="Benachrichtigungen"
       aria-live="off"
@@ -206,12 +208,17 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
 
       {toast.action && (
         <button
+          type="button"
           onClick={handleAction}
           className="pressable focus-ring shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl
-                     bg-slate-800/10 hover:bg-slate-800/20 text-sm font-bold transition"
+                     bg-surface-3 hover:bg-surface-bright border border-hairline-strong text-on-surface text-sm font-bold transition"
         >
-          <Undo2 className="w-4 h-4" aria-hidden="true" />
-          {toast.action.label}
+          {(toast.action.icon ?? (toast.variant === 'error' ? 'retry' : 'undo')) === 'retry' ? (
+            <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{toast.action.label}</span>
         </button>
       )}
 

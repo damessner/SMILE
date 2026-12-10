@@ -4,6 +4,7 @@ import { PupilWithData, RubricCriterion } from '../types';
 import { hasSubmittedForSubject, isSubjectMatch, itemVersionForSubject, scoreSubject } from '../lib/pupilItems';
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
+import { isRecoverableMutationError } from '../services/networkErrors';
 import { BeobachtungsGridProps, FolderTab, SubmitNotice } from './beobachtungsGrid/types';
 import {
   ItemWrite,
@@ -306,7 +307,17 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Bewertung konnte nicht gespeichert werden.';
       finishSave(error);
-      toast.error(message);
+      if (isRecoverableMutationError(error)) {
+        toast.error(message, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => saveCellRating(pupil, criterionId, itemKey, rating),
+          },
+        });
+      } else {
+        toast.error(message);
+      }
     }
   };
 
@@ -341,7 +352,18 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
       }
     } catch (err) {
       finishSave(err);
-      toast.error('Rang konnte nicht gespeichert werden');
+      const message = err instanceof Error && err.message ? err.message : 'Rang konnte nicht gespeichert werden';
+      if (isRecoverableMutationError(err)) {
+        toast.error(message, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => handleQuickGrade(targetRank),
+          },
+        });
+      } else {
+        toast.error(message);
+      }
     }
   };
 

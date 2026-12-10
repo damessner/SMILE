@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
+import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
 import { LoginModal } from './components/LoginModal';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { useToast } from './components/Toast';
@@ -26,6 +28,8 @@ import { AppModals } from './app/components/AppModals';
 export function App() {
   const toast = useToast();
   const { forceDark } = useTheme();
+  const { isOnline } = useNetworkStatus();
+  const outbox = useOfflineOutbox();
   const { activeTab, setActiveTab, showAllModules, toggleAllModules } = useModuleVisibility();
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
   const [lwActiveCount, setLwActiveCount] = useState(0);
@@ -81,11 +85,12 @@ export function App() {
       setYellowAlertError,
     });
 
-  // Modal state can hold a full pupil snapshot. Never carry it across a login,
-  // logout or session-expiry transition on a shared device.
+  // Modal state and offline outbox can hold pupil entries. Never carry them across
+  // a login, logout or session-expiry transition on a shared device.
   const resetModals = modals.resetModals;
   useEffect(() => {
     resetModals();
+    offlineOutbox.clear();
   }, [currentUser?.id, resetModals]);
 
   /*
@@ -109,6 +114,46 @@ export function App() {
     setPupils: classData.setPupils,
   });
   syncSeedRef.current = live.setClassSyncState;
+
+  const flushOutbox = useCallback(async () => {
+    if (offlineOutbox.getPendingCount() === 0) return;
+    const result = await offlineOutbox.flush({
+      isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+    });
+    if (result.lockedClassIds.length > 0) {
+      toast.error(
+        'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
+      );
+    }
+    if (result.sentCount > 0) {
+      toast.success(
+        result.sentCount === 1
+          ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
+          : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
+      );
+    }
+    if (result.failed.length > 0) {
+      const first = result.failed[0]!;
+      const msg =
+        first.error instanceof Error
+          ? first.error.message
+          : `${first.entry.label} konnte nicht gesendet werden.`;
+      toast.error(msg);
+    }
+  }, [live.classRoundLocks, toast]);
+
+  useEffect(() => {
+    if (isOnline && outbox.pendingCount > 0) {
+      void flushOutbox();
+    }
+  }, [isOnline, live.isConnected, outbox.pendingCount, flushOutbox]);
+
+  const handleManualReconnect = useCallback(() => {
+    live.reconnect();
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void flushOutbox();
+    }
+  }, [live.reconnect, flushOutbox]);
 
   // Schulleitung (SLC, MED) plus the system administrator. Conference mode and the
   // escalation dashboard use this gate; account administration uses the same one.
@@ -207,6 +252,10 @@ export function App() {
           toggleAllModules={toggleAllModules}
           isConnected={live.isConnected}
           connectionError={live.connectionError}
+          isOnline={isOnline}
+          queuedCount={outbox.pendingCount}
+          isFlushingOutbox={outbox.isFlushing}
+          onReconnect={handleManualReconnect}
           canAccessConference={canAccessConference}
           isSchoolLeadership={isSchoolLeadership}
           isAccountAdministrator={isAccountAdministrator}
@@ -262,6 +311,11 @@ export function App() {
         }>}
         onRetryAlerts={() => void refreshYellowCardAlerts()}
         isLockedByConference={live.isLockedByConference}
+        isOnline={isOnline}
+        connectionError={live.connectionError}
+        queuedCount={outbox.pendingCount}
+        isFlushingOutbox={outbox.isFlushing}
+        onReconnect={handleManualReconnect}
       />
 
       {/* Main Body */}

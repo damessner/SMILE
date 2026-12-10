@@ -15,6 +15,7 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  RefreshCw,
   User as UserIcon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
@@ -36,6 +37,10 @@ export interface AppHeaderProps {
   toggleAllModules: () => void;
   isConnected: boolean;
   connectionError: string | null;
+  isOnline?: boolean;
+  queuedCount?: number;
+  isFlushingOutbox?: boolean;
+  onReconnect?: () => void;
   canAccessConference: boolean;
   isSchoolLeadership: boolean;
   isAccountAdministrator: boolean;
@@ -56,6 +61,10 @@ export function AppHeader({
   lwActiveCount = 0,
   isConnected,
   connectionError,
+  isOnline = true,
+  queuedCount = 0,
+  isFlushingOutbox = false,
+  onReconnect,
   canAccessConference,
   isSchoolLeadership,
   isAccountAdministrator,
@@ -208,28 +217,61 @@ export function AppHeader({
 
       {/* Right: LIVE Pill + Leadership Shortcuts + Theme + Help + User Avatar */}
       <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-        {/* Live Sync Status Pill (always compact & legible) */}
-        <div
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold uppercase tracking-wider ${
-            connectionError
-              ? 'bg-critical/20 text-critical-soft'
-              : isConnected
-              ? 'bg-positive-dim/20 text-positive'
-              : 'bg-accent-dim/20 text-accent'
-          }`}
-          title={connectionError || (isConnected ? 'Live Sync aktiv' : 'Verbinde...')}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              connectionError
-                ? 'bg-critical'
-                : isConnected
-                ? 'bg-positive animate-pulse-soft'
-                : 'bg-accent animate-pulse-soft'
-            }`}
-          />
-          <span>{connectionError ? 'Störung' : isConnected ? 'Live' : 'Sync'}</span>
-        </div>
+        {/* Live Sync Status Button (clickable to reconnect or flush queued items) */}
+        {(() => {
+          const isFault = !isOnline || Boolean(connectionError);
+          const hasQueued = queuedCount > 0;
+          const label = isFault
+            ? hasQueued
+              ? `Störung · ${queuedCount} offen`
+              : 'Störung'
+            : hasQueued
+            ? `Sync · ${queuedCount} offen`
+            : isConnected
+            ? 'Live'
+            : 'Sync';
+          const title = !isOnline
+            ? 'Offline – tippen zum erneuten Verbinden'
+            : connectionError
+            ? `${connectionError} – tippen zum erneuten Verbinden`
+            : hasQueued
+            ? `${queuedCount} ausstehende Einträge – tippen zum Senden`
+            : isConnected
+            ? 'Live Sync aktiv – tippen zum Prüfen'
+            : 'Verbinde… – tippen zum erneuten Verbinden';
+
+          return (
+            <button
+              type="button"
+              onClick={() => onReconnect?.()}
+              className={`pressable focus-ring min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-2xs font-semibold tracking-wide transition ${
+                isFault
+                  ? 'bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft'
+                  : hasQueued
+                  ? 'bg-accent-dim/20 hover:bg-accent-dim/30 border border-accent/40 text-accent'
+                  : isConnected
+                  ? 'bg-positive-dim/20 hover:bg-positive-dim/30 text-positive'
+                  : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
+              }`}
+              title={title}
+              aria-label={title}
+            >
+              {isFault || hasQueued ? (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${isFlushingOutbox ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isConnected ? 'bg-positive animate-pulse-soft' : 'bg-accent animate-pulse-soft'
+                  }`}
+                />
+              )}
+              <span className="whitespace-nowrap">{label}</span>
+            </button>
+          );
+        })()}
 
         {/* Conference Button (school leadership only) */}
         {canAccessConference && (

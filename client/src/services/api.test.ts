@@ -169,4 +169,52 @@ describe('API session and alert errors', () => {
         code: 'CLASS_CONFERENCE_LOCKED',
       });
   });
+
+  it('retries idempotent GET requests up to two times with exponential backoff on network errors', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(response(200, [{ id: 1, name: '3a' }]));
+
+      const promise = getClasses();
+      await vi.advanceTimersByTimeAsync(200);
+      await vi.advanceTimersByTimeAsync(400);
+
+      await expect(promise).resolves.toEqual([{ id: 1, name: '3a' }]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not auto-retry authentication mutations on network errors', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(login('teacher', 'secret')).rejects.toThrow('Failed to fetch');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails fast with OFFLINE when navigator.onLine is false', async () => {
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      await expect(getClasses()).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 0,
+        code: 'OFFLINE',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
 });

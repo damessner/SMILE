@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
+import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
 import { Dialog } from './ui';
 import { useToast } from './Toast';
 
@@ -30,10 +32,27 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (undoTimerRef.current) clearInterval(undoTimerRef.current);
   }, []);
 
-  const handleIssue = async (type: 'green' | 'yellow') => {
+  const submitCard = async (type: 'green' | 'yellow', noteSnapshot: string) => {
+    const colour = type === 'green' ? 'Grüne' : 'Gelbe';
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'card',
+        label: `${colour} Karte für ${pupilName}`,
+        classId,
+        path: '/cards',
+        execute: () => issueCard(pupilId, classId, type, noteSnapshot),
+        onSuccess: () => {
+          onCardUpdated();
+        },
+      });
+      setNote('');
+      toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await issueCard(pupilId, classId, type, note);
+      const res = await issueCard(pupilId, classId, type, noteSnapshot);
       onCardUpdated();
       setNote('');
 
@@ -57,10 +76,25 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       }, 1000);
       undoTimerRef.current = interval;
     } catch (e: any) {
-      toast.error(e.message || 'Karte konnte nicht vergeben werden');
+      const msg = e?.message || 'Karte konnte nicht vergeben werden';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitCard(type, noteSnapshot),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleIssue = async (type: 'green' | 'yellow') => {
+    await submitCard(type, note);
   };
 
   const handleUndo = async () => {

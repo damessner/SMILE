@@ -9,6 +9,7 @@ import { ToastProvider } from './components/Toast';
 import { resetActiveRubricConfig } from './lib/rubricConfig';
 import { scoreSubject } from './lib/pupilItems';
 import { setTabVisibilityOverrideForTests } from './app/types';
+import { offlineOutbox } from './services/offlineOutbox';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
@@ -32,6 +33,7 @@ vi.mock('./services/api', () => ({
 const liveSyncMock = {
   canRate: true as boolean | null,
   setClassSyncState: vi.fn(),
+  reconnect: vi.fn(),
 };
 
 vi.mock('./hooks/useLiveSync', () => ({
@@ -45,6 +47,7 @@ vi.mock('./hooks/useLiveSync', () => ({
     classSyncState: new Map(),
     classRoundLocks: new Map(),
     isLockedByConference: false,
+    reconnect: liveSyncMock.reconnect,
     sendFocus: vi.fn(),
     sendBlur: vi.fn(),
     sendRating: vi.fn(),
@@ -338,5 +341,53 @@ describe('App session and alert recovery', () => {
     expect(alltagButton).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
+  });
+
+  it('shows the offline banner and clickable Störung button when browser goes offline and triggers reconnect', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+
+    try {
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+        window.dispatchEvent(new Event('offline'));
+      });
+
+      const reconnectBannerBtn = await screen.findByRole('button', { name: 'Jetzt verbinden' });
+      expect(reconnectBannerBtn).toBeInTheDocument();
+      const headerStatusBtn = screen.getByRole('button', { name: /Offline – tippen zum erneuten Verbinden/ });
+      expect(headerStatusBtn).toHaveTextContent('Störung');
+
+      const execute = vi.fn().mockResolvedValue({ ok: true });
+      act(() => {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: 'Grüne Karte für Lukas Berger',
+          classId: 1,
+          path: '/cards',
+          execute,
+        });
+      });
+
+      expect(headerStatusBtn).toHaveTextContent('Störung · 1 offen');
+      expect(screen.getByText(/1 Eintrag in Warteschlange gespeichert/)).toBeInTheDocument();
+
+      fireEvent.click(reconnectBannerBtn);
+      expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(headerStatusBtn);
+      expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(2);
+
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+        window.dispatchEvent(new Event('online'));
+      });
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+      expect(await screen.findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.')).toBeInTheDocument();
+    } finally {
+      offlineOutbox.clear();
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    }
   });
 });

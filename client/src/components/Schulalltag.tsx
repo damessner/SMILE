@@ -27,6 +27,8 @@ import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
 import { isSchoolLeadershipUser } from '../app/helpers';
 import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { PupilProfileModal } from './PupilProfileModal';
@@ -504,11 +506,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Submit standard card (green or yellow)
-  const handleConfirmCard = async () => {
-    if (!activeCardModal) return;
+  const submitStandardCard = async (
+    target: NonNullable<ActiveCardModalState>,
+    note: string | undefined,
+  ) => {
+    const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'card',
+        label: `${colour} Karte für ${target.pupilName}`,
+        classId: target.classId,
+        path: '/cards',
+        execute: () => issueCard(target.pupilId, target.classId, target.cardType, note),
+        onSuccess: async () => {
+          await refreshAfterBehaviourAction(target.classId);
+        },
+      });
+      setActiveCardModal(null);
+      setCardNote('');
+      toast.info(`${colour} Karte für ${target.pupilName} in Warteschlange gespeichert.`);
+      return;
+    }
+
     setSubmittingCard(true);
-    const target = activeCardModal;
-    const note = cardNote.trim() || undefined;
     try {
       const res = await issueCard(target.pupilId, target.classId, target.cardType, note);
       await refreshAfterBehaviourAction(target.classId);
@@ -516,7 +536,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       setCardNote('');
 
       // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
-      const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
       toast.success(`${colour} Karte für ${target.pupilName} gespeichert.`, {
         action: {
           label: 'Rückgängig',
@@ -532,10 +551,28 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         },
       });
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Vergeben der Karte');
+      const msg = e?.message || 'Fehler beim Vergeben der Karte';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitStandardCard(target, note),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setSubmittingCard(false);
     }
+  };
+
+  const handleConfirmCard = async () => {
+    if (!activeCardModal) return;
+    const target = activeCardModal;
+    const note = cardNote.trim() || undefined;
+    await submitStandardCard(target, note);
   };
 
   // Open 2-step Red Card Modal
@@ -861,21 +898,53 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Save quick note as a card record with green or standard note
-  const handleSaveInlineNote = async (pupilId: number) => {
-    const noteText = inlineNotes[pupilId]?.trim();
-    if (!noteText || !currentClass) return;
+  const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'note',
+        label: 'Notiz speichern',
+        classId,
+        path: '/cards',
+        execute: () => issueCard(pupilId, classId, 'green', noteText),
+        onSuccess: async () => {
+          await loadClassCards(classId);
+          onRefreshClassData();
+        },
+      });
+      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
+      toast.info('Notiz in Warteschlange gespeichert.');
+      return;
+    }
+
     setSavingInlineNote(pupilId);
     try {
-      await issueCard(pupilId, currentClass.id, 'green', noteText);
-      await loadClassCards(currentClass.id);
+      await issueCard(pupilId, classId, 'green', noteText);
+      await loadClassCards(classId);
       onRefreshClassData();
       setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
       toast.success('Notiz gespeichert.');
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Speichern der Notiz');
+      const msg = e?.message || 'Fehler beim Speichern der Notiz';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitInlineNote(pupilId, classId, noteText),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setSavingInlineNote(null);
     }
+  };
+
+  const handleSaveInlineNote = async (pupilId: number) => {
+    const noteText = inlineNotes[pupilId]?.trim();
+    if (!noteText || !currentClass) return;
+    await submitInlineNote(pupilId, currentClass.id, noteText);
   };
 
   // --- Keyboard shortcuts ----------------------------------------------------

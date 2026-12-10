@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { User } from '../types';
 import { batchUpdateItems, SESSION_EXPIRED_EVENT } from '../services/api';
+import { isBrowserOffline } from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
 
 export interface SoftLock {
   pupilId: number;
@@ -202,10 +204,28 @@ function isLiveSyncInbound(value: unknown): value is LiveSyncInbound {
   return isRecord(value) && typeof value.type === 'string' && LIVE_SYNC_TYPES.has(value.type);
 }
 
+interface RatingWritePayload {
+  classId: number;
+  pupilId: number;
+  criterionId: string;
+  itemKey: string;
+  rating: string;
+  expectedVersion: number;
+  subjectCode: string;
+}
+
 interface PendingRatingWrite {
   resolve: () => void;
   reject: (error: Error) => void;
   timeout: ReturnType<typeof setTimeout>;
+  payload: RatingWritePayload;
+}
+
+interface BufferedRatingWrite {
+  clientMutationId: string;
+  resolve: () => void;
+  reject: (error: Error) => void;
+  payload: RatingWritePayload;
 }
 
 const RATING_ACK_TIMEOUT_MS = 15_000;
@@ -235,6 +255,30 @@ function rejectPendingRatingWrites(pendingWrites: Map<string, PendingRatingWrite
   }
 }
 
+function rejectBufferedRatingWrites(bufferedWrites: BufferedRatingWrite[], message: string, code?: string): void {
+  while (bufferedWrites.length > 0) {
+    const item = bufferedWrites.shift()!;
+    const err = Object.assign(new Error(message), code ? { code } : {});
+    item.reject(err);
+  }
+}
+
+function bufferPendingRatingWrites(
+  pendingWrites: Map<string, PendingRatingWrite>,
+  bufferedWrites: BufferedRatingWrite[],
+): void {
+  for (const [clientMutationId, pending] of pendingWrites) {
+    clearTimeout(pending.timeout);
+    bufferedWrites.push({
+      clientMutationId,
+      resolve: pending.resolve,
+      reject: pending.reject,
+      payload: pending.payload,
+    });
+  }
+  pendingWrites.clear();
+}
+
 /**
  * Everything the socket knows about one subscribed class: the conference lock
  * and the caller's write permission. Keeping the two together means a verdict
@@ -252,6 +296,8 @@ export function useLiveSync(
 ) {
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRatingWritesRef = useRef(new Map<string, PendingRatingWrite>());
+  const bufferedRatingWritesRef = useRef<BufferedRatingWrite[]>([]);
+  const reconnectRef = useRef<() => void>(() => {});
   const [isConnected, setIsConnected] = useState(false);
   const [softLocks, setSoftLocks] = useState<Map<string, SoftLock>>(new Map());
   const [conflict, setConflict] = useState<ConflictEvent | null>(null);
@@ -304,10 +350,73 @@ export function useLiveSync(
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws`;
     let disposed = false;
+    let policyClosed = false;
     let retries = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let activeSocket: WebSocket | null = null;
     let connect: () => void;
+
+    const flushBufferedRatingsForClass = (socket: WebSocket, syncedClassId: number, isLocked: boolean) => {
+      if (bufferedRatingWritesRef.current.length === 0) return;
+      const remaining: BufferedRatingWrite[] = [];
+      const forClass: BufferedRatingWrite[] = [];
+      for (const item of bufferedRatingWritesRef.current) {
+        if (item.payload.classId === syncedClassId) {
+          forClass.push(item);
+        } else {
+          remaining.push(item);
+        }
+      }
+      bufferedRatingWritesRef.current = remaining;
+
+      if (forClass.length === 0) return;
+
+      if (isLocked) {
+        rejectBufferedRatingWrites(
+          forClass,
+          'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
+          'CLASS_CONFERENCE_LOCKED',
+        );
+        return;
+      }
+
+      for (const item of forClass) {
+        if (socket.readyState !== WebSocket.OPEN) {
+          bufferedRatingWritesRef.current.unshift(item);
+          continue;
+        }
+        const timeout = setTimeout(() => {
+          settleRatingWrite(
+            pendingRatingWritesRef.current,
+            item.clientMutationId,
+            new Error('Der Server hat die Bewertung nicht bestätigt.'),
+          );
+        }, RATING_ACK_TIMEOUT_MS);
+        pendingRatingWritesRef.current.set(item.clientMutationId, {
+          resolve: item.resolve,
+          reject: item.reject,
+          timeout,
+          payload: item.payload,
+        });
+        try {
+          socket.send(
+            JSON.stringify({
+              type: 'UPDATE_RATING',
+              payload: {
+                ...item.payload,
+                clientMutationId: item.clientMutationId,
+              },
+            }),
+          );
+        } catch (error) {
+          settleRatingWrite(
+            pendingRatingWritesRef.current,
+            item.clientMutationId,
+            error instanceof Error ? error : new Error('Bewertung konnte nicht gesendet werden.'),
+          );
+        }
+      }
+    };
 
     const scheduleReconnect = () => {
       if (disposed || reconnectTimer) return;
@@ -343,9 +452,11 @@ export function useLiveSync(
         return next;
       });
       setSoftLocks(new Map());
-      rejectPendingRatingWrites(pendingRatingWritesRef.current, 'Live-Verbindung unterbrochen.');
 
       if (code === 1008) {
+        policyClosed = true;
+        rejectPendingRatingWrites(pendingRatingWritesRef.current, 'Live-Verbindung unterbrochen.');
+        rejectBufferedRatingWrites(bufferedRatingWritesRef.current, 'Live-Verbindung unterbrochen.');
         // The server refuses the handshake outright for a read-only "Ansehen als" session
         // (index.ts). That is the mode working as designed, not a fault: showing a
         // connection error there made the promised read-only view look broken.
@@ -366,6 +477,10 @@ export function useLiveSync(
         }
         return;
       }
+
+      // Transient disconnect: buffer in-flight rating writes instead of failing them
+      // immediately so they replay in FIFO order once SYNCED arrives after reconnect.
+      bufferPendingRatingWrites(pendingRatingWritesRef.current, bufferedRatingWritesRef.current);
       scheduleReconnect();
     };
 
@@ -497,14 +612,18 @@ export function useLiveSync(
 
               // Server confirms the room and the caller's write permission.
               case 'SYNCED': {
+                const locked = Boolean(msg.isLockedByConference);
                 if (typeof msg.classId === 'number') {
                   setClassSyncState(msg.classId, {
-                    isLocked: Boolean(msg.isLockedByConference),
+                    isLocked: locked,
                     canRate: typeof msg.canRate === 'boolean' ? msg.canRate : null,
                   });
                 }
                 setConnectionError(null);
                 retries = 0;
+                if (typeof msg.classId === 'number') {
+                  flushBufferedRatingsForClass(ws, msg.classId, locked);
+                }
                 break;
               }
 
@@ -570,18 +689,58 @@ export function useLiveSync(
       }
     };
 
+    const triggerReconnect = () => {
+      if (disposed || policyClosed) return;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      retries = 0;
+      if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
+        return;
+      }
+      if (activeSocket) {
+        const stale = activeSocket;
+        activeSocket = null;
+        wsRef.current = null;
+        try {
+          stale.close(1000, 'manual reconnect');
+        } catch {
+          // Ignore close errors on already-broken sockets.
+        }
+      }
+      setConnectionError('Verbindung wird wiederhergestellt…');
+      connect();
+    };
+
+    reconnectRef.current = triggerReconnect;
+
+    const handleBrowserOnline = () => {
+      if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
+        triggerReconnect();
+      }
+    };
+    window.addEventListener('online', handleBrowserOnline);
+
     connect();
 
     return () => {
       disposed = true;
+      reconnectRef.current = () => {};
+      window.removeEventListener('online', handleBrowserOnline);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       const socket = activeSocket;
       activeSocket = null;
       wsRef.current = null;
       if (socket) socket.close(1000, 'unmount');
       rejectPendingRatingWrites(pendingRatingWritesRef.current, 'Live-Verbindung beendet.');
+      rejectBufferedRatingWrites(bufferedRatingWritesRef.current, 'Live-Verbindung beendet.');
     };
   }, [classIdKey, user?.id, user?.mustChangePassword, onRatingUpdated]);
+
+  const reconnect = useCallback(() => {
+    reconnectRef.current();
+  }, []);
 
   const sendFocus = useCallback(
     (pupilId: number, itemKey: string, subjectCode: string) => {
@@ -616,6 +775,78 @@ export function useLiveSync(
     ): Promise<void> => {
       if (!primaryClassId) return Promise.reject(new Error('Keine Klasse für die Bewertung ausgewählt.'));
 
+      const payload: RatingWritePayload = {
+        classId: primaryClassId,
+        pupilId,
+        criterionId,
+        itemKey,
+        rating,
+        expectedVersion,
+        subjectCode,
+      };
+
+      const sendViaHttpFallback = () =>
+        batchUpdateItems(pupilId, primaryClassId, subjectCode, [
+          { criterionId, itemKey, rating, version: expectedVersion },
+        ]).then((result: BatchItemsResponse) => {
+          const items = result?.items;
+          const updatedItem = Array.isArray(items)
+            ? items.find((item) => item?.itemKey === itemKey)
+            : undefined;
+          if (updatedItem) {
+            onRatingUpdated?.({
+              type: 'RATING_UPDATED',
+              evaluationId: updatedItem.evaluationId,
+              pupilId,
+              // The subscribed class, not the hook argument (which may be an array of rooms).
+              classId: primaryClassId,
+              itemId: updatedItem.id,
+              itemKey: updatedItem.itemKey,
+              rating: updatedItem.rating,
+              version: updatedItem.version,
+              updatedAt: updatedItem.updatedAt,
+              subjectCode,
+            });
+          } else {
+            // Keep the disconnected client consistent even if a compatible server
+            // responds without the newer item representation.
+            onRatingUpdated?.({ type: 'BATCH_ITEMS_UPDATED', classId: primaryClassId, pupilId, subjectCode });
+          }
+        }).catch((error: unknown) => {
+          const conflict = error as { code?: unknown; details?: BatchConflictDetails };
+          const details = conflict?.details;
+          if (conflict?.code === 'CONFLICT' && typeof details?.subjectCode === 'string') {
+            if (
+              typeof details.evaluationId === 'string' &&
+              typeof details.currentRating === 'string' &&
+              typeof details.currentVersion === 'number'
+            ) {
+              onRatingUpdated?.({
+                type: 'RATING_UPDATED',
+                evaluationId: details.evaluationId,
+                pupilId: details.pupilId,
+                itemKey: details.itemKey,
+                rating: details.currentRating,
+                version: details.currentVersion,
+                updatedAt: details.updatedAt,
+                updatedBy: details.updatedBy,
+                subjectCode: details.subjectCode,
+              });
+            } else if (typeof details.classId === 'number' && typeof details.pupilId === 'number') {
+              // Either the item row vanished or the server reported no current version.
+              // Guessing a cell value here would overwrite a colleague's work in the UI
+              // only, so the class is reloaded from the server instead.
+              onRatingUpdated?.({
+                type: 'BATCH_ITEMS_UPDATED',
+                classId: details.classId,
+                pupilId: details.pupilId,
+                subjectCode: details.subjectCode,
+              });
+            }
+          }
+          throw error;
+        });
+
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
         const clientMutationId = `${Date.now().toString(36)}-${(++mutationSequence).toString(36)}`;
@@ -627,20 +858,14 @@ export function useLiveSync(
               new Error('Der Server hat die Bewertung nicht bestätigt.'),
             );
           }, RATING_ACK_TIMEOUT_MS);
-          pendingRatingWritesRef.current.set(clientMutationId, { resolve, reject, timeout });
+          pendingRatingWritesRef.current.set(clientMutationId, { resolve, reject, timeout, payload });
 
           try {
             ws.send(
               JSON.stringify({
                 type: 'UPDATE_RATING',
                 payload: {
-                  classId: primaryClassId,
-                  pupilId,
-                  criterionId,
-                  itemKey,
-                  rating,
-                  expectedVersion,
-                  subjectCode,
+                  ...payload,
                   clientMutationId,
                 },
               }),
@@ -655,66 +880,18 @@ export function useLiveSync(
         });
       }
 
-      return batchUpdateItems(pupilId, primaryClassId, subjectCode, [
-        { criterionId, itemKey, rating, version: expectedVersion },
-      ]).then((result: BatchItemsResponse) => {
-        const items = result?.items;
-        const updatedItem = Array.isArray(items)
-          ? items.find((item) => item?.itemKey === itemKey)
-          : undefined;
-        if (updatedItem) {
-          onRatingUpdated?.({
-            type: 'RATING_UPDATED',
-            evaluationId: updatedItem.evaluationId,
-            pupilId,
-            // The subscribed class, not the hook argument (which may be an array of rooms).
-            classId: primaryClassId,
-            itemId: updatedItem.id,
-            itemKey: updatedItem.itemKey,
-            rating: updatedItem.rating,
-            version: updatedItem.version,
-            updatedAt: updatedItem.updatedAt,
-            subjectCode,
-          });
-        } else {
-          // Keep the disconnected client consistent even if a compatible server
-          // responds without the newer item representation.
-          onRatingUpdated?.({ type: 'BATCH_ITEMS_UPDATED', classId: primaryClassId, pupilId, subjectCode });
-        }
-      }).catch((error: unknown) => {
-        const conflict = error as { code?: unknown; details?: BatchConflictDetails };
-        const details = conflict?.details;
-        if (conflict?.code === 'CONFLICT' && typeof details?.subjectCode === 'string') {
-          if (
-            typeof details.evaluationId === 'string' &&
-            typeof details.currentRating === 'string' &&
-            typeof details.currentVersion === 'number'
-          ) {
-            onRatingUpdated?.({
-              type: 'RATING_UPDATED',
-              evaluationId: details.evaluationId,
-              pupilId: details.pupilId,
-              itemKey: details.itemKey,
-              rating: details.currentRating,
-              version: details.currentVersion,
-              updatedAt: details.updatedAt,
-              updatedBy: details.updatedBy,
-              subjectCode: details.subjectCode,
-            });
-          } else if (typeof details.classId === 'number' && typeof details.pupilId === 'number') {
-            // Either the item row vanished or the server reported no current version.
-            // Guessing a cell value here would overwrite a colleague's work in the UI
-            // only, so the class is reloaded from the server instead.
-            onRatingUpdated?.({
-              type: 'BATCH_ITEMS_UPDATED',
-              classId: details.classId,
-              pupilId: details.pupilId,
-              subjectCode: details.subjectCode,
-            });
-          }
-        }
-        throw error;
-      });
+      if (isBrowserOffline()) {
+        offlineOutbox.enqueue({
+          kind: 'rating',
+          label: `Bewertung (${subjectCode})`,
+          classId: primaryClassId,
+          path: '/evaluations/batch-items',
+          execute: () => sendViaHttpFallback(),
+        });
+        return Promise.resolve();
+      }
+
+      return sendViaHttpFallback();
     },
     [primaryClassId, onRatingUpdated]
   );
@@ -730,6 +907,7 @@ export function useLiveSync(
     canRate,
     setClassSyncState,
     connectionError,
+    reconnect,
     sendFocus,
     sendBlur,
     sendRating,
