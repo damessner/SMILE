@@ -256,8 +256,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         getClassCards(cid),
         getClassTimeouts(cid),
       ]);
-      setCards(Array.isArray(cardsRes) ? cardsRes : []);
-      setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
+      const nextCards = Array.isArray(cardsRes) ? cardsRes : [];
+      const nextTimeouts = Array.isArray(timeoutsRes) ? timeoutsRes : [];
+      setCards((prev) => (prev.length === 0 && nextCards.length === 0 ? prev : nextCards));
+      setClassTimeouts((prev) =>
+        prev.length === 0 && nextTimeouts.length === 0 ? prev : nextTimeouts,
+      );
     } catch (e) {
       console.error('Error fetching cards/timeouts:', e);
     } finally {
@@ -309,8 +313,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             includeHistory ? getTimeoutHistory() : Promise.resolve(null),
           ]);
           if (!isMountedRef.current) return;
-          setActiveTimeouts(act || []);
-          onActiveTimeoutCountChangeRef.current?.((act || []).length);
+          const nextActive = act || [];
+          setActiveTimeouts((prev) =>
+            prev.length === 0 && nextActive.length === 0 ? prev : nextActive,
+          );
+          onActiveTimeoutCountChangeRef.current?.(nextActive.length);
           if (includeHistory) {
             setTimeoutHistory(hist || []);
           }
@@ -487,7 +494,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return (redCount > 0 ? 1 : 0) + Math.floor(yellowCount / YELLOW_RANK_LOSS_THRESHOLD);
   };
 
-  const getPupilSubjectResults = (p: PupilWithData) => {
+  const getPupilSubjectResults = (p: PupilWithData, demotionSteps: number) => {
     const subjectsToScore =
       currentClass?.mySubjects && currentClass.mySubjects.length > 0
         ? currentClass.mySubjects
@@ -495,9 +502,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             code,
             name: code,
           }));
-
-    const pupilCards = Array.isArray(cards) ? cards.filter((c) => c.pupil_id === p.id) : [];
-    const demotionSteps = getDemotionSteps(p, pupilCards);
 
     return subjectsToScore.map((s) => {
       const scored = scoreSubject(p.evaluations, s.code, rubricItemKeys);
@@ -520,18 +524,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  const getPupilRank = (p: PupilWithData) => {
+  const getPupilRank = (
+    p: PupilWithData,
+    pupilCards: BehaviorCardItem[] = cardsByPupil.get(p.id) ?? [],
+  ) => {
     // The tile shows a pupil-level rank. Submitted teacher votes are the same
     // source the conference uses; `subjectResults` remains only as a fallback for
     // pupils without submitted votes, and for the expandable evidence panel.
-    const pupilCards = Array.isArray(cards) ? cards.filter((c) => c.pupil_id === p.id) : [];
-    const results = getPupilSubjectResults(p);
-    const activeRedCards = pupilCards.filter((c) => c.card_type === 'red');
+    const demotionSteps = getDemotionSteps(p, pupilCards);
+    const results = getPupilSubjectResults(p, demotionSteps);
+    let redCardCount = 0;
+    for (const card of pupilCards) {
+      if (card.card_type === 'red') redCardCount += 1;
+    }
 
     return {
-      hasRedCard: activeRedCards.length > 0,
-      redCardCount: activeRedCards.length,
-      demotionSteps: getDemotionSteps(p, pupilCards),
+      hasRedCard: redCardCount > 0,
+      redCardCount,
+      demotionSteps,
       subjectResults: results,
     };
   };
@@ -643,7 +653,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   /** Class view: compute the per-subject demotion preview from the loaded pupil. */
   const handleOpenRedCardModal = (pupil: PupilWithData) => {
-    const { demotionSteps, subjectResults } = getPupilRank(pupil);
+    const derived = pupilDerivedById.get(pupil.id);
+    const { demotionSteps, subjectResults } = derived ?? getPupilRank(pupil);
 
     // A red card demotes each subject's rank one level from its calculated
     // (base) rank; subjects without a calculated rank are untouched and called
@@ -664,7 +675,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const pendingSubjects = subjectResults.filter((r) => !r.baseRank).map((r) => r.subjectCode);
 
     if (deductions.length === 0 && pupil.finalRank) {
-      const currentDisplayed = getDisplayedRank(pupil, subjectResults, demotionSteps) ?? pupil.finalRank;
+      const currentDisplayed =
+        (derived ? derived.displayedRank : getDisplayedRank(pupil, subjectResults, demotionSteps)) ??
+        pupil.finalRank;
       const demoted = demoteRank(currentDisplayed);
       openRedCardModal({
         pupilId: pupil.id,
@@ -1082,10 +1095,122 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       ? currentLesson?.subjectCode || currentLesson?.subject_code
       : null) || currentClass?.mySubjects?.[0]?.code;
 
-  const activeLwPupilIds = useMemo(
-    () => new Set(activeTimeouts.map((ti) => ti.pupil_id)),
-    [activeTimeouts],
-  );
+  const cardsByPupil = useMemo(() => {
+    const map = new Map<number, BehaviorCardItem[]>();
+    if (!Array.isArray(cards)) return map;
+    for (const card of cards) {
+      const list = map.get(card.pupil_id);
+      if (list) list.push(card);
+      else map.set(card.pupil_id, [card]);
+    }
+    return map;
+  }, [cards]);
+
+  const timeoutsByPupil = useMemo(() => {
+    const map = new Map<number, TimeoutItem[]>();
+    if (!Array.isArray(classTimeouts)) return map;
+    for (const ti of classTimeouts) {
+      const list = map.get(ti.pupil_id);
+      if (list) list.push(ti);
+      else map.set(ti.pupil_id, [ti]);
+    }
+    return map;
+  }, [classTimeouts]);
+
+  const activeTimeoutByPupil = useMemo(() => {
+    const map = new Map<number, TimeoutItem>();
+    if (!Array.isArray(activeTimeouts)) return map;
+    for (const ti of activeTimeouts) {
+      if (!map.has(ti.pupil_id)) {
+        map.set(ti.pupil_id, ti);
+      }
+    }
+    return map;
+  }, [activeTimeouts]);
+
+  const pupilDerivedById = useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        pupilCards: BehaviorCardItem[];
+        greenCount: number;
+        yellowCount: number;
+        redCount: number;
+        timeoutCount: number;
+        cooldownCount: number;
+        nonCooldownTimeouts: TimeoutItem[];
+        hasActiveLw: boolean;
+        activeTimeoutIncident: TimeoutItem | undefined;
+        isYellowAlert: boolean;
+        demotionSteps: number;
+        subjectResults: ReturnType<typeof getPupilSubjectResults>;
+        displayedRank: AssessmentRank | null;
+      }
+    >();
+
+    for (const p of pupils) {
+      const pupilCards = cardsByPupil.get(p.id) ?? [];
+      let greenCount = 0;
+      let yellowCount = 0;
+      let redCount = 0;
+      let cooldownCardCount = 0;
+      for (const card of pupilCards) {
+        if (card.card_type === 'green') greenCount += 1;
+        else if (card.card_type === 'yellow') yellowCount += 1;
+        else if (card.card_type === 'red') redCount += 1;
+        else if (card.card_type === 'cooldown') cooldownCardCount += 1;
+      }
+
+      const pupilTimeouts = timeoutsByPupil.get(p.id) ?? [];
+      let timeoutCount = 0;
+      let cooldownTimeoutCount = 0;
+      const nonCooldownTimeouts: TimeoutItem[] = [];
+      for (const ti of pupilTimeouts) {
+        if (ti.kind === 'cooldown') {
+          cooldownTimeoutCount += 1;
+        } else {
+          nonCooldownTimeouts.push(ti);
+          if (ti.kind === 'timeout' || !ti.kind) {
+            timeoutCount += 1;
+          }
+        }
+      }
+      const cooldownCount = cooldownCardCount > 0 ? cooldownCardCount : cooldownTimeoutCount;
+
+      const activeTimeoutIncident = activeTimeoutByPupil.get(p.id);
+      const hasActiveLw = activeTimeoutByPupil.has(p.id);
+      const isYellowAlert = yellowCount >= 2;
+
+      const { demotionSteps, subjectResults } = getPupilRank(p, pupilCards);
+      const displayedRank = getDisplayedRank(p, subjectResults, demotionSteps);
+
+      map.set(p.id, {
+        pupilCards,
+        greenCount,
+        yellowCount,
+        redCount,
+        timeoutCount,
+        cooldownCount,
+        nonCooldownTimeouts,
+        hasActiveLw,
+        activeTimeoutIncident,
+        isYellowAlert,
+        demotionSteps,
+        subjectResults,
+        displayedRank,
+      });
+    }
+
+    return map;
+  }, [
+    pupils,
+    cardsByPupil,
+    timeoutsByPupil,
+    activeTimeoutByPupil,
+    rubricItemKeys,
+    currentClass?.mySubjects,
+    lessonSubjectCode,
+  ]);
 
   // Class-level counters for filter chips & bottom floating summary capsule.
   const classSummary = useMemo(() => {
@@ -1096,35 +1221,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     let activeLwCount = 0;
 
     for (const p of pupils) {
-      const pCards = cards.filter((c) => c.pupil_id === p.id);
-      const pGreen = pCards.filter((c) => c.card_type === 'green').length;
-      const pYellow = pCards.filter((c) => c.card_type === 'yellow').length;
-      const pRed = pCards.filter((c) => c.card_type === 'red').length;
-      const pTimeouts = classTimeouts.filter(
-        (ti) => ti.pupil_id === p.id && (ti.kind === 'timeout' || !ti.kind),
-      ).length;
-      const isActiveLw = activeLwPupilIds.has(p.id);
+      const derived = pupilDerivedById.get(p.id);
+      if (!derived) continue;
 
-      green += pGreen;
-      yellow += pYellow;
-      incidents += pRed + pTimeouts;
-      if (isActiveLw) activeLwCount += 1;
-      if (pYellow > 0 || pRed > 0 || isActiveLw) flaggedCount += 1;
+      green += derived.greenCount;
+      yellow += derived.yellowCount;
+      incidents += derived.redCount + derived.timeoutCount;
+      if (derived.hasActiveLw) activeLwCount += 1;
+      if (derived.yellowCount > 0 || derived.redCount > 0 || derived.hasActiveLw) {
+        flaggedCount += 1;
+      }
     }
 
     return { green, yellow, incidents, flaggedCount, activeLwCount };
-  }, [pupils, cards, classTimeouts, activeLwPupilIds]);
+  }, [pupils, pupilDerivedById]);
 
   // Per-rank counts for the filter segments in the action bar.
   const rankCounts = useMemo(() => {
     const counts: Record<string, number> = { Meister: 0, Geselle: 0, Lehrling: 0, Ausstehend: 0 };
     for (const p of pupils) {
-      const { demotionSteps, subjectResults } = getPupilRank(p);
-      const rank = getDisplayedRank(p, subjectResults, demotionSteps) ?? 'Ausstehend';
+      const rank = pupilDerivedById.get(p.id)?.displayedRank ?? 'Ausstehend';
       counts[rank] = (counts[rank] ?? 0) + 1;
     }
     return counts;
-  }, [pupils, cards, classTimeouts, activeLwPupilIds, rubricItemKeys, currentClass?.mySubjects, lessonSubjectCode]);
+  }, [pupils, pupilDerivedById]);
 
   // Filter segments: quick filters + per-rank filters with live counts.
   const filterSegments = useMemo(
@@ -1221,16 +1341,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
     const decorated = pupils
       .map((p) => {
-        const { demotionSteps, subjectResults } = getPupilRank(p);
-        const displayedRank = getDisplayedRank(p, subjectResults, demotionSteps);
-        const pupilCards = cards.filter((c) => c.pupil_id === p.id);
-        const green = pupilCards.filter((c) => c.card_type === 'green').length;
-        const yellow = pupilCards.filter((c) => c.card_type === 'yellow').length;
-        const red = pupilCards.filter((c) => c.card_type === 'red').length;
-        const timeouts = classTimeouts.filter(
-          (ti) => ti.pupil_id === p.id && (ti.kind === 'timeout' || !ti.kind),
-        ).length;
-        const hasActiveLw = activeLwPupilIds.has(p.id);
+        const derived = pupilDerivedById.get(p.id);
+        const displayedRank = derived?.displayedRank ?? null;
+        const green = derived?.greenCount ?? 0;
+        const yellow = derived?.yellowCount ?? 0;
+        const red = derived?.redCount ?? 0;
+        const timeouts = derived?.timeoutCount ?? 0;
+        const hasActiveLw = derived?.hasActiveLw ?? false;
         return {
           pupil: p,
           displayedRank,
@@ -1282,16 +1399,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return decorated.map((entry) => entry.pupil);
   }, [
     pupils,
+    pupilDerivedById,
     searchQuery,
     quickFilter,
     filterRank,
     sortMode,
-    cards,
-    classTimeouts,
-    activeLwPupilIds,
-    rubricItemKeys,
-    currentClass?.mySubjects,
-    lessonSubjectCode,
   ]);
 
   // Day names helper
@@ -1836,23 +1948,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             ) : (
               filteredPupils.map((pupil, index) => {
                 const isExpanded = expandedPupilId === pupil.id;
-                const { demotionSteps, subjectResults } = getPupilRank(pupil);
-                const pupilCards = cards.filter((c) => c.pupil_id === pupil.id);
-                const greenCards = pupilCards.filter((c) => c.card_type === 'green');
-                const yellowCards = pupilCards.filter((c) => c.card_type === 'yellow');
-                const redCards = pupilCards.filter((c) => c.card_type === 'red');
-                const cooldownCards = pupilCards.filter((c) => c.card_type === 'cooldown');
-
-                const pupilTimeouts = classTimeouts.filter((ti) => ti.pupil_id === pupil.id);
-                const timeoutCount = pupilTimeouts.filter((ti) => ti.kind === 'timeout' || !ti.kind).length;
-                const cooldownCount =
-                  cooldownCards.length > 0
-                    ? cooldownCards.length
-                    : pupilTimeouts.filter((ti) => ti.kind === 'cooldown').length;
-
-                const isYellowAlert = yellowCards.length >= 2;
-                const activeTimeoutIncident = activeTimeouts.find((ti) => ti.pupil_id === pupil.id);
-                const currentRank = getDisplayedRank(pupil, subjectResults, demotionSteps);
+                const derived = pupilDerivedById.get(pupil.id);
+                const pupilCards = derived?.pupilCards ?? [];
+                const greenCount = derived?.greenCount ?? 0;
+                const yellowCount = derived?.yellowCount ?? 0;
+                const redCount = derived?.redCount ?? 0;
+                const timeoutCount = derived?.timeoutCount ?? 0;
+                const cooldownCount = derived?.cooldownCount ?? 0;
+                const nonCooldownTimeouts = derived?.nonCooldownTimeouts ?? [];
+                const isYellowAlert = derived?.isYellowAlert ?? false;
+                const activeTimeoutIncident = derived?.activeTimeoutIncident;
+                const currentRank = derived?.displayedRank ?? null;
                 const rankLabel = currentRank ?? 'Ausstehend';
 
                 // Subtle rank-coloured frame around the whole row (dezent, not full-bleed).
@@ -2011,7 +2117,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             setCardNote('');
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCards.length}`}
+                          title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`}
                           aria-label={`Grüne Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
@@ -2019,10 +2125,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                greenCards.length > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
                               }`}
                             >
-                              {greenCards.length}
+                              {greenCount}
                             </span>
                           </div>
                           <span>Grün</span>
@@ -2041,7 +2147,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             setCardNote('');
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCards.length}`}
+                          title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`}
                           aria-label={`Gelbe Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
@@ -2049,10 +2155,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                yellowCards.length > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
                               }`}
                             >
-                              {yellowCards.length}
+                              {yellowCount}
                             </span>
                           </div>
                           <span>Gelb</span>
@@ -2062,17 +2168,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenRedCardModal(pupil)}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCards.length}`}
+                          title={`Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`}
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span
                               aria-hidden="true"
                               className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                redCards.length > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
                               }`}
                             >
-                              {redCards.length}
+                              {redCount}
                             </span>
                           </div>
                           <span>Rot</span>
@@ -2277,11 +2383,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                         {/* Time-Out entries (active + resolved; cooldowns are already
                             listed as cards above, so they are not repeated here) */}
-                        {pupilTimeouts.some((ti) => ti.kind !== 'cooldown') && (
+                        {nonCooldownTimeouts.length > 0 && (
                           <div className="space-y-1.5">
-                            {pupilTimeouts
-                              .filter((ti) => ti.kind !== 'cooldown')
-                              .map((ti) => (
+                            {nonCooldownTimeouts.map((ti) => (
                                 <div
                                   key={ti.id}
                                   className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-critical/40 bg-critical/5"
