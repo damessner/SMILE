@@ -23,7 +23,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
 

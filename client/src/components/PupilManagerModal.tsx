@@ -27,7 +27,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
   const toast = useToast();
   const confirm = useConfirm();
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const handleAdd = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newFullName.trim()) return;
     setLoading(true);

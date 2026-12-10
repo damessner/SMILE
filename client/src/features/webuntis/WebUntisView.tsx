@@ -640,7 +640,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
   }, [isNewEventModalOpen, eventTargetClassId, currentClass?.id]);
 
   // Submit New Klassenbucheintrag
-  const handleCreateEvent = async (e: React.FormEvent) => {
+  const handleCreateEvent = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!modalPupilId || !modalText.trim()) {
       setEventError('Bitte wählen Sie einen Schüler und geben Sie einen Text ein.');
