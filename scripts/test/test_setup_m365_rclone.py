@@ -1,0 +1,181 @@
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+SCRIPT_PATH = os.path.join(SCRIPTS_DIR, "setup_m365_rclone.py")
+
+sys.path.insert(0, SCRIPTS_DIR)
+import setup_m365_rclone
+
+
+class TestSetupM365RcloneSecurity(unittest.TestCase):
+    def test_no_os_system_in_script(self):
+        with open(SCRIPT_PATH, encoding="utf-8") as f:
+            source = f.read()
+        self.assertNotIn("os.system", source)
+
+    def test_is_valid_auth_url(self):
+        valid_urls = [
+            "http://127.0.0.1:53682/auth?state=abc123",
+            "https://localhost:53682/auth?state=abc123",
+            "http://[::1]:53682/auth",
+            "http://localhost/auth",
+        ]
+        for url in valid_urls:
+            with self.subTest(url=url):
+                self.assertTrue(setup_m365_rclone.is_valid_auth_url(url))
+
+        invalid_urls = [
+            "https://evil.example.com/auth",
+            "http://127.0.0.1.evil.com/auth",
+            "http://127.0.0.1@evil.com/auth",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            'http://127.0.0.1:53682/auth"&calc.exe',
+            "http://127.0.0.1:notaport/auth",
+            "not-a-url",
+        ]
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                self.assertFalse(setup_m365_rclone.is_valid_auth_url(url))
+
+    def test_should_redact_line(self):
+        redact, in_block = setup_m365_rclone.should_redact_line(
+            "Normal informational line", False
+        )
+        self.assertFalse(redact)
+        self.assertFalse(in_block)
+
+        redact, in_block = setup_m365_rclone.should_redact_line(
+            '{"access_token":"secret_a","refresh_token":"secret_r"}', False
+        )
+        self.assertTrue(redact)
+        self.assertFalse(in_block)
+
+        redact, in_block = setup_m365_rclone.should_redact_line(
+            "Paste the following into your remote machine --->", False
+        )
+        self.assertFalse(redact)
+        self.assertTrue(in_block)
+
+        redact, in_block = setup_m365_rclone.should_redact_line(
+            "continuation-secret-line", in_block
+        )
+        self.assertTrue(redact)
+        self.assertTrue(in_block)
+
+        redact, in_block = setup_m365_rclone.should_redact_line(
+            "<---End paste", in_block
+        )
+        self.assertFalse(redact)
+        self.assertFalse(in_block)
+
+    def test_write_secure_config_enforces_0600(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = os.path.join(tmpdir, "nested", "rclone.conf")
+            old_umask = os.umask(0o022)
+            try:
+                written = setup_m365_rclone.write_secure_config(target, "[m365]\n")
+                mode = stat.S_IMODE(os.stat(written).st_mode)
+                self.assertEqual(mode, 0o600)
+
+                # Pre-existing looser file must also be tightened to 0o600
+                os.chmod(written, 0o644)
+                setup_m365_rclone.write_secure_config(target, "[m365]\nupdated=1\n")
+                mode_after = stat.S_IMODE(os.stat(written).st_mode)
+                self.assertEqual(mode_after, 0o600)
+            finally:
+                os.umask(old_umask)
+
+    def test_end_to_end_with_stub_rclone(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            bin_dir = os.path.join(run_dir, "bin")
+            xdg_dir = os.path.join(run_dir, "xdg")
+            os.makedirs(bin_dir, exist_ok=True)
+            os.makedirs(xdg_dir, exist_ok=True)
+
+            stub_rclone = os.path.join(bin_dir, "rclone")
+            with open(stub_rclone, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    'if [ "$1" = "authorize" ]; then\n'
+                    '  echo "If your browser doesn\'t open automatically go to: http://127.0.0.1:53682/auth?state=test123"\n'
+                    '  echo "Paste the following into your remote machine --->"\n'
+                    '  echo \'{"access_token":"canary_access_token_value","token_type":"Bearer","refresh_token":"canary_refresh_token_value","expiry":"2099-01-01T00:00:00Z"}\'\n'
+                    '  echo "<---End paste"\n'
+                    "  exit 0\n"
+                    'elif [ "$1" = "lsd" ]; then\n'
+                    '  echo "          -1 2026-01-01 00:00:00        -1 Backups"\n'
+                    "  exit 0\n"
+                    "fi\n"
+                    "exit 1\n"
+                )
+            os.chmod(stub_rclone, 0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["BROWSER"] = "true"
+            env["HTTPS_PROXY"] = "http://127.0.0.1:1"
+            env["XDG_CONFIG_HOME"] = xdg_dir
+
+            repo_conf = os.path.join(SCRIPTS_DIR, "generated_rclone.conf")
+            self.assertFalse(os.path.exists(repo_conf))
+
+            old_umask = os.umask(0o022)
+            try:
+                res = subprocess.run(
+                    [sys.executable, SCRIPT_PATH],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            finally:
+                os.umask(old_umask)
+
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertFalse(os.path.exists(repo_conf))
+
+            expected_conf = os.path.join(xdg_dir, "smile", "generated_rclone.conf")
+            self.assertTrue(os.path.exists(expected_conf))
+            self.assertEqual(os.stat(expected_conf).st_mode & 0o077, 0)
+
+            self.assertNotIn("canary_access_token_value", res.stdout)
+            self.assertNotIn("canary_refresh_token_value", res.stdout)
+            self.assertNotIn("canary_access_token_value", res.stderr)
+            self.assertNotIn("canary_refresh_token_value", res.stderr)
+            self.assertIn("[REDACTED OAuth token output]", res.stdout)
+            self.assertIn(expected_conf, res.stdout)
+
+            with open(expected_conf, encoding="utf-8") as f:
+                saved_content = f.read()
+            self.assertIn("canary_refresh_token_value", saved_content)
+
+            # Verify --print-secrets prints the raw config when explicitly requested
+            custom_out = os.path.join(run_dir, "custom.conf")
+            res_secrets = subprocess.run(
+                [sys.executable, SCRIPT_PATH, "--output", custom_out, "--print-secrets"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_secrets.returncode, 0, msg=res_secrets.stderr)
+            self.assertEqual(os.stat(custom_out).st_mode & 0o077, 0)
+            self.assertIn("canary_refresh_token_value", res_secrets.stdout)
+
+    def test_gitignore_ignores_generated_rclone_conf(self):
+        res = subprocess.run(
+            ["git", "-C", REPO_ROOT, "check-ignore", "-q", "scripts/generated_rclone.conf"],
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -73,7 +73,13 @@ fun LoginScreen(api: ApiClient) {
     var username by remember { mutableStateOf(api.lastUsername ?: "") }
     var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember {
+        mutableStateOf(
+            api.migratedInsecureServerURL.value?.let { rejected ->
+                "Die gespeicherte unverschlüsselte Server-Adresse ($rejected) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte auf https:// umstellen."
+            }
+        )
+    }
 
     val normalizedServer: String? = serverAddress.trim().takeIf { it.isNotEmpty() }?.let { ServerAddress.normalizeServerURL(it) }
     val canSubmit = username.trim().isNotEmpty() && password.isNotEmpty()
@@ -88,10 +94,15 @@ fun LoginScreen(api: ApiClient) {
         errorMessage = null
         val serverInput = serverAddress.trim()
         val normalized: String = if (serverInput.isEmpty()) {
+            val rejected = api.migratedInsecureServerURL.value
+            if (rejected != null) {
+                errorMessage = "Die gespeicherte unverschlüsselte Server-Adresse ($rejected) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte eine https://-Adresse eingeben."
+                return
+            }
             api.baseURL
         } else {
             ServerAddress.normalizeServerURL(serverInput) ?: run {
-                errorMessage = "Ungültige Server-Adresse. Domain oder Host eingeben (z. B. smile.schule.intern, 172.16.1.11 oder http://smiletelfs.dpdns.org:3000). Ohne „http(s)://“ wird https:// angenommen; reines http:// ist nur für lokale/private Adressen und DDNS-Anbieter erlaubt."
+                errorMessage = "Ungültige Server-Adresse. Bitte eine gültige Domain oder IP-Adresse eingeben (z. B. smile.schule.intern, 172.16.1.11 oder https://smiletelfs.dpdns.org). Ohne „http(s)://“ wird https:// verwendet; unverschlüsseltes http:// ist nur für lokale/private Adressen erlaubt."
                 return
             }
         }
@@ -136,11 +147,13 @@ fun LoginScreen(api: ApiClient) {
                             val creds = CredentialsStore.readWithUnlockedCipher(context, unlocked)
                             // Replay the stored password only against the server it was saved for.
                             creds.serverURL?.let { saved ->
-                                ServerAddress.normalizeServerURL(saved)?.let { norm ->
-                                    if (norm != api.baseURL) {
-                                        api.setServerAddress(norm)
-                                        serverAddress = norm
-                                    }
+                                val norm = ServerAddress.normalizeServerURL(saved)
+                                    ?: throw ApiException.NetworkError(
+                                        "Die gespeicherte Server-Adresse ($saved) ist nicht mehr zulässig. Bitte mit https:// neu anmelden."
+                                    )
+                                if (norm != api.baseURL) {
+                                    api.setServerAddress(norm)
+                                    serverAddress = norm
                                 }
                             }
                             username = creds.username
@@ -169,8 +182,11 @@ fun LoginScreen(api: ApiClient) {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Mit Biometrie anmelden")
             .setSubtitle("Fingerabdruck oder Gesichtserkennung")
+            // BIOMETRIC_STRONG only: the Keystore key requires strong biometry
+            // (setUserAuthenticationRequired), so offering DEVICE_CREDENTIAL
+            // here would let a shared device PIN unlock the stored password.
             .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
             )
             .build()
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))

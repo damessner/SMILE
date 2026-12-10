@@ -38,16 +38,17 @@ export function pickTimetableClassId(
  *
  * This is the gate for the conference mode and the escalation dashboard. Both
  * must derive from this single definition so the badge and the modal agree.
+ *
+ * Mirrors the server predicate exactly (guards.ts `isHeadmasterUser`): admin
+ * role, or a linked teacher row whose short name is SLC/MED, and never a
+ * pupil-role account. The previous username fallback granted the leadership
+ * UI to any account merely *named* MED/SLC, which the server would refuse.
  */
 export function isSchoolLeadershipUser(user: User | null): boolean {
-  const teacherShort = user?.teacher?.shortName?.toUpperCase();
-  return (
-    user?.role === 'admin' ||
-    teacherShort === 'MED' ||
-    teacherShort === 'SLC' ||
-    user?.username?.toUpperCase() === 'MED' ||
-    user?.username?.toUpperCase() === 'SLC'
-  );
+  if (!user || user.role === 'pupil') return false;
+  if (user.role === 'admin') return true;
+  const teacherShort = user.teacher?.shortName?.trim().toUpperCase();
+  return teacherShort === 'MED' || teacherShort === 'SLC';
 }
 
 export function getActiveSubjectCode(currentClass: SchoolClass | null): string {

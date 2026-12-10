@@ -1,8 +1,4 @@
-import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { config } from '../config.js';
-import { db } from '../db/index.js';
-import { behaviorCards } from '../db/schema.js';
-import { getLatestRound } from './rounds.js';
 
 export interface RoundWindow {
   startsOn?: Date | string | null;
@@ -109,26 +105,4 @@ export function effectiveCardDemotionSteps(
   );
 
   return (redAfterConfirm > 0 ? 1 : 0) + yellowStepsSinceConfirm;
-}
-
-/** Active yellow cards for a pupil in the current observation round. */
-export async function countActiveYellowCards(
-  pupilId: number,
-  classId: number,
-): Promise<number> {
-  const round = await getLatestRound();
-  const conditions = [
-    eq(behaviorCards.pupilId, pupilId),
-    eq(behaviorCards.classId, classId),
-    eq(behaviorCards.cardType, 'yellow'),
-    isNull(behaviorCards.revokedAt),
-  ];
-  if (round?.startsOn) conditions.push(gte(behaviorCards.createdAt, round.startsOn));
-  if (round?.endsOn) conditions.push(lte(behaviorCards.createdAt, round.endsOn));
-
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(behaviorCards)
-    .where(and(...conditions));
-  return row?.count ?? 0;
 }

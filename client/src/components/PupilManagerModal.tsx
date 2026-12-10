@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { UserPlus, Edit2, Archive, X, Check, AlertCircle } from 'lucide-react';
+import { UserPlus, Edit2, Archive, X, Check } from 'lucide-react';
 import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog } from './ui/Dialog';
+import { Dialog, FormField, IconButton } from './ui';
 import { PupilWithData, SchoolClass } from '../types';
 
 interface PupilManagerModalProps {
@@ -27,7 +27,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
   const toast = useToast();
   const confirm = useConfirm();
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const handleAdd = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newFullName.trim()) return;
     setLoading(true);
@@ -94,33 +94,43 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="pupil-manager-modal-title"
-      panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-lg flex flex-col max-h-[85vh]"
+      panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg flex flex-col max-h-[85vh]"
     >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+        <div className="flex items-center justify-between pb-4 border-b border-hairline mb-4">
           <div>
-            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-slate-50">Schülerverwaltung</h3>
-            <p className="text-sm text-slate-400">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
+            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">Schülerverwaltung</h3>
+            <p className="text-sm text-on-surface-muted">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
           </div>
-          <button onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition">
+          <IconButton
+            label="Schließen"
+            onClick={onClose}
+            className="text-on-surface-muted hover:text-on-surface"
+          >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Add Pupil Form */}
         <form onSubmit={handleAdd} className="flex gap-2 mb-6">
-          <input
-            type="text"
-            required
-            value={newFullName}
-            onChange={(e) => setNewFullName(e.target.value)}
-            placeholder="Neuer Schülername (z.B. Mustermann Max)"
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400"
-          />
+          <FormField
+            label="Neuer Schülername"
+            visuallyHiddenLabel
+            className="flex-1"
+          >
+            <input
+              type="text"
+              required
+              value={newFullName}
+              onChange={(e) => setNewFullName(e.target.value)}
+              placeholder="Neuer Schülername (z.B. Mustermann Max)"
+              className="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted text-sm focus:border-amber-400"
+            />
+          </FormField>
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow"
+            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow"
           >
             <UserPlus className="w-4 h-4" />
             <span>Hinzufügen</span>
@@ -135,58 +145,76 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             return (
               <div
                 key={p.id}
-                className="flex items-center justify-between p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-sm"
+                className="flex items-center justify-between p-3 rounded-2xl bg-surface-2/60 border border-hairline-strong/60 text-sm"
               >
                 {isEditing ? (
                   <div className="flex items-center gap-2 flex-1 mr-2">
-                    <input
-                      type="text"
-                      value={editingPupil.fullName}
-                      onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
-                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
-                    />
-                    <select
-                      value={editingPupil.classId}
-                      onChange={(e) => setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })}
-                      className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-50 text-sm"
+                    <FormField
+                      label="Schülername"
+                      visuallyHiddenLabel
+                      className="flex-1"
                     >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
+                      <input
+                        type="text"
+                        value={editingPupil.fullName}
+                        onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                      />
+                    </FormField>
+                    <FormField label="Klasse" visuallyHiddenLabel>
+                      <select
+                        value={editingPupil.classId}
+                        onChange={(e) => setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })}
+                        className="px-2 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                      >
+                        {classes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                    <IconButton
+                      label="Speichern"
+                      variant="success"
+                      size="sm"
                       onClick={handleUpdate}
-                      className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                      className="bg-emerald-500 text-on-accent hover:bg-emerald-400"
                     >
                       <Check className="w-4 h-4" />
-                    </button>
-                    <button
+                    </IconButton>
+                    <IconButton
+                      label="Abbrechen"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => setEditingPupil(null)}
-                      className="p-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      className="bg-surface-3 text-on-surface-variant hover:bg-surface-highest border-transparent"
                     >
                       <X className="w-4 h-4" />
-                    </button>
+                    </IconButton>
                   </div>
                 ) : (
                   <>
-                    <span className="font-semibold text-slate-50">{p.fullName}</span>
+                    <span className="font-semibold text-on-surface">{p.fullName}</span>
                     <div className="flex items-center gap-2">
-                      <button
+                      <IconButton
+                        label="Bearbeiten / Klasse wechseln"
+                        tooltip
+                        size="sm"
                         onClick={() => setEditingPupil({ id: p.id, fullName: p.fullName, classId: p.classId })}
-                        title="Bearbeiten / Klasse wechseln"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition"
+                        className="text-on-surface-muted hover:text-on-surface hover:bg-surface-3"
                       >
                         <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
+                      </IconButton>
+                      <IconButton
+                        label="Archivieren"
+                        tooltip
+                        size="sm"
                         onClick={() => handleArchive(p.id, p.fullName)}
-                        title="Archivieren (Soft-Delete)"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition"
+                        className="text-on-surface-muted hover:text-red-400 hover:bg-surface-3"
                       >
                         <Archive className="w-4 h-4" />
-                      </button>
+                      </IconButton>
                     </div>
                   </>
                 )}

@@ -16,37 +16,35 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    exec_ssh_command,
+    load_proxmox_config,
+)
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
+config = load_proxmox_config()
+CID = config.container_id
 
 def run_host(client, cmd):
-    _stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
+    rc, raw_out, raw_err = exec_ssh_command(client, cmd, timeout=30)
+    out = raw_out.strip()
+    err = raw_err.strip()
     if rc != 0:
         raise RuntimeError(f"Host command failed ({rc}): {cmd}\n{err or out}")
     return out
 
 def run_lxc(client, script):
-    b64 = base64.b64encode(script.encode()).decode()
-    cmd = f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"'
-    _stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
+    rc, raw_out, raw_err = exec_lxc_script(client, CID, script, timeout=30)
+    out = raw_out.strip()
+    err = raw_err.strip()
     if rc != 0:
         raise RuntimeError(f"LXC command failed ({rc}):\n{err or out}")
     return out
 
 def main():
     print("Setting up asymmetric key isolation for independent backups...")
-    client = create_ssh_client()
-    client.connect(HOST, username=USER, password=PASSWORD, timeout=15)
+    client = connect_proxmox_ssh(config)
 
     try:
         # Step 1: Ensure directory on Proxmox host
@@ -106,7 +104,7 @@ def main():
             raise RuntimeError("Decryption verification failed!")
 
         # Step 5: Setup off-host sync cron on Proxmox Host to pull independent backups automatically
-        sync_script = """
+        sync_script = r"""
         cat > /usr/local/bin/smile-sync-independent-backups.sh << 'EOF_SYNC'
 #!/bin/bash
 set -euo pipefail
@@ -117,16 +115,19 @@ chmod 700 "$DEST_DIR"
 
 pct status 115 2>/dev/null | grep -q "status: running" || exit 0
 
-FILES=$(pct exec 115 -- find /var/backups/smile-independent -maxdepth 1 -name "*.independent.enc" 2>/dev/null || true)
-
-for f in $FILES; do
-  fname=$(basename "$f")
+while IFS= read -r -d '' f; do
+  [ -n "$f" ] || continue
+  fname=$(basename -- "$f")
+  if [[ ! "$fname" =~ ^smile_db_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}\.independent\.enc$ ]]; then
+    echo "Skipping unexpected backup filename: $fname" >&2
+    continue
+  fi
   if [ ! -f "$DEST_DIR/$fname" ]; then
-    pct pull 115 "$f" "$DEST_DIR/$fname"
-    chmod 600 "$DEST_DIR/$fname"
+    pct pull 115 "/var/backups/smile-independent/$fname" "$DEST_DIR/$fname"
+    chmod 600 -- "$DEST_DIR/$fname"
     echo "Pulled $fname to host $DEST_DIR"
   fi
-done
+done < <(pct exec 115 -- find /var/backups/smile-independent -maxdepth 1 -type f -name "smile_db_*.independent.enc" -print0 2>/dev/null || true)
 
 # Prune files older than 14 days on host
 find "$DEST_DIR" -type f -name "*.independent.enc" -mtime +14 -delete 2>/dev/null || true

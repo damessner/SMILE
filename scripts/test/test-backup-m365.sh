@@ -28,7 +28,7 @@ mkdir -p "$SANDBOX/bin"
 cat >"$SANDBOX/bin/pg_dump" <<'EOF'
 #!/usr/bin/env bash
 out=""
-while [ $# -gt 0 ]; do case "$1" in --file=*) out="${1#*=}";; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in --file=*) out="${1#*=}";; --file) out="$2"; shift;; esac; shift; done
 [ "${PGDUMP_FAIL:-no}" = "yes" ] && { echo "simulated pg_dump failure" >&2; exit 1; }
 printf 'FAKEDUMP' > "$out"; exit 0
 EOF
@@ -43,10 +43,10 @@ echo ";" "  TABLE DATA public pupils pupils"
 exit 0
 EOF
 
-# Records the arguments it was called with, so tests can assert on them.
+# Records the arguments and passphrase env var it was called with, so tests can assert on them.
 cat >"$SANDBOX/bin/openssl" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "${SSL_CALLS:-/dev/null}"
+printf '%s | SMILE_BACKUP_PASSPHRASE=%s\n' "$*" "${SMILE_BACKUP_PASSPHRASE:-}" >> "${SSL_CALLS:-/dev/null}"
 [ "${SSL_FAIL:-no}" = "yes" ] && exit 1
 in=""
 while [ $# -gt 0 ]; do case "$1" in -in) in="$2";; -out) out="$2";; esac; shift; done
@@ -70,14 +70,16 @@ export PATH="$SANDBOX/bin:$PATH"
 # the report-generator path from its own location, so running the copy means
 # the real generate_export_reports.py / export-live-excel.py are absent and the
 # run does not need a live database.
-run_case() { # run_case <label> <settings...> -- sets env, prints rc
+run_case() { # run_case <settings...> -- resets env and exports test settings
   CASE="$SANDBOX/case-$RANDOM"
   mkdir -p "$CASE/backups" "$CASE/bin"
-  printf '%s\n' "$@" > "$CASE/backup.env"
   cp "$REPO/scripts/backup_m365.py" "$CASE/bin/"
+  unset DATABASE_URL M365_USER M365_PASSWORD BACKUP_ENCRYPTION_PASSPHRASE
   export BACKUP_DIR="$CASE/backups"
-  export SMILE_ENV_FILE="$CASE/backup.env"
-  export BACKUP_ENV_FILE="$CASE/backup.env"
+  for kv in "$@"; do
+    export "${kv%%=*}"="${kv#*=}"
+  done
+  SCRIPT="$CASE/bin/backup_m365.py"
 }
 
 export SSL_CALLS="$SANDBOX/openssl.calls"
@@ -91,7 +93,7 @@ run_case \
   "M365_PASSWORD=secret"
 # No BACKUP_ENCRYPTION_PASSPHRASE: this is the exact configuration that used to
 # silently encrypt with the Microsoft account password.
-out="$(python3 "$REPO/scripts/backup_m365.py" 2>&1)"; rc=$?
+out="$(python3 "$SCRIPT" 2>&1)"; rc=$?
 check "fails when no encryption passphrase is set" "1" "$rc"
 check "refuses a fallback key" "1" "$(echo "$out" | grep -c 'never the M365 password')"
 check "does not dump without a key" "0" "$(echo "$out" | grep -c 'Starting local database dump')"
@@ -103,7 +105,7 @@ run_case \
   "M365_USER=smile@example.test" \
   "M365_PASSWORD=secret" \
   "BACKUP_ENCRYPTION_PASSPHRASE=independent-secret"
-out="$(python3 "$REPO/scripts/backup_m365.py" --check 2>&1)"; rc=$?
+out="$(python3 "$SCRIPT" --check 2>&1)"; rc=$?
 check "preflight exits 0 when configured" "0" "$rc"
 check "preflight reports all prerequisites present" "1" "$(echo "$out" | grep -c 'Preflight passed')"
 
@@ -114,9 +116,9 @@ run_case \
   "M365_PASSWORD=the-microsoft-password" \
   "BACKUP_ENCRYPTION_PASSPHRASE=independent-secret"
 rm -f "$SSL_CALLS"
-python3 "$REPO/scripts/backup_m365.py" >/dev/null 2>&1
-check "encrypts with the configured passphrase" "1" "$(grep -c 'pass:independent-secret' "$SSL_CALLS" 2>/dev/null || echo 0)"
-check "never encrypts with the M365 password" "0" "$(grep -c 'pass:the-microsoft-password' "$SSL_CALLS" 2>/dev/null || echo 0)"
+python3 "$SCRIPT" >/dev/null 2>&1
+check "encrypts with the configured passphrase" "1" "$([ -f "$SSL_CALLS" ] && { grep -c -- '-pass env:SMILE_BACKUP_PASSPHRASE.*SMILE_BACKUP_PASSPHRASE=independent-secret' "$SSL_CALLS" || true; } || echo 0)"
+check "never encrypts with the M365 password" "0" "$([ -f "$SSL_CALLS" ] && { grep -c 'the-microsoft-password' "$SSL_CALLS" || true; } || echo 0)"
 
 # --- 4. timestamped classification -------------------------------------------
 # A 10:19 run must be 'intraday', not a daily: the substring check this replaced

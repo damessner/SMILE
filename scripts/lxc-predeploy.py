@@ -9,6 +9,7 @@ Steps (in order):
   4. Snapshot the current /opt/smile so a rollback is possible
 Nothing is changed beyond creating backups.
 """
+import base64
 import os
 import sys
 import time
@@ -22,90 +23,110 @@ PASSWORD = os.environ.get('PROXMOX_PASSWORD')
 CID = os.environ.get('LXC_CONTAINER_ID', '115')
 STAMP = time.strftime('%Y%m%d-%H%M%S')
 
-key_file = os.path.expanduser('~/.ssh/id_ed25519')
-if not PASSWORD and not os.path.exists(key_file):
-    print('PROXMOX_PASSWORD not set and ~/.ssh/id_ed25519 not found', file=sys.stderr)
-    sys.exit(1)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pg_env_helper import pg_env_prelude
 
-sys.path.insert(0, os.path.dirname(__file__))
-from ssh_utils import create_ssh_client
 
-ssh = create_ssh_client()
-connect_kwargs = {'timeout': 20}
-if PASSWORD:
-    connect_kwargs['password'] = PASSWORD
-elif os.path.exists(key_file):
-    connect_kwargs['key_filename'] = key_file
-ssh.connect(HOST, username=USER, **connect_kwargs)
+def build_migration_state_script():
+    return (
+        "export PGCONNECT_TIMEOUT=5\n"
+        + pg_env_prelude('/opt/smile/.env')
+        + r'''psql "$PG_URI" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='__drizzle_migrations'" 2>&1 | tail -1
+echo "--- applied migrations ---"
+psql "$PG_URI" -tAc "SELECT name, created_at FROM __drizzle_migrations ORDER BY id" 2>&1 | tail -5
+'''
+    )
 
-def run(label, cmd, timeout=180):
-    print(f'\n=== {label} ===')
-    _stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace').strip()
-    err = stderr.read().decode('utf-8', errors='replace').strip()
-    if out:
-        print(out)
-    if err:
-        print('[stderr]', err[:2000])
-    print(f'[exit {rc}]')
-    return rc, out
 
-# Helper injected into the container: load DATABASE_URL from .env
-ENV = """export $(grep -E '^(DATABASE_URL|PGPASSWORD)=' /opt/smile/.env | sed 's/^/export /' | sed 's/export export/export/' | xargs -0 2>/dev/null) 2>/dev/null; \
-DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile/.env | cut -d= -f2- | tr -d '"') ; export DATABASE_URL ;"""
-
-try:
-    run('1. migration state',
-        f"""pct exec {CID} -- bash -c '
-          export PGCONNECT_TIMEOUT=5
-          export DATABASE_URL=$(grep -E "^DATABASE_URL=" /opt/smile/.env | cut -d= -f2- | tr -d "\\"")
-          if [ -z "$DATABASE_URL" ]; then echo "cannot read DATABASE_URL"; exit 1; fi
-          psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname='"'"'public'"'"' AND tablename='"'"'__drizzle_migrations'"'"'" 2>&1 | tail -1
-          echo "--- applied migrations ---"
-          psql "$DATABASE_URL" -tAc "SELECT name, created_at FROM __drizzle_migrations ORDER BY id" 2>&1 | tail -5
-        '""")
-
-    run('2. migration files shipped locally',
-        f'pct exec {CID} -- bash -c "ls -la /opt/smile/server/drizzle/ 2>&1 | head"')
-
-    run('3. npm registry reachable from container? (deploy runs npm install)',
-        f"""pct exec {CID} -- bash -c '
-          timeout 20 npm ping 2>&1 | tail -3
-          echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{{http_code}}" https://registry.npmjs.org/ 2>&1)"
-        '""")
-
-    run('4. duplicate check for the new UNIQUE indexes (blocks migration if violated)',
-        f"""pct exec {CID} -- bash -c '
-          export DATABASE_URL=$(grep -E "^DATABASE_URL=" /opt/smile/.env | cut -d= -f2- | tr -d "\\"")
-          psql "$DATABASE_URL" -tA -F"|" 2>&1 <<'"'"'SQL'"'"'
-SELECT '"'"'evaluations_dup'"'"'::text, count(*) FROM (SELECT 1 FROM evaluations GROUP BY round_id,pupil_id,class_id,subject_code HAVING count(*)>1) t
-UNION ALL SELECT '"'"'eval_items_dup'"'"', count(*) FROM (SELECT 1 FROM evaluation_items GROUP BY evaluation_id,item_key HAVING count(*)>1) t
-UNION ALL SELECT '"'"'final_ranks_dup'"'"', count(*) FROM (SELECT 1 FROM final_ranks GROUP BY round_id,pupil_id HAVING count(*)>1) t
-UNION ALL SELECT '"'"'escalations_dup'"'"', count(*) FROM (SELECT 1 FROM timeout_escalations GROUP BY pupil_id,milestone_count HAVING count(*)>1) t;
+def build_duplicate_check_script():
+    return (
+        pg_env_prelude('/opt/smile/.env')
+        + r'''psql "$PG_URI" -tA -F"|" 2>&1 <<'SQL'
+SELECT 'evaluations_dup'::text, count(*) FROM (SELECT 1 FROM evaluations GROUP BY round_id,pupil_id,class_id,subject_code HAVING count(*)>1) t
+UNION ALL SELECT 'eval_items_dup', count(*) FROM (SELECT 1 FROM evaluation_items GROUP BY evaluation_id,item_key HAVING count(*)>1) t
+UNION ALL SELECT 'final_ranks_dup', count(*) FROM (SELECT 1 FROM final_ranks GROUP BY round_id,pupil_id HAVING count(*)>1) t
+UNION ALL SELECT 'escalations_dup', count(*) FROM (SELECT 1 FROM timeout_escalations GROUP BY pupil_id,milestone_count HAVING count(*)>1) t;
 SQL
-        '""")
+'''
+    )
 
-    # --- Backups -------------------------------------------------------
-    run('5. take pg_dump backup',
-        f"""pct exec {CID} -- bash -c '
-          set -e
-          export DATABASE_URL=$(grep -E "^DATABASE_URL=" /opt/smile/.env | cut -d= -f2- | tr -d "\\"")
-          mkdir -p /var/backups/smile
-          f=/var/backups/smile/smile_db-{STAMP}.dump
-          pg_dump "$DATABASE_URL" -Fc -f "$f"
-          pg_restore --list "$f" > /dev/null && echo "  dump VALID"
-          ls -la "$f"
-        '""")
 
-    run('6. snapshot /opt/smile for rollback',
-        f"""pct exec {CID} -- bash -c '
-          mkdir -p /var/backups/smile
-          tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
-            -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
-          ls -la /var/backups/smile/
-        '""")
+def build_pg_dump_script(stamp):
+    return (
+        "set -e\n"
+        + pg_env_prelude('/opt/smile/.env')
+        + f"""mkdir -p /var/backups/smile
+f=/var/backups/smile/smile_db-{stamp}.dump
+pg_dump "$PG_URI" -Fc -f "$f"
+pg_restore --list "$f" > /dev/null && echo "  dump VALID"
+ls -la "$f"
+"""
+    )
 
-finally:
-    ssh.close()
-    print('\n[pre-deploy verification and backup complete]')
+
+def main():
+    key_file = os.path.expanduser('~/.ssh/id_ed25519')
+    if not PASSWORD and not os.path.exists(key_file):
+        print('PROXMOX_PASSWORD not set and ~/.ssh/id_ed25519 not found', file=sys.stderr)
+        sys.exit(1)
+
+    from ssh_utils import create_ssh_client
+
+    ssh = create_ssh_client()
+    connect_kwargs = {'timeout': 20}
+    if PASSWORD:
+        connect_kwargs['password'] = PASSWORD
+    elif os.path.exists(key_file):
+        connect_kwargs['key_filename'] = key_file
+    ssh.connect(HOST, username=USER, **connect_kwargs)
+
+    def run(label, cmd, timeout=180):
+        print(f'\n=== {label} ===')
+        _stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
+        rc = stdout.channel.recv_exit_status()
+        out = stdout.read().decode('utf-8', errors='replace').strip()
+        err = stderr.read().decode('utf-8', errors='replace').strip()
+        if out:
+            print(out)
+        if err:
+            print('[stderr]', err[:2000])
+        print(f'[exit {rc}]')
+        return rc, out
+
+    def run_script(label, script, timeout=180):
+        b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
+        return run(label, f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"', timeout=timeout)
+
+    try:
+        run_script('1. migration state', build_migration_state_script())
+
+        run('2. migration files shipped locally',
+            f'pct exec {CID} -- bash -c "ls -la /opt/smile/server/drizzle/ 2>&1 | head"')
+
+        run('3. npm registry reachable from container? (deploy runs npm install)',
+            f"""pct exec {CID} -- bash -c '
+              timeout 20 npm ping 2>&1 | tail -3
+              echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{{http_code}}" https://registry.npmjs.org/ 2>&1)"
+            '""")
+
+        run_script('4. duplicate check for the new UNIQUE indexes (blocks migration if violated)',
+                   build_duplicate_check_script())
+
+        # --- Backups -------------------------------------------------------
+        run_script('5. take pg_dump backup', build_pg_dump_script(STAMP))
+
+        run('6. snapshot /opt/smile for rollback',
+            f"""pct exec {CID} -- bash -c '
+              mkdir -p /var/backups/smile
+              tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
+                -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
+              ls -la /var/backups/smile/
+            '""")
+
+    finally:
+        ssh.close()
+        print('\n[pre-deploy verification and backup complete]')
+
+
+if __name__ == '__main__':
+    main()

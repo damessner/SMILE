@@ -264,6 +264,43 @@ export function hasSubmittedForSubject(
 }
 
 /**
+ * The one evaluation for a subject, newest-wins. Alias-equivalent duplicate
+ * rows (legacy `SD` beside `D`) must resolve the same way everywhere: the
+ * displayed proposal/comment, the submitted flag and the scored items.
+ * First-match `.find()` made the answer depend on array order, so the same
+ * pupil could render editable while the folder list showed it submitted.
+ * Returns null when the subject holds no evaluation.
+ */
+export function evaluationForSubject<T extends { subjectCode: string; id?: string; updatedAt?: string | Date }>(
+  evaluations: T[],
+  code: string
+): T | null {
+  const candidates = evaluations
+    .filter((e) => isSubjectMatch(e.subjectCode, code))
+    .map((e) => {
+      const ts = e.updatedAt ? new Date(e.updatedAt).getTime() : Number.NaN;
+      return { evaluation: e, timestamp: Number.isNaN(ts) ? 0 : ts, evaluationId: String(e.id ?? '') };
+    });
+  if (candidates.length === 0) return null;
+  return pickNewest(candidates).evaluation;
+}
+
+/**
+ * Dedupe raw subject codes by canonical identity, keeping the first-seen
+ * spelling for display. Fallback subject lists built from raw evaluation
+ * rows otherwise render legacy alias duplicates (`SD` beside `D`) twice —
+ * identical scores, duplicate KEL/report sections.
+ */
+export function dedupeSubjectCodes(codes: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const code of codes) {
+    const identity = subjectIdentity(code);
+    if (!seen.has(identity)) seen.set(identity, code);
+  }
+  return [...seen.values()];
+}
+
+/**
  * True when the pupil has a submitted evaluation for *every* subject in
  * `codes`. Callers that show one pupil across several subjects pass all of them
  * and get one verdict; callers showing a single subject pass just that one.
@@ -410,4 +447,3 @@ export function scoreSubject(
     rank,
   };
 }
-

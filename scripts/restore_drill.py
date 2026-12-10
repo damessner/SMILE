@@ -15,12 +15,18 @@ import datetime
 import glob
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
+PG_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+SAFE_BACKUP_FILENAME_RE = re.compile(r"^smile_db_[A-Za-z0-9._-]+\.dump(?:\.enc)?$")
+CONNECTION_URL_RE = re.compile(r"postgres(?:ql)?://[^\s'\"]*", re.IGNORECASE)
 
 def log(msg: str):
     print(f"[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [restore-drill] {msg}", flush=True)
@@ -47,11 +53,77 @@ def load_env():
 def resolve_setting(loaded, key, default=""):
     return os.environ.get(key) or loaded.get(key, default)
 
-def run_cmd(cmd, check=True, capture=True):
-    res = subprocess.run(cmd, capture_output=capture, text=True, check=False)
+def validate_pg_identifier(name: str, label: str) -> str:
+    if not name or not PG_IDENTIFIER_RE.match(name):
+        raise ValueError(f"Invalid PostgreSQL identifier for {label}: {name!r}")
+    return name
+
+def is_safe_backup_filename(path: str) -> bool:
+    basename = os.path.basename(path)
+    return ".." not in basename and bool(SAFE_BACKUP_FILENAME_RE.match(basename))
+
+def redact_secrets(text: str, secrets=()) -> str:
+    if not text:
+        return ""
+    out = CONNECTION_URL_RE.sub("postgresql://<redacted>", text)
+    for secret in secrets:
+        if secret:
+            out = out.replace(secret, "<redacted>")
+    return out
+
+def pg_connection(db_url: str, dbname: str | None = None) -> dict:
+    """Split a DATABASE_URL into a password-free URI (for argv) and PGPASSWORD (for env)."""
+    parsed = urllib.parse.urlsplit(db_url)
+    if parsed.scheme.lower() not in ("postgres", "postgresql"):
+        # Do not echo db_url: it may contain credentials.
+        raise ValueError("DATABASE_URL is not a valid PostgreSQL connection URI.")
+
+    userinfo, sep, hostport = parsed.netloc.rpartition("@")
+    password = ""
+    raw_password = ""
+    if sep:
+        raw_user, colon, raw_password = userinfo.partition(":")
+        if colon:
+            password = urllib.parse.unquote(raw_password)
+            sanitized_netloc = f"{raw_user}@{hostport}" if raw_user else hostport
+        else:
+            sanitized_netloc = parsed.netloc
+    else:
+        sanitized_netloc = parsed.netloc
+
+    path = f"/{dbname}" if dbname is not None else parsed.path
+    safe_url = urllib.parse.urlunsplit((
+        parsed.scheme,
+        sanitized_netloc,
+        path,
+        parsed.query,
+        parsed.fragment,
+    ))
+
+    secrets = []
+    for candidate in (password, raw_password, urllib.parse.quote(password, safe="") if password else ""):
+        if candidate and candidate not in secrets:
+            secrets.append(candidate)
+
+    return {
+        "url": safe_url,
+        "env": {"PGPASSWORD": password} if password else {},
+        "secrets": secrets,
+    }
+
+def run_cmd(cmd, check=True, capture=True, env=None, secrets=()):
+    active_secrets = [s for s in secrets if s]
+    executable = cmd[0] if cmd else "<unknown>"
+    for arg in cmd:
+        if any(secret in arg for secret in active_secrets):
+            raise RuntimeError(f"{executable}: refused to pass secret in command-line arguments")
+
+    run_env = {**os.environ, **env} if env else None
+    res = subprocess.run(cmd, capture_output=capture, text=True, env=run_env, check=False)
     if check and res.returncode != 0:
-        err = res.stderr.strip() if res.stderr else res.stdout.strip()
-        raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{err}")
+        raw_err = (res.stderr or "").strip() or (res.stdout or "").strip()
+        err = redact_secrets(raw_err, active_secrets)
+        raise RuntimeError(f"Command failed ({res.returncode}): {executable}\n{err}")
     return res
 
 def main():
@@ -59,8 +131,11 @@ def main():
     loaded = load_env()
     backup_dir = resolve_setting(loaded, "BACKUP_DIR", "/var/backups/smile")
     passphrase = resolve_setting(loaded, "BACKUP_ENCRYPTION_PASSPHRASE", "")
-    live_db = resolve_setting(loaded, "DB_NAME", "smile_db")
-    drill_db = resolve_setting(loaded, "DRILL_DB", "smile_restore_drill")
+    try:
+        live_db = validate_pg_identifier(resolve_setting(loaded, "DB_NAME", "smile_db"), "DB_NAME")
+        drill_db = validate_pg_identifier(resolve_setting(loaded, "DRILL_DB", "smile_restore_drill"), "DRILL_DB")
+    except ValueError as e:
+        fail(str(e))
 
     if drill_db == live_db:
         fail(f"Safety check failed: DRILL_DB ('{drill_db}') must not be the live database name!")
@@ -69,7 +144,14 @@ def main():
     dump_candidates = glob.glob(os.path.join(backup_dir, "smile_db_*.dump"))
     enc_candidates = glob.glob(os.path.join(backup_dir, "smile_db_*.dump.enc"))
 
-    all_dumps = dump_candidates + enc_candidates
+    raw_dumps = dump_candidates + enc_candidates
+    all_dumps = []
+    for candidate in raw_dumps:
+        if is_safe_backup_filename(candidate):
+            all_dumps.append(candidate)
+        else:
+            log(f"Warning: Ignoring backup file with unsafe filename: {os.path.basename(candidate)!r}")
+
     if not all_dumps:
         fail(f"No database dumps found in {backup_dir}")
 
@@ -83,24 +165,52 @@ def main():
     decrypted_dump = os.path.join(temp_dir, "restorable.dump")
 
     db_url = resolve_setting(loaded, "DATABASE_URL", "")
+    all_secrets = [passphrase] if passphrase else []
     if db_url:
-        base_url = db_url.rsplit('/', 1)[0] + '/postgres'
-        drill_url = db_url.rsplit('/', 1)[0] + '/' + drill_db
+        try:
+            live_conn = pg_connection(db_url)
+            base_conn = pg_connection(db_url, dbname="postgres")
+            drill_conn = pg_connection(db_url, dbname=drill_db)
+        except ValueError as e:
+            fail(str(e))
+        for s in live_conn["secrets"]:
+            if s not in all_secrets:
+                all_secrets.append(s)
     else:
-        base_url = ""
-        drill_url = ""
+        live_conn = None
+        base_conn = None
+        drill_conn = None
 
     def exec_db_admin(sql):
-        if base_url:
-            return run_cmd(["psql", base_url, "-c", sql])
+        if base_conn:
+            return run_cmd(
+                ["psql", base_conn["url"], "-c", sql],
+                env=base_conn["env"],
+                secrets=all_secrets,
+            )
         else:
-            return run_cmd(["su", "-", "postgres", "-c", f"psql -c '{sql}'"])
+            return run_cmd(
+                ["su", "-", "postgres", "-c", shlex.join(["psql", "-c", sql])],
+                secrets=all_secrets,
+            )
 
-    def query_count(target_db_url, target_db_name, table):
-        if target_db_url:
-            res = run_cmd(["psql", target_db_url, "-t", "-A", "-c", f"SELECT count(*) FROM {table};"])
+    def query_count(target_conn, target_db_name, table):
+        validate_pg_identifier(table, "table")
+        if target_conn:
+            res = run_cmd(
+                ["psql", target_conn["url"], "-t", "-A", "-c", f"SELECT count(*) FROM {table};"],
+                env=target_conn["env"],
+                secrets=all_secrets,
+            )
         else:
-            res = run_cmd(["su", "-", "postgres", "-c", f"psql -d {target_db_name} -t -A -c 'SELECT count(*) FROM {table};'"])
+            validate_pg_identifier(target_db_name, "target_db_name")
+            res = run_cmd(
+                [
+                    "su", "-", "postgres", "-c",
+                    shlex.join(["psql", "-d", target_db_name, "-t", "-A", "-c", f"SELECT count(*) FROM {table};"]),
+                ],
+                secrets=all_secrets,
+            )
         return int(res.stdout.strip() or 0)
 
     try:
@@ -113,16 +223,20 @@ def main():
                 "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
                 "-in", selected_backup,
                 "-out", decrypted_dump,
-                "-pass", f"pass:{passphrase}",
+                "-pass", "env:SMILE_BACKUP_PASSPHRASE",
             ]
-            run_cmd(decrypt_cmd)
+            run_cmd(
+                decrypt_cmd,
+                env={"SMILE_BACKUP_PASSPHRASE": passphrase},
+                secrets=all_secrets,
+            )
             restore_file = decrypted_dump
         else:
             restore_file = selected_backup
 
         # Step 2: Validate archive TOC
         log("Validating dump archive structure...")
-        toc_res = run_cmd(["pg_restore", "--list", restore_file])
+        toc_res = run_cmd(["pg_restore", "--list", restore_file], secrets=all_secrets)
         if "pupils" not in toc_res.stdout:
             fail("Archive table-of-contents validation failed: 'pupils' table is missing.")
 
@@ -133,21 +247,23 @@ def main():
 
         # Step 4: Run pg_restore into isolated database
         log(f"Restoring archive into {drill_db}...")
-        if drill_url:
+        if drill_conn:
             pg_cmd = [
-                "pg_restore", "--exit-on-error", "-d", drill_url,
+                "pg_restore", "--exit-on-error", "-d", drill_conn["url"],
                 "--no-owner", "--no-acl", restore_file,
             ]
+            pg_env = drill_conn["env"]
         else:
             pg_cmd = [
                 "su", "-", "postgres", "-c",
-                f"pg_restore --exit-on-error -d {drill_db} --no-owner --no-acl {restore_file}",
+                shlex.join(["pg_restore", "--exit-on-error", "-d", drill_db, "--no-owner", "--no-acl", restore_file]),
             ]
-        pg_res = subprocess.run(pg_cmd, capture_output=True, text=True, check=False)
+            pg_env = None
+        pg_res = run_cmd(pg_cmd, check=False, env=pg_env, secrets=all_secrets)
         # pg_restore exit 1 means "ran with errors"; a drill that accepts it can
         # report a partial restore as a successful proof of recoverability.
         if pg_res.returncode != 0:
-            fail(f"pg_restore failed with exit code {pg_res.returncode}: {pg_res.stderr.strip()}")
+            fail(f"pg_restore failed with exit code {pg_res.returncode}: {redact_secrets((pg_res.stderr or '').strip(), all_secrets)}")
 
         # Step 5: Verify table counts against live database
         log("Comparing row counts between live database and restored drill database...")
@@ -163,8 +279,8 @@ def main():
 
         verified_counts = {}
         for tbl in tables_to_verify:
-            live_count = query_count(db_url, live_db, tbl)
-            drill_count = query_count(drill_url, drill_db, tbl)
+            live_count = query_count(live_conn, live_db, tbl)
+            drill_count = query_count(drill_conn, drill_db, tbl)
 
             verified_counts[tbl] = {"live": live_count, "restored": drill_count}
             log(f"  {tbl:<20} live={live_count:<6} restored={drill_count:<6}")

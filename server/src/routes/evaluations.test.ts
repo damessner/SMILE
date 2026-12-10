@@ -11,6 +11,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { getClassRoundLockState } from '../lib/class-round-lock.js';
 import { getLatestRound } from '../lib/rounds.js';
 import {
+  BatchItemVersionConflict,
+  prepareBatchItemWrites,
   rejectIfClassRoundLocked,
   requireEvaluationActor,
   resolveProposedRank,
@@ -233,11 +235,16 @@ describe('Subject code validation and authorization on evaluation routes (Task 1
 // silent revert of the item-key forgery fix must not be free.
 // ---------------------------------------------------------------------------
 
-/** Route source with comments stripped, so prose about the old bug cannot match. */
-function routeCode(route: string): string {
-  const src = readFileSync(new URL('./evaluations.ts', import.meta.url), 'utf8')
+/** Evaluations source with comments stripped, so prose about old bugs cannot match. */
+function evaluationsSource(): string {
+  return readFileSync(new URL('./evaluations.ts', import.meta.url), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*$/gm, '');
+}
+
+/** Route source with comments stripped, so prose about the old bug cannot match. */
+function routeCode(route: string): string {
+  const src = evaluationsSource();
   const escapedRoute = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = new RegExp(`fastify\\.post\\(\\s*['"]${escapedRoute}['"]`).exec(src);
   expect(match, `${route} must be registered`).not.toBeNull();
@@ -246,6 +253,52 @@ function routeCode(route: string): string {
   nextRoute.lastIndex = start + match![0].length;
   const next = nextRoute.exec(src);
   return src.slice(start, next?.index);
+}
+
+/** Module-private helper source with comments stripped, matched by balanced braces. */
+function helperCode(name: string): string {
+  const src = evaluationsSource();
+  const match = new RegExp(`(?:export\\s+)?async\\s+function\\s+${name}\\b`).exec(src);
+  expect(match, `helper ${name} must exist`).not.toBeNull();
+  const start = match!.index;
+  // Skip past the parameter list `(...)` and any return type (which may contain `{ ... }` inside `Promise<...>`)
+  const openParen = src.indexOf('(', start);
+  expect(openParen, `helper ${name} must have parameters`).toBeGreaterThan(-1);
+  let parenDepth = 0;
+  let afterParams = -1;
+  for (let i = openParen; i < src.length; i++) {
+    if (src[i] === '(') parenDepth++;
+    else if (src[i] === ')') {
+      parenDepth--;
+      if (parenDepth === 0) {
+        afterParams = i + 1;
+        break;
+      }
+    }
+  }
+  expect(afterParams, `helper ${name} must close parameters`).toBeGreaterThan(-1);
+
+  let angleDepth = 0;
+  let openBrace = -1;
+  for (let i = afterParams; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '<') angleDepth++;
+    else if (ch === '>') angleDepth = Math.max(0, angleDepth - 1);
+    else if (ch === '{' && angleDepth === 0) {
+      openBrace = i;
+      break;
+    }
+  }
+  expect(openBrace, `helper ${name} must have a body`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = openBrace; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed brace in helper ${name}`);
 }
 
 describe('the item-key forgery fix is wired into /batch-items', () => {
@@ -258,26 +311,168 @@ describe('the item-key forgery fix is wired into /batch-items', () => {
     expect(handler).toMatch(/if \(!validation\.ok\) return badRequest\(reply, validation\.error\)/);
   });
 
-  it('iterates the validated items, not the raw body', () => {
-    // The write loop is the second half of the fix: writing the request's own
+  it('passes validated items into the write planner and never iterates the raw body', () => {
+    // The write path is the second half of the fix: writing the request's own
     // `criterionId` is what made a forged batch inflate a rank.
-    expect(handler).toMatch(/for \(const it of validation\.items\)/);
-    expect(handler).toMatch(/criterionId: it\.criterionId/);
+    expect(handler).toMatch(/prepareBatchItemWrites\(\s*validation\.items,\s*existingVersions,?\s*\)/);
+    expect(handler).toMatch(/criterionId: row\.criterionId/);
     expect(handler).not.toMatch(/for \(const it of items/);
+  });
+
+  it('batches evaluation_items reads and upserts with no awaited tx query inside a loop', () => {
+    expect(handler).toMatch(/inArray\(evaluationItems\.itemKey,\s*uniqueItemKeys\)/);
+    expect(handler).toMatch(/values\(rowsToWrite\)/);
+    expect(handler).not.toMatch(/for\s*\([\s\S]*?await\s+tx\./);
   });
 
   it('rejects the batch before opening a transaction', () => {
     const guard = handler.indexOf('if (!validation.ok)');
-    const transaction = handler.indexOf('db.transaction(');
+    const transaction = handler.indexOf('runLockedEvaluationWrite(');
     expect(guard).toBeGreaterThan(-1);
     expect(transaction).toBeGreaterThan(guard);
   });
 
-  it('authorizes before it validates, so a caller without canRate gets 403', () => {
-    const access = handler.indexOf('getClassAccess(user, classId)');
+  it('authorizes before it validates and validates before pupil checks, so a caller without canRate gets 403', () => {
+    const access = handler.indexOf('authorizeClassSubjectWrite(');
     const validation = handler.indexOf('validateBatchItems(');
+    const pupil = handler.indexOf('authorizePupilSubjectWrite(');
     expect(access).toBeGreaterThan(-1);
     expect(access).toBeLessThan(validation);
+    expect(validation).toBeLessThan(pupil);
+  });
+});
+
+describe('prepareBatchItemWrites', () => {
+  const critA = '00000000-0000-0000-0000-00000000000a';
+  const critB = '00000000-0000-0000-0000-00000000000b';
+
+  it('plans fresh writes (version 0 -> 1) in request order when absent', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        { itemKey: 'k1', rating: '++', criterionId: critA, version: 0 },
+      ],
+      new Map(),
+    );
+
+    expect(plan.allKeysUnique).toBe(true);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k2', rating: '+', criterionId: critB, version: 1 },
+      { itemKey: 'k1', rating: '++', criterionId: critA, version: 1 },
+    ]);
+  });
+
+  it('plans mixed updates and fresh writes, incrementing versions by 1', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k1', rating: '-', criterionId: critA, version: 2 },
+        { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        { itemKey: 'k3', rating: 'o', criterionId: critA, version: 1 },
+      ],
+      new Map([
+        ['k1', 2],
+        ['k3', 1],
+      ]),
+    );
+
+    expect(plan.allKeysUnique).toBe(true);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k1', rating: '-', criterionId: critA, version: 3 },
+      { itemKey: 'k2', rating: '+', criterionId: critB, version: 1 },
+      { itemKey: 'k3', rating: 'o', criterionId: critA, version: 2 },
+    ]);
+  });
+
+  it('throws BatchItemVersionConflict when a fresh write (version 0) hits an existing row', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+          { itemKey: 'k2', rating: '+', criterionId: critB, version: 0 },
+        ],
+        new Map([['k2', 1]]),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('k2');
+  });
+
+  it('throws BatchItemVersionConflict when an update targets a missing row', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [{ itemKey: 'missing_key', rating: '+', criterionId: critA, version: 1 }],
+        new Map(),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('missing_key');
+  });
+
+  it('throws BatchItemVersionConflict for the first stale version in request order', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'ok_key', rating: '+', criterionId: critA, version: 1 },
+          { itemKey: 'stale_first', rating: '-', criterionId: critA, version: 1 },
+          { itemKey: 'stale_second', rating: '-', criterionId: critB, version: 1 },
+        ],
+        new Map([
+          ['ok_key', 1],
+          ['stale_first', 2],
+          ['stale_second', 3],
+        ]),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('stale_first');
+  });
+
+  it('collapses valid chained duplicate keys into one final row with allKeysUnique=false', () => {
+    const plan = prepareBatchItemWrites(
+      [
+        { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+        { itemKey: 'k2', rating: 'o', criterionId: critB, version: 1 },
+        { itemKey: 'k1', rating: '++', criterionId: critA, version: 1 },
+        { itemKey: 'k2', rating: '-', criterionId: critB, version: 2 },
+      ],
+      new Map([['k2', 1]]),
+    );
+
+    expect(plan.allKeysUnique).toBe(false);
+    expect(plan.rows).toEqual([
+      { itemKey: 'k1', rating: '++', criterionId: critA, version: 2 },
+      { itemKey: 'k2', rating: '-', criterionId: critB, version: 3 },
+    ]);
+  });
+
+  it('rejects conflicting duplicate keys in the same request', () => {
+    let caught: unknown;
+    try {
+      prepareBatchItemWrites(
+        [
+          { itemKey: 'k1', rating: '+', criterionId: critA, version: 0 },
+          { itemKey: 'k1', rating: '++', criterionId: critA, version: 0 },
+        ],
+        new Map(),
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BatchItemVersionConflict);
+    expect((caught as BatchItemVersionConflict).itemKey).toBe('k1');
   });
 });
 
@@ -285,7 +480,7 @@ describe('/batch-default', () => {
   const handler = routeCode('/batch-default');
 
   it('authorizes before it validates the default rating', () => {
-    const access = handler.indexOf('getClassAccess(user, classId)');
+    const access = handler.indexOf('authorizeClassSubjectWrite(');
     const validation = handler.indexOf('isValidRating(');
     expect(access).toBeGreaterThan(-1);
     expect(access).toBeLessThan(validation);
@@ -454,45 +649,108 @@ describe('rejectIfClassRoundLocked', () => {
   });
 });
 
-describe('Class conference lock enforcement on evaluation mutation routes', () => {
-  it('/batch-default guards writes with rejectIfClassRoundLocked after getOpenRound', () => {
+describe('Extracted evaluation guard helpers and route wiring', () => {
+  it('authorizeClassSubjectWrite runs auth, password, optional deadline, subject, pre-DB validation, class/subject access, and actor checks in order', () => {
+    const helper = helperCode('authorizeClassSubjectWrite');
+    const steps = [
+      'requireAuth(request)',
+      'assertPasswordCurrent(user, reply)',
+      'deadlinePassed()',
+      'normalizeKnownSubject(',
+      'beforeAccessCheck',
+      'getClassAccess(',
+      'canRateSubject(',
+      'requireEvaluationActor(',
+    ];
+    let prev = -1;
+    for (const step of steps) {
+      const idx = helper.indexOf(step);
+      expect(idx, `expected ${step} in authorizeClassSubjectWrite`).toBeGreaterThan(prev);
+      prev = idx;
+    }
+  });
+
+  it('authorizePupilSubjectWrite checks findPupilInClass before canRatePupilSubject', () => {
+    const helper = helperCode('authorizePupilSubjectWrite');
+    const pupilLookup = helper.indexOf('findPupilInClass(');
+    const pupilScope = helper.indexOf('canRatePupilSubject(');
+    expect(pupilLookup).toBeGreaterThan(-1);
+    expect(pupilScope).toBeGreaterThan(pupilLookup);
+  });
+
+  it('requireUnlockedOpenRound checks getOpenRound before rejectIfClassRoundLocked', () => {
+    const helper = helperCode('requireUnlockedOpenRound');
+    const roundCheck = helper.indexOf('getOpenRound()');
+    const lockCheck = helper.indexOf('rejectIfClassRoundLocked(');
+    expect(roundCheck).toBeGreaterThan(-1);
+    expect(lockCheck).toBeGreaterThan(roundCheck);
+  });
+
+  it('runLockedEvaluationWrite wraps db.transaction, acquires lock, rechecks lock state, throws ClassRoundLockedDuringWrite, and sends 423', () => {
+    const helper = helperCode('runLockedEvaluationWrite');
+    const txIdx = helper.indexOf('db.transaction(');
+    const acquireIdx = helper.indexOf('acquireClassRoundLock(');
+    const stateIdx = helper.indexOf('getClassRoundLockStateWith(');
+    const throwIdx = helper.indexOf('throw new ClassRoundLockedDuringWrite()');
+    const catchIdx = helper.indexOf('error instanceof ClassRoundLockedDuringWrite');
+    expect(txIdx).toBeGreaterThan(-1);
+    expect(acquireIdx).toBeGreaterThan(txIdx);
+    expect(stateIdx).toBeGreaterThan(acquireIdx);
+    expect(throwIdx).toBeGreaterThan(stateIdx);
+    expect(catchIdx).toBeGreaterThan(throwIdx);
+    expect(helper).toContain('reply.status(423).send(');
+    expect(helper).toContain("code: 'CLASS_CONFERENCE_LOCKED'");
+    expect(helper).toContain('throw error;');
+  });
+
+  it.each(['/batch-default', '/status', '/submit', '/reopen', '/batch-items'])(
+    '%s wires authorizeClassSubjectWrite, requireUnlockedOpenRound, and runLockedEvaluationWrite without inline guard duplication',
+    (route) => {
+      const handler = routeCode(route);
+      const authIdx = handler.indexOf('authorizeClassSubjectWrite(');
+      const roundIdx = handler.indexOf('requireUnlockedOpenRound(');
+      const txIdx = handler.indexOf('runLockedEvaluationWrite(');
+
+      expect(authIdx).toBeGreaterThan(-1);
+      expect(roundIdx).toBeGreaterThan(authIdx);
+      expect(txIdx).toBeGreaterThan(roundIdx);
+
+      expect(handler).not.toContain('assertPasswordCurrent(');
+      expect(handler).not.toContain('getClassAccess(');
+      expect(handler).not.toContain('canRateSubject(');
+      expect(handler).not.toContain('findPupilInClass(');
+      expect(handler).not.toContain('canRatePupilSubject(');
+      expect(handler).not.toContain('lockedDuringWrite');
+    },
+  );
+
+  it.each(['/status', '/submit', '/reopen', '/batch-items'])(
+    '%s wires authorizePupilSubjectWrite between authorizeClassSubjectWrite and requireUnlockedOpenRound',
+    (route) => {
+      const handler = routeCode(route);
+      const authIdx = handler.indexOf('authorizeClassSubjectWrite(');
+      const pupilIdx = handler.indexOf('authorizePupilSubjectWrite(');
+      const roundIdx = handler.indexOf('requireUnlockedOpenRound(');
+      expect(pupilIdx).toBeGreaterThan(authIdx);
+      expect(roundIdx).toBeGreaterThan(pupilIdx);
+    },
+  );
+
+  it('/batch-default preserves its distinct 403/400 messages and checks rateablePupilIdsForSubject before writing', () => {
     const handler = routeCode('/batch-default');
-    const lockCheck = handler.indexOf('rejectIfClassRoundLocked(');
-    const roundCheck = handler.indexOf('getOpenRound()');
-    expect(lockCheck).toBeGreaterThan(-1);
-    expect(lockCheck).toBeGreaterThan(roundCheck);
+    expect(handler).toContain('Sie sind in dieser Klasse nicht als Lehrkraft eingeteilt.');
+    expect(handler).toContain('Sie sind für dieses Fach in dieser Klasse nicht eingeteilt.');
+    expect(handler).toContain('Kein aktiver Bewertungszeitraum');
+    const scopeIdx = handler.indexOf('rateablePupilIdsForSubject(');
+    const txIdx = handler.indexOf('runLockedEvaluationWrite(');
+    expect(scopeIdx).toBeGreaterThan(-1);
+    expect(scopeIdx).toBeLessThan(txIdx);
   });
 
-  it('/status guards writes with rejectIfClassRoundLocked after getOpenRound', () => {
+  it('/status skips early deadlineErrorMessage and validates rank/deadline in beforeAccessCheck', () => {
     const handler = routeCode('/status');
-    const lockCheck = handler.indexOf('rejectIfClassRoundLocked(');
-    const roundCheck = handler.indexOf('getOpenRound()');
-    expect(lockCheck).toBeGreaterThan(-1);
-    expect(lockCheck).toBeGreaterThan(roundCheck);
-  });
-
-  it('/submit guards writes with rejectIfClassRoundLocked after getOpenRound', () => {
-    const handler = routeCode('/submit');
-    const lockCheck = handler.indexOf('rejectIfClassRoundLocked(');
-    const roundCheck = handler.indexOf('getOpenRound()');
-    expect(lockCheck).toBeGreaterThan(-1);
-    expect(lockCheck).toBeGreaterThan(roundCheck);
-  });
-
-  it('/reopen guards writes with rejectIfClassRoundLocked after getOpenRound', () => {
-    const handler = routeCode('/reopen');
-    const lockCheck = handler.indexOf('rejectIfClassRoundLocked(');
-    const roundCheck = handler.indexOf('getOpenRound()');
-    expect(lockCheck).toBeGreaterThan(-1);
-    expect(lockCheck).toBeGreaterThan(roundCheck);
-  });
-
-  it('/batch-items guards writes with rejectIfClassRoundLocked after getOpenRound', () => {
-    const handler = routeCode('/batch-items');
-    const lockCheck = handler.indexOf('rejectIfClassRoundLocked(');
-    const roundCheck = handler.indexOf('getOpenRound()');
-    expect(lockCheck).toBeGreaterThan(-1);
-    expect(lockCheck).toBeGreaterThan(roundCheck);
+    expect(handler).not.toContain('deadlineErrorMessage');
+    expect(handler).toContain('beforeAccessCheck:');
   });
 });
 
@@ -528,7 +786,7 @@ describe('audit rows commit with the data write they record', () => {
   ])('%s writes its audit row through the transaction, not after it', (route, action) => {
     const handler = routeCode(route);
 
-    expect(handler).toContain('db.transaction(');
+    expect(handler).toContain('runLockedEvaluationWrite(');
     expect(handler).toContain('tx.insert(auditLogs)');
     // A bare `db.insert(auditLogs)` would run on a separate connection after the data
     // write committed, which is exactly the audit/data split this guards against.
@@ -541,6 +799,38 @@ describe('audit rows commit with the data write they record', () => {
     expect(handler.indexOf('if (!reopened) return null')).toBeLessThan(
       handler.indexOf("action: 'PUPIL_RANKING_REOPENED'"),
     );
+  });
+
+  it('/status audits ballot changes in the transaction (incl. submitted-ballot comment edits)', () => {
+    // /status used to upsert with no audit row at all, so a rank/next-step change
+    // on an open ballot — and a post-deadline comment edit on a submitted one —
+    // left no trace despite being part of the official record.
+    const handler = routeCode('/status');
+    expect(handler).toContain('tx.insert(auditLogs)');
+    expect(handler).toContain("action: 'EVALUATION_STATUS_UPDATED'");
+    expect(handler).toContain('if (changesBallot || row?.isSubmitted)');
+    expect(handler.indexOf('tx.insert(auditLogs)')).toBeLessThan(
+      handler.indexOf("action: 'EVALUATION_STATUS_UPDATED'"),
+    );
+  });
+
+  it('/submit audit payload records the stored rank, not the raw body value', () => {
+    const handler = routeCode('/submit');
+    expect(handler).toContain('submitted?.proposedStatus ?? finalProposedStatus');
+  });
+
+  it('evaluation writes look the pupil up without the archived correction bypass', () => {
+    // Archived pupils keep counting in pupil-wide aggregates but are invisible
+    // on rosters; new rating writes on them must be refused by the default
+    // findPupilInClass behaviour (only correction paths pass allowArchived).
+    const helperBody = helperCode('authorizePupilSubjectWrite');
+    expect(helperBody).toContain('findPupilInClass(pupilId, classId)');
+    expect(helperBody).not.toContain('allowArchived: true');
+
+    for (const route of ['/status', '/submit', '/reopen', '/batch-items']) {
+      expect(routeCode(route)).toContain('authorizePupilSubjectWrite(');
+      expect(routeCode(route)).not.toContain('allowArchived: true');
+    }
   });
 });
 
