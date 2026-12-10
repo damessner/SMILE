@@ -52,11 +52,11 @@ export const teachingAssignments = pgTable('teaching_assignments', {
   // the callers are the only guard.
   subjectCode: text('subject_code').notNull(),
   subjectName: text('subject_name').notNull(),
-}, (t) => ({
+}, (t) => [
   // Every guard resolves class access through this lookup.
-  teacherClassIdx: index('teaching_assignments_teacher_class_idx').on(t.teacherId, t.classId),
-  classIdx: index('teaching_assignments_class_idx').on(t.classId),
-}));
+  index('teaching_assignments_teacher_class_idx').on(t.teacherId, t.classId),
+  index('teaching_assignments_class_idx').on(t.classId),
+]);
 
 // 5. Users & Authentication (Unified RBAC)
 export const users = pgTable('users', {
@@ -148,13 +148,13 @@ export const evaluations = pgTable('evaluations', {
   isLocked: boolean('is_locked').default(false).notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   supersededBy: uuid('superseded_by'),
-}, (t) => ({
+}, (t) => [
   // One evaluation per (round, pupil, class, subject) — enforced so the
   // select-then-insert in the write paths cannot create duplicates.
-  naturalKey: uniqueIndex('evaluations_round_pupil_class_subject_uidx')
+  uniqueIndex('evaluations_round_pupil_class_subject_uidx')
     .on(t.roundId, t.pupilId, t.classId, t.subjectCode),
-  classRoundIdx: index('evaluations_class_round_idx').on(t.classId, t.roundId),
-}));
+  index('evaluations_class_round_idx').on(t.classId, t.roundId),
+]);
 
 // 9. Evaluation Items (with OCC version and teacher attribution)
 export const evaluationItems = pgTable('evaluation_items', {
@@ -166,12 +166,12 @@ export const evaluationItems = pgTable('evaluation_items', {
   version: integer('version').default(1).notNull(), // OCC atomic check
   updatedByTeacherId: integer('updated_by_teacher_id').references(() => teachers.id),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-}, (t) => ({
+}, (t) => [
   // Guarantees at most one rating per rubric item per evaluation. The WebSocket and
   // batch paths both do select-then-insert; without this a race creates duplicates
   // that silently skew the positive counts used for ranks.
-  evalItemUidx: uniqueIndex('evaluation_items_evaluation_item_uidx').on(t.evaluationId, t.itemKey),
-}));
+  uniqueIndex('evaluation_items_evaluation_item_uidx').on(t.evaluationId, t.itemKey),
+]);
 
 // 10. Behavioral Cards
 export const behaviorCards = pgTable('behavior_cards', {
@@ -187,11 +187,11 @@ export const behaviorCards = pgTable('behavior_cards', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   revokedAt: timestamp('revoked_at'),
   revokedBy: integer('revoked_by').references(() => teachers.id),
-}, (t) => ({
+}, (t) => [
   // Drives the yellow-card escalation window and the pupil card history.
-  pupilCreatedIdx: index('behavior_cards_pupil_created_idx').on(t.pupilId, t.createdAt),
-  classActiveIdx: index('behavior_cards_class_active_idx').on(t.classId, t.revokedAt),
-}));
+  index('behavior_cards_pupil_created_idx').on(t.pupilId, t.createdAt),
+  index('behavior_cards_class_active_idx').on(t.classId, t.revokedAt),
+]);
 
 // 11. Final Confirmed Ranks & Overrides
 export const finalRanks = pgTable('final_ranks', {
@@ -208,11 +208,11 @@ export const finalRanks = pgTable('final_ranks', {
   confirmedBy: integer('confirmed_by').references(() => teachers.id),
   overriddenFrom: text('overridden_from'),
   overrideReason: text('override_reason'),
-}, (t) => ({
+}, (t) => [
   // One confirmed rank per (round, pupil) — the upsert in conferences.ts relies on it.
-  roundPupilUidx: uniqueIndex('final_ranks_round_pupil_uidx').on(t.roundId, t.pupilId),
-  classRoundIdx: index('final_ranks_class_round_idx').on(t.classId, t.roundId),
-}));
+  uniqueIndex('final_ranks_round_pupil_uidx').on(t.roundId, t.pupilId),
+  index('final_ranks_class_round_idx').on(t.classId, t.roundId),
+]);
 
 // 12. Notification preferences and class subscriptions
 export const notificationPreferences = pgTable('notification_preferences', {
@@ -239,11 +239,11 @@ export const notificationSubscriptions = pgTable('notification_subscriptions', {
   weeklyDigest: boolean('weekly_digest').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-}, (t) => ({
-  pk: primaryKey({ columns: [t.userId, t.classId] }),
-  userIdx: index('notification_subscriptions_user_idx').on(t.userId),
-  classIdx: index('notification_subscriptions_class_idx').on(t.classId),
-}));
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.classId] }),
+  index('notification_subscriptions_user_idx').on(t.userId),
+  index('notification_subscriptions_class_idx').on(t.classId),
+]);
 
 /** One row per sent weekly digest, so a restart cannot send the same week twice. */
 export const notificationDigestLog = pgTable('notification_digest_log', {
@@ -256,13 +256,13 @@ export const notificationDigestLog = pgTable('notification_digest_log', {
     .references(() => schoolClasses.id, { onDelete: 'cascade' }),
   weekStart: text('week_start').notNull(), // ISO date, Monday
   sentAt: timestamp('sent_at').defaultNow().notNull(),
-}, (t) => ({
-  userClassWeekUidx: uniqueIndex('notification_digest_user_class_week_uidx').on(
+}, (t) => [
+  uniqueIndex('notification_digest_user_class_week_uidx').on(
     t.userId,
     t.classId,
     t.weekStart,
   ),
-}));
+]);
 
 // 13. Audit Logs
 export const auditLogs = pgTable('audit_logs', {
@@ -288,10 +288,10 @@ export const timetableLessons = pgTable('timetable_lessons', {
   room: text('room'),
   dayOfWeek: integer('day_of_week').notNull(), // 1=Mo, 2=Di, 3=Mi, 4=Do, 5=Fr
   period: integer('period').notNull(), // 1..10
-}, (t) => ({
+}, (t) => [
   // The "which class am I teaching right now" lookup runs on every page load.
-  teacherDayIdx: index('timetable_lessons_teacher_day_idx').on(t.teacherId, t.dayOfWeek),
-}));
+  index('timetable_lessons_teacher_day_idx').on(t.teacherId, t.dayOfWeek),
+]);
 
 // 14. Timeout Incidents (Lernwerkstatt Time-Out)
 export const timeoutIncidents = pgTable('timeout_incidents', {
@@ -316,17 +316,17 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   resolutionNote: text('resolution_note'),
   redCardId: uuid('red_card_id').references(() => behaviorCards.id),
   expiresAt: timestamp('expires_at'),
-}, (t) => ({
+}, (t) => [
   // Escalation counting and the LW live view.
-  pupilIdx: index('timeout_incidents_pupil_idx').on(t.pupilId),
-  statusSentIdx: index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
-  expiresAtActiveIdx: index('timeout_incidents_expires_at_active_idx')
+  index('timeout_incidents_pupil_idx').on(t.pupilId),
+  index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
+  index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
     .where(sql`status = 'active'`),
-  retroactiveSlotUidx: uniqueIndex('timeout_incidents_retroactive_slot_uidx')
+  uniqueIndex('timeout_incidents_retroactive_slot_uidx')
     .on(t.pupilId, t.classId, t.kind, t.sentAt)
     .where(sql`retroactive = true`),
-}));
+]);
 
 // 15. Timeout Escalations (Handled by SLC at 3, 6, 9... timeouts)
 export const timeoutEscalations = pgTable('timeout_escalations', {
@@ -336,12 +336,12 @@ export const timeoutEscalations = pgTable('timeout_escalations', {
   handledBy: integer('handled_by').references(() => teachers.id).notNull(),
   handledAt: timestamp('handled_at').defaultNow().notNull(),
   notes: text('notes'),
-}, (t) => ({
+}, (t) => [
   // Makes "has milestone N already been handled?" a single indexed lookup
   // instead of a full scan of the escalation table.
-  pupilMilestoneUidx: uniqueIndex('timeout_escalations_pupil_milestone_uidx')
+  uniqueIndex('timeout_escalations_pupil_milestone_uidx')
     .on(t.pupilId, t.milestoneCount),
-}));
+]);
 
 // 16. Pupil Behavior Stage Actions (Documented actions taken by teachers/staff)
 export const pupilBehaviorActions = pgTable('pupil_behavior_actions', {
@@ -354,10 +354,10 @@ export const pupilBehaviorActions = pgTable('pupil_behavior_actions', {
   teacherId: integer('teacher_id').references(() => teachers.id).notNull(),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-}, (t) => ({
-  pupilStageIdx: index('pupil_behavior_actions_pupil_stage_idx').on(t.pupilId, t.stageLevel),
-  actionDateIdx: index('pupil_behavior_actions_date_idx').on(t.actionDate),
-}));
+}, (t) => [
+  index('pupil_behavior_actions_pupil_stage_idx').on(t.pupilId, t.stageLevel),
+  index('pupil_behavior_actions_date_idx').on(t.actionDate),
+]);
 
 // 17. Class-Scoped Observation Round Locks
 export const classRoundLocks = pgTable('class_round_locks', {
@@ -366,10 +366,10 @@ export const classRoundLocks = pgTable('class_round_locks', {
   classId: integer('class_id').references(() => schoolClasses.id).notNull(),
   isLocked: boolean('is_locked').default(false).notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-}, (t) => ({
-  naturalKey: uniqueIndex('class_round_locks_round_class_uidx').on(t.roundId, t.classId),
-  classRoundIdx: index('class_round_locks_class_round_idx').on(t.classId, t.roundId),
-}));
+}, (t) => [
+  uniqueIndex('class_round_locks_round_class_uidx').on(t.roundId, t.classId),
+  index('class_round_locks_class_round_idx').on(t.classId, t.roundId),
+]);
 
 // 18. Pupil Subject Teacher Assignments (Individual student groups e.g. TUD, EH, DigGB, Rel, electives)
 export const pupilSubjectTeachers = pgTable('pupil_subject_teachers', {
@@ -380,14 +380,14 @@ export const pupilSubjectTeachers = pgTable('pupil_subject_teachers', {
   teacherId: integer('teacher_id').references(() => teachers.id, { onDelete: 'cascade' }).notNull(),
   groupName: text('group_name'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-}, (t) => ({
-  pupilSubjectTeacherUidx: uniqueIndex('pupil_subject_teachers_pupil_subject_teacher_uidx')
+}, (t) => [
+  uniqueIndex('pupil_subject_teachers_pupil_subject_teacher_uidx')
     .on(t.pupilId, t.subjectCode, t.teacherId),
-  classSubjectIdx: index('pupil_subject_teachers_class_subject_idx')
+  index('pupil_subject_teachers_class_subject_idx')
     .on(t.classId, t.subjectCode),
-  teacherClassIdx: index('pupil_subject_teachers_teacher_class_idx')
+  index('pupil_subject_teachers_teacher_class_idx')
     .on(t.teacherId, t.classId),
-}));
+]);
 
 
 
@@ -412,9 +412,9 @@ export const userWebuntisAccounts = pgTable('user_webuntis_accounts', {
   lastVerifiedAt: timestamp('last_verified_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-}, (t) => ({
-  userIdx: index('user_webuntis_accounts_user_idx').on(t.userId),
-}));
+}, (t) => [
+  index('user_webuntis_accounts_user_idx').on(t.userId),
+]);
 
 /**
  * 20. WebUntis Sync Outbox
@@ -446,7 +446,7 @@ export const webuntisSyncOutbox = pgTable('webuntis_sync_outbox', {
   nextAttemptAt: timestamp('next_attempt_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-}, (t) => ({
-  pendingIdx: index('webuntis_sync_outbox_pending_idx').on(t.status, t.nextAttemptAt),
-  userIdx: index('webuntis_sync_outbox_user_idx').on(t.userId),
-}));
+}, (t) => [
+  index('webuntis_sync_outbox_pending_idx').on(t.status, t.nextAttemptAt),
+  index('webuntis_sync_outbox_user_idx').on(t.userId),
+]);

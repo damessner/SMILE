@@ -97,4 +97,11 @@ describe('schema is owned by the committed migrations', () => {
     );
     expect(schemaSource).toMatch(/passwordIssuedAt: timestamp\('password_issued_at'\)\.defaultNow\(\)\.notNull\(\)/);
   });
+
+  it('pgTable extraConfig callbacks use array syntax instead of deprecated object syntax', () => {
+    const deprecatedObjectCallback = /\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\(\s*\{|\{\s*return\s*\{)/;
+    expect(schemaSource).not.toMatch(deprecatedObjectCallback);
+    const arrayCallbacks = [...schemaSource.matchAll(/\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\[/g)];
+    expect(arrayCallbacks.length).toBeGreaterThan(0);
+  });
 });
