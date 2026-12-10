@@ -60,8 +60,11 @@ export interface AppModalsProps {
   officialConferenceDate?: string | null;
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
+  canAccessConference: boolean;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  schulalltagView: 'class' | 'lw' | 'all';
+  setSchulalltagView: (view: 'class' | 'lw' | 'all') => void;
   loadClassData: (classId: number) => Promise<void>;
   refreshPendingTimeoutCount: () => void;
   onReloadSelectedClass: () => void;
@@ -81,8 +84,11 @@ export function AppModals({
   officialConferenceDate = null,
   isAccountAdministrator,
   isSystemAdministrator,
+  canAccessConference,
   activeTab,
   setActiveTab,
+  schulalltagView,
+  setSchulalltagView,
   loadClassData,
   refreshPendingTimeoutCount,
   onReloadSelectedClass,
@@ -234,6 +240,9 @@ export function AppModals({
           currentUser={currentUser}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          schulalltagView={schulalltagView}
+          setSchulalltagView={setSchulalltagView}
+          canAccessConference={canAccessConference}
         />
       )}
     </Suspense>

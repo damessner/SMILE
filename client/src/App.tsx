@@ -15,6 +15,7 @@ import { useAppModals } from './app/hooks/useAppModals';
 import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { createRefreshCoordinator } from './app/refreshCoordinator';
 import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
+import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
 import { createRatingWriteHandlers, downloadBackup } from './app/actions';
@@ -116,17 +117,29 @@ export function App() {
   }, [currentUser?.id, resetModals]);
 
   /*
-    The "Was ist neu?" notice is a one-shot: it appears once per teacher and
-    release, then it is gone for good. The seen flag is written as soon as it
-    opens, so a reload while it is on screen cannot bring it back. A read-only
-    "view as" session must not consume the shown teacher's notice.
+    Coordinate one-shot startup modals after login (and after any mandatory
+    password change):
+      1. Brand-new users automatically get the spotlight onboarding tour once
+         per username; mark the latest release seen too so WhatsNewDialog does
+         not collide with or immediately follow the tour.
+      2. Returning users who have already seen the tour get the one-time
+         "Was ist neu?" notice once per release.
+      3. Read-only "view as" sessions never auto-open either dialog or consume
+         the viewed teacher's storage flags.
   */
   useEffect(() => {
-    if (!currentUser || currentUser.viewAs) return;
+    if (!currentUser || currentUser.viewAs || currentUser.mustChangePassword) return;
+    if (!hasSeenOnboardingTour(currentUser.username)) {
+      markOnboardingTourSeen(currentUser.username);
+      markLatestReleaseSeen(currentUser.username);
+      modals.setWhatsNewOpen(false);
+      modals.setOnboardingOpen(true);
+      return;
+    }
     if (hasSeenLatestRelease(currentUser.username)) return;
     markLatestReleaseSeen(currentUser.username);
     modals.setWhatsNewOpen(true);
-  }, [currentUser?.username, currentUser?.viewAs]);
+  }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
 
   const live = useAppLiveSync({
     selectedClassId,
@@ -428,8 +441,11 @@ export function App() {
         officialConferenceDate={officialConferenceDate}
         isAccountAdministrator={isAccountAdministrator}
         isSystemAdministrator={isSystemAdministrator}
+        canAccessConference={canAccessConference}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        schulalltagView={schulalltagView}
+        setSchulalltagView={setSchulalltagView}
         loadClassData={loadClassData}
         refreshPendingTimeoutCount={refreshPendingTimeoutCount}
         onReloadSelectedClass={reloadSelectedClass}
