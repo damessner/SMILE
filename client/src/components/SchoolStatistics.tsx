@@ -25,6 +25,7 @@ import { PupilProfileModal } from './PupilProfileModal';
 import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
+import { escapeCsvCell } from '../lib/csvExport';
 import type { User } from '../types';
 
 export interface CardsSummaryTotals {
@@ -623,11 +624,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       p.timeout,
       p.cooldown,
       p.total,
-      p.trend14d ? String(p.trend14d.delta) : '',
+      p.trend14d ? p.trend14d.delta : '',
       p.lastAction ? p.lastAction.stageTitle : '',
     ]);
     const csv = [header, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))
+      .map((r) => r.map(escapeCsvCell).join(';'))
       .join('\r\n');
     const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
