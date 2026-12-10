@@ -2,7 +2,7 @@ import React from 'react';
 import { Printer, X, Award, CheckCircle } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
 import { dedupeSubjectCodes, evaluationForSubject, scoreSubject } from '../lib/pupilItems';
-import { Dialog } from './ui/Dialog';
+import { Dialog, IconButton } from './ui';
 
 interface KelPdfModalProps {
   pupil: PupilWithData;
@@ -86,13 +86,13 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
             <Printer className="w-4 h-4" />
             <span>Drucken / PDF</span>
           </button>
-          <button
+          <IconButton
+            label="Schließen"
             onClick={onClose}
-            aria-label="Schließen"
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-50 transition"
+            className="text-slate-400 hover:text-slate-50"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
       </div>
 

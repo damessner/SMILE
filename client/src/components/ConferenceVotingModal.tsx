@@ -29,8 +29,7 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { StatusBanner } from './ui/StatusBanner';
-import { Meter, useDialogA11y } from './ui';
+import { IconButton, Meter, StatusBanner, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import {
   getRankVisuals,
@@ -442,14 +441,16 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
           {/* Class Stepper & Pills */}
           <div className="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-2xl border border-slate-800">
-            <button
+            <IconButton
+              label="Vorherige Klasse"
+              tooltip
+              size="sm"
               onClick={goToPrevClass}
               disabled={currentClassIndex <= 0}
-              className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30 transition"
-              title="Vorherige Klasse"
+              className="rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30"
             >
               <ChevronLeft className="w-4 h-4" />
-            </button>
+            </IconButton>
 
             <div className="flex items-center gap-1 overflow-x-auto max-w-md px-1">
               {classes.map((cls) => {
@@ -478,14 +479,16 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               })}
             </div>
 
-            <button
+            <IconButton
+              label="Nächste Klasse"
+              tooltip
+              size="sm"
               onClick={goToNextClass}
               disabled={currentClassIndex >= classes.length - 1}
-              className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30 transition"
-              title="Nächste Klasse"
+              className="rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30"
             >
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </IconButton>
           </div>
         </div>
 

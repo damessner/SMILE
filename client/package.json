@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint:design": "node scripts/lint-design.mjs",
+    "lint:a11y": "node scripts/lint-a11y.mjs",
     "test": "vitest run",
     "test:demo": "vitest run --config vitest.demo.config.ts",
     "client": "vite"

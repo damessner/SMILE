@@ -29,6 +29,7 @@ import { isSchoolLeadershipUser } from '../app/helpers';
 import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
+import { FormField } from './ui';
 import { PupilProfileModal } from './PupilProfileModal';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import {
@@ -2462,18 +2463,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                         {/* Quick Observation Note Bar */}
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
-                            value={inlineNotes[pupil.id] || ''}
-                            onChange={(e) =>
-                              setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
-                            }}
-                            className="h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:border-accent selectable"
-                          />
+                          <FormField
+                            label={`Kurznotiz für ${pupil.fullName} hinzufügen`}
+                            visuallyHiddenLabel
+                            className="flex-1 min-w-0"
+                          >
+                            <input
+                              type="text"
+                              placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
+                              value={inlineNotes[pupil.id] || ''}
+                              onChange={(e) =>
+                                setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
+                            />
+                          </FormField>
                           <button
                             type="button"
                             onClick={() => handleSaveInlineNote(pupil.id)}

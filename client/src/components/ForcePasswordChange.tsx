@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
 import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
+import { IconButton } from './ui';
 
 interface Props {
   user: User;
@@ -159,14 +160,16 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
             >
               {loading ? 'Wird gespeichert …' : 'Passwort ändern'}
             </button>
-            <button
-              type="button"
+            <IconButton
+              label="Abmelden"
+              tooltip
+              variant="secondary"
+              size="lg"
               onClick={onLogout}
-              title="Abmelden"
-              className="px-5 py-4 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition"
+              className="px-5 py-4 bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
             >
               <LogOut className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
         </form>
       </div>

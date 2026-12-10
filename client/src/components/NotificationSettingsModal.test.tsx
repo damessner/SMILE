@@ -42,10 +42,9 @@ describe('NotificationSettingsModal', () => {
     );
 
     await screen.findByText('1A');
-    await userEvent.type(
-      screen.getByPlaceholderText('lehrkraft@schule.at'),
-      'lehrer@example.at',
-    );
+    const emailInput = screen.getByLabelText('Empfängeradresse');
+    expect(emailInput).toHaveAccessibleDescription(/Nur für Schulpersonal bestimmt/i);
+    await userEvent.type(emailInput, 'lehrer@example.at');
     await userEvent.click(screen.getByLabelText('1A: Time-Outs'));
     await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
 

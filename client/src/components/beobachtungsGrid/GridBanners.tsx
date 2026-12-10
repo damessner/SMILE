@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { ConflictEvent } from '../../hooks/useLiveSync';
 import type { SubmitNotice } from './types';
-import { StatusBanner } from '../ui/StatusBanner';
+import { IconButton, StatusBanner } from '../ui';
 
 interface SubmitToastBannerProps {
   notice: SubmitNotice;
@@ -44,13 +44,15 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
           )}
         </p>
       </div>
-      <button
+      <IconButton
+        label="Schließen"
+        tooltip
+        size="sm"
         onClick={onDismiss}
-        className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition ml-2"
-        title="Schließen"
+        className="text-slate-400 hover:text-slate-100 hover:bg-slate-800 ml-2"
       >
         <X className="w-4 h-4" />
-      </button>
+      </IconButton>
     </div>
   );
 };

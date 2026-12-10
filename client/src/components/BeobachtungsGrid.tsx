@@ -20,6 +20,7 @@ import { PupilHeader } from './beobachtungsGrid/PupilHeader';
 import { QuickGradeCard } from './beobachtungsGrid/QuickGradeCard';
 import { CriterionRaster } from './beobachtungsGrid/CriterionRaster';
 import { SubmitToastBanner, ConflictBanner } from './beobachtungsGrid/GridBanners';
+import { FormField } from './ui';
 
 export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   pupils,
@@ -601,18 +602,23 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           />
 
           {/* Teacher Observation Comment Box (for conference & KEL) */}
-          <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-bold text-slate-300 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-amber-400" />
+          <FormField
+            label={
+              <>
+                <FileText className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                 <span>Anmerkung / Begründung für die Konferenz (optional):</span>
-              </label>
-              {isAllSubjectsMode && (
+              </>
+            }
+            labelClassName="text-sm font-bold text-slate-300 flex items-center gap-1.5"
+            labelAside={
+              isAllSubjectsMode ? (
                 <span className="text-2xs text-amber-400/80 font-medium">
                   Gilt für alle deine Fächer ({mySubjects.map((s) => s.code).join(', ')})
                 </span>
-              )}
-            </div>
+              ) : undefined
+            }
+            className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm"
+          >
             <textarea
               value={votedComment}
               onChange={(e) => handleCommentChange(e.target.value)}
@@ -624,7 +630,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               placeholder="z.B. Zeigt im Unterricht hohe Motivation, arbeitet verlässlich in Gruppen..."
               className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 resize-none transition"
             />
-          </div>
+          </FormField>
           {/* Beobachtungsbogen Accordion Button (On Click Only) */}
           <div className="pt-0.5">
             <button

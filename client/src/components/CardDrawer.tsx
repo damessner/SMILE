@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { Dialog, StatusBanner } from './ui';
+import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 import { useToast } from './Toast';
 
 interface CardDrawerProps {
@@ -92,12 +92,13 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             <h3 id="card-drawer-title" className="text-lg font-bold text-slate-50">Karte vergeben</h3>
             <p className="text-sm text-amber-400 font-medium">{pupilName}</p>
           </div>
-          <button
+          <IconButton
+            label="Schließen"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-50 hover:bg-slate-800 transition"
+            className="text-slate-400 hover:text-slate-50 hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Undo Toast */}
@@ -127,10 +128,11 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           </div>
         )}
 
-        <div className="mb-4">
-          <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
-            Notiz (optional)
-          </label>
+        <FormField
+          label="Notiz (optional)"
+          labelClassName="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+          className="mb-4"
+        >
           <input
             type="text"
             value={note}
@@ -138,7 +140,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
             className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:border-amber-400 text-sm"
           />
-        </div>
+        </FormField>
 
         <div className="grid grid-cols-2 gap-3">
           <button

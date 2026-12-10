@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { User } from '../types';
 import type { AppTab } from '../app/types';
-import { Meter, useDialogA11y } from './ui';
+import { IconButton, Meter, useDialogA11y } from './ui';
 
 interface OnboardingTourProps {
   isOpen: boolean;
@@ -473,14 +473,15 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               </div>
             </div>
 
-            <button
+            <IconButton
+              label="Tour schließen"
+              tooltip
+              size="sm"
               onClick={handleFinish}
-              title="Tour schließen"
-              aria-label="Tour schließen"
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+              className="rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800"
             >
               <X className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
 
           {/* Progress Bar */}

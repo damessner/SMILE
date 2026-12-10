@@ -2,7 +2,7 @@ import React from 'react';
 import { X, Printer, Award, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { PupilWithData, RubricCriterion, User, SchoolClass } from '../types';
 import { dedupeSubjectCodes, evaluationForSubject, hasSubmittedForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
-import { Dialog, Meter } from './ui';
+import { Dialog, IconButton, Meter } from './ui';
 
 interface TeacherClassReportModalProps {
   currentClass: SchoolClass;
@@ -116,13 +116,14 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
             <Printer className="w-4 h-4" />
             <span>Drucken / Als PDF speichern</span>
           </button>
-          <button
+          <IconButton
+            label="Schließen"
+            variant="secondary"
             onClick={onClose}
-            aria-label="Schließen"
-            className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
+            className="text-slate-400 hover:text-slate-50 bg-slate-800 hover:bg-slate-700 border-transparent"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
       </div>
 

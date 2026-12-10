@@ -7,7 +7,7 @@ import {
   Snowflake,
   X,
 } from 'lucide-react';
-import { Dialog } from '../ui/Dialog';
+import { Dialog, FormField } from '../ui';
 
 export const RETROACTIVE_TIMEOUT_DAYS = 7;
 
@@ -144,10 +144,11 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             Für Schüler*in: <strong className="text-slate-50">{activeCardModal.pupilName}</strong> (Klasse {activeCardModal.className})
           </p>
 
-          <div className="mb-4">
-            <label className="text-2xs font-bold text-slate-400 uppercase block mb-1">
-              Begründung / Notiz (optional)
-            </label>
+          <FormField
+            label="Begründung / Notiz (optional)"
+            labelClassName="text-2xs font-bold text-slate-400 uppercase block mb-1"
+            className="mb-4"
+          >
             <textarea
               rows={3}
               value={cardNote}
@@ -159,7 +160,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               }
               className="w-full p-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:border-amber-400"
             />
-          </div>
+          </FormField>
 
           <div className="flex items-center justify-end gap-2">
             <button
@@ -290,10 +291,11 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 )}
               </div>
 
-              <div>
-                <label className="text-2xs font-bold uppercase text-rose-300 block mb-1.5">
-                  Was ist passiert? Vorfallsbeschreibung (zwingend erforderlich):
-                </label>
+              <FormField
+                label="Was ist passiert? Vorfallsbeschreibung (zwingend erforderlich):"
+                labelClassName="text-2xs font-bold uppercase text-rose-300 block mb-1.5"
+                className=""
+              >
                 <textarea
                   rows={4}
                   value={redCardNote}
@@ -301,7 +303,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   placeholder="Beschreiben Sie präzise und sachlich den Vorfall..."
                   className="w-full p-3.5 rounded-2xl bg-slate-950 border border-rose-500/40 text-sm text-slate-50 placeholder-slate-500 focus:border-rose-400 focus-ring"
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -399,26 +401,26 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   {timeoutRetroactive && (
                     <>
                       <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="mb-1 block text-2xs font-bold uppercase text-slate-400">
-                            Datum
-                          </label>
+                        <FormField
+                          label="Datum"
+                          labelClassName="mb-1 block text-2xs font-bold uppercase text-slate-400"
+                          className=""
+                        >
                           <input
                             type="date"
-                            aria-label="Datum"
                             value={timeoutRetroDate}
                             min={earliestRetroactiveDateKey()}
                             max={localDateKey()}
                             onChange={(event) => onTimeoutRetroDateChange(event.target.value)}
                             className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400"
                           />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-2xs font-bold uppercase text-slate-400">
-                            Schulstunde
-                          </label>
+                        </FormField>
+                        <FormField
+                          label="Schulstunde"
+                          labelClassName="mb-1 block text-2xs font-bold uppercase text-slate-400"
+                          className=""
+                        >
                           <select
-                            aria-label="Schulstunde"
                             value={timeoutRetroPeriod}
                             onChange={(event) => onTimeoutRetroPeriodChange(Number(event.target.value))}
                             className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400"
@@ -429,7 +431,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                               </option>
                             ))}
                           </select>
-                        </div>
+                        </FormField>
                       </div>
                       <p className="text-2xs leading-relaxed text-slate-400">
                         Nur die letzten {RETROACTIVE_TIMEOUT_DAYS} Tage. Der Eintrag wird als
@@ -441,12 +443,21 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
               )}
 
-              <div>
-                <label className={`text-2xs font-bold uppercase ${isCooldown ? 'text-sky-300' : 'text-amber-300'} block mb-1.5`}>
-                  {isCooldown
+              <FormField
+                label={
+                  isCooldown
                     ? 'Notiz / Beobachtung (optional):'
-                    : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'}
-                </label>
+                    : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'
+                }
+                labelClassName={`text-2xs font-bold uppercase ${isCooldown ? 'text-sky-300' : 'text-amber-300'} block mb-1.5`}
+                hint={
+                  !isCooldown && timeoutTask.trim().length === 0
+                    ? '* Ein konkreter Arbeitsauftrag ist zwingend erforderlich.'
+                    : undefined
+                }
+                hintClassName="text-2xs text-amber-400 mt-1 block"
+                className=""
+              >
                 <textarea
                   rows={4}
                   value={timeoutTask}
@@ -458,12 +469,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   }
                   className={`w-full p-3.5 rounded-2xl bg-slate-950 border ${isCooldown ? 'border-sky-500/40 focus:border-sky-400 ' : 'border-amber-500/40 focus:border-amber-400 '} text-sm text-slate-50 placeholder-slate-500 focus-ring`}
                 />
-                {!isCooldown && timeoutTask.trim().length === 0 && (
-                  <span className="text-2xs text-amber-400 mt-1 block">
-                    * Ein konkreter Arbeitsauftrag ist zwingend erforderlich.
-                  </span>
-                )}
-              </div>
+              </FormField>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button

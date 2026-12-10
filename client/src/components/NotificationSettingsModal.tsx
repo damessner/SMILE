@@ -3,7 +3,7 @@ import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucid
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog, StatusBanner } from './ui';
+import { Dialog, FormField, StatusBanner } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -150,25 +150,32 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          <label className="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-slate-400">
-            Empfängeradresse
-          </label>
-          <div className="relative max-w-xl">
-            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              disabled={loading || loadFailed}
-              placeholder="lehrkraft@schule.at"
-              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
-              autoComplete="email"
-            />
-          </div>
-          <p className="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90">
-            Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für
-            Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben.
-          </p>
+          <FormField
+            label="Empfängeradresse"
+            labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-slate-400"
+            hint="Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben."
+            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90"
+            className=""
+          >
+            {(fieldProps) => (
+              <div className="relative max-w-xl">
+                <Mail
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                  aria-hidden="true"
+                />
+                <input
+                  {...fieldProps}
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  disabled={loading || loadFailed}
+                  placeholder="lehrkraft@schule.at"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  autoComplete="email"
+                />
+              </div>
+            )}
+          </FormField>
 
           {error && !loadFailed ? (
             <StatusBanner

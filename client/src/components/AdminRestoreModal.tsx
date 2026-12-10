@@ -14,8 +14,7 @@ import {
 } from 'lucide-react';
 import { listBackups, restoreBackup, type BackupFileItem } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog } from './ui/Dialog';
-import { StatusBanner } from './ui/StatusBanner';
+import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 
 interface Props {
   onClose: () => void;
@@ -136,14 +135,15 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            <IconButton
+              label="Liste aktualisieren"
+              tooltip
               onClick={() => void load()}
               disabled={loading || restoring}
-              className="p-2 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition disabled:opacity-40"
-              title="Liste aktualisieren"
+              className="text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            </IconButton>
             <button
               onClick={onClose}
               disabled={restoring}
@@ -237,10 +237,16 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                 </StatusBanner>
               )}
 
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-slate-300">
-                  Tippen Sie zur Freigabe <span className="text-rose-400 font-mono font-bold">WIEDERHERSTELLEN</span> in das Feld ein:
-                </label>
+              <FormField
+                label={
+                  <>
+                    Tippen Sie zur Freigabe{' '}
+                    <span className="text-rose-400 font-mono font-bold">WIEDERHERSTELLEN</span> in das Feld ein:
+                  </>
+                }
+                labelClassName="block text-sm font-semibold text-slate-300"
+                className="space-y-2"
+              >
                 <input
                   type="text"
                   value={confirmInput}
@@ -250,7 +256,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                   className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-600 font-mono text-sm focus:border-rose-500 focus-ring transition"
                   autoFocus
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button

@@ -13,8 +13,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { getTimeoutEscalations, acknowledgeTimeoutEscalation } from '../services/api';
-import { Dialog } from './ui/Dialog';
-import { StatusBanner } from './ui/StatusBanner';
+import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 
 interface PendingEscalation {
   pupilId: number;
@@ -122,12 +121,14 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
             </p>
           </div>
 
-          <button
+          <IconButton
+            label="Schließen"
+            variant="secondary"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
+            className="text-slate-400 hover:text-slate-50 bg-slate-800 hover:bg-slate-700 border-transparent"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Tabs Bar */}
@@ -265,10 +266,11 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
                     {/* SLC Action Box: Notes & Button */}
                     <div className="pt-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
-                      <div className="flex-1">
-                        <label className="text-2xs font-bold uppercase text-slate-400 block mb-1">
-                          Vereinbarter Nachholtermin / Gesprächsnotiz (optional):
-                        </label>
+                      <FormField
+                        label="Vereinbarter Nachholtermin / Gesprächsnotiz (optional):"
+                        labelClassName="text-2xs font-bold uppercase text-slate-400 block mb-1"
+                        className="flex-1"
+                      >
                         <input
                           type="text"
                           value={notesInput[item.pupilId] || ''}
@@ -278,7 +280,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                           placeholder="z.B. Nachholtermin Freitag 14:00 Uhr mit Mutter vereinbart..."
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:border-amber-400"
                         />
-                      </div>
+                      </FormField>
 
                       <button
                         onClick={() => handleAcknowledge(item)}

@@ -21,7 +21,7 @@ import {
   buildConferenceExportClasses,
   buildConferenceExportHtml,
 } from '../lib/conferenceExportHtml';
-import { Dialog, Meter, StatusBanner } from './ui';
+import { Dialog, IconButton, Meter, StatusBanner } from './ui';
 
 interface ClassConferenceData {
   classInfo: SchoolClass;
@@ -368,14 +368,15 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               <span>HTML herunterladen</span>
             </button>
 
-            <button
+            <IconButton
+              label="Schließen"
+              tooltip
+              variant="secondary"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
-              title="Schließen"
-              aria-label="Schließen"
+              className="text-slate-400 hover:text-slate-50 bg-slate-800 hover:bg-slate-700 border-transparent"
             >
               <X className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
