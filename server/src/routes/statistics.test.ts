@@ -261,4 +261,57 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(data.pupilCardStats[0].lastAction).toBeNull();
     expect(data.pupilCardStats[0].trend14d).toEqual({ prev: 0, curr: 0, delta: 0 });
   });
+
+  it('preserves ordering and zero-entry classes/pupils across pre-indexed maps', async () => {
+    database.rowsByTable.school_classes = [
+      { id: 10, name: '1a', grade: 1 },
+      { id: 20, name: '2a', grade: 2 },
+      { id: 30, name: '3a', grade: 3 },
+    ];
+    database.rowsByTable.observation_rounds = [
+      { id: 'round-1', createdAt: new Date('2026-10-01T00:00:00Z'), isLocked: false },
+    ];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Eins', classId: 10, className: '1a', grade: 1 },
+      { id: 102, fullName: 'Ben Eins', classId: 10, className: '1a', grade: 1 },
+      { id: 201, fullName: 'Clara Zwei', classId: 20, className: '2a', grade: 2 },
+    ];
+    database.rowsByTable.behavior_cards = [
+      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date('2026-11-02T08:00:00Z'), revokedAt: null },
+      { id: 'c2', pupilId: 201, classId: 20, cardType: 'red', createdAt: new Date('2026-11-03T09:00:00Z'), revokedAt: null },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      { id: 't1', pupilId: 201, classId: 20, kind: 'timeout', sentAt: new Date('2026-11-04T10:00:00Z'), status: 'resolved' },
+    ];
+    database.rowsByTable.teaching_assignments = [
+      { classId: 10, subjectCode: 'PH', subjectName: 'Physik' },
+      { classId: 10, subjectCode: 'E', subjectName: 'Englisch' },
+      { classId: 10, subjectCode: 'D', subjectName: 'Deutsch' },
+      { classId: 10, subjectCode: 'M', subjectName: 'Mathematik' },
+    ];
+    database.rowsByTable.evaluations = [
+      { id: 'ev-1', pupilId: 101, classId: 10, subjectCode: 'BO', teacherId: 1, updatedAt: new Date('2026-11-02T08:00:00Z') },
+    ];
+
+    const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+
+    // Class breakdown preserves class ordering and handles empty class 3a cleanly
+    expect(data.classBreakdown.map((c: { className: string }) => c.className)).toEqual(['1a', '2a', '3a']);
+    expect(data.classBreakdown[0]).toMatchObject({ pupilCount: 2, green: 1, red: 0, timeout: 0, totalCards: 1 });
+    expect(data.classBreakdown[1]).toMatchObject({ pupilCount: 1, green: 0, red: 1, timeout: 1, totalCards: 2 });
+    expect(data.classBreakdown[2]).toMatchObject({ pupilCount: 0, green: 0, red: 0, timeout: 0, totalCards: 0 });
+
+    // Pupil card stats preserve pupil ordering and handle pupil 102 with zero cards/timeouts
+    expect(data.pupilCardStats.map((p: { id: number }) => p.id)).toEqual([101, 102, 201]);
+    expect(data.pupilCardStats[0]).toMatchObject({ green: 1, total: 1 });
+    expect(data.pupilCardStats[1]).toMatchObject({ green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0, total: 0 });
+    expect(data.pupilCardStats[2]).toMatchObject({ red: 1, timeout: 1, total: 2 });
+
+    // Subject results keep D, M, E, then alphabetical ordering including unassigned evaluation subject BO
+    const annaSubjects = data.pupils[0].subjectResults.map((s: { subjectCode: string }) => s.subjectCode);
+    expect(annaSubjects).toEqual(['D', 'M', 'E', 'BO', 'PH']);
+  });
 });

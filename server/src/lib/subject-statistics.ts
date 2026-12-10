@@ -5,7 +5,7 @@ import {
   isPositiveRating,
   type Rank,
 } from './ranking.js';
-import { normalizeSubject } from '../utils/subject.js';
+import { normalizeSubject, type NormalizedSubject } from '../utils/subject.js';
 
 export interface RawPupil {
   id: number;
@@ -150,34 +150,59 @@ export function buildSubjectStatistics(
     (options.confirmedRanks ?? []).map((r) => [r.pupilId, r]),
   );
 
-  return pupils.map((pupil) => {
-    const pupilEvals = evaluations.filter((e) => e.pupilId === pupil.id);
-    const classAssignments = subjectsByClass.get(pupil.classId) ?? [];
+  const evaluationsByPupil = new Map<number, RawEvaluation[]>();
+  for (const ev of evaluations) {
+    const bucket = evaluationsByPupil.get(ev.pupilId);
+    if (bucket) {
+      bucket.push(ev);
+    } else {
+      evaluationsByPupil.set(ev.pupilId, [ev]);
+    }
+  }
 
-    // Canonical subject dictionary for this pupil (assignments + existing evaluations)
-    const subjectMap = new Map<string, { code: string; name: string; isCoreSmile: boolean }>();
-
-    for (const ca of classAssignments) {
+  const normalizedSubjectsByClass = new Map<number, NormalizedSubject[]>();
+  for (const [classId, assignments] of subjectsByClass.entries()) {
+    const seen = new Set<string>();
+    const normalized: NormalizedSubject[] = [];
+    for (const ca of assignments) {
       const norm = normalizeSubject(ca.subjectCode);
-      if (!subjectMap.has(norm.code)) {
-        subjectMap.set(norm.code, norm);
+      if (!seen.has(norm.code)) {
+        seen.add(norm.code);
+        normalized.push(norm);
       }
     }
+    normalizedSubjectsByClass.set(classId, normalized);
+  }
 
+  return pupils.map((pupil) => {
+    const pupilEvals = evaluationsByPupil.get(pupil.id) ?? [];
+    const classSubjects = normalizedSubjectsByClass.get(pupil.classId) ?? [];
+
+    // Canonical subject dictionary for this pupil (assignments + existing evaluations)
+    const subjectMap = new Map<string, NormalizedSubject>();
+    for (const norm of classSubjects) {
+      subjectMap.set(norm.code, norm);
+    }
+
+    const evalsBySubjectCode = new Map<string, RawEvaluation[]>();
     for (const ev of pupilEvals) {
       const norm = normalizeSubject(ev.subjectCode);
       if (!subjectMap.has(norm.code)) {
         subjectMap.set(norm.code, norm);
+      }
+      const bucket = evalsBySubjectCode.get(norm.code);
+      if (bucket) {
+        bucket.push(ev);
+      } else {
+        evalsBySubjectCode.set(norm.code, [ev]);
       }
     }
 
     const canonicalSubjects = Array.from(subjectMap.values()).sort(compareSubjects);
 
     const subjectResults: SubjectResult[] = canonicalSubjects.map((subject) => {
-      // Find evaluations for this canonical subject
-      const matchingEvals = pupilEvals.filter(
-        (e) => normalizeSubject(e.subjectCode).code === subject.code,
-      );
+      // Look up pre-bucketed evaluations for this canonical subject
+      const matchingEvals = evalsBySubjectCode.get(subject.code) ?? [];
 
       if (matchingEvals.length === 0) {
         return {

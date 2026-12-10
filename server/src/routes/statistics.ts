@@ -37,6 +37,20 @@ import { PERIOD_TIMES } from '../lib/period-times.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+function groupBy<T, K>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> {
+  const map = new Map<K, T[]>();
+  for (const item of items) {
+    const key = keyFn(item);
+    const bucket = map.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      map.set(key, [item]);
+    }
+  }
+  return map;
+}
+
 /**
  * 14-day trend: incident count in the last 14 days vs. the 14 days before that.
  * `delta > 0` means more cards/time-outs accumulated recently.
@@ -227,10 +241,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
+    // Pre-group active cards and timeouts by pupilId for O(1) lookup
+    const cardsByPupil = groupBy(activeCards, (c) => c.pupilId);
+    const timeoutsByPupil = groupBy(classTimeouts, (t) => t.pupilId);
+
     // Calculate individual pupil factual card stats
     const pupilCardStats = classPupils.map((p) => {
-      const cards = activeCards.filter((c) => c.pupilId === p.id);
-      const timeouts = classTimeouts.filter((t) => t.pupilId === p.id);
+      const cards = cardsByPupil.get(p.id) ?? [];
+      const timeouts = timeoutsByPupil.get(p.id) ?? [];
       const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(cards, timeouts);
       const total = green + yellow + red + cooldown + timeout;
 
@@ -580,10 +598,14 @@ function computeClassBreakdown(
     confirmedMap.set(cr.pupilId, cr.rank);
   }
 
+  const pupilsByClass = groupBy(classPupils, (p) => p.classId);
+  const cardsByClass = groupBy(activeCards, (c) => c.classId);
+  const timeoutsByClass = groupBy(classTimeouts, (t) => t.classId);
+
   return classes.map((sc) => {
-    const classPupilsInThisClass = classPupils.filter((p) => p.classId === sc.id);
-    const cardsInClass = activeCards.filter((c) => c.classId === sc.id);
-    const timeoutsInClass = classTimeouts.filter((t) => t.classId === sc.id);
+    const classPupilsInThisClass = pupilsByClass.get(sc.id) ?? [];
+    const cardsInClass = cardsByClass.get(sc.id) ?? [];
+    const timeoutsInClass = timeoutsByClass.get(sc.id) ?? [];
     const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(
       cardsInClass,
       timeoutsInClass,

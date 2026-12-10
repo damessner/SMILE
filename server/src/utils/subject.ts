@@ -151,19 +151,38 @@ function lookupCanonical(value: string): NormalizedSubject | undefined {
   return Object.hasOwn(CANONICAL_MAP, value) ? CANONICAL_MAP[value] : undefined;
 }
 
+const NORMALIZE_SUBJECT_CACHE_MAX_SIZE = 512;
+const normalizeSubjectCache = new Map<string, NormalizedSubject>();
+
 export function normalizeSubject(rawName: string): NormalizedSubject {
   if (!rawName) {
     return { code: 'UNKNOWN', name: 'Unbekannt', isCoreSmile: false };
   }
 
-  const known = normalizeKnownSubject(rawName);
-  if (known) return known;
+  const cached = normalizeSubjectCache.get(rawName);
+  if (cached) {
+    return cached;
+  }
 
-  return {
-    code: rawName.toUpperCase().replace(/[^A-Z0-9]/g, '_'),
-    name: rawName.trim(),
-    isCoreSmile: false,
-  };
+  let result: NormalizedSubject | undefined = normalizeKnownSubject(rawName) ?? undefined;
+
+  if (!result) {
+    result = {
+      code: rawName.toUpperCase().replace(/[^A-Z0-9]/g, '_'),
+      name: rawName.trim(),
+      isCoreSmile: false,
+    };
+  }
+
+  if (normalizeSubjectCache.size >= NORMALIZE_SUBJECT_CACHE_MAX_SIZE) {
+    const oldestKey = normalizeSubjectCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      normalizeSubjectCache.delete(oldestKey);
+    }
+  }
+  normalizeSubjectCache.set(rawName, result);
+
+  return result;
 }
 
 /**
