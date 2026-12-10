@@ -25,6 +25,7 @@ import {
   ChevronRight,
   RefreshCw,
   Trash2,
+  Keyboard,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
@@ -77,6 +78,18 @@ const AllClassesBehaviorPanel = lazy(() =>
 );
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
+const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = 'smile_single_key_shortcuts';
+
+function readShortcutsPreference(): boolean {
+  try {
+    const stored = localStorage.getItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY);
+    if (stored === 'false') return false;
+    if (stored === 'true') return true;
+  } catch {
+    // Private browsing or storage disabled: default to enabled.
+  }
+  return true;
+}
 
 type PupilSortMode = 'name' | 'rank' | 'green' | 'yellow' | 'red' | 'timeout' | 'incidents';
 
@@ -237,6 +250,33 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(readShortcutsPreference);
+
+  const toggleShortcuts = () => {
+    setShortcutsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, String(next));
+      } catch {
+        // Preference simply will not persist; the session still honours it.
+      }
+      return next;
+    });
+  };
+
+  // Keep single-key shortcut preference consistent across browser tabs.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== SINGLE_KEY_SHORTCUTS_STORAGE_KEY) return;
+      if (e.newValue === 'false') {
+        setShortcutsEnabled(false);
+      } else if (e.newValue === 'true' || e.newValue === null) {
+        setShortcutsEnabled(true);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const toast = useToast();
   const confirm = useConfirm();
@@ -1353,6 +1393,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       }
       // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!shortcutsEnabled) return;
 
       const pupil = targetPupil;
       if (!pupil) return;
@@ -1414,6 +1455,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     targetPupil,
+    shortcutsEnabled,
     activeCardModal,
     redCardTarget,
     timeoutTarget,
@@ -1676,10 +1718,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </div>
           )}
 
-          {/* Unified action bar: search + filter segments | sort + LW + scope */}
-          <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:items-center gap-2.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
-              <div className="relative w-full sm:max-w-[280px] shrink-0">
+          {/* Unified action bar: search + filter segments | sort + shortcuts + LW + scope */}
+          <section className="surface-1 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              <div className="relative w-full sm:w-[210px] shrink-0">
                 <Search
                   className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -1761,6 +1803,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   ))}
                 </select>
               </div>
+
+              <button
+                type="button"
+                aria-label="Tastenkürzel"
+                aria-pressed={shortcutsEnabled}
+                onClick={toggleShortcuts}
+                title={
+                  shortcutsEnabled
+                    ? 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind aktiv — zum Deaktivieren klicken'
+                    : 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind deaktiviert — zum Aktivieren klicken'
+                }
+                className={`pressable focus-ring h-9 px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                  shortcutsEnabled
+                    ? 'bg-surface-highest text-on-surface shadow-sm'
+                    : 'bg-surface-2 text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
+                }`}
+              >
+                <Keyboard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Kürzel</span>
+                <span className="opacity-70 font-semibold" aria-hidden="true">
+                  {shortcutsEnabled ? 'An' : 'Aus'}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -2251,7 +2316,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             setCardNote('');
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`
+                              : `Grüne Karte vergeben (Lob) — bisher ${greenCount}`
+                          }
                           aria-label={`Grüne Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
@@ -2288,7 +2357,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             setCardNote('');
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`
+                              : `Gelbe Karte vergeben (Mahnung) — bisher ${yellowCount}`
+                          }
                           aria-label={`Gelbe Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
@@ -2316,7 +2389,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenRedCardModal(pupil)}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
+                              : `Rote Karte vergeben (sofortiger Rangverlust) — bisher ${redCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2343,7 +2420,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-timeout transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
+                              : `Ins Time-Out (Lernwerkstatt) schicken — bisher ${timeoutCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2370,7 +2451,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-cooldown transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
+                              : `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich) — bisher ${cooldownCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />

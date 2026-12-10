@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Schulalltag } from './Schulalltag';
 import * as pupilItems from '../lib/pupilItems';
 import { ToastProvider } from './Toast';
@@ -1927,3 +1927,151 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
   });
 });
 
+describe('Schulalltag single-key shortcuts toggle', () => {
+  const STORAGE_KEY = 'smile_single_key_shortcuts';
+
+  beforeEach(() => {
+    localStorage.removeItem(STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(STORAGE_KEY);
+  });
+
+  it('defaults to enabled, triggers modals on single-key shortcuts, and shows keyboard hints in tooltips', async () => {
+    renderSchulalltag([pupil(1, 'Anna Shortcut')]);
+
+    await screen.findByText('Anna Shortcut');
+
+    const toggle = screen.getByRole('button', { name: 'Tastenkürzel' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    expect(screen.getByTitle(/Grüne Karte vergeben \(Lob · Tastatur: 1\)/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Gelbe Karte vergeben \(Mahnung · Tastatur: 2\)/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Rote Karte vergeben \(sofortiger Rangverlust · Tastatur: 3\)/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken \(Tastatur: 4\)/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich · Tastatur: 5\)/)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+  });
+
+  it('blocks single-key shortcuts when disabled, omits tooltip hints, persists in localStorage, and keeps Cmd/Ctrl+K working', async () => {
+    renderSchulalltag([pupil(1, 'Anna Shortcut')]);
+
+    await screen.findByText('Anna Shortcut');
+
+    const toggle = screen.getByRole('button', { name: 'Tastenkürzel' });
+    await userEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
+
+    // Tooltips omit keyboard hints when shortcuts are disabled.
+    expect(screen.queryByTitle(/Tastatur: 1/)).toBeNull();
+    expect(screen.queryByTitle(/Tastatur: 2/)).toBeNull();
+    expect(screen.queryByTitle(/Tastatur: 3/)).toBeNull();
+    expect(screen.queryByTitle(/Tastatur: 4/)).toBeNull();
+    expect(screen.queryByTitle(/Tastatur: 5/)).toBeNull();
+    expect(screen.getByTitle(/^Grüne Karte vergeben \(Lob\) — bisher \d+$/)).toBeInTheDocument();
+    expect(screen.getByTitle(/^Gelbe Karte vergeben \(Mahnung\) — bisher \d+$/)).toBeInTheDocument();
+    expect(screen.getByTitle(/^Rote Karte vergeben \(sofortiger Rangverlust\) — bisher \d+$/)).toBeInTheDocument();
+    expect(screen.getByTitle(/^Ins Time-Out \(Lernwerkstatt\) schicken — bisher \d+$/)).toBeInTheDocument();
+    expect(screen.getByTitle(/^Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich\) — bisher \d+$/)).toBeInTheDocument();
+
+    // None of the 15 single-character keys open a card or Time-Out modal.
+    for (const key of ['1', '2', '3', '4', '5', 'g', 'G', 'y', 'Y', 'r', 'R', 't', 'T', 'c', 'C']) {
+      fireEvent.keyDown(window, { key });
+    }
+    expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i })).toBeNull();
+    expect(screen.queryByPlaceholderText(/Aufgaben oder Arbeitsblätter/)).toBeNull();
+
+    // Cmd/Ctrl+K still focuses the search input.
+    const searchInput = screen.getByLabelText('Lernende suchen');
+    expect(document.activeElement).not.toBe(searchInput);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(document.activeElement).toBe(searchInput);
+
+    searchInput.blur();
+    fireEvent.keyDown(window, { key: 'K', metaKey: true });
+    expect(document.activeElement).toBe(searchInput);
+  });
+
+  it('restores the disabled state from localStorage on mount', async () => {
+    localStorage.setItem(STORAGE_KEY, 'false');
+
+    renderSchulalltag([pupil(1, 'Anna Persisted')]);
+    await screen.findByText('Anna Persisted');
+
+    const toggle = screen.getByRole('button', { name: 'Tastenkürzel' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+  });
+
+  it('syncs shortcut preference across tabs via the storage event', async () => {
+    renderSchulalltag([pupil(1, 'Anna Tabs')]);
+    await screen.findByText('Anna Tabs');
+
+    const toggle = screen.getByRole('button', { name: 'Tastenkürzel' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent(
+      window,
+      new StorageEvent('storage', {
+        key: STORAGE_KEY,
+        newValue: 'false',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+
+    fireEvent(
+      window,
+      new StorageEvent('storage', {
+        key: STORAGE_KEY,
+        newValue: 'true',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+  });
+
+  it('falls back to in-memory state when localStorage throws', async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+
+    try {
+      renderSchulalltag([pupil(1, 'Anna Private')]);
+      await screen.findByText('Anna Private');
+
+      const toggle = screen.getByRole('button', { name: 'Tastenkürzel' });
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+      await userEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.keyDown(window, { key: '1' });
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+    } finally {
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+    }
+  });
+});
