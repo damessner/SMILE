@@ -262,12 +262,6 @@ export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
   };
 }
 
-export async function canAccessClass(user: Identity, classId: number): Promise<boolean> {
-  const access = await getGlobalAccess(user);
-  if (access.classIds === null) return true;
-  return access.classIds.includes(classId);
-}
-
 /**
  * Resolve everything a handler needs to make an authorization decision for one class,
  * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
@@ -486,12 +480,6 @@ export async function getPupil(pupilId: number): Promise<PupilLookup | undefined
     .where(eq(pupils.id, pupilId))
     .limit(1);
   return row;
-}
-
-/** Class ids of the given pupils that are visible to this user, for list endpoints. */
-export async function visibleClassIds(user: Identity): Promise<number[] | null> {
-  const access = await getGlobalAccess(user);
-  return access.classIds;
 }
 
 // ---------------------------------------------------------------------------
@@ -800,10 +788,6 @@ export { isRank } from './ranking.js';
 
 export async function forbid(reply: FastifyReply, message?: string): Promise<FastifyReply> {
   return reply.status(403).send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
-}
-
-export async function notFound(reply: FastifyReply, message = 'Datensatz nicht gefunden'): Promise<FastifyReply> {
-  return reply.status(404).send({ error: message });
 }
 
 export async function badRequest(reply: FastifyReply, message: string): Promise<FastifyReply> {
