@@ -16,6 +16,10 @@ generated_rclone.conf
 # Dependencies and build output
 node_modules/
 */node_modules/
+bun.lock
+bun.lockb
+yarn.lock
+pnpm-lock.yaml
 dist/
 */dist/
 dist-demo/

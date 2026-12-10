@@ -7,10 +7,12 @@ events.
 
 ## Build and test
 
+`npm` and `package-lock.json` are the only supported package manager and lockfile (do not commit `bun.lock`, `bun.lockb`, `yarn.lock`, or `pnpm-lock.yaml`).
+
 Run commands from the repository root:
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
@@ -18,6 +20,8 @@ npm run test:scripts
 npm run build
 python3 scripts/deploy.py --dry-run
 ```
+
+When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
 Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config, and root script tests use `scripts/vitest.config.ts` via `npm run test:scripts`.
 

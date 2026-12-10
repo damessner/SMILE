@@ -51,6 +51,14 @@ jobs:
           GRANT CONNECT, CREATE, TEMPORARY ON DATABASE smile_db_test TO smile_test;
           GRANT USAGE, CREATE ON SCHEMA public TO smile_test;
           SQL
+      - name: Verify npm-only lockfile
+        run: |
+          for lockfile in bun.lock bun.lockb yarn.lock pnpm-lock.yaml; do
+            if [ -e "$lockfile" ]; then
+              echo "Unsupported lockfile found: $lockfile. Use npm and package-lock.json only." >&2
+              exit 1
+            fi
+          done
       - run: npm ci
       - name: Secret and forbidden-file guard
         run: |
