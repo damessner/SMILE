@@ -58,19 +58,19 @@ describe('validateTestDatabaseUrl', () => {
   });
 
   it('rejects a non-test database name before connecting', () => {
-    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/smile_db')).toThrow(
-      "Refusing target database: 'smile_db'",
-    );
-
-    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/postgres')).toThrow(
-      "Refusing target database: 'postgres'",
-    );
+    expect(() =>
+      validateTestDatabaseUrl('postgresql://user:password@localhost:5432/smile_db'),
+    ).toThrow("Refusing target database: 'smile_db'");
 
     expect(() =>
-      validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/production'),
+      validateTestDatabaseUrl('postgresql://user:password@localhost:5432/postgres'),
+    ).toThrow("Refusing target database: 'postgres'");
+
+    expect(() =>
+      validateTestDatabaseUrl('postgresql://user:password@localhost:5432/production'),
     ).toThrow("Refusing target database: 'production'");
 
-    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/')).toThrow(
+    expect(() => validateTestDatabaseUrl('postgresql://user:password@localhost:5432/')).toThrow(
       "Refusing target database: '(empty)'",
     );
   });
@@ -109,7 +109,7 @@ describe('validateTestDatabaseUrl', () => {
 
   it('accepts smile_db_test target and extracts target info without leaking password', () => {
     const target = validateTestDatabaseUrl(
-      'postgresql://smile_user:secret123@localhost:5433/smile_db_test',
+      'postgresql://smile_user:testpass@localhost:5433/smile_db_test',
     );
     expect(target.database).toBe('smile_db_test');
     expect(target.host).toBe('127.0.0.1');

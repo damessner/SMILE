@@ -67,13 +67,13 @@ if (integrationMode.run) {
 // Safety unit tests running unconditionally
 describe('Database Target Safety Guard', () => {
   it('rejects a non-test database name before connecting', () => {
-    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/smile_db')).toThrow(
-      "Refusing target database: 'smile_db'",
-    );
+    expect(() =>
+      validateTestDatabaseUrl('postgresql://user:password@localhost:5432/smile_db'),
+    ).toThrow("Refusing target database: 'smile_db'");
 
-    expect(() => validateTestDatabaseUrl('postgresql://user:pass@localhost:5432/postgres')).toThrow(
-      "Refusing target database: 'postgres'",
-    );
+    expect(() =>
+      validateTestDatabaseUrl('postgresql://user:password@localhost:5432/postgres'),
+    ).toThrow("Refusing target database: 'postgres'");
   });
 });
 
