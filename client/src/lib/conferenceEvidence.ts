@@ -30,6 +30,7 @@ export interface RankVisuals {
   badgeBg: string;
   barColor: string;
   textColor: string;
+  label: AssessmentRank | 'Offen';
   neutral: boolean;
 }
 
@@ -56,14 +57,16 @@ export function getRankVisuals(
     return {
       badgeBg,
       barColor,
-      textColor: badgeBg.match(/text-\S+/)?.[0] ?? 'text-slate-400',
+      textColor: badgeBg.match(/text-\S+/)?.[0] ?? 'text-on-surface-muted',
+      label: rank,
       neutral: false,
     };
   }
   return {
-    badgeBg: 'bg-slate-800/50 text-slate-400 border-slate-700',
-    barColor: 'bg-slate-600',
-    textColor: 'text-slate-400',
+    badgeBg: 'bg-surface-2/50 text-on-surface-muted border-hairline-strong',
+    barColor: 'bg-surface-highest',
+    textColor: 'text-on-surface-muted',
+    label: 'Offen',
     neutral: true,
   };
 }

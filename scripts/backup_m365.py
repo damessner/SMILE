@@ -51,6 +51,55 @@ import tempfile
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 SNAPSHOT_RE = re.compile(r"^smile_db_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})\.dump$")
+CONNECTION_URL_RE = re.compile(r"postgres(?:ql)?://[^\s'\"]*", re.IGNORECASE)
+
+def redact_secrets(text, secrets=()):
+    if not text:
+        return ""
+    out = CONNECTION_URL_RE.sub("postgresql://<redacted>", text)
+    for secret in secrets:
+        if secret:
+            out = out.replace(secret, "<redacted>")
+    return out
+
+def pg_connection(db_url):
+    """Split a DATABASE_URL into a password-free URI (for argv) and PGPASSWORD (for env)."""
+    parsed = urllib.parse.urlsplit(db_url)
+    if parsed.scheme.lower() not in ("postgres", "postgresql"):
+        # Do not echo db_url: it may contain credentials.
+        raise ValueError("DATABASE_URL is not a valid PostgreSQL connection URI.")
+
+    userinfo, sep, hostport = parsed.netloc.rpartition("@")
+    password = ""
+    raw_password = ""
+    if sep:
+        raw_user, colon, raw_password = userinfo.partition(":")
+        if colon:
+            password = urllib.parse.unquote(raw_password)
+            sanitized_netloc = f"{raw_user}@{hostport}" if raw_user else hostport
+        else:
+            sanitized_netloc = parsed.netloc
+    else:
+        sanitized_netloc = parsed.netloc
+
+    safe_url = urllib.parse.urlunsplit((
+        parsed.scheme,
+        sanitized_netloc,
+        parsed.path,
+        parsed.query,
+        parsed.fragment,
+    ))
+
+    secrets = []
+    for candidate in (password, raw_password, urllib.parse.quote(password, safe="") if password else ""):
+        if candidate and candidate not in secrets:
+            secrets.append(candidate)
+
+    return {
+        "url": safe_url,
+        "env": {"PGPASSWORD": password} if password else {},
+        "secrets": secrets,
+    }
 
 def log(msg):
     print(f"[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
@@ -118,7 +167,7 @@ def encrypt_file(source_path, dest_path, passphrase):
         env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase},
     )
     if res.returncode != 0 or not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
-        raise RuntimeError(f"OpenSSL encryption failed: {res.stderr.strip()}")
+        raise RuntimeError(f"OpenSSL encryption failed: {redact_secrets(res.stderr.strip(), [passphrase])}")
 
 # ---------------------------------------------------------------------------
 # Local retention
@@ -383,7 +432,10 @@ def main():
 
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     backup_root = os.environ.get("BACKUP_DIR", "/var/backups/smile")
-    os.makedirs(backup_root, exist_ok=True)
+    # Create dumps/reports private from the first byte, not via a chmod after
+    # pg_dump has written a world-readable file under the default umask.
+    os.umask(0o077)
+    os.makedirs(backup_root, mode=0o700, exist_ok=True)
 
     # Fail before dumping, not after, if the configuration cannot possibly work.
     if preflight(loaded):
@@ -396,14 +448,23 @@ def main():
     # repeat.
     # -------------------------------------------------------------------------
     db_url = os.environ.get("DATABASE_URL") or loaded.get("DATABASE_URL")
-    if not db_url:
+    if db_url:
+        try:
+            pg_conn = pg_connection(db_url)
+        except ValueError as e:
+            fail(str(e))
+        safe_db_url = pg_conn["url"]
+        pg_env = pg_conn["env"]
+        pg_secrets = pg_conn["secrets"]
+    else:
         user = loaded.get("DB_USER", "smile_backup")
         pwd = setting(loaded, "DB_PASSWORD", os.environ.get("PGPASSWORD", ""))
-        auth = f"{user}:{pwd}" if pwd else user
         host = loaded.get("DB_HOST", "127.0.0.1")
         port = loaded.get("DB_PORT", "5432")
         db_name = loaded.get("DB_NAME", "smile_db")
-        db_url = f"postgresql://{auth}@{host}:{port}/{db_name}"
+        safe_db_url = f"postgresql://{urllib.parse.quote(user, safe='')}@{host}:{port}/{db_name}"
+        pg_env = {"PGPASSWORD": pwd} if pwd else {}
+        pg_secrets = [pwd] if pwd else []
 
     # The encryption key is independent of the Microsoft account password.
     encryption_passphrase = setting(loaded, "BACKUP_ENCRYPTION_PASSPHRASE")
@@ -419,15 +480,20 @@ def main():
 
     cmd_dump = [
         "pg_dump",
-        "--dbname", db_url,
+        "--dbname", safe_db_url,
         "--format=custom",
         "--compress=6",
         "--no-owner", "--no-acl",
         "--file", local_dump_file,
     ]
-    res_dump = subprocess.run(cmd_dump, capture_output=True, text=True)
+    res_dump = subprocess.run(
+        cmd_dump,
+        capture_output=True,
+        text=True,
+        env={**os.environ, **pg_env},
+    )
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
-        fail(f"pg_dump failed: {res_dump.stderr.strip()}")
+        fail(f"pg_dump failed: {redact_secrets(res_dump.stderr.strip(), pg_secrets)}")
 
     # Validate dump table of contents with pg_restore --list
     res_toc = subprocess.run(["pg_restore", "--list", local_dump_file], capture_output=True, text=True)

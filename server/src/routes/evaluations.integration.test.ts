@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
+import pg from 'pg';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../db/schema.js';
 import {
@@ -665,6 +666,292 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         subjectCode: 'D',
         currentRating: '-',
         currentVersion: 2,
+      });
+    });
+  });
+
+  describe('Batched OCC & Multi-Row Upsert Behavior', () => {
+    const EIGHTEEN_ITEMS = Array.from({ length: 18 }, (_, i) => ({
+      key: `batch_raster_item_${String(i + 1).padStart(2, '0')}`,
+      desc: `Raster Item ${i + 1}`,
+    }));
+
+    async function withEighteenItemCriterion<T>(fn: (criterionId: string) => Promise<T>): Promise<T> {
+      const [criterion] = await db
+        .insert(schema.rubricCriteria)
+        .values({
+          rubricId: testRubricId!,
+          name: 'Batched OCC Test Criterion',
+          position: 99,
+          items: EIGHTEEN_ITEMS,
+        })
+        .returning();
+      invalidateRubricCache();
+      try {
+        return await fn(criterion.id);
+      } finally {
+        const [evaluation] = await db
+          .select()
+          .from(schema.evaluations)
+          .where(and(
+            eq(schema.evaluations.pupilId, 7002),
+            eq(schema.evaluations.classId, 502),
+            eq(schema.evaluations.subjectCode, 'D'),
+          ));
+        if (evaluation) {
+          await db.delete(schema.evaluationItems).where(eq(schema.evaluationItems.evaluationId, evaluation.id));
+          await db.delete(schema.evaluations).where(eq(schema.evaluations.id, evaluation.id));
+        }
+        await db.delete(schema.rubricCriteria).where(eq(schema.rubricCriteria.id, criterion.id));
+        invalidateRubricCache();
+      }
+    }
+
+    it('handles an 18-item mixed insert and update batch in request order with <= 2 evaluation_items queries', async () => {
+      await withEighteenItemCriterion(async (criterionId) => {
+        // Seed the first 9 items at version 1.
+        const seedRes = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: EIGHTEEN_ITEMS.slice(0, 9).map((it) => ({
+              itemKey: it.key,
+              rating: '+',
+              version: 0,
+            })),
+          },
+        });
+        expect(seedRes.statusCode).toBe(200);
+
+        // Interleave 9 updates (version 1 -> 2) and 9 fresh inserts (version 0 -> 1)
+        // in reverse-interleaved order to verify request-order preservation.
+        const mixedPayload = [
+          ...EIGHTEEN_ITEMS.slice(9, 18).reverse().map((it) => ({
+            itemKey: it.key,
+            rating: '++',
+            version: 0,
+          })),
+          ...EIGHTEEN_ITEMS.slice(0, 9).reverse().map((it) => ({
+            itemKey: it.key,
+            rating: '-',
+            version: 1,
+          })),
+        ];
+
+        let evalItemQueryCount = 0;
+        const origQuery = pg.Client.prototype.query;
+        (pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown }).query = function (...args: unknown[]) {
+          const text = typeof args[0] === 'string'
+            ? args[0]
+            : (args[0] as { text?: string } | undefined)?.text ?? '';
+          if (typeof text === 'string' && text.includes('evaluation_items')) {
+            evalItemQueryCount++;
+          }
+          return (origQuery as (...a: unknown[]) => unknown).apply(this, args);
+        };
+
+        let res;
+        try {
+          res = await app!.inject({
+            method: 'POST',
+            url: '/api/evaluations/batch-items',
+            headers: { cookie: `smile_session=${sessionCookie(102)}` },
+            payload: {
+              pupilId: 7002,
+              classId: 502,
+              subjectCode: 'D',
+              items: mixedPayload,
+            },
+          });
+        } finally {
+          pg.Client.prototype.query = origQuery;
+        }
+
+        expect(res.statusCode).toBe(200);
+        // 1 batched SELECT + 1 multi-row INSERT ... ON CONFLICT DO UPDATE
+        expect(evalItemQueryCount).toBeLessThanOrEqual(2);
+
+        const body = res.json();
+        expect(body.success).toBe(true);
+        expect(body.items).toHaveLength(18);
+        expect(body.items.map((row: { itemKey: string }) => row.itemKey)).toEqual(
+          mixedPayload.map((it) => it.itemKey),
+        );
+        for (let i = 0; i < 9; i++) {
+          expect(body.items[i]).toMatchObject({
+            criterionId,
+            rating: '++',
+            version: 1,
+          });
+        }
+        for (let i = 9; i < 18; i++) {
+          expect(body.items[i]).toMatchObject({
+            criterionId,
+            rating: '-',
+            version: 2,
+          });
+        }
+      });
+    });
+
+    it('rolls back the entire batch on a mid-batch conflict and returns exact 409 CONFLICT fields', async () => {
+      await withEighteenItemCriterion(async () => {
+        const first = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: 'o', version: 0 },
+            ],
+          },
+        });
+        expect(first.statusCode).toBe(200);
+        const evaluationId = first.json().items[0].evaluationId as string;
+
+        // Advance item 1 to version 2 so version 1 is stale.
+        const second = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [{ itemKey: EIGHTEEN_ITEMS[1].key, rating: '++', version: 1 }],
+          },
+        });
+        expect(second.statusCode).toBe(200);
+
+        const conflict = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '-', version: 1 },
+              { itemKey: EIGHTEEN_ITEMS[2].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: 'sad', version: 1 },
+              { itemKey: EIGHTEEN_ITEMS[3].key, rating: '+', version: 0 },
+            ],
+          },
+        });
+
+        expect(conflict.statusCode).toBe(409);
+        const conflictJson = conflict.json();
+        expect(conflictJson).toMatchObject({
+          error: 'Bewertung wurde zwischenzeitlich geändert.',
+          code: 'CONFLICT',
+          evaluationId,
+          pupilId: 7002,
+          classId: 502,
+          subjectCode: 'D',
+          itemKey: EIGHTEEN_ITEMS[1].key,
+          currentRating: '++',
+          currentVersion: 2,
+        });
+        expect(typeof conflictJson.updatedAt).toBe('string');
+
+        // Verify zero partial writes occurred for earlier or later items in the batch.
+        const rows = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.evaluationId, evaluationId));
+        const byKey = new Map(rows.map((r) => [r.itemKey, r]));
+        expect(byKey.size).toBe(2);
+        expect(byKey.get(EIGHTEEN_ITEMS[0].key)).toMatchObject({ rating: '+', version: 1 });
+        expect(byKey.get(EIGHTEEN_ITEMS[1].key)).toMatchObject({ rating: '++', version: 2 });
+        expect(byKey.has(EIGHTEEN_ITEMS[2].key)).toBe(false);
+        expect(byKey.has(EIGHTEEN_ITEMS[3].key)).toBe(false);
+      });
+    });
+
+    it('collapses valid chained duplicate itemKeys without PG 21000 and rejects conflicting duplicates', async () => {
+      await withEighteenItemCriterion(async () => {
+        const chained = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '++', version: 1 },
+            ],
+          },
+        });
+
+        expect(chained.statusCode).toBe(200);
+        expect(chained.json().items).toHaveLength(1);
+        expect(chained.json().items[0]).toMatchObject({
+          itemKey: EIGHTEEN_ITEMS[0].key,
+          rating: '++',
+          version: 2,
+        });
+
+        // Chained update on an already existing row (2 -> 3 -> 4).
+        const chainedExisting = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: 'o', version: 2 },
+              { itemKey: EIGHTEEN_ITEMS[0].key, rating: '-', version: 3 },
+            ],
+          },
+        });
+
+        expect(chainedExisting.statusCode).toBe(200);
+        expect(chainedExisting.json().items[0]).toMatchObject({
+          itemKey: EIGHTEEN_ITEMS[0].key,
+          rating: '-',
+          version: 4,
+        });
+
+        // Conflicting duplicate keys (two version: 0 entries for an absent item) must return 409.
+        const conflicting = await app!.inject({
+          method: 'POST',
+          url: '/api/evaluations/batch-items',
+          headers: { cookie: `smile_session=${sessionCookie(102)}` },
+          payload: {
+            pupilId: 7002,
+            classId: 502,
+            subjectCode: 'D',
+            items: [
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: '+', version: 0 },
+              { itemKey: EIGHTEEN_ITEMS[1].key, rating: '-', version: 0 },
+            ],
+          },
+        });
+
+        expect(conflicting.statusCode).toBe(409);
+        expect(conflicting.json()).toMatchObject({
+          code: 'CONFLICT',
+          itemKey: EIGHTEEN_ITEMS[1].key,
+        });
+
+        const stored = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.itemKey, EIGHTEEN_ITEMS[1].key));
+        expect(stored).toHaveLength(0);
       });
     });
   });
@@ -1459,6 +1746,512 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(res.json().error).toBe('Kein aktiver Zeitraum');
       } finally {
         await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, newerLockedRound.id));
+      }
+    });
+  });
+
+  describe('WebSocket UPDATE_RATING shared advisory lock concurrency', () => {
+    const CONCURRENCY_PUPIL_IDS = Array.from({ length: 10 }, (_, idx) => 7101 + idx);
+
+    function teacher101User() {
+      return {
+        id: TEST_USER_IDS.teacher101,
+        username: 'teacher101',
+        role: 'teacher' as const,
+        teacherId: 101,
+        mustChangePassword: false,
+        sessionVersion: 0,
+      };
+    }
+
+    function adminToken() {
+      return app!.jwt.sign(
+        {
+          id: TEST_USER_IDS.admin,
+          username: 'test-admin',
+          role: 'admin',
+          sessionVersion: 0,
+          mustChangePassword: false,
+        },
+        { expiresIn: '1h' },
+      );
+    }
+
+    async function cleanupConcurrencyPupils(pupilIds: number[]) {
+      const targetIds = [...new Set([7001, ...pupilIds])];
+      await db.execute(sql`
+        DELETE FROM evaluation_items
+        WHERE evaluation_id IN (
+          SELECT id FROM evaluations WHERE pupil_id IN (${sql.join(targetIds.map((id) => sql`${id}`), sql`, `)})
+        )
+      `);
+      await db.delete(schema.evaluations).where(inArray(schema.evaluations.pupilId, targetIds));
+      if (pupilIds.length > 0) {
+        await db.delete(schema.pupils).where(inArray(schema.pupils.id, pupilIds));
+      }
+      await db.delete(schema.classRoundLocks).where(and(
+        eq(schema.classRoundLocks.roundId, testRoundId!),
+        eq(schema.classRoundLocks.classId, 501),
+      ));
+    }
+
+    async function waitForCondition(
+      check: () => Promise<boolean>,
+      timeoutMs = 5_000,
+      intervalMs = 15,
+    ): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for PostgreSQL lock condition`);
+    }
+
+    async function queryClassRoundAdvisoryLocks(observerClient: import('pg').PoolClient) {
+      const res = await observerClient.query<{ mode: string; granted: boolean }>(
+        `SELECT mode, granted
+           FROM pg_locks
+          WHERE locktype = 'advisory'
+            AND classid = hashtext($1)
+            AND objid = $2`,
+        [testRoundId!, 501],
+      );
+      return res.rows;
+    }
+
+    it('allows concurrent UPDATE_RATING writes for distinct pupils in the same class without blocking', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([7101]);
+      await db.insert(schema.pupils).values({
+        id: 7101,
+        classId: 501,
+        fullName: 'Concurrency Pupil 1',
+        isArchived: false,
+      });
+
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const blockerClient = await getPool().connect();
+      const observerClient = await getPool().connect();
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+      let blockerInTx = false;
+      let writeA: Promise<void> | undefined;
+      let writeB: Promise<void> | undefined;
+
+      try {
+        await blockerClient.query('BEGIN');
+        blockerInTx = true;
+        // Hold a row lock on pupil 7001's item only (no advisory lock).
+        await blockerClient.query('SELECT id FROM evaluation_items WHERE id = $1 FOR UPDATE', [seededItem.id]);
+
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        // Start UPDATE_RATING #1 on pupil 7001: it acquires the class-round advisory lock
+        // and then pauses on the row lock held by blockerClient.
+        writeA = socketA.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7001,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: '++',
+            expectedVersion: 1,
+            clientMutationId: 'mut-hold-a',
+          },
+        });
+
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          const rowWait = await observerClient.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`,
+          );
+          return locks.some((l) => l.granted) && rowWait.rows[0].cnt >= 1;
+        });
+
+        // While writeA is held open inside its transaction, writeB for pupil 7101 in the
+        // same class must commit without blocking on the class-round advisory lock.
+        writeB = socketB.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7101,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: 'smile',
+            expectedVersion: 0,
+            clientMutationId: 'mut-parallel-b',
+          },
+        });
+
+        const raceResult = await Promise.race([
+          writeB.then(() => 'committed' as const),
+          new Promise<'timed_out'>((resolve) => setTimeout(() => resolve('timed_out'), 1_500)),
+        ]);
+
+        expect(raceResult).toBe('committed');
+        expect(socketB.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-parallel-b' });
+        // writeA is still blocked on the row lock while writeB already committed.
+        expect(socketA.messages.some((m) => m.type === 'RATING_ACK')).toBe(false);
+
+        await blockerClient.query('ROLLBACK');
+        blockerInTx = false;
+        await writeA;
+
+        expect(socketA.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-hold-a' });
+      } finally {
+        if (blockerInTx) {
+          await blockerClient.query('ROLLBACK').catch(() => {});
+        }
+        await Promise.allSettled([writeA, writeB].filter(Boolean));
+        blockerClient.release();
+        observerClient.release();
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([7101]);
+      }
+    });
+
+    it('serializes POST /api/conferences/:classId/lock against in-flight and incoming UPDATE_RATING writes', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([7102]);
+      await db.insert(schema.pupils).values({
+        id: 7102,
+        classId: 501,
+        fullName: 'Concurrency Pupil 2',
+        isArchived: false,
+      });
+
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const blockerClient = await getPool().connect();
+      const observerClient = await getPool().connect();
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+      let blockerInTx = false;
+
+      try {
+        await blockerClient.query('BEGIN');
+        blockerInTx = true;
+        await blockerClient.query('SELECT id FROM evaluation_items WHERE id = $1 FOR UPDATE', [seededItem.id]);
+
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        const writeInFlight = socketA.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7001,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: '++',
+            expectedVersion: 1,
+            clientMutationId: 'mut-inflight-1',
+          },
+        });
+
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          const rowWait = await observerClient.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`,
+          );
+          return locks.some((l) => l.granted && l.mode === 'ShareLock') && rowWait.rows[0].cnt >= 1;
+        });
+
+        let lockCompleted = false;
+        const lockRequest = app!.inject({
+          method: 'POST',
+          url: '/api/conferences/501/lock',
+          headers: { cookie: `smile_session=${adminToken()}` },
+          payload: { isLocked: true },
+        }).then((res) => {
+          lockCompleted = true;
+          return res;
+        });
+
+        // Conference lock must wait for the in-flight shared lock holder.
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          return locks.some((l) => !l.granted && l.mode === 'ExclusiveLock');
+        });
+        expect(lockCompleted).toBe(false);
+
+        let queuedCompleted = false;
+        const writeQueued = socketB.receive({
+          type: 'UPDATE_RATING',
+          payload: {
+            classId: 501,
+            pupilId: 7102,
+            subjectCode: 'D',
+            itemKey: 'arb_selbstaendig',
+            rating: 'smile',
+            expectedVersion: 0,
+            clientMutationId: 'mut-after-lock',
+          },
+        }).then(() => {
+          queuedCompleted = true;
+        });
+
+        // PostgreSQL lock queue blocks new ShareLock requests behind the waiting ExclusiveLock.
+        await waitForCondition(async () => {
+          const locks = await queryClassRoundAdvisoryLocks(observerClient);
+          return locks.some((l) => !l.granted && l.mode === 'ShareLock');
+        });
+        expect(queuedCompleted).toBe(false);
+
+        // Release the in-flight rating transaction: writeInFlight commits, then conference lock
+        // commits isLocked=true, then writeQueued sees isLocked=true and rejects.
+        await blockerClient.query('ROLLBACK');
+        blockerInTx = false;
+
+        const [, lockRes] = await Promise.all([writeInFlight, lockRequest, writeQueued]);
+
+        expect(socketA.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-inflight-1' });
+        expect(lockRes.statusCode).toBe(200);
+        expect(lockRes.json().isLocked).toBe(true);
+        expect(socketB.messages).toContainEqual(expect.objectContaining({
+          type: 'ERROR',
+          code: 'CLASS_CONFERENCE_LOCKED',
+          clientMutationId: 'mut-after-lock',
+        }));
+        expect(socketB.messages.some((m) => m.type === 'RATING_ACK')).toBe(false);
+
+        const leakedEvals = await db
+          .select()
+          .from(schema.evaluations)
+          .where(eq(schema.evaluations.pupilId, 7102));
+        expect(leakedEvals).toHaveLength(0);
+      } finally {
+        if (blockerInTx) {
+          await blockerClient.query('ROLLBACK').catch(() => {});
+        }
+        blockerClient.release();
+        observerClient.release();
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([7102]);
+      }
+    });
+
+    it('preserves atomic OCC semantics when two concurrent UPDATE_RATING writes target the same cell', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils([]);
+      const [seededEval] = await db.insert(schema.evaluations).values({
+        roundId: testRoundId!,
+        pupilId: 7001,
+        classId: 501,
+        subjectCode: 'D',
+        teacherId: 101,
+      }).returning();
+      const [seededItem] = await db.insert(schema.evaluationItems).values({
+        evaluationId: seededEval.id,
+        criterionId: testCriterionId,
+        itemKey: 'arb_selbstaendig',
+        rating: 'smile',
+        version: 1,
+        updatedByTeacherId: 101,
+      }).returning();
+
+      const socketA = new IntegrationSocket();
+      const socketB = new IntegrationSocket();
+
+      try {
+        handleWebSocketConnection(socketA, teacher101User(), 'Authorized Teacher');
+        handleWebSocketConnection(socketB, teacher101User(), 'Authorized Teacher');
+        await socketA.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        await socketB.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+
+        await Promise.all([
+          socketA.receive({
+            type: 'UPDATE_RATING',
+            payload: {
+              classId: 501,
+              pupilId: 7001,
+              subjectCode: 'D',
+              itemKey: 'arb_selbstaendig',
+              rating: '++',
+              expectedVersion: 1,
+              clientMutationId: 'mut-occ-a',
+            },
+          }),
+          socketB.receive({
+            type: 'UPDATE_RATING',
+            payload: {
+              classId: 501,
+              pupilId: 7001,
+              subjectCode: 'D',
+              itemKey: 'arb_selbstaendig',
+              rating: '-',
+              expectedVersion: 1,
+              clientMutationId: 'mut-occ-b',
+            },
+          }),
+        ]);
+
+        const allMessages = [...socketA.messages, ...socketB.messages];
+        const acks = allMessages.filter((m) => m.type === 'RATING_ACK');
+        const conflicts = allMessages.filter((m) => m.type === 'CONFLICT');
+        const errors = allMessages.filter((m) => m.type === 'ERROR');
+
+        expect(acks).toHaveLength(1);
+        expect(conflicts).toHaveLength(1);
+        expect(errors).toHaveLength(0);
+
+        const [persisted] = await db
+          .select()
+          .from(schema.evaluationItems)
+          .where(eq(schema.evaluationItems.id, seededItem.id))
+          .limit(1);
+        expect(persisted.version).toBe(2);
+        expect(['++', '-']).toContain(persisted.rating);
+        expect(conflicts[0]).toEqual(expect.objectContaining({
+          type: 'CONFLICT',
+          evaluationId: seededEval.id,
+          pupilId: 7001,
+          itemKey: 'arb_selbstaendig',
+          subjectCode: 'D',
+          currentRating: persisted.rating,
+          currentVersion: 2,
+        }));
+      } finally {
+        socketA.close();
+        socketB.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils([]);
+      }
+    });
+
+    it('completes 10 concurrent UPDATE_RATING writes for 10 distinct pupils with zero waiting advisory locks', async () => {
+      const { handleWebSocketConnection, resetLiveSyncForTests } = await import('../ws/live-sync.js');
+      resetLiveSyncForTests();
+
+      await cleanupConcurrencyPupils(CONCURRENCY_PUPIL_IDS);
+      await db.insert(schema.pupils).values(
+        CONCURRENCY_PUPIL_IDS.map((id, idx) => ({
+          id,
+          classId: 501,
+          fullName: `Batch Pupil ${idx + 1}`,
+          isArchived: false,
+        })),
+      );
+
+      const sockets = CONCURRENCY_PUPIL_IDS.map(() => new IntegrationSocket());
+      const samplerClient = await getPool().connect();
+
+      try {
+        for (const socket of sockets) {
+          handleWebSocketConnection(socket, teacher101User(), 'Authorized Teacher');
+          await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 501 } });
+        }
+
+        let sampling = true;
+        let maxWaitingAdvisoryLocks = 0;
+        let totalWaitingSamples = 0;
+        const samplerPromise = (async () => {
+          while (sampling) {
+            const res = await samplerClient.query<{ waiting: number }>(
+              `SELECT count(*)::int AS waiting
+                 FROM pg_locks
+                WHERE locktype = 'advisory'
+                  AND classid = hashtext($1)
+                  AND objid = $2
+                  AND NOT granted`,
+              [testRoundId!, 501],
+            );
+            const waiting = res.rows[0]?.waiting ?? 0;
+            if (waiting > maxWaitingAdvisoryLocks) maxWaitingAdvisoryLocks = waiting;
+            if (waiting > 0) totalWaitingSamples += 1;
+          }
+        })();
+
+        const latenciesMs: number[] = [];
+        const batchStart = performance.now();
+        await Promise.all(
+          CONCURRENCY_PUPIL_IDS.map(async (pupilId, idx) => {
+            const start = performance.now();
+            await sockets[idx].receive({
+              type: 'UPDATE_RATING',
+              payload: {
+                classId: 501,
+                pupilId,
+                subjectCode: 'D',
+                itemKey: 'arb_selbstaendig',
+                rating: 'smile',
+                expectedVersion: 0,
+                clientMutationId: `mut-batch-${idx}`,
+              },
+            });
+            latenciesMs.push(performance.now() - start);
+          }),
+        );
+        const batchWallClockMs = performance.now() - batchStart;
+        sampling = false;
+        await samplerPromise;
+
+        latenciesMs.sort((a, b) => a - b);
+        const p95Index = Math.min(latenciesMs.length - 1, Math.ceil(latenciesMs.length * 0.95) - 1);
+        const p95Ms = latenciesMs[p95Index];
+
+        console.info(
+          `[ws-concurrency-benchmark] writers=10 wallClockMs=${batchWallClockMs.toFixed(2)} p95Ms=${p95Ms.toFixed(2)} maxWaitingAdvisoryLocks=${maxWaitingAdvisoryLocks} waitingSamples=${totalWaitingSamples}`,
+        );
+
+        for (let idx = 0; idx < CONCURRENCY_PUPIL_IDS.length; idx++) {
+          expect(sockets[idx].messages).toContainEqual({
+            type: 'RATING_ACK',
+            clientMutationId: `mut-batch-${idx}`,
+          });
+        }
+        expect(maxWaitingAdvisoryLocks).toBe(0);
+      } finally {
+        samplerClient.release();
+        for (const socket of sockets) socket.close();
+        resetLiveSyncForTests();
+        await cleanupConcurrencyPupils(CONCURRENCY_PUPIL_IDS);
       }
     });
   });

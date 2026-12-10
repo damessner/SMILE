@@ -11,7 +11,7 @@ import {
 } from '../db/schema.js';
 import { normalizeKnownSubject, normalizeSubject, type NormalizedSubject } from '../utils/subject.js';
 import { currentPeriod } from './period-times.js';
-import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword } from './session.js';
+import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword, type PersistedUserSessionState } from './session.js';
 
 export type Role = 'admin' | 'head_teacher' | 'teacher' | 'pupil';
 
@@ -67,7 +67,7 @@ export function requireAuth(request: FastifyRequest): AuthUser {
 // Teacher lookup with a short-lived cache (avoids re-querying on every guard call)
 // ---------------------------------------------------------------------------
 
-interface TeacherRow {
+export interface TeacherRow {
   id: number;
   shortName: string;
   fullName: string;
@@ -222,7 +222,24 @@ eq(timetableLessons.period, period),
 return rows[0]?.teacherId === teacherId;
 }
 
-export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
+export interface GlobalAccessOptions {
+  /**
+   * Optional pre-started `school_classes` query promise so callers that already
+   * load the class list in the same wave do not query `school_classes` twice.
+   */
+  schoolClassesPromise?: Promise<
+    Array<{
+      id: number;
+      headTeacher1: string | null;
+      headTeacher2: string | null;
+    }>
+  >;
+}
+
+export async function getGlobalAccess(
+  user: Identity,
+  options?: GlobalAccessOptions,
+): Promise<GlobalAccess> {
   const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
   const isAdmin = user.role === 'admin';
   const isHeadmaster = isHeadmasterUser(user, teacher);
@@ -236,15 +253,18 @@ export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
     return { isAdmin: false, isHeadmaster: false, teacherId: user.teacherId, classIds: [] };
   }
 
-  const assignments = await db
-    .select({ classId: teachingAssignments.classId })
-    .from(teachingAssignments)
-    .where(eq(teachingAssignments.teacherId, user.teacherId));
+  // Fetch assigned classes and homeroom metadata concurrently.
+  const [assignments, allClasses] = await Promise.all([
+    db
+      .select({ classId: teachingAssignments.classId })
+      .from(teachingAssignments)
+      .where(eq(teachingAssignments.teacherId, user.teacherId)),
+    options?.schoolClassesPromise ?? db.select().from(schoolClasses),
+  ]);
 
   const classIds = Array.from(new Set(assignments.map((a) => a.classId)));
 
   // Homeroom heads may act in their own class even without a teaching assignment row.
-  const allClasses = await db.select().from(schoolClasses);
   for (const cls of allClasses) {
     if (
       teacher &&
@@ -262,17 +282,27 @@ export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
   };
 }
 
-export async function canAccessClass(user: Identity, classId: number): Promise<boolean> {
-  const access = await getGlobalAccess(user);
-  if (access.classIds === null) return true;
-  return access.classIds.includes(classId);
-}
+export type SchoolClassAccessRow = Pick<
+  typeof schoolClasses.$inferSelect,
+  'headTeacher1' | 'headTeacher2'
+>;
 
+export type TeachingAssignmentSubjectRow = Pick<
+  typeof teachingAssignments.$inferSelect,
+  'subjectName' | 'subjectCode'
+>;
 /**
- * Resolve everything a handler needs to make an authorization decision for one class,
- * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
+ * Pure builder for {@link ClassAccess} from preloaded rows. Shared by {@link getClassAccess}
+ * and {@link getClassAccessMap} so single-class and batched lookups cannot drift.
  */
-export async function getClassAccess(user: Identity, classId: number): Promise<ClassAccess> {
+export function buildClassAccess(
+  user: Identity,
+  classId: number,
+  cls: SchoolClassAccessRow | null | undefined,
+  teacher: TeacherRow | null,
+  assignments: readonly TeachingAssignmentSubjectRow[],
+  isLwDuty: boolean,
+): ClassAccess {
   const base: ClassAccess = {
     classId,
     exists: false,
@@ -289,16 +319,29 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
     canRunConference: false,
   };
 
-  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
   if (!cls) return base;
 
   base.exists = true;
+  // Pupil logins are not wired up, but the data model allows a `users` row with
+  // role 'pupil' linked to a teacher row. Fail closed HERE, before any KV /
+  // teaches / headmaster derivation: handlers that grant on `isKv` or issuer
+  // identity directly (not via canRecord) must never see a pupil account
+  // carrying staff privileges. Mirrors the isHeadmasterUser pupil guard.
+  if (user.role === 'pupil') return base;
   base.isAdmin = user.role === 'admin';
   if (base.isAdmin) {
-    return { ...base, isHeadmaster: true, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canManagePupils: true, canRunConference: true };
+    return {
+      ...base,
+      isHeadmaster: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: true,
+    };
   }
 
-  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
   base.isHeadmaster = isHeadmasterUser(user, teacher);
   if (teacher) {
     base.isKv =
@@ -306,24 +349,14 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   }
 
   if (user.teacherId) {
-    const assignments = await db
-      .select({
-        subjectName: teachingAssignments.subjectName,
-        subjectCode: teachingAssignments.subjectCode,
-      })
-      .from(teachingAssignments)
-      .where(
-        and(
-          eq(teachingAssignments.teacherId, user.teacherId),
-          eq(teachingAssignments.classId, classId),
-        ),
-      );
     base.teaches = assignments.length > 0;
     base.subjects = Array.from(
-      new Map(assignments.map((a) => {
-        const n = normalizeSubject(a.subjectCode || a.subjectName);
-        return [n.code, n];
-      })).values(),
+      new Map(
+        assignments.map((a) => {
+          const n = normalizeSubject(a.subjectCode || a.subjectName);
+          return [n.code, n];
+        }),
+      ).values(),
     );
     base.isCoreTeacher = base.subjects.some((s) => s.isCoreSmile);
   }
@@ -331,13 +364,17 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   // Headmasters see and may rate every class; homeroom heads and assigned teachers
   // are scoped to the classes they are actually responsible for.
   if (base.isHeadmaster) {
-    return { ...base, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canRunConference: true };
+    return {
+      ...base,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canRunConference: true,
+    };
   }
-  if (user.role === 'pupil') return base; // pupil logins are not wired up yet
 
   const isResponsible = base.teaches || base.isKv;
-  const isLwDuty =
-    classId === LW_CLASS_ID && user.teacherId ? await hasLwDutySlot(user.teacherId) : false;
   return {
     ...base,
     canRead: isResponsible || isLwDuty,
@@ -354,6 +391,127 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
     */
     canRunConference: false,
   };
+}
+
+/**
+ * Resolve everything a handler needs to make an authorization decision for one class,
+ * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
+ */
+export async function getClassAccess(user: Identity, classId: number): Promise<ClassAccess> {
+  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
+  if (!cls) return buildClassAccess(user, classId, null, null, [], false);
+
+  if (user.role === 'admin') {
+    return buildClassAccess(user, classId, cls, null, [], false);
+  }
+
+  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
+  const assignments = user.teacherId
+    ? await db
+        .select({
+          subjectName: teachingAssignments.subjectName,
+          subjectCode: teachingAssignments.subjectCode,
+        })
+        .from(teachingAssignments)
+        .where(
+          and(
+            eq(teachingAssignments.teacherId, user.teacherId),
+            eq(teachingAssignments.classId, classId),
+          ),
+        )
+    : [];
+
+  const isHeadmaster = isHeadmasterUser(user, teacher);
+  const isLwDuty =
+    !isHeadmaster && user.role !== 'pupil' && classId === LW_CLASS_ID && user.teacherId
+      ? await hasLwDutySlot(user.teacherId)
+      : false;
+
+  return buildClassAccess(user, classId, cls, teacher, assignments, isLwDuty);
+}
+
+/**
+ * Batch version of {@link getClassAccess} for endpoints that resolve permissions across
+ * multiple classes (e.g. `GET /api/classes`, `GET /api/behavior/overview`).
+ *
+ * Uses at most one `school_classes` query, one `teaching_assignments` query, one cached
+ * `getTeacher` lookup, and (only when `LW_CLASS_ID` is requested by a non-leadership staff
+ * member) one `hasLwDutySlot` check — regardless of how many class IDs are passed.
+ */
+export async function getClassAccessMap(
+  user: Identity,
+  classIds: readonly number[],
+): Promise<Map<number, ClassAccess>> {
+  const uniqueClassIds = Array.from(new Set(classIds));
+  const result = new Map<number, ClassAccess>();
+  if (uniqueClassIds.length === 0) return result;
+
+  const classRows = await db
+    .select()
+    .from(schoolClasses)
+    .where(inArray(schoolClasses.id, uniqueClassIds));
+  const classById = new Map(classRows.map((row) => [row.id, row]));
+
+  if (user.role === 'admin' || classById.size === 0) {
+    for (const classId of uniqueClassIds) {
+      result.set(
+        classId,
+        buildClassAccess(user, classId, classById.get(classId) ?? null, null, [], false),
+      );
+    }
+    return result;
+  }
+
+  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
+  const assignmentsByClassId = new Map<number, TeachingAssignmentSubjectRow[]>();
+  if (user.teacherId) {
+    const assignmentRows = await db
+      .select({
+        classId: teachingAssignments.classId,
+        subjectName: teachingAssignments.subjectName,
+        subjectCode: teachingAssignments.subjectCode,
+      })
+      .from(teachingAssignments)
+      .where(
+        and(
+          eq(teachingAssignments.teacherId, user.teacherId),
+          inArray(teachingAssignments.classId, uniqueClassIds),
+        ),
+      );
+    for (const row of assignmentRows) {
+      const list = assignmentsByClassId.get(row.classId);
+      if (list) {
+        list.push(row);
+      } else {
+        assignmentsByClassId.set(row.classId, [row]);
+      }
+    }
+  }
+
+  const isHeadmaster = isHeadmasterUser(user, teacher);
+  const isLwDuty =
+    !isHeadmaster &&
+    user.role !== 'pupil' &&
+    Boolean(user.teacherId) &&
+    classById.has(LW_CLASS_ID)
+      ? await hasLwDutySlot(user.teacherId!)
+      : false;
+
+  for (const classId of uniqueClassIds) {
+    result.set(
+      classId,
+      buildClassAccess(
+        user,
+        classId,
+        classById.get(classId) ?? null,
+        teacher,
+        assignmentsByClassId.get(classId) ?? [],
+        classId === LW_CLASS_ID ? isLwDuty : false,
+      ),
+    );
+  }
+
+  return result;
 }
 
 /**
@@ -442,10 +600,17 @@ export interface PupilLookup {
  * Every write endpoint accepts `pupilId` and `classId` from the request body. Without
  * this check a caller can file a card against a pupil of one class while crediting
  * another, which silently corrupts the per-class rank aggregations.
+ *
+ * Archived pupils are rejected by default: they are invisible on every roster
+ * (there is no unarchive path) yet still counted in pupil-wide aggregates and
+ * notifications, so a new official write on them would land nowhere visible.
+ * Correction paths that must keep working on an already-filed record (card
+ * note edit, time-out delete) pass `{ allowArchived: true }` explicitly.
  */
 export async function findPupilInClass(
   pupilId: number,
   classId: number,
+  opts?: { allowArchived?: boolean },
 ): Promise<PupilLookup | undefined> {
   const [row] = await db
     .select({
@@ -457,6 +622,8 @@ export async function findPupilInClass(
     .from(pupils)
     .where(and(eq(pupils.id, pupilId), eq(pupils.classId, classId)))
     .limit(1);
+  if (!row) return undefined;
+  if (row.isArchived && !opts?.allowArchived) return undefined;
   return row;
 }
 
@@ -472,12 +639,6 @@ export async function getPupil(pupilId: number): Promise<PupilLookup | undefined
     .where(eq(pupils.id, pupilId))
     .limit(1);
   return row;
-}
-
-/** Class ids of the given pupils that are visible to this user, for list endpoints. */
-export async function visibleClassIds(user: Identity): Promise<number[] | null> {
-  const access = await getGlobalAccess(user);
-  return access.classIds;
 }
 
 // ---------------------------------------------------------------------------
@@ -612,6 +773,26 @@ export function buildRequireAccountAdministrator(
   return handler;
 }
 
+async function hasViewAsActorAuthority(
+  actorState: PersistedUserSessionState,
+  lookupTeacher: typeof getTeacher,
+): Promise<boolean> {
+  if (actorState.role === 'admin') return true;
+  if (actorState.role !== 'teacher' && actorState.role !== 'head_teacher') return false;
+
+  let shortName = actorState.teacherShortName;
+  if (shortName === undefined && actorState.teacherId != null) {
+    try {
+      const teacher = await lookupTeacher(actorState.teacherId);
+      shortName = teacher?.shortName ?? null;
+    } catch {
+      shortName = null;
+    }
+  }
+
+  return typeof shortName === 'string' && HEADMASTER_SHORTNAMES.has(shortName.trim().toUpperCase());
+}
+
 /**
  * Compare the verified JWT against durable account state after schema validation
  * and before every authenticated handler. A reset-pending account may reach only
@@ -619,6 +800,7 @@ export function buildRequireAccountAdministrator(
  */
 export function buildSessionGuard(
   readSessionState: typeof getPersistedUserSessionState = getPersistedUserSessionState,
+  lookupTeacher: typeof getTeacher = getTeacher,
 ): preHandlerHookHandler {
   return async function validateSessionVersion(request, reply) {
     const user = request.authUser;
@@ -713,7 +895,8 @@ export function buildSessionGuard(
       if (
         !actorState ||
         actorState.sessionVersion !== user.actSessionVersion ||
-        actorDeactivated
+        actorDeactivated ||
+        !(await hasViewAsActorAuthority(actorState, lookupTeacher))
       ) {
         clearSessionCookie(reply);
         return reply.status(401).send({ error: 'Nicht authentifiziert' });
@@ -786,10 +969,6 @@ export { isRank } from './ranking.js';
 
 export async function forbid(reply: FastifyReply, message?: string): Promise<FastifyReply> {
   return reply.status(403).send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
-}
-
-export async function notFound(reply: FastifyReply, message = 'Datensatz nicht gefunden'): Promise<FastifyReply> {
-  return reply.status(404).send({ error: message });
 }
 
 export async function badRequest(reply: FastifyReply, message: string): Promise<FastifyReply> {

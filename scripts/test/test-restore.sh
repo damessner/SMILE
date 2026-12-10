@@ -50,16 +50,32 @@ STUB
 cat >"$SANDBOX/bin/psql" <<'STUB'
 #!/usr/bin/env bash
 q=""
-while [ $# -gt 0 ]; do case "$1" in --command=*) q="${1#*=}";; esac; shift; done
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --command=*) q="${1#*=}" ;;
+    -c)          q="${2:-}"; shift ;;
+  esac
+  shift
+done
 case "$q" in
-  *pupils*)          echo "${FAKE_PUPILS:-326}" ;;
-  *school_classes*)  echo 16 ;;
-  *teachers*)        echo 45 ;;
-  *users*)           echo 46 ;;
-  *behavior_cards*)  echo "${FAKE_CARDS:-5}" ;;
-  *audit_logs*)      echo 31 ;;
-  "")                echo "" ;;
-  *)                 echo "" ;;
+  DROP\ DATABASE*)
+    db="${q##* }"
+    db="${db%;}"
+    echo "DROP $db" >> "$DB_LOG" ;;
+  CREATE\ DATABASE*)
+    db="${q##* }"
+    db="${db%;}"
+    echo "$db" >> "$DB_LOG" ;;
+  *pupils*)             echo "${FAKE_PUPILS:-326}" ;;
+  *school_classes*)     echo 16 ;;
+  *teachers*)           echo 45 ;;
+  *users*)              echo 46 ;;
+  *behavior_cards*)     echo "${FAKE_CARDS:-5}" ;;
+  *audit_logs*)         echo 31 ;;
+  *evaluations*)        echo 120 ;;
+  *observation_rounds*) echo 4 ;;
+  "")                   echo "" ;;
+  *)                    echo "" ;;
 esac
 STUB
 
@@ -142,6 +158,10 @@ check "mentions corruption" "yes" "$(contains x "$out" "corrupt")"
 echo ""
 echo "=== restore-drill.sh ==="
 rm -f "$SANDBOX/remote/smile-20260103-000000.dump"
+mkdir -p "$SANDBOX/backups"
+printf 'FAKEDUMP' >"$SANDBOX/backups/smile_db_2026-01-02_1900.dump"
+export BACKUP_DIR="$SANDBOX/backups"
+export DATABASE_URL="postgresql://smile_test@127.0.0.1:5432/$DB_NAME"
 : >"$DB_LOG"; : >"$PSQL_LOG"
 out="$(bash "$REPO/scripts/restore-drill.sh" 2>&1)"; rc=$?
 check "drill passes on a good backup" "0" "$rc"
@@ -153,7 +173,7 @@ check "drill drops its own scratch DB" "yes" "$(contains x "$(cat "$DB_LOG")" "s
 : >"$DB_LOG"; : >"$PSQL_LOG"
 out="$(FAKE_PUPILS=3 bash "$REPO/scripts/restore-drill.sh" 2>&1)"; rc=$?
 check "drill fails on a suspiciously small restore" "1" "$rc"
-check "explains it looks partial" "yes" "$(contains x "$out" "partial restore")"
+check "explains it looks partial" "yes" "$(contains x "$out" "implausibly low")"
 
 echo ""
 echo "passed: $PASS   failed: $FAIL"

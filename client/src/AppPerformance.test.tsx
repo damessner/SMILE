@@ -1,0 +1,472 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App } from './App';
+import * as api from './services/api';
+import { ConfirmProvider } from './components/ConfirmDialog';
+import { ThemeProvider } from './components/ThemeToggle';
+import { ToastProvider } from './components/Toast';
+import { resetActiveRubricConfig } from './lib/rubricConfig';
+import { whatsNewStorageKey } from './lib/releases';
+import type { LiveSyncEvent } from './hooks/useLiveSync';
+
+function deferred<T = any>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+vi.mock('./services/api', () => ({
+  SESSION_EXPIRED_EVENT: 'smile-session-expired',
+  getMe: vi.fn(),
+  getClasses: vi.fn(),
+  getClassPupils: vi.fn(),
+  getClassRubric: vi.fn(),
+  getYellowCardAlerts: vi.fn(),
+  getCurrentTimetable: vi.fn(),
+  getClassCards: vi.fn(),
+  getClassTimeouts: vi.fn(),
+  getActiveTimeouts: vi.fn(),
+  getTimeoutHistory: vi.fn(),
+  getBehaviorOverview: vi.fn(),
+  getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
+  issueCard: vi.fn(),
+  issueBulkCards: vi.fn(),
+  revokeCard: vi.fn(),
+  revokeBulkCards: vi.fn(),
+  sendToTimeout: vi.fn(),
+  sendToCooldown: vi.fn(),
+  resolveTimeout: vi.fn(),
+  deleteTimeout: vi.fn(),
+  saveStatus: vi.fn(),
+  submitEvaluation: vi.fn(),
+  reopenEvaluation: vi.fn(),
+  batchUpdateItems: vi.fn(),
+  getTimeoutEscalations: vi.fn(),
+  getNotificationPreferences: vi.fn(),
+  saveNotificationPreferences: vi.fn(),
+  logout: vi.fn(),
+  exportBackup: vi.fn(),
+}));
+
+let latestOnRatingUpdated: ((event: LiveSyncEvent) => void) | undefined;
+
+vi.mock('./hooks/useLiveSync', () => ({
+  useLiveSync: (
+    _classId: number | number[] | null,
+    _user: unknown,
+    onRatingUpdated?: (event: LiveSyncEvent) => void,
+  ) => {
+    latestOnRatingUpdated = onRatingUpdated;
+    return {
+      isConnected: true,
+      canRate: true,
+      connectionError: null,
+      softLocks: new Map(),
+      conflict: null,
+      clearConflict: vi.fn(),
+      classSyncState: new Map(),
+      classRoundLocks: new Map(),
+      isLockedByConference: false,
+      sendFocus: vi.fn(),
+      sendBlur: vi.fn(),
+      sendRating: vi.fn(),
+      setClassSyncState: vi.fn(),
+    };
+  },
+}));
+
+vi.mock('./components/LoginModal', () => ({
+  LoginModal: () => <div role="dialog">Login</div>,
+}));
+
+vi.mock('./components/OnboardingTour', () => ({
+  OnboardingTour: () => null,
+}));
+
+vi.mock('./components/ReleaseNotes', () => ({
+  WhatsNewDialog: () => null,
+  ReleaseHistoryModal: () => null,
+}));
+
+const teacherUser = {
+  id: 'u1',
+  username: 'teacher1',
+  role: 'teacher' as const,
+  teacherId: 10,
+  mustChangePassword: false,
+  schoolWideBehaviour: true,
+};
+
+const classA = {
+  id: 1,
+  name: '1A',
+  grade: 1,
+  canRate: true,
+  canAccessRaster: true,
+  mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+};
+
+const classB = {
+  id: 2,
+  name: '2B',
+  grade: 2,
+  canRate: true,
+  canAccessRaster: true,
+  mySubjects: [{ code: 'M', name: 'Mathematik', isCoreSmile: true }],
+};
+
+const samplePupil = {
+  id: 7,
+  classId: 1,
+  fullName: 'Anna Muster',
+  isArchived: false,
+  evaluations: [],
+  cards: [],
+  greenCardCount: 0,
+  yellowCardCount: 0,
+  redCardCount: 0,
+};
+
+function renderApp() {
+  return render(
+    <ThemeProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
+      </ToastProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe('Client startup parallelization and mutation refresh coalescing', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    latestOnRatingUpdated = undefined;
+    localStorage.clear();
+    localStorage.setItem(whatsNewStorageKey('teacher1'), 'true');
+    window.history.replaceState(null, '', '/');
+
+    vi.mocked(api.getMe).mockResolvedValue(teacherUser as any);
+    vi.mocked(api.getClasses).mockResolvedValue([classA, classB] as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      dayOfWeek: 2,
+      period: 3,
+      currentLesson: { className: '1A', subjectCode: 'D' },
+      todayLessons: [],
+    } as any);
+    vi.mocked(api.getYellowCardAlerts).mockResolvedValue([] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [samplePupil],
+      submissionDeadline: null,
+      isLockedByConference: false,
+      canRate: true,
+    } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getClassCards).mockResolvedValue([] as any);
+    vi.mocked(api.getClassTimeouts).mockResolvedValue([] as any);
+    vi.mocked(api.getActiveTimeouts).mockResolvedValue([] as any);
+    vi.mocked(api.getTimeoutHistory).mockResolvedValue([] as any);
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [classA],
+      pupils: [],
+    } as any);
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
+  });
+
+  afterEach(() => {
+    resetActiveRubricConfig();
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('starts classes, timetable, and alerts in Hop 2 and class roster + behavior fetches together in Hop 3 with only 1 timetable call', async () => {
+    const meDef = deferred();
+    const classesDef = deferred();
+    const timetableDef = deferred();
+    const alertsDef = deferred();
+    const pupilsDef = deferred();
+    const rubricDef = deferred();
+
+    vi.mocked(api.getMe).mockReturnValueOnce(meDef.promise);
+    vi.mocked(api.getClasses).mockReturnValueOnce(classesDef.promise);
+    vi.mocked(api.getCurrentTimetable).mockReturnValueOnce(timetableDef.promise);
+    vi.mocked(api.getYellowCardAlerts).mockReturnValueOnce(alertsDef.promise);
+    vi.mocked(api.getClassPupils).mockReturnValueOnce(pupilsDef.promise);
+    vi.mocked(api.getClassRubric).mockReturnValueOnce(rubricDef.promise);
+
+    renderApp();
+
+    // Hop 1: only getMe() is in flight.
+    expect(api.getMe).toHaveBeenCalledTimes(1);
+    expect(api.getClasses).not.toHaveBeenCalled();
+
+    // Resolve Hop 1 -> Hop 2 starts getClasses, getCurrentTimetable, getYellowCardAlerts concurrently.
+    await act(async () => {
+      meDef.resolve(teacherUser);
+      await meDef.promise;
+    });
+
+    await waitFor(() => {
+      expect(api.getClasses).toHaveBeenCalledTimes(1);
+      expect(api.getCurrentTimetable).toHaveBeenCalledTimes(1);
+      expect(api.getYellowCardAlerts).toHaveBeenCalledTimes(1);
+    });
+
+    // Resolve getClasses while timetable & alerts are still pending -> Hop 3 starts ALL class + behavior fetches together.
+    await act(async () => {
+      classesDef.resolve([classA, classB]);
+      await classesDef.promise;
+    });
+
+    await waitFor(() => {
+      expect(api.getClassPupils).toHaveBeenCalledWith(1);
+      expect(api.getClassRubric).toHaveBeenCalledWith(1);
+      expect(api.getClassCards).toHaveBeenCalledWith(1);
+      expect(api.getClassTimeouts).toHaveBeenCalledWith(1);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+    });
+
+    // Finish Hop 2 & Hop 3 so Schulalltag mounts.
+    await act(async () => {
+      timetableDef.resolve({
+        dayOfWeek: 2,
+        period: 3,
+        currentLesson: { className: '1A', subjectCode: 'D' },
+        todayLessons: [],
+      });
+      alertsDef.resolve([]);
+      pupilsDef.resolve({
+        pupils: [samplePupil],
+        submissionDeadline: null,
+        isLockedByConference: false,
+        canRate: true,
+      });
+      rubricDef.resolve({ criteria: [] });
+    });
+
+    await screen.findByText('Anna Muster');
+
+    // Regression: Schulalltag must NOT issue a second timetable call or duplicate behavior fetches on mount.
+    expect(api.getCurrentTimetable).toHaveBeenCalledTimes(1);
+    expect(api.getClassCards).toHaveBeenCalledTimes(1);
+    expect(api.getClassTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts class roster and behavior fetches in Hop 2 (2 hops total) when ?class= is present in the URL', async () => {
+    window.history.replaceState(null, '', '/?class=2');
+    const meDef = deferred();
+    const classesDef = deferred();
+    const timetableDef = deferred();
+
+    vi.mocked(api.getMe).mockReturnValueOnce(meDef.promise);
+    vi.mocked(api.getClasses).mockReturnValueOnce(classesDef.promise);
+    vi.mocked(api.getCurrentTimetable).mockReturnValueOnce(timetableDef.promise);
+
+    renderApp();
+
+    await act(async () => {
+      meDef.resolve(teacherUser);
+      await meDef.promise;
+    });
+
+    // Even before getClasses() resolves, ?class=2 kicks off roster + behavior fetches in Hop 2!
+    await waitFor(() => {
+      expect(api.getClasses).toHaveBeenCalledTimes(1);
+      expect(api.getCurrentTimetable).toHaveBeenCalledTimes(1);
+      expect(api.getYellowCardAlerts).toHaveBeenCalledTimes(1);
+      expect(api.getClassPupils).toHaveBeenCalledWith(2);
+      expect(api.getClassRubric).toHaveBeenCalledWith(2);
+      expect(api.getClassCards).toHaveBeenCalledWith(2);
+      expect(api.getClassTimeouts).toHaveBeenCalledWith(2);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      classesDef.resolve([classA, classB]);
+      timetableDef.resolve({
+        dayOfWeek: 2,
+        period: 3,
+        currentLesson: { className: '1A', subjectCode: 'D' },
+        todayLessons: [],
+      });
+    });
+
+    await screen.findByText('Anna Muster');
+
+    // URL class was valid: no second wave of fetches and only 1 timetable fetch.
+    expect(api.getCurrentTimetable).toHaveBeenCalledTimes(1);
+    expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+    expect(api.getClassCards).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs post-mutation refreshes concurrently in 1 wave and suppresses the local WebSocket echo', async () => {
+    renderApp();
+    await screen.findByText('Anna Muster');
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassRubric).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getClassTimeouts).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutHistory).mockClear();
+
+    const cardsDef = deferred();
+    const pupilsDef = deferred();
+    const activeTimeoutsDef = deferred();
+
+    vi.mocked(api.issueCard).mockResolvedValueOnce({
+      success: true,
+      card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10 },
+    } as any);
+    vi.mocked(api.getClassCards).mockReturnValueOnce(cardsDef.promise);
+    vi.mocked(api.getClassPupils).mockReturnValueOnce(pupilsDef.promise);
+    vi.mocked(api.getActiveTimeouts).mockReturnValueOnce(activeTimeoutsDef.promise);
+
+    // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster)
+    fireEvent.keyDown(window, { key: '1' });
+    const submitBtn = await screen.findByRole(
+      'button',
+      { name: 'Karte jetzt vergeben' },
+      { timeout: 5000 },
+    );
+    fireEvent.click(submitBtn);
+
+    // All three refresh families must start concurrently before any of them resolves!
+    await waitFor(() => {
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+      expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+
+    // Server echoes CARD_ISSUED back on WebSocket while the local refresh wave is in flight.
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10 },
+      });
+    });
+
+    await act(async () => {
+      cardsDef.resolve([]);
+      pupilsDef.resolve({
+        pupils: [samplePupil],
+        submissionDeadline: null,
+        isLockedByConference: false,
+        canRate: true,
+      });
+      activeTimeoutsDef.resolve([]);
+    });
+
+    // Allow any microtasks to settle and verify 0 duplicate refetches occurred.
+    await waitFor(() => {
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+      expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('deduplicates dual-room remote timeout broadcasts and runs a single trailing rerun if a remote broadcast arrives mid-flight', async () => {
+    renderApp();
+    await screen.findByText('Anna Muster');
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+
+    const firstPupilsWave = deferred();
+    const firstCardsWave = deferred();
+    const firstTimeoutsWave = deferred();
+    vi.mocked(api.getClassPupils).mockReturnValueOnce(firstPupilsWave.promise);
+    vi.mocked(api.getClassCards).mockReturnValueOnce(firstCardsWave.promise);
+    vi.mocked(api.getActiveTimeouts).mockReturnValueOnce(firstTimeoutsWave.promise);
+
+    // Remote colleague triggers a timeout -> server broadcasts the same frame to class 1 AND room 999.
+    const remoteTimeoutEvent: LiveSyncEvent = {
+      type: 'TIMEOUT_ISSUED',
+      incident: { id: 'to-remote-1', pupilId: 7, classId: 1, sentByTeacherId: 99 },
+    };
+    act(() => {
+      latestOnRatingUpdated?.(remoteTimeoutEvent);
+      latestOnRatingUpdated?.(remoteTimeoutEvent);
+    });
+
+    await waitFor(() => {
+      expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+
+    // Resolve wave 1 -> because the second room's frame was deduplicated, NO second wave runs.
+    await act(async () => {
+      firstPupilsWave.resolve({
+        pupils: [samplePupil],
+        submissionDeadline: null,
+        isLockedByConference: false,
+        canRate: true,
+      });
+      firstCardsWave.resolve([]);
+      firstTimeoutsWave.resolve([]);
+    });
+
+    await waitFor(() => {
+      expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+
+    // Now test single-trailing-rerun: while a refresh is in flight, 2 distinct remote card events arrive.
+    const inflightPupils = deferred();
+    const inflightCards = deferred();
+    vi.mocked(api.getClassPupils).mockReturnValueOnce(inflightPupils.promise);
+    vi.mocked(api.getClassCards).mockReturnValueOnce(inflightCards.promise);
+
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'remote-c1', pupilId: 7, classId: 1, teacherId: 99 },
+      });
+    });
+
+    await waitFor(() => {
+      expect(api.getClassPupils).toHaveBeenCalledTimes(2);
+      expect(api.getClassCards).toHaveBeenCalledTimes(2);
+    });
+
+    // Two more remote events arrive mid-flight -> coalesced into ONE trailing rerun.
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'remote-c2', pupilId: 7, classId: 1, teacherId: 99 },
+      });
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'remote-c3', pupilId: 7, classId: 1, teacherId: 99 },
+      });
+    });
+
+    await act(async () => {
+      inflightPupils.resolve({
+        pupils: [samplePupil],
+        submissionDeadline: null,
+        isLockedByConference: false,
+        canRate: true,
+      });
+      inflightCards.resolve([]);
+    });
+
+    await waitFor(() => {
+      expect(api.getClassPupils).toHaveBeenCalledTimes(3);
+      expect(api.getClassCards).toHaveBeenCalledTimes(3);
+    });
+  });
+});

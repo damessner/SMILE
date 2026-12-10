@@ -2,11 +2,17 @@ import { lazy, Suspense } from 'react';
 import { AlertTriangle, Users } from 'lucide-react';
 import { Button, EmptyState, Skeleton } from '../../components/ui';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import { BeobachtungsGrid } from '../../components/BeobachtungsGrid';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
+import type { UseBehaviorDataResult } from '../hooks/useBehaviorData';
+import type { TimetableSnapshot } from '../helpers';
+import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
+
+const BeobachtungsGrid = lazy(() =>
+  import('../../components/BeobachtungsGrid').then((m) => ({ default: m.BeobachtungsGrid })),
+);
 
 const SchoolStatistics = lazy(() =>
   import('../../components/SchoolStatistics').then((m) => ({ default: m.SchoolStatistics })),
@@ -24,17 +30,23 @@ export type GridLiveProps = Pick<
 export interface MainContentProps {
   activeTab: AppTab;
   loadingClass: boolean;
+  loadingClasses?: boolean;
   classes: SchoolClass[];
   currentClass: SchoolClass | null;
   currentUser: User;
   pupils: PupilWithData[];
   criteria: RubricCriterion[];
   selectedClassId: number | null;
+  classSelectVersion?: number;
   classListError: string | null;
   classLoadError: string | null;
   submissionDeadline: string | null;
+  timetableSnapshot?: TimetableSnapshot | null;
+  behaviorData?: UseBehaviorDataResult;
+  refreshCoordinator?: RefreshCoordinator;
   ratingPupilId: number | null;
   isLockedByConference: boolean;
+  isLiveConnected?: boolean;
   canRateCurrentClass: boolean;
   schulalltagView?: 'class' | 'lw' | 'all';
   onSchulalltagViewChange?: (view: 'class' | 'lw' | 'all') => void;
@@ -42,7 +54,7 @@ export interface MainContentProps {
   grid: GridLiveProps;
   modals: AppModals;
   onSelectClass: (classId: number) => void;
-  onReloadClass: () => void;
+  onReloadClass: () => void | Promise<void>;
   onRetryClassList: () => void;
   onRetryClass: () => void;
   onSubmitPupil: BeobachtungsGridProps['onSubmitPupil'];
@@ -54,17 +66,23 @@ export interface MainContentProps {
 export function MainContent({
   activeTab,
   loadingClass,
+  loadingClasses = false,
   classes,
   currentClass,
   currentUser,
   pupils,
   criteria,
   selectedClassId,
+  classSelectVersion = 0,
   classListError,
   classLoadError,
   submissionDeadline,
+  timetableSnapshot,
+  behaviorData,
+  refreshCoordinator,
   ratingPupilId,
   isLockedByConference,
+  isLiveConnected,
   canRateCurrentClass,
   schulalltagView,
   onSchulalltagViewChange,
@@ -83,24 +101,33 @@ export function MainContent({
 
   if (activeTab === 'statistics') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Statistik wird geladen...</div>}>
-        <SchoolStatistics currentUser={currentUser} />
+      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Statistik wird geladen...</div>}>
+        <SchoolStatistics
+          currentUser={currentUser}
+          classes={classes}
+          selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
+          onSelectClass={onSelectClass}
+        />
       </Suspense>
     );
   }
   if (activeTab === 'webuntis') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">WebUntis wird geladen...</div>}>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">WebUntis wird geladen...</div>}>
         <WebUntisView
           currentClass={currentClass}
           classes={classes}
+          selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
+          onSelectClass={onSelectClass}
           currentUser={currentUser}
           pupils={pupils}
         />
       </Suspense>
     );
   }
-  if (loadingClass && pupils.length === 0) {
+  if ((loadingClass && pupils.length === 0) || (loadingClasses && !currentClass && !classListError)) {
     // Layout-matched skeleton: the grid's shape appears immediately, so the table
     // does not jump when the roster lands.
     return (
@@ -137,6 +164,7 @@ export function MainContent({
   if (classLoadError && pupils.length === 0) {
     return (
       <EmptyState
+        headingLevel={1}
         icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
         title="Klassendaten nicht verfügbar."
         description={classLoadError}
@@ -147,6 +175,7 @@ export function MainContent({
   if (classListError && !currentClass) {
     return (
       <EmptyState
+        headingLevel={1}
         icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
         title="Klassenliste nicht verfügbar."
         description={classListError}
@@ -165,10 +194,15 @@ export function MainContent({
           onSelectClass={(cid) => onSelectClass(cid)}
           onRefreshClassData={onReloadClass}
           criteria={criteria}
+          timetableSnapshot={timetableSnapshot}
+          behaviorData={behaviorData}
+          refreshCoordinator={refreshCoordinator}
           viewMode={schulalltagView}
           onViewModeChange={onSchulalltagViewChange}
           onActiveTimeoutCountChange={onLwActiveCountChange}
+          isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
+          onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
         />
       );
     }
@@ -178,6 +212,7 @@ export function MainContent({
       // permissions problem that does not exist.
       return (
         <EmptyState
+          headingLevel={1}
           icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
           title="Klassenliste nicht verfügbar."
           description={classListError}
@@ -187,6 +222,7 @@ export function MainContent({
     }
     return (
       <EmptyState
+        headingLevel={1}
         icon={<Users className="h-6 w-6" aria-hidden="true" />}
         title="Keine Klassen zugewiesen oder verfügbar."
         description="Sobald Ihrem Konto Klassen zugeordnet sind, erscheinen sie hier."
@@ -196,13 +232,14 @@ export function MainContent({
   if (currentClass) {
     return (
       <div aria-busy={loadingClass}>
+        <h1 className="sr-only">Einstufung – Klasse {currentClass.name}</h1>
         {loadingClass && (
           // A live-sync refresh keeps the grid readable; this strip says the data on
           // screen is being replaced, instead of silently swapping it out.
           <div
             role="status"
             aria-label="Klassendaten werden aktualisiert"
-            className="mb-2 h-1 overflow-hidden rounded-full bg-slate-800"
+            className="mb-2 h-1 overflow-hidden rounded-full bg-surface-2"
           >
             <div className="h-full w-1/3 animate-loading-bar rounded-full bg-amber-400" />
           </div>
@@ -222,27 +259,28 @@ export function MainContent({
             </button>
           </div>
         )}
-        <BeobachtungsGrid
-        pupils={pupils}
-        criteria={criteria}
-        softLocks={grid.softLocks}
-        conflict={grid.conflict}
-        onClearConflict={grid.onClearConflict}
-        onSendFocus={grid.onSendFocus}
-        onSendBlur={grid.onSendBlur}
-        onRate={grid.onRate}
-        isLockedByConference={isLockedByConference}
-        canRate={canRateCurrentClass}
-        canAccessRaster={currentClass?.canAccessRaster}
-        submissionDeadline={submissionDeadline}
-        mySubjects={currentClass?.mySubjects}
-        selectedPupilIdProp={ratingPupilId}
-        onSubmitPupil={onSubmitPupil}
-        onReopenPupil={onReopenPupil}
-        onBatchUpdate={onBatchUpdate}
-        onOpenReportModal={() => setTeacherReportModalOpen(true)}
-        currentTeacherId={currentUser.teacherId}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Bewertungsraster wird geladen...</div>}>
+          <BeobachtungsGrid
+            pupils={pupils}
+            criteria={criteria}
+            softLocks={grid.softLocks}
+            conflict={grid.conflict}
+            onClearConflict={grid.onClearConflict}
+            onSendFocus={grid.onSendFocus}
+            onSendBlur={grid.onSendBlur}
+            onRate={grid.onRate}
+            isLockedByConference={isLockedByConference}
+            canRate={canRateCurrentClass}
+            canAccessRaster={currentClass?.canAccessRaster}
+            submissionDeadline={submissionDeadline}
+            mySubjects={currentClass?.mySubjects}
+            selectedPupilIdProp={ratingPupilId}
+            onSubmitPupil={onSubmitPupil}
+            onReopenPupil={onReopenPupil}
+            onBatchUpdate={onBatchUpdate}
+            currentTeacherId={currentUser.teacherId}
+          />
+        </Suspense>
       </div>
     );
   }

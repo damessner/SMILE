@@ -468,7 +468,109 @@ defect:
 - **The login limiter is per username+IP, not per IP.** `@fastify/rate-limit` applies the
   route-level bucket *instead of* the global one, so one address can spray many usernames;
   the in-memory per-username lockout is the only aggregate bound. A second per-IP bucket is
-  the fix if password spraying becomes a concern.
+  the fix if password spraying becomes a concern. **Updated 2026-12-09:** a per-IP failure
+  lockout now bounds spraying across usernames (see the 2026-12-09 pass below); the
+  rate-limit bucket itself remains per username+IP.
+
+## 2026-12-09 critical review pass
+
+Full re-review of `main` after the 2026-11-30 pass, covering the server write paths, the
+client live-sync/rank display, the new Android app and demo harness (HEAD), and the
+backup/deploy scripts. The previously-fixed classes were re-verified clean first (no
+body-trusted identity, no `eq(col, null)`, no Node-side `version + 1`, no server `'D'`
+fallbacks, WS type symmetry exact, subject alias tables identical). Fixed in this pass:
+
+- **Archived pupils accepted new official writes.** `findPupilInClass()` selected
+  `isArchived` but never rejected it, so cards, time-outs, ratings, conference
+  confirmations and behaviour actions could be filed on pupils who are invisible on every
+  roster (and cannot be unarchived) while still counting in pupil-wide aggregates and
+  notifications. The lookup now rejects archived pupils by default; correction paths that
+  must keep working on already-filed records (card-note edit, time-out delete) pass
+  `{ allowArchived: true }` explicitly. Conference confirm (not unconfirm) rejects them too.
+- **A pupil-role account linked to a teacher row kept KV/issuer privileges.** The
+  2026-11-30 pupil fail-closed covered leadership, but `getClassAccess` still derived
+  `isKv`/`teaches` before the pupil return, and the card/time-out issuer shortcuts had no
+  role check. The pupil refusal now runs before any derivation, and issuer checks fail
+  closed on `role === 'pupil'`.
+- **Audit gaps on official-record writes.** `/evaluations/status` upserted with no audit
+  row (including post-deadline comment edits on submitted ballots); it now writes an
+  `EVALUATION_STATUS_UPDATED` row in the same transaction when the ballot changes or a
+  submitted row is touched (field names only, never values). `/submit` recorded the raw
+  request rank instead of the stored one. Bulk conference confirmation recorded only a
+  count; it now includes the per-pupil decisions. Temporary-password issuance,
+  request-reset and WebUntis outbox retry now write audit rows in-transaction.
+- **WebUntis outbox retry processed other users' entries.** The retry route requeued only
+  the caller's failed rows, then processed the whole school queue under each row owner's
+  account. Processing is now scoped to the caller on that path (the background worker
+  remains school-wide by design). The timetable range was unbounded; reversed or
+  over-31-day ranges are now refused before reaching WebUntis.
+- **Password spraying across usernames was unbounded.** The login limiter is per
+  username+IP and the lockout per username, so one address could try one password against
+  every account. A per-IP failure counter (same 15-minute window, correct-password bypass,
+  cleared by any success from that IP so a shared school NAT is not punished) now bounds
+  aggregate guessing. Pinned in `auth.login.test.ts`.
+- **Submitted rank could differ from the displayed selection.** `handleSubmitPupil`
+  preferred the calculated rank for core subjects but the manual proposal for non-core
+  ones, and never re-synced the QuickGrade selection after submitting. One precedence now
+  applies everywhere (invariant E13: calculated rank wins, proposal fills unrated
+  subjects), and the selection syncs to the stored rank after a successful submit. The
+  grid's submitted check also used first-match semantics while the folder tabs used
+  `.some()`; both now agree, and alias-duplicate evaluations resolve newest-wins through
+  one shared `evaluationForSubject()` helper (also used by the KEL/teacher reports, whose
+  fallback subject lists now dedupe alias spellings instead of rendering `SD` and `D`
+  sections twice; Schulalltag's pupil tile votes once per canonical subject).
+- **WebSocket revocation handling.** `CLASS_ACCESS_REVOKED` frames now carry `classId`;
+  the client drops that room's `canRate`, reloads the class (surfacing the 403 state)
+  instead of leaving a stale writable grid, and acts on `ACCOUNT_DEACTIVATED` ERROR codes
+  directly instead of only via the following close reason. The live-sync patcher no longer
+  fabricates an evaluation shell (`subjectCode || 'D'`, teacher `0`) for malformed rating
+  frames — it reloads authoritatively — and no longer mutates the previous state tree.
+- **Client session edges.** Boot-time `/auth/me` failures other than 401 no longer look
+  like a plain logged-out screen (retryable alert instead); a 401 from logout no longer
+  double-signals after the session-expired handler has already signed the user out; the
+  time-out escalation badge clears when the session is no longer leadership. The client
+  leadership predicate now mirrors the server exactly (admin role or linked SLC/MED
+  teacher row, pupil fail-closed) instead of trusting the username.
+- **Secrets in backup script argv.** `pg_dump`/`psql`/`pg_restore` received the full
+  `DATABASE_URL` (password included) in argv, readable via `/proc/<pid>/cmdline` by local
+  users, and the restore drill passed `-pass pass:<passphrase>` to openssl — the exact
+  pattern the encrypt side already forbids. Both scripts now pass passwordless conninfo
+  plus `PGPASSWORD` via the environment, and openssl via `env:`. `backup_m365.py` also
+  sets `umask 077` before writing dumps instead of chmodding afterwards. The unauthenticated
+  AES-CBC layer itself is unchanged (see Known limitations).
+- **Android biometric fallback.** The unlock prompt allowed `DEVICE_CREDENTIAL`, so a
+  shared device PIN could unlock the stored password despite the Keystore key requiring
+  strong biometry. The prompt is now `BIOMETRIC_STRONG` only, matching the documented
+  `biometryCurrentSet` equivalence.
+- **Demo harness footguns.** `client/dist-demo/` is now gitignored (a full fake-data MED
+  app could otherwise be committed), and the demo's `/ws` proxy targets a dedicated stub
+  port (3100) whose stub now answers `SYNCED`/`RATING_ACK` — previously it shared port
+  3000 with any real dev server, so demo frames (soft locks, rating attempts) could reach
+  a real database. Verified: no demo code reaches the production bundle (the prod entry
+  never imports `src/demo/*`), and the Android demo account contacts no server.
+- **Production npm advisories had re-accumulated.** `npm audit --omit=dev` was no longer
+  clean (fastify, ws, fast-jwt, fast-uri, glob/minimatch). Lockfile-only patch updates
+  within the declared ranges (including `@fastify/static` for the glob fix) restore a
+  clean production audit; remaining advisories are dev-only (test-runner and
+  drizzle-kit build-tool chains) and need breaking majors, so they are left documented
+  rather than forced.
+- **Housekeeping.** Deleted an untracked stray file (`-w`, an accidentally redirected
+  build chunk) from the repo root; corrected the stale `expectedVersion: 1` exception
+  note in `docs/history/invariants-history.md` (the literals are gone; both branches use
+  `itemVersionForSubject`). `GET /api/timeouts/class/:classId` gained a `LIMIT 1000`
+  (newest first) instead of returning the class's entire incident history unbounded.
+
+Verified unchanged and still owner decisions, not defects: `/submit` re-submission stays
+last-writer-wins until `/reopen`; `STATISTICS_SHOW_FOREIGN_COMMENTS` does not blank
+behaviour-card notes; `STATISTICS_SCHOOL_WIDE` / `BEHAVIOUR_SCHOOL_WIDE` default on;
+no conference quorum; plain HTTP on port 3000 during the HTTPS transition (the Android
+app's explicit-HTTP DDNS allowance is the same transition, with a warning); headmaster
+non-admin accounts still cannot manage pupils (`canManagePupils` is admin-or-KV as
+documented at the top of this file, while two handler messages say "Schulleitung oder
+Klassenvorstand" — aligning those messages or the gate needs the owner's decision);
+unauthenticated AES-CBC at rest for backup payloads; the Android session cookie remains
+in plaintext preferences (mitigated by `allowBackup=false` and extraction rules, but not
+encrypted like the stored password).
 
 ## Known limitations
 
@@ -486,8 +588,11 @@ defect:
 - ~~**Restore is not implemented.**~~ Resolved: `restore-from-gdrive.sh` restores into a
   scratch database by default and refuses to overwrite the live database without
   `--force`.
-- **Remaining npm advisories.** 4 moderate, all `esbuild` via `drizzle-kit` at build time.
-  Production dependencies audit clean (`npm audit --omit=dev` → 0 vulnerabilities).
+- **Remaining npm advisories.** Production dependencies audit clean again after the
+  2026-12-09 lockfile refresh (`npm audit --omit=dev` → no vulnerabilities). The remaining
+  advisories are dev-only: `esbuild` via `drizzle-kit` at build time, and the vitest
+  test-runner chain (`@vitest/mocker`, `tinypool`), whose fixes require breaking major
+  upgrades. Revisit when those majors are adopted deliberately.
 - **`docs/archive/PLAN.md` describes the old stack** (React 18 / Fastify 4 / Node 20, shared
   default passwords). It is archived history; do not treat it as current guidance.
 - **CI workflow.** `.github/workflows/ci.yml` runs workspace typechecks, server/client tests,

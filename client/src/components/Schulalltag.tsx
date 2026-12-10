@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Users,
   Clock,
   Search,
   Plus,
   Check,
+  CheckSquare,
   X,
   CheckCircle2,
   Snowflake,
@@ -21,57 +21,79 @@ import {
   DoorOpen,
   Printer,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
   Trash2,
+  Keyboard,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
-import { isSchoolLeadershipUser } from '../app/helpers';
-import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import { isSchoolLeadershipUser, type TimetableSnapshot } from '../app/helpers';
+import {
+  useBehaviorData,
+  type BehaviorCardItem,
+  type TimeoutItem,
+  type UseBehaviorDataResult,
+} from '../app/hooks/useBehaviorData';
+import {
+  createRefreshCoordinator,
+  type RefreshCoordinator,
+  type RunRefreshOptions,
+} from '../app/refreshCoordinator';
+import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { PupilProfileModal } from './PupilProfileModal';
+import { FormField } from './ui';
+import { BehaviorTagBadge } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import {
-  SchulalltagActionSheets,
-  localDateKey,
-  type ActiveCardModalState,
-  type RedCardTargetState,
-  type TimeoutTargetState,
-} from './schulalltag/SchulalltagActionSheets';
+import { localDateKey } from './schulalltag/dateHelpers';
+import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
+import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import {
   issueCard,
+  issueBulkCards,
   revokeCard,
-  getClassCards,
-  getClassTimeouts,
-  getCurrentTimetable,
+  revokeBulkCards,
   sendToTimeout,
   sendToCooldown,
-  getActiveTimeouts,
   resolveTimeout,
   deleteTimeout,
-  getTimeoutHistory,
   getBehaviorOverview,
   type BehaviorOverview,
   type BehaviorOverviewPupil,
 } from '../services/api';
-import {
-  AllClassesBehaviorPanel,
-  type AllClassesAction,
-} from './AllClassesBehaviorPanel';
+import type { AllClassesAction } from './AllClassesBehaviorPanel';
 
-interface BehaviorCardItem {
-  id: string;
-  pupil_id: number;
-  class_id: number;
-  teacher_id: number;
-  teacher_short: string;
-  teacher_name: string;
-  card_type: 'green' | 'yellow' | 'red' | 'cooldown';
-  note?: string | null;
-  created_at: string;
-}
+const PupilProfileModal = lazy(() =>
+  import('./PupilProfileModal').then((m) => ({ default: m.PupilProfileModal })),
+);
+const SchulalltagActionSheets = lazy(() =>
+  import('./schulalltag/SchulalltagActionSheets').then((m) => ({
+    default: m.SchulalltagActionSheets,
+  })),
+);
+const AllClassesBehaviorPanel = lazy(() =>
+  import('./AllClassesBehaviorPanel').then((m) => ({ default: m.AllClassesBehaviorPanel })),
+);
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
+const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = 'smile_single_key_shortcuts';
+const MAX_BULK_SELECTION = 60;
+
+function readShortcutsPreference(): boolean {
+  try {
+    const stored = localStorage.getItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY);
+    if (stored === 'false') return false;
+    if (stored === 'true') return true;
+  } catch {
+    // Private browsing or storage disabled: default to enabled.
+  }
+  return true;
+}
 
 type PupilSortMode = 'name' | 'rank' | 'green' | 'yellow' | 'red' | 'timeout' | 'incidents';
 
@@ -85,27 +107,6 @@ const PUPIL_SORT_OPTIONS: Array<{ value: PupilSortMode; label: string }> = [
   { value: 'incidents', label: 'Gelb/Rot/Time-Out (meiste zuerst)' },
 ];
 
-interface TimeoutItem {
-  id: string;
-  pupil_id: number;
-  class_id: number;
-  sent_by_teacher_id: number;
-  sent_at: string;
-  recorded_at?: string;
-  retroactive?: boolean;
-  task_assignment: string;
-  kind?: 'timeout' | 'cooldown';
-  status: 'active' | 'resolved';
-  red_card_id?: string;
-  pupil_name: string;
-  class_name: string;
-  sent_by_short: string;
-  sent_by_name: string;
-  resolved_at?: string;
-  resolved_by?: number;
-  resolution_note?: string;
-}
-
 interface SchulalltagProps {
   currentClass: SchoolClass;
   classes: SchoolClass[];
@@ -114,11 +115,18 @@ interface SchulalltagProps {
   onSelectClass: (classId: number) => void;
   onRefreshClassData: () => void | Promise<void>;
   criteria: RubricCriterion[];
+  timetableSnapshot?: TimetableSnapshot | null;
+  behaviorData?: UseBehaviorDataResult;
+  refreshCoordinator?: RefreshCoordinator;
   viewMode?: 'class' | 'lw' | 'all';
   onViewModeChange?: (mode: 'class' | 'lw' | 'all') => void;
   onActiveTimeoutCountChange?: (count: number) => void;
+  /** Whether the WebSocket live-sync channel is currently connected. */
+  isLiveConnected?: boolean;
   /** Opens the teacher class report (Tagesprotokoll) modal. */
   onOpenClassReport?: () => void;
+  /** Opens the school-wide behavior tag catalog manager (admin / head teacher). */
+  onManageBehaviorTags?: () => void;
 }
 
 function getInitials(name: string): string {
@@ -137,28 +145,27 @@ function formatElapsedMinutes(isoDate: string): string {
 
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
-  classes,
   pupils,
   currentUser,
-  onSelectClass,
   onRefreshClassData,
   criteria,
+  timetableSnapshot = null,
+  behaviorData,
+  refreshCoordinator,
   viewMode,
   onViewModeChange,
   onActiveTimeoutCountChange,
+  isLiveConnected = false,
   onOpenClassReport,
+  onManageBehaviorTags,
 }) => {
-  const [cards, setCards] = useState<BehaviorCardItem[]>([]);
-  const [classTimeouts, setClassTimeouts] = useState<TimeoutItem[]>([]);
-  const [, setLoadingCards] = useState(false);
-  const [timetableData, setTimetableData] = useState<any>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [quickFilter, setQuickFilter] = useState<'all' | 'flagged' | 'lw'>('all');
-  const [filterRank, setFilterRank] = useState<'all' | 'Lehrling' | 'Geselle' | 'Meister'>('all');
-  const [sortMode, setSortMode] = useState<PupilSortMode>('name');
-  const [expandedPupilId, setExpandedPupilId] = useState<number | null>(null);
-  const [activeProfilePupilId, setActiveProfilePupilId] = useState<number | null>(null);
+  const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
+  const coordinator = refreshCoordinator ?? fallbackCoordinator;
+  const { tags: behaviorTags } = useBehaviorTags();
+  const canManageBehaviorTags =
+    currentUser.role === 'admin' ||
+    currentUser.role === 'head_teacher' ||
+    isSchoolLeadershipUser(currentUser);
 
   // Unified view mode (class roster | Lernwerkstatt LW | school-wide Alle Klassen)
   const [internalViewMode, setInternalViewMode] = useState<'class' | 'lw' | 'all'>('class');
@@ -170,24 +177,53 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const isAllClassesView = activeViewMode === 'all';
   const isLwView = activeViewMode === 'lw';
 
+  const internalBehaviorData = useBehaviorData({
+    enabled: !behaviorData,
+    selectedClassId: currentClass?.id ?? null,
+    onActiveTimeoutCountChange,
+    coordinator,
+    isLiveConnected,
+    isLwView,
+  });
+  const {
+    cards,
+    setCards,
+    classTimeouts,
+    loadingCards,
+    loadedClassId,
+    cardsError,
+    activeTimeouts,
+    timeoutHistory,
+    loadingTimeouts,
+    timeoutsError,
+    loadClassCards,
+    loadTimeoutsData,
+  } = behaviorData ?? internalBehaviorData;
+
+  const timetableData = timetableSnapshot;
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [quickFilter, setQuickFilter] = useState<'all' | 'flagged' | 'lw'>('all');
+  const [filterRank, setFilterRank] = useState<'all' | 'Lehrling' | 'Geselle' | 'Meister'>('all');
+  const [sortMode, setSortMode] = useState<PupilSortMode>('name');
+  const [expandedPupilId, setExpandedPupilId] = useState<number | null>(null);
+  const [activeProfilePupilId, setActiveProfilePupilId] = useState<number | null>(null);
+
   const [allClassesData, setAllClassesData] = useState<BehaviorOverview | null>(null);
   const [allClassesLoading, setAllClassesLoading] = useState(false);
   const [allClassesError, setAllClassesError] = useState<string | null>(null);
 
-  const [activeTimeouts, setActiveTimeouts] = useState<TimeoutItem[]>([]);
-  const [timeoutHistory, setTimeoutHistory] = useState<TimeoutItem[]>([]);
-  const [loadingTimeouts, setLoadingTimeouts] = useState(false);
-
-  // Modal for standard green or yellow card
-  const [activeCardModal, setActiveCardModal] = useState<{
-    pupilId: number;
-    pupilName: string;
-    cardType: 'green' | 'yellow';
-    classId: number;
-    className: string;
-  } | null>(null);
+  const [activeInterventionIndex, setActiveInterventionIndex] = useState(0);
+  // Modal for standard green or yellow card (single or bulk)
+  const [activeCardModal, setActiveCardModal] = useState<ActiveCardModalState | null>(null);
   const [cardNote, setCardNote] = useState('');
+  const [cardTagId, setCardTagId] = useState<string | null>(null);
   const [submittingCard, setSubmittingCard] = useState(false);
+
+  // Roster multi-select state (class view)
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
   const [redCardTarget, setRedCardTarget] = useState<{
@@ -204,6 +240,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   } | null>(null);
   const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
   const [redCardNote, setRedCardNote] = useState('');
+  const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
   const [submittingRedCard, setSubmittingRedCard] = useState(false);
 
   // TIMEOUT Modal
@@ -215,6 +252,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     className: string;
   } | null>(null);
   const [timeoutTask, setTimeoutTask] = useState('');
+  const [timeoutTagId, setTimeoutTagId] = useState<string | null>(null);
   const [timeoutRetroactive, setTimeoutRetroactive] = useState(false);
   const [timeoutRetroDate, setTimeoutRetroDate] = useState(localDateKey());
   const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
@@ -224,84 +262,88 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(readShortcutsPreference);
+
+  const toggleShortcuts = () => {
+    setShortcutsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, String(next));
+      } catch {
+        // Preference simply will not persist; the session still honours it.
+      }
+      return next;
+    });
+  };
+
+  // Keep single-key shortcut preference consistent across browser tabs.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== SINGLE_KEY_SHORTCUTS_STORAGE_KEY) return;
+      if (e.newValue === 'false') {
+        setShortcutsEnabled(false);
+      } else if (e.newValue === 'true' || e.newValue === null) {
+        setShortcutsEnabled(true);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const toast = useToast();
   const confirm = useConfirm();
 
-  /** Keyboard shortcuts act on the pupil whose row is expanded, else the first row. */
-  const targetPupil = useMemo(() => {
-    if (expandedPupilId != null) return pupils.find((p) => p.id === expandedPupilId) ?? null;
-    return pupils[0] ?? null;
-  }, [expandedPupilId, pupils]);
-
-  // Load timetable info. No auto-redirect here: if the teacher's current lesson
-  // is a Lernwerkstatt duty, the view must stay where the user put it — the LW
-  // view is reached via the Lernwerkstatt nav item or the in-view buttons only.
-  useEffect(() => {
-    getCurrentTimetable()
-      .then((data) => {
-        setTimetableData(data);
-      })
-      .catch((e) => console.error('Timetable fetch error:', e));
-  }, []);
-
-  // Load cards & class timeouts for current class
-  const loadClassCards = async (cid: number) => {
-    setLoadingCards(true);
-    try {
-      const [cardsRes, timeoutsRes] = await Promise.all([
-        getClassCards(cid),
-        getClassTimeouts(cid),
-      ]);
-      setCards(Array.isArray(cardsRes) ? cardsRes : []);
-      setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
-    } catch (e) {
-      console.error('Error fetching cards/timeouts:', e);
-    } finally {
-      setLoadingCards(false);
-    }
-  };
-
   useEffect(() => {
     setEditingCardId(null);
-    if (currentClass?.id) {
-      loadClassCards(currentClass.id);
-    }
+    setActiveInterventionIndex(0);
+    setMultiSelectMode(false);
+    setSelectedPupilIds(new Set());
   }, [currentClass?.id]);
 
-  // Load active timeouts
-  const loadTimeoutsData = async () => {
-    setLoadingTimeouts(true);
-    try {
-      const [act, hist] = await Promise.all([
-        getActiveTimeouts(),
-        getTimeoutHistory(),
-      ]);
-      setActiveTimeouts(act || []);
-      onActiveTimeoutCountChange?.((act || []).length);
-      setTimeoutHistory(hist || []);
-    } catch (e) {
-      console.error('Error fetching timeouts:', e);
-    } finally {
-      setLoadingTimeouts(false);
+  useEffect(() => {
+    if (activeViewMode !== 'class') {
+      setMultiSelectMode(false);
+      setSelectedPupilIds(new Set());
     }
-  };
+  }, [activeViewMode]);
 
+  const handleRetryFailedLoads = async () => {
+    const tasks: Array<Promise<void>> = [];
+    if (cardsError && currentClass?.id) {
+      tasks.push(loadClassCards(currentClass.id, { rerunIfInFlight: true }));
+    }
+    if (timeoutsError) {
+      tasks.push(loadTimeoutsData({ rerunIfInFlight: true }));
+    }
+    if (tasks.length === 0 && currentClass?.id) {
+      tasks.push(
+        loadClassCards(currentClass.id, { rerunIfInFlight: true }),
+        loadTimeoutsData({ rerunIfInFlight: true }),
+      );
+    }
+    await Promise.all(tasks);
+  };
   /** Load the school-wide "Alle Klassen" status model. */
-  const loadAllClasses = async () => {
-    setAllClassesLoading(true);
-    setAllClassesError(null);
-    try {
-      setAllClassesData(await getBehaviorOverview());
-    } catch (e: any) {
-      setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
-    } finally {
-      setAllClassesLoading(false);
-    }
+  const loadAllClasses = async (options?: RunRefreshOptions) => {
+    return coordinator.run(
+      'behaviorOverview',
+      async () => {
+        setAllClassesLoading(true);
+        setAllClassesError(null);
+        try {
+          setAllClassesData(await getBehaviorOverview());
+        } catch (e: any) {
+          setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
+        } finally {
+          setAllClassesLoading(false);
+        }
+      },
+      options,
+    );
   };
 
-  // The timeout listener is registered once; this ref lets it refresh the school-wide
-  // panel when that view happens to be open, without re-registering the interval.
+  // The live-sync listener is registered once; this ref lets it refresh the school-wide
+  // panel when that view happens to be open.
   const allClassesViewRef = useRef(false);
   useEffect(() => {
     allClassesViewRef.current = isAllClassesView;
@@ -309,49 +351,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   }, [isAllClassesView]);
 
   /**
-   * Refresh after a card / Time-Out action. The class view reloads its own class;
-   * the school-wide view always refetches its overview so counts are authoritative.
+   * Refresh after a card / Time-Out action. All required refetches run concurrently
+   * in a single wave instead of chaining sequentially.
    */
-  const refreshAfterBehaviourAction = async (classId: number) => {
-    if (classId === currentClass.id) {
-      await loadClassCards(classId);
-      await onRefreshClassData();
+  const refreshAfterBehaviourAction = async (classIds: number | number[]) => {
+    const affected = Array.isArray(classIds) ? classIds : [classIds];
+    const tasks: Array<Promise<unknown>> = [loadTimeoutsData()];
+    if (affected.includes(currentClass.id)) {
+      tasks.push(loadClassCards(currentClass.id), Promise.resolve(onRefreshClassData()));
     }
-    await loadTimeoutsData();
-    if (isAllClassesView) await loadAllClasses();
+    if (isAllClassesView) {
+      tasks.push(loadAllClasses());
+    }
+    await Promise.all(tasks);
   };
 
-  // The live-sync listener below is registered once, but the class it must reload
-  // changes. Reading currentClass from the mount-time closure reloaded the previous
-  // class's cards and time-outs into the new class view after a switch: every row's
-  // green/yellow/red/time-out counters fell back to 0 until the next manual reload.
-  const currentClassIdRef = useRef<number | undefined>(currentClass?.id);
   useEffect(() => {
-    currentClassIdRef.current = currentClass?.id;
-  }, [currentClass?.id]);
-
-  useEffect(() => {
-    loadTimeoutsData();
-    const interval = setInterval(loadTimeoutsData, 15000); // Poll every 15s for live updates
-    const handleTimeoutsUpdated = () => {
-      void loadTimeoutsData();
-      const classId = currentClassIdRef.current;
-      if (classId) void loadClassCards(classId);
-      if (allClassesViewRef.current) void loadAllClasses();
+    const handleOverviewUpdated = () => {
+      if (allClassesViewRef.current) {
+        void loadAllClasses({ rerunIfInFlight: true });
+      }
     };
-    const handleCardsUpdated = () => {
-      const classId = currentClassIdRef.current;
-      if (classId) void loadClassCards(classId);
-      if (allClassesViewRef.current) void loadAllClasses();
-    };
-    window.addEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
-    window.addEventListener('smile:cards-updated', handleCardsUpdated);
+    window.addEventListener('smile:timeouts-updated', handleOverviewUpdated);
+    window.addEventListener('smile:cards-updated', handleOverviewUpdated);
     return () => {
-      clearInterval(interval);
-      window.removeEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
-      window.removeEventListener('smile:cards-updated', handleCardsUpdated);
+      window.removeEventListener('smile:timeouts-updated', handleOverviewUpdated);
+      window.removeEventListener('smile:cards-updated', handleOverviewUpdated);
     };
-  }, []);
+  }, [coordinator]);
 
   const rubricItemKeys = useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
@@ -408,17 +435,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return (redCount > 0 ? 1 : 0) + Math.floor(yellowCount / YELLOW_RANK_LOSS_THRESHOLD);
   };
 
-  const getPupilSubjectResults = (p: PupilWithData) => {
+  const getPupilSubjectResults = (p: PupilWithData, demotionSteps: number) => {
     const subjectsToScore =
       currentClass?.mySubjects && currentClass.mySubjects.length > 0
         ? currentClass.mySubjects
-        : Array.from(new Set(p.evaluations.map((e) => e.subjectCode))).map((code) => ({
+        : dedupeSubjectCodes(p.evaluations.map((e) => e.subjectCode)).map((code) => ({
             code,
             name: code,
           }));
-
-    const pupilCards = Array.isArray(cards) ? cards.filter((c) => c.pupil_id === p.id) : [];
-    const demotionSteps = getDemotionSteps(p, pupilCards);
 
     return subjectsToScore.map((s) => {
       const scored = scoreSubject(p.evaluations, s.code, rubricItemKeys);
@@ -441,18 +465,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  const getPupilRank = (p: PupilWithData) => {
+  const getPupilRank = (
+    p: PupilWithData,
+    pupilCards: BehaviorCardItem[] = cardsByPupil.get(p.id) ?? [],
+  ) => {
     // The tile shows a pupil-level rank. Submitted teacher votes are the same
     // source the conference uses; `subjectResults` remains only as a fallback for
     // pupils without submitted votes, and for the expandable evidence panel.
-    const pupilCards = Array.isArray(cards) ? cards.filter((c) => c.pupil_id === p.id) : [];
-    const results = getPupilSubjectResults(p);
-    const activeRedCards = pupilCards.filter((c) => c.card_type === 'red');
+    const demotionSteps = getDemotionSteps(p, pupilCards);
+    const results = getPupilSubjectResults(p, demotionSteps);
+    let redCardCount = 0;
+    for (const card of pupilCards) {
+      if (card.card_type === 'red') redCardCount += 1;
+    }
 
     return {
-      hasRedCard: activeRedCards.length > 0,
-      redCardCount: activeRedCards.length,
-      demotionSteps: getDemotionSteps(p, pupilCards),
+      hasRedCard: redCardCount > 0,
+      redCardCount,
+      demotionSteps,
       subjectResults: results,
     };
   };
@@ -481,8 +511,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       Geselle: 0,
       Meister: 0,
     };
-    for (const evaluation of p.evaluations) {
-      if (!evaluation.isSubmitted || !evaluation.proposedStatus) continue;
+    // One vote per canonical subject: alias-duplicate rows (`SD` + `D`) are
+    // one ballot and must not vote twice. The newest row per subject counts.
+    const votedSubjects = dedupeSubjectCodes(
+      p.evaluations.filter((e) => e.isSubmitted && e.proposedStatus).map((e) => e.subjectCode),
+    );
+    for (const code of votedSubjects) {
+      const evaluation = evaluationForSubject(p.evaluations, code);
+      if (!evaluation?.isSubmitted || !evaluation.proposedStatus) continue;
       votes[evaluation.proposedStatus] += 1;
     }
 
@@ -503,39 +539,177 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return fallback?.rank ?? null;
   };
 
-  // Submit standard card (green or yellow)
-  const handleConfirmCard = async () => {
-    if (!activeCardModal) return;
-    setSubmittingCard(true);
-    const target = activeCardModal;
-    const note = cardNote.trim() || undefined;
-    try {
-      const res = await issueCard(target.pupilId, target.classId, target.cardType, note);
-      await refreshAfterBehaviourAction(target.classId);
+  // Submit standard card (green or yellow) — single pupil or atomic bulk batch
+  const submitStandardCard = async (
+    target: NonNullable<ActiveCardModalState>,
+    note: string | undefined,
+    tagId?: string,
+  ) => {
+    if (target.targets.length === 0) return;
+    const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
+    const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
+
+    if (isBrowserOffline()) {
+      if (target.targets.length === 1) {
+        const only = target.targets[0]!;
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: `${colour} Karte für ${only.pupilName}`,
+          classId: only.classId,
+          path: '/cards',
+          execute: () =>
+            tagId
+              ? issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
+              : issueCard(only.pupilId, only.classId, target.cardType, note),
+          onSuccess: async () => {
+            await refreshAfterBehaviourAction(only.classId);
+          },
+        });
+        toast.info(`${colour} Karte für ${only.pupilName} in Warteschlange gespeichert.`);
+      } else {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
+          classId: affectedClassIds[0] ?? currentClass.id,
+          path: '/cards/bulk',
+          execute: () =>
+            issueBulkCards(
+              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+              target.cardType,
+              note,
+            ),
+          onSuccess: async () => {
+            await refreshAfterBehaviourAction(affectedClassIds);
+          },
+        });
+        toast.info(
+          `${colour} Karte für ${target.targets.length} Schüler*innen in Warteschlange gespeichert.`,
+        );
+      }
       setActiveCardModal(null);
       setCardNote('');
+      setCardTagId(null);
+      if (multiSelectMode) {
+        setSelectedPupilIds(new Set());
+        setMultiSelectMode(false);
+      }
+      if (isAllClassesView) {
+        setAllClassesSelectionResetKey((prev) => prev + 1);
+      }
+      return;
+    }
 
-      // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
-      const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
-      toast.success(`${colour} Karte für ${target.pupilName} gespeichert.`, {
-        action: {
-          label: 'Rückgängig',
-          onClick: async () => {
-            try {
-              await revokeCard(res.card.id);
-              await refreshAfterBehaviourAction(target.classId);
-              toast.success('Karte zurückgezogen.');
-            } catch (e: any) {
-              toast.error(e.message || 'Rückgängig fehlgeschlagen.');
-            }
+    setSubmittingCard(true);
+    const mutation =
+      target.targets.length === 1
+        ? coordinator.beginLocalMutation(['CARD_ISSUED'], {
+            pupilId: target.targets[0]!.pupilId,
+            classId: target.targets[0]!.classId,
+            teacherId: currentUser.teacherId,
+          })
+        : coordinator.beginLocalMutation(['CARDS_BULK_ISSUED'], {
+            classId: affectedClassIds[0] ?? currentClass.id,
+            teacherId: currentUser.teacherId,
+          });
+    try {
+      if (target.targets.length === 1) {
+        const only = target.targets[0]!;
+        const res = tagId
+          ? await issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
+          : await issueCard(only.pupilId, only.classId, target.cardType, note);
+        mutation.recordEntityId(res.card?.id);
+        await refreshAfterBehaviourAction(only.classId);
+        setActiveCardModal(null);
+        setCardNote('');
+        setCardTagId(null);
+        if (multiSelectMode) {
+          setSelectedPupilIds(new Set());
+          setMultiSelectMode(false);
+        }
+        if (isAllClassesView) {
+          setAllClassesSelectionResetKey((prev) => prev + 1);
+        }
+
+        // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
+        toast.success(`${colour} Karte für ${only.pupilName} gespeichert.`, {
+          action: {
+            label: 'Rückgängig',
+            onClick: async () => {
+              const undoMutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
+                entityId: res.card?.id,
+                pupilId: only.pupilId,
+                classId: only.classId,
+                teacherId: currentUser.teacherId,
+              });
+              try {
+                await revokeCard(res.card.id);
+                await refreshAfterBehaviourAction(only.classId);
+                toast.success('Karte zurückgezogen.');
+              } catch (e: any) {
+                toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              } finally {
+                undoMutation.finish();
+              }
+            },
           },
-        },
-      });
+        });
+      } else {
+        const res = await issueBulkCards(
+          target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+          target.cardType,
+          note,
+        );
+        const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
+        await refreshAfterBehaviourAction(affectedClassIds);
+        setActiveCardModal(null);
+        setCardNote('');
+        setSelectedPupilIds(new Set());
+        setMultiSelectMode(false);
+        if (isAllClassesView) {
+          setAllClassesSelectionResetKey((prev) => prev + 1);
+        }
+
+        const createdIds = res.cards.map((c) => c.id);
+        toast.success(`${colour} Karte für ${createdIds.length} Schüler*innen gespeichert.`, {
+          action: {
+            label: 'Rückgängig',
+            onClick: async () => {
+              try {
+                await revokeBulkCards(createdIds);
+                await refreshAfterBehaviourAction(affectedClassIds);
+                toast.success(`${createdIds.length} Karten zurückgezogen.`);
+              } catch (e: any) {
+                toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              }
+            },
+          },
+        });
+      }
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Vergeben der Karte');
+      const msg = e?.message || 'Fehler beim Vergeben der Karte';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitStandardCard(target, note),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
+      mutation.finish();
       setSubmittingCard(false);
     }
+  };
+
+  const handleConfirmCard = async () => {
+    if (!activeCardModal) return;
+    const target = activeCardModal;
+    const note = cardNote.trim() || undefined;
+    const tagId = cardTagId || undefined;
+    await submitStandardCard(target, note, tagId);
   };
 
   // Open 2-step Red Card Modal
@@ -554,11 +728,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setRedCardTarget(target);
     setRedCardStep(1);
     setRedCardNote('');
+    setRedCardTagId(null);
   };
 
   /** Class view: compute the per-subject demotion preview from the loaded pupil. */
   const handleOpenRedCardModal = (pupil: PupilWithData) => {
-    const { demotionSteps, subjectResults } = getPupilRank(pupil);
+    const derived = pupilDerivedById.get(pupil.id);
+    const { demotionSteps, subjectResults } = derived ?? getPupilRank(pupil);
 
     // A red card demotes each subject's rank one level from its calculated
     // (base) rank; subjects without a calculated rank are untouched and called
@@ -579,7 +755,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const pendingSubjects = subjectResults.filter((r) => !r.baseRank).map((r) => r.subjectCode);
 
     if (deductions.length === 0 && pupil.finalRank) {
-      const currentDisplayed = getDisplayedRank(pupil, subjectResults, demotionSteps) ?? pupil.finalRank;
+      const currentDisplayed =
+        (derived ? derived.displayedRank : getDisplayedRank(pupil, subjectResults, demotionSteps)) ??
+        pupil.finalRank;
       const demoted = demoteRank(currentDisplayed);
       openRedCardModal({
         pupilId: pupil.id,
@@ -614,19 +792,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Confirm Red Card (Step 2 submit)
   const handleConfirmRedCard = async () => {
     if (!redCardTarget) return;
-    if (!redCardNote.trim()) {
-      toast.error('Bitte geben Sie eine Beschreibung des Vorfalls an.');
+    if (!redCardNote.trim() && !redCardTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
       return;
     }
 
     setSubmittingRedCard(true);
     const target = redCardTarget;
-    const note = redCardNote.trim();
+    const note = redCardNote.trim() || undefined;
+    const tagId = redCardTagId || undefined;
+    const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
+      pupilId: target.pupilId,
+      classId: target.classId,
+      teacherId: currentUser.teacherId,
+    });
     try {
-      const res = await issueCard(target.pupilId, target.classId, 'red', note);
+      const res = tagId
+        ? await issueCard(target.pupilId, target.classId, 'red', note, tagId)
+        : await issueCard(target.pupilId, target.classId, 'red', note);
+      mutation.recordEntityId(res.card?.id);
       await refreshAfterBehaviourAction(target.classId);
       setRedCardTarget(null);
       setRedCardNote('');
+      setRedCardTagId(null);
 
       // A red card costs a rank, so it carries the same undo window as the others.
       const summary =
@@ -637,12 +825,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Rückgängig',
             onClick: async () => {
+              const undoMutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
+                entityId: res.card?.id,
+                pupilId: target.pupilId,
+                classId: target.classId,
+                teacherId: currentUser.teacherId,
+              });
               try {
                 await revokeCard(res.card.id);
                 await refreshAfterBehaviourAction(target.classId);
                 toast.success('Rangverlust aufgehoben.');
               } catch (e: any) {
                 toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              } finally {
+                undoMutation.finish();
               }
             },
           },
@@ -651,6 +847,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Vergeben der Roten Karte');
     } finally {
+      mutation.finish();
       setSubmittingRedCard(false);
     }
   };
@@ -672,6 +869,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       className: classInfo.className,
     });
     setTimeoutTask('');
+    setTimeoutTagId(null);
     setTimeoutRetroactive(false);
     setTimeoutRetroDate(localDateKey());
     const currentPeriod = Number(timetableData?.period ?? 1);
@@ -682,69 +880,96 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const handleConfirmTimeout = async () => {
     if (!timeoutTarget || !currentClass) return;
     const isCooldown = timeoutTarget.kind === 'cooldown';
-    if (!isCooldown && !timeoutTask.trim()) {
-      toast.error('Bitte geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
+    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
       return;
     }
 
     setSubmittingTimeout(true);
     const target = timeoutTarget;
     const task = timeoutTask.trim();
+    const tagId = timeoutTagId || undefined;
     const isRetroactive = !isCooldown && timeoutRetroactive;
+    const mutation = coordinator.beginLocalMutation(
+      isCooldown ? ['TIMEOUT_ISSUED', 'CARD_ISSUED'] : ['TIMEOUT_ISSUED'],
+      {
+        pupilId: target.pupilId,
+        classId: target.classId,
+        teacherId: currentUser.teacherId,
+      },
+    );
     try {
+      const retroPayload = isRetroactive
+        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
+        : undefined;
       const res = isCooldown
-        ? await sendToCooldown(target.pupilId, target.classId, task || undefined)
-        : await sendToTimeout(
-            target.pupilId,
-            target.classId,
-            task,
-            isRetroactive
-              ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-              : undefined,
-          );
+        ? tagId
+          ? await sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
+          : await sendToCooldown(target.pupilId, target.classId, task || undefined)
+        : tagId
+          ? await sendToTimeout(target.pupilId, target.classId, task, retroPayload, tagId)
+          : await sendToTimeout(target.pupilId, target.classId, task, retroPayload);
+      mutation.recordEntityId(res.incident?.id);
+      mutation.recordEntityId(res.cooldownCard?.id);
       await refreshAfterBehaviourAction(target.classId);
       setTimeoutTarget(null);
       setTimeoutTask('');
+      setTimeoutTagId(null);
 
-      if (isRetroactive) {
-        toast.success(
-          `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`,
-        );
-        return;
-      }
+      const toastMessage = isRetroactive
+        ? `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`
+        : isCooldown
+        ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
+        : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`;
 
-      // Undo has to undo every record the action created. A Cool-Down creates no
-      // red card, so there is no rank loss to reverse there.
+      // Undo has to remove every record the action created so mistaken entries
+      // do not remain in pupil counters or escalation totals.
+      const incidentId = res?.incident?.id;
       toast.success(
-        isCooldown
-          ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
-          : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`,
-        {
-          action: {
-            label: 'Rückgängig',
-            onClick: async () => {
-              try {
-                await resolveTimeout(res.incident.id, 'Rückgängig: Lernwerkstatt-Eintrag aufgehoben');
-                if (res.redCard?.id) await revokeCard(res.redCard.id);
-                if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
-                await refreshAfterBehaviourAction(target.classId);
-                toast.success(
-                  isCooldown
-                    ? 'Cool-Down aufgehoben.'
-                    : 'Time-Out aufgehoben.',
-                );
-              } catch (e: any) {
-                toast.error(
-                  e.message || 'Rückgängig fehlgeschlagen. Bitte in der LW-Übersicht prüfen.',
-                );
-              }
-            },
-          },
-        },
+        toastMessage,
+        incidentId
+          ? {
+              action: {
+                label: 'Rückgängig',
+                onClick: async () => {
+                  const undoEventTypes = ['TIMEOUT_DELETED'];
+                  if (res.redCard?.id || res.cooldownCard?.id) {
+                    undoEventTypes.push('CARD_REVOKED');
+                  }
+                  const undoMutation = coordinator.beginLocalMutation(undoEventTypes, {
+                    entityId: incidentId,
+                    pupilId: target.pupilId,
+                    classId: target.classId,
+                    teacherId: currentUser.teacherId,
+                  });
+                  undoMutation.recordEntityId(res.redCard?.id);
+                  undoMutation.recordEntityId(res.cooldownCard?.id);
+                  try {
+                    await deleteTimeout(incidentId);
+                    if (res.redCard?.id) await revokeCard(res.redCard.id);
+                    if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
+                    await refreshAfterBehaviourAction(target.classId);
+                    toast.success(
+                      isCooldown
+                        ? 'Cool-Down aufgehoben.'
+                        : 'Time-Out aufgehoben.',
+                    );
+                  } catch (e: any) {
+                    toast.error(
+                      e.message || 'Rückgängig fehlgeschlagen. Bitte in der LW-Übersicht prüfen.',
+                    );
+                  } finally {
+                    undoMutation.finish();
+                  }
+                },
+              },
+            }
+          : undefined,
       );
     } catch (e: any) {
       toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
     } finally {
+      mutation.finish();
       setSubmittingTimeout(false);
     }
   };
@@ -757,11 +982,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const classInfo = { classId: pupil.classId, className: pupil.className };
     if (action === 'green' || action === 'yellow') {
       setCardNote('');
+      setCardTagId(null);
       setActiveCardModal({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
         cardType: action,
-        ...classInfo,
+        targets: [
+          {
+            pupilId: pupil.id,
+            pupilName: pupil.fullName,
+            ...classInfo,
+          },
+        ],
       });
       return;
     }
@@ -780,6 +1010,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
   };
 
+  /** Dispatch a bulk green/yellow selection from the school-wide panel through the same modal. */
+  const handleAllClassesBulkAction = (
+    selected: BehaviorOverviewPupil[],
+    cardType: 'green' | 'yellow',
+  ) => {
+    if (selected.length === 0) return;
+    setCardNote('');
+    setActiveCardModal({
+      cardType,
+      targets: selected.map((pupil) => ({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        classId: pupil.classId,
+        className: pupil.className,
+      })),
+    });
+  };
+
   // Resolve Time-Out / Cool-Down in LW
   const handleResolveTimeout = async (
     id: string,
@@ -793,20 +1041,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         ? 'Der Cool-Down wird beendet.'
         : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
       confirmLabel: 'Zurück schicken',
-      tone: 'danger',
+      tone: 'default',
     });
     if (!ok) return;
 
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
+      entityId: id,
+    });
     try {
       await resolveTimeout(
         id,
         isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
       );
-      await loadTimeoutsData();
-      onRefreshClassData();
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
       toast.success(`${pupilName} ist zurück in der Klasse.`);
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Zurückschicken');
+    } finally {
+      mutation.finish();
     }
   };
 
@@ -827,14 +1082,22 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_DELETED'], {
+      entityId: id,
+    });
     try {
       await deleteTimeout(id);
-      await loadTimeoutsData();
-      if (currentClass) await loadClassCards(currentClass.id);
-      onRefreshClassData();
+      const tasks: Array<Promise<unknown>> = [
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ];
+      if (currentClass) tasks.push(loadClassCards(currentClass.id));
+      await Promise.all(tasks);
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Löschen');
+    } finally {
+      mutation.finish();
     }
   };
 
@@ -851,132 +1114,99 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const mutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
+      entityId: card.id,
+      pupilId: card.pupil_id,
+      classId: card.class_id,
+    });
     try {
       await revokeCard(card.id);
       await refreshAfterBehaviourAction(card.class_id);
       toast.success('Karte zurückgezogen.');
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Zurückziehen');
+    } finally {
+      mutation.finish();
     }
   };
 
   // Save quick note as a card record with green or standard note
-  const handleSaveInlineNote = async (pupilId: number) => {
-    const noteText = inlineNotes[pupilId]?.trim();
-    if (!noteText || !currentClass) return;
-    setSavingInlineNote(pupilId);
-    try {
-      await issueCard(pupilId, currentClass.id, 'green', noteText);
-      await loadClassCards(currentClass.id);
-      onRefreshClassData();
+  const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'note',
+        label: 'Notiz speichern',
+        classId,
+        path: '/cards',
+        execute: () => issueCard(pupilId, classId, 'green', noteText),
+        onSuccess: async () => {
+          await loadClassCards(classId);
+          onRefreshClassData();
+        },
+      });
       setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
-      toast.success('Notiz gespeichert.');
+      toast.info('Notiz in Warteschlange gespeichert.');
+      return;
+    }
+
+    setSavingInlineNote(pupilId);
+    const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
+      pupilId,
+      classId,
+      teacherId: currentUser.teacherId,
+    });
+    try {
+      const res = await issueCard(pupilId, classId, 'green', noteText);
+      mutation.recordEntityId(res.card?.id);
+      await Promise.all([
+        loadClassCards(classId),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
+      const cardId = res?.card?.id;
+      toast.success(
+        'Notiz gespeichert.',
+        cardId
+          ? {
+              action: {
+                label: 'Rückgängig',
+                onClick: async () => {
+                  try {
+                    await revokeCard(cardId);
+                    await refreshAfterBehaviourAction(classId);
+                    toast.success('Notiz zurückgezogen.');
+                  } catch (e: any) {
+                    toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+                  }
+                },
+              },
+            }
+          : undefined,
+      );
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Speichern der Notiz');
+      const msg = e?.message || 'Fehler beim Speichern der Notiz';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitInlineNote(pupilId, classId, noteText),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
+      mutation.finish();
       setSavingInlineNote(null);
     }
   };
 
-  // --- Keyboard shortcuts ----------------------------------------------------
-  // Teachers using an iPad with a keyboard can record the common actions without
-  // reaching for a 44px target. Keys act on the expanded pupil row, or the first
-  // pupil when nothing is expanded.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Never hijack typing.
-      const el = e.target as HTMLElement | null;
-      if (
-        el &&
-        (el.tagName === 'INPUT' ||
-          el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
-      ) {
-        return;
-      }
-      // A modal is open: the dialog owns the keyboard.
-      if (activeCardModal || redCardTarget || timeoutTarget) return;
-      if (isLwView || isAllClassesView) return;
-
-      // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-        return;
-      }
-      // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-      const pupil = targetPupil;
-      if (!pupil) return;
-
-      switch (e.key) {
-        case '1':
-        case 'g':
-        case 'G':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            cardType: 'green',
-            classId: currentClass.id,
-            className: currentClass.name,
-          });
-          break;
-        case '2':
-        case 'y':
-        case 'Y':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            cardType: 'yellow',
-            classId: currentClass.id,
-            className: currentClass.name,
-          });
-          break;
-        case '3':
-        case 'r':
-        case 'R':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenRedCardModal(pupil);
-          break;
-        case '4':
-        case 't':
-        case 'T':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenTimeoutModal(pupil, 'timeout');
-          break;
-        case '5':
-        case 'c':
-        case 'C':
-          e.preventDefault();
-          setExpandedPupilId(pupil.id);
-          handleOpenTimeoutModal(pupil, 'cooldown');
-          break;
-        default:
-          break;
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    targetPupil,
-    activeCardModal,
-    redCardTarget,
-    timeoutTarget,
-    isLwView,
-    isAllClassesView,
-    currentClass.id,
-    currentClass.name,
-  ]);
-
+  const handleSaveInlineNote = async (pupilId: number) => {
+    const noteText = inlineNotes[pupilId]?.trim();
+    if (!noteText || !currentClass) return;
+    await submitInlineNote(pupilId, currentClass.id, noteText);
+  };
   // The tile shows the pupil-level vote rank. This subject is only the fallback
   // for pupils without submitted votes, and the evidence panel below still shows
   // every subject's rubric result.
@@ -997,10 +1227,122 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       ? currentLesson?.subjectCode || currentLesson?.subject_code
       : null) || currentClass?.mySubjects?.[0]?.code;
 
-  const activeLwPupilIds = useMemo(
-    () => new Set(activeTimeouts.map((ti) => ti.pupil_id)),
-    [activeTimeouts],
-  );
+  const cardsByPupil = useMemo(() => {
+    const map = new Map<number, BehaviorCardItem[]>();
+    if (!Array.isArray(cards)) return map;
+    for (const card of cards) {
+      const list = map.get(card.pupil_id);
+      if (list) list.push(card);
+      else map.set(card.pupil_id, [card]);
+    }
+    return map;
+  }, [cards]);
+
+  const timeoutsByPupil = useMemo(() => {
+    const map = new Map<number, TimeoutItem[]>();
+    if (!Array.isArray(classTimeouts)) return map;
+    for (const ti of classTimeouts) {
+      const list = map.get(ti.pupil_id);
+      if (list) list.push(ti);
+      else map.set(ti.pupil_id, [ti]);
+    }
+    return map;
+  }, [classTimeouts]);
+
+  const activeTimeoutByPupil = useMemo(() => {
+    const map = new Map<number, TimeoutItem>();
+    if (!Array.isArray(activeTimeouts)) return map;
+    for (const ti of activeTimeouts) {
+      if (!map.has(ti.pupil_id)) {
+        map.set(ti.pupil_id, ti);
+      }
+    }
+    return map;
+  }, [activeTimeouts]);
+
+  const pupilDerivedById = useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        pupilCards: BehaviorCardItem[];
+        greenCount: number;
+        yellowCount: number;
+        redCount: number;
+        timeoutCount: number;
+        cooldownCount: number;
+        nonCooldownTimeouts: TimeoutItem[];
+        hasActiveLw: boolean;
+        activeTimeoutIncident: TimeoutItem | undefined;
+        isYellowAlert: boolean;
+        demotionSteps: number;
+        subjectResults: ReturnType<typeof getPupilSubjectResults>;
+        displayedRank: AssessmentRank | null;
+      }
+    >();
+
+    for (const p of pupils) {
+      const pupilCards = cardsByPupil.get(p.id) ?? [];
+      let greenCount = 0;
+      let yellowCount = 0;
+      let redCount = 0;
+      let cooldownCardCount = 0;
+      for (const card of pupilCards) {
+        if (card.card_type === 'green') greenCount += 1;
+        else if (card.card_type === 'yellow') yellowCount += 1;
+        else if (card.card_type === 'red') redCount += 1;
+        else if (card.card_type === 'cooldown') cooldownCardCount += 1;
+      }
+
+      const pupilTimeouts = timeoutsByPupil.get(p.id) ?? [];
+      let timeoutCount = 0;
+      let cooldownTimeoutCount = 0;
+      const nonCooldownTimeouts: TimeoutItem[] = [];
+      for (const ti of pupilTimeouts) {
+        if (ti.kind === 'cooldown') {
+          cooldownTimeoutCount += 1;
+        } else {
+          nonCooldownTimeouts.push(ti);
+          if (ti.kind === 'timeout' || !ti.kind) {
+            timeoutCount += 1;
+          }
+        }
+      }
+      const cooldownCount = cooldownCardCount > 0 ? cooldownCardCount : cooldownTimeoutCount;
+
+      const activeTimeoutIncident = activeTimeoutByPupil.get(p.id);
+      const hasActiveLw = activeTimeoutByPupil.has(p.id);
+      const isYellowAlert = yellowCount >= 2;
+
+      const { demotionSteps, subjectResults } = getPupilRank(p, pupilCards);
+      const displayedRank = getDisplayedRank(p, subjectResults, demotionSteps);
+
+      map.set(p.id, {
+        pupilCards,
+        greenCount,
+        yellowCount,
+        redCount,
+        timeoutCount,
+        cooldownCount,
+        nonCooldownTimeouts,
+        hasActiveLw,
+        activeTimeoutIncident,
+        isYellowAlert,
+        demotionSteps,
+        subjectResults,
+        displayedRank,
+      });
+    }
+
+    return map;
+  }, [
+    pupils,
+    cardsByPupil,
+    timeoutsByPupil,
+    activeTimeoutByPupil,
+    rubricItemKeys,
+    currentClass?.mySubjects,
+    lessonSubjectCode,
+  ]);
 
   // Class-level counters for filter chips & bottom floating summary capsule.
   const classSummary = useMemo(() => {
@@ -1011,35 +1353,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     let activeLwCount = 0;
 
     for (const p of pupils) {
-      const pCards = cards.filter((c) => c.pupil_id === p.id);
-      const pGreen = pCards.filter((c) => c.card_type === 'green').length;
-      const pYellow = pCards.filter((c) => c.card_type === 'yellow').length;
-      const pRed = pCards.filter((c) => c.card_type === 'red').length;
-      const pTimeouts = classTimeouts.filter(
-        (ti) => ti.pupil_id === p.id && (ti.kind === 'timeout' || !ti.kind),
-      ).length;
-      const isActiveLw = activeLwPupilIds.has(p.id);
+      const derived = pupilDerivedById.get(p.id);
+      if (!derived) continue;
 
-      green += pGreen;
-      yellow += pYellow;
-      incidents += pRed + pTimeouts;
-      if (isActiveLw) activeLwCount += 1;
-      if (pYellow > 0 || pRed > 0 || isActiveLw) flaggedCount += 1;
+      green += derived.greenCount;
+      yellow += derived.yellowCount;
+      incidents += derived.redCount + derived.timeoutCount;
+      if (derived.hasActiveLw) activeLwCount += 1;
+      if (derived.yellowCount > 0 || derived.redCount > 0 || derived.hasActiveLw) {
+        flaggedCount += 1;
+      }
     }
 
     return { green, yellow, incidents, flaggedCount, activeLwCount };
-  }, [pupils, cards, classTimeouts, activeLwPupilIds]);
+  }, [pupils, pupilDerivedById]);
 
   // Per-rank counts for the filter segments in the action bar.
   const rankCounts = useMemo(() => {
     const counts: Record<string, number> = { Meister: 0, Geselle: 0, Lehrling: 0, Ausstehend: 0 };
     for (const p of pupils) {
-      const { demotionSteps, subjectResults } = getPupilRank(p);
-      const rank = getDisplayedRank(p, subjectResults, demotionSteps) ?? 'Ausstehend';
+      const rank = pupilDerivedById.get(p.id)?.displayedRank ?? 'Ausstehend';
       counts[rank] = (counts[rank] ?? 0) + 1;
     }
     return counts;
-  }, [pupils, cards, classTimeouts, activeLwPupilIds, rubricItemKeys, currentClass?.mySubjects, lessonSubjectCode]);
+  }, [pupils, pupilDerivedById]);
 
   // Filter segments: quick filters + per-rank filters with live counts.
   const filterSegments = useMemo(
@@ -1136,16 +1473,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
     const decorated = pupils
       .map((p) => {
-        const { demotionSteps, subjectResults } = getPupilRank(p);
-        const displayedRank = getDisplayedRank(p, subjectResults, demotionSteps);
-        const pupilCards = cards.filter((c) => c.pupil_id === p.id);
-        const green = pupilCards.filter((c) => c.card_type === 'green').length;
-        const yellow = pupilCards.filter((c) => c.card_type === 'yellow').length;
-        const red = pupilCards.filter((c) => c.card_type === 'red').length;
-        const timeouts = classTimeouts.filter(
-          (ti) => ti.pupil_id === p.id && (ti.kind === 'timeout' || !ti.kind),
-        ).length;
-        const hasActiveLw = activeLwPupilIds.has(p.id);
+        const derived = pupilDerivedById.get(p.id);
+        const displayedRank = derived?.displayedRank ?? null;
+        const green = derived?.greenCount ?? 0;
+        const yellow = derived?.yellowCount ?? 0;
+        const red = derived?.redCount ?? 0;
+        const timeouts = derived?.timeoutCount ?? 0;
+        const hasActiveLw = derived?.hasActiveLw ?? false;
         return {
           pupil: p,
           displayedRank,
@@ -1197,23 +1531,223 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return decorated.map((entry) => entry.pupil);
   }, [
     pupils,
+    pupilDerivedById,
     searchQuery,
     quickFilter,
     filterRank,
     sortMode,
-    cards,
-    classTimeouts,
-    activeLwPupilIds,
-    rubricItemKeys,
-    currentClass?.mySubjects,
-    lessonSubjectCode,
   ]);
 
-  // Day names helper
-  const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
+  const classActiveTimeouts = useMemo(
+    () => activeTimeouts.filter((ti) => ti.class_id === currentClass.id),
+    [activeTimeouts, currentClass.id],
+  );
+  const otherClassesActiveTimeoutsCount = Math.max(
+    0,
+    activeTimeouts.length - classActiveTimeouts.length,
+  );
+
+  useEffect(() => {
+    setActiveInterventionIndex((prev) =>
+      classActiveTimeouts.length === 0 ? 0 : Math.min(prev, classActiveTimeouts.length - 1),
+    );
+  }, [classActiveTimeouts.length]);
+
+  const safeInterventionIndex =
+    classActiveTimeouts.length > 0
+      ? Math.min(activeInterventionIndex, classActiveTimeouts.length - 1)
+      : 0;
+  const currentClassIntervention = classActiveTimeouts[safeInterventionIndex] ?? null;
+
+  const isInitialCardsLoading = loadingCards && loadedClassId !== currentClass?.id;
+
+  /** Keyboard shortcuts act on the expanded visible pupil row, else the first visible filtered row. */
+  const targetPupil = useMemo(() => {
+    if (expandedPupilId != null) {
+      const visibleExpanded = filteredPupils.find((p) => p.id === expandedPupilId);
+      if (visibleExpanded) return visibleExpanded;
+    }
+    return filteredPupils[0] ?? null;
+  }, [expandedPupilId, filteredPupils]);
+
+  // --- Keyboard shortcuts ----------------------------------------------------
+  // Teachers using an iPad with a keyboard can record the common actions without
+  // reaching for a 44px target. Keys act on the expanded visible pupil row, or
+  // the first visible row in filteredPupils when nothing is expanded.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Never hijack typing.
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      // A modal is open: the dialog owns the keyboard.
+      if (activeCardModal || redCardTarget || timeoutTarget || activeProfilePupilId !== null) return;
+      if (isLwView || isAllClassesView) return;
+
+      // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (multiSelectMode) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setSelectedPupilIds(new Set());
+          setMultiSelectMode(false);
+        }
+        return;
+      }
+
+      if (!shortcutsEnabled) return;
+
+      const pupil = targetPupil;
+      if (!pupil) return;
+
+      switch (e.key) {
+        case '1':
+        case 'g':
+        case 'G':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          setActiveCardModal({
+            cardType: 'green',
+            targets: [
+              {
+                pupilId: pupil.id,
+                pupilName: pupil.fullName,
+                classId: currentClass.id,
+                className: currentClass.name,
+              },
+            ],
+          });
+          break;
+        case '2':
+        case 'y':
+        case 'Y':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          setActiveCardModal({
+            cardType: 'yellow',
+            targets: [
+              {
+                pupilId: pupil.id,
+                pupilName: pupil.fullName,
+                classId: currentClass.id,
+                className: currentClass.name,
+              },
+            ],
+          });
+          break;
+        case '3':
+        case 'r':
+        case 'R':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenRedCardModal(pupil);
+          break;
+        case '4':
+        case 't':
+        case 'T':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenTimeoutModal(pupil, 'timeout');
+          break;
+        case '5':
+        case 'c':
+        case 'C':
+          e.preventDefault();
+          setExpandedPupilId(pupil.id);
+          handleOpenTimeoutModal(pupil, 'cooldown');
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    targetPupil,
+    shortcutsEnabled,
+    activeCardModal,
+    redCardTarget,
+    timeoutTarget,
+    activeProfilePupilId,
+    isLwView,
+    isAllClassesView,
+    multiSelectMode,
+    currentClass.id,
+    currentClass.name,
+  ]);
+
+  // Multi-select helpers for the class view
+  const selectedClassPupils = useMemo(
+    () => pupils.filter((p) => selectedPupilIds.has(p.id)),
+    [pupils, selectedPupilIds],
+  );
+
+  const toggleMultiSelectMode = () => {
+    setMultiSelectMode((prev) => {
+      if (prev) setSelectedPupilIds(new Set());
+      return !prev;
+    });
+  };
+
+  const togglePupilSelection = (pupilId: number) => {
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pupilId)) {
+        next.delete(pupilId);
+      } else if (next.size < MAX_BULK_SELECTION) {
+        next.add(pupilId);
+      } else {
+        toast.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectWholeClass = () => {
+    if (filteredPupils.length === 0) return;
+    setMultiSelectMode(true);
+    const capped = filteredPupils.slice(0, MAX_BULK_SELECTION);
+    setSelectedPupilIds(new Set(capped.map((p) => p.id)));
+    if (filteredPupils.length > MAX_BULK_SELECTION) {
+      toast.info(`Die ersten ${MAX_BULK_SELECTION} Schüler*innen wurden ausgewählt (Sammel-Limit).`);
+    }
+  };
+
+  const openBulkClassCardModal = (cardType: 'green' | 'yellow') => {
+    if (selectedClassPupils.length === 0) return;
+    setCardNote('');
+    setActiveCardModal({
+      cardType,
+      targets: selectedClassPupils.map((pupil) => ({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        classId: currentClass.id,
+        className: currentClass.name,
+      })),
+    });
+  };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-2.5">
+    <div
+      className={`max-w-5xl mx-auto space-y-2.5 ${
+        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-24' : ''
+      }`}
+    >
       {/* Slim header for the LW / Alle-Klassen views */}
       {(isLwView || isAllClassesView) && (
         <div className="flex items-center justify-between gap-2">
@@ -1251,9 +1785,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-lg font-bold text-on-surface tracking-tight">
+                    <h1 className="text-lg font-bold text-on-surface tracking-tight">
                       Klasse {currentClass.name}
-                    </span>
+                    </h1>
                     {currentLessonMatchesClass ? (
                       <span className="px-2 py-0.5 rounded-full bg-positive/15 text-positive text-2xs font-bold">
                         In Unterricht
@@ -1287,52 +1821,95 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-1 border border-hairline/60"
                   >
                     <span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />
-                    <span className={`tabular font-bold text-sm ${s.valueClass}`}>{s.value}</span>
+                    {isInitialCardsLoading ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid="card-counter-shimmer"
+                        className="inline-block w-5 h-4 rounded skeleton"
+                      />
+                    ) : (
+                      <span className={`tabular font-bold text-sm ${s.valueClass}`}>{s.value}</span>
+                    )}
                     <span className="text-2xs text-on-surface-variant">{s.label}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Active intervention (Lernwerkstatt / Cool-Down) */}
-            <div className="xl:col-span-4 surface-2 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
-              {activeTimeouts.length > 0 ? (
+            {/* Active intervention (Lernwerkstatt / Cool-Down) — scoped to currentClass */}
+            <div className="xl:col-span-4 surface-2 rounded-2xl p-3.5 flex flex-col justify-between gap-2.5 shadow-sm">
+              {currentClassIntervention ? (
                 <>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-critical/15 border border-critical/30 flex items-center justify-center shrink-0 text-critical">
-                      <DoorOpen className="w-5 h-5" aria-hidden="true" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-2xs font-bold shrink-0 ${
+                          currentClassIntervention.kind === 'cooldown'
+                            ? 'bg-info/15 text-info border border-info/30'
+                            : 'bg-critical/20 text-critical-soft border border-critical/30'
+                        }`}
+                      >
+                        {currentClassIntervention.kind === 'cooldown' ? 'CD aktiv' : 'LW aktiv'}
+                      </span>
+                      {classActiveTimeouts.length >= 2 && (
+                        <span className="text-2xs font-semibold text-on-surface-variant tabular truncate">
+                          {safeInterventionIndex + 1} / {classActiveTimeouts.length} in {currentClass.name}
+                        </span>
+                      )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-on-surface truncate text-sm">
-                          {activeTimeouts[0]!.pupil_name}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-2xs font-bold shrink-0 ${
-                            activeTimeouts[0]!.kind === 'cooldown'
-                              ? 'bg-info/15 text-info'
-                              : 'bg-critical/20 text-critical-soft'
-                          }`}
+                    {classActiveTimeouts.length >= 2 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInterventionIndex(
+                              (prev) => (prev - 1 + classActiveTimeouts.length) % classActiveTimeouts.length,
+                            )
+                          }
+                          aria-label="Vorherige Intervention"
+                          className="pressable focus-ring w-7 h-7 rounded-lg bg-surface-1 hover:bg-surface-3 border border-hairline text-on-surface-variant hover:text-on-surface flex items-center justify-center transition"
                         >
-                          {activeTimeouts[0]!.kind === 'cooldown' ? 'CD aktiv' : 'LW aktiv'}
-                        </span>
+                          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInterventionIndex((prev) => (prev + 1) % classActiveTimeouts.length)
+                          }
+                          aria-label="Nächste Intervention"
+                          className="pressable focus-ring w-7 h-7 rounded-lg bg-surface-1 hover:bg-surface-3 border border-hairline text-on-surface-variant hover:text-on-surface flex items-center justify-center transition"
+                        >
+                          <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
-                      <p className="text-2xs text-on-surface-variant truncate">
-                        seit {formatElapsedMinutes(activeTimeouts[0]!.sent_at)} · {activeTimeouts[0]!.task_assignment}
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-critical/15 border border-critical/30 flex items-center justify-center shrink-0 text-critical">
+                      <DoorOpen className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-on-surface truncate text-sm">
+                        {currentClassIntervention.pupil_name}
+                      </p>
+                      <p className="text-2xs text-on-surface-variant truncate tabular">
+                        seit {formatElapsedMinutes(currentClassIntervention.sent_at)} · {currentClassIntervention.task_assignment}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
                         handleResolveTimeout(
-                          activeTimeouts[0]!.id,
-                          activeTimeouts[0]!.pupil_name,
-                          activeTimeouts[0]!.kind,
+                          currentClassIntervention.id,
+                          currentClassIntervention.pupil_name,
+                          currentClassIntervention.kind,
                         )
                       }
-                      className="pressable focus-ring px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors"
+                      className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
                     </button>
@@ -1343,15 +1920,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     >
                       Details
                     </button>
-                    {canDeleteTimeout(activeTimeouts[0]!) && (
+                    {canDeleteTimeout(currentClassIntervention) && (
                       <button
                         type="button"
                         onClick={() =>
-                          handleDeleteTimeout(activeTimeouts[0]!.id, activeTimeouts[0]!.pupil_name)
+                          handleDeleteTimeout(
+                            currentClassIntervention.id,
+                            currentClassIntervention.pupil_name,
+                          )
                         }
-                        className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                        className="icon-button pressable focus-ring text-critical-soft"
                         title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
-                        aria-label={`Time-Out von ${activeTimeouts[0]!.pupil_name} löschen`}
+                        aria-label={`Time-Out von ${currentClassIntervention.pupil_name} löschen`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1359,21 +1939,65 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-positive/10 border border-positive/25 flex items-center justify-center shrink-0 text-positive">
-                    <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-3 my-auto">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-positive/10 border border-positive/25 flex items-center justify-center shrink-0 text-positive">
+                      <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-2xs text-on-surface-variant">
+                        Keine aktiven Interventionen in {currentClass.name} — alle Lernenden sind in der Klasse.
+                      </p>
+                      {otherClassesActiveTimeoutsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('lw')}
+                          className="pressable focus-ring mt-1 inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline"
+                        >
+                          <span>
+                            Lernwerkstatt öffnen ({otherClassesActiveTimeoutsCount} in anderen Klassen)
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-2xs text-on-surface-variant">
-                    Keine aktiven Interventionen — alle Lernenden sind in der Klasse.
-                  </p>
                 </div>
               )}
             </div>
           </section>
 
-          {/* Unified action bar: search + filter segments | sort + LW + scope */}
-          <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:items-center gap-2.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+          {/* Inline error recovery banner */}
+          {(cardsError || timeoutsError) && (
+            <div
+              role="alert"
+              className="w-full rounded-2xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3 shadow-sm"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+                <p className="text-sm text-critical-soft font-medium">
+                  {cardsError && timeoutsError
+                    ? 'Aktuelle Verhaltenskarten und Lernwerkstatt-Daten konnten nicht geladen werden. Angezeigte Daten sind möglicherweise veraltet.'
+                    : cardsError ?? timeoutsError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRetryFailedLoads()}
+                disabled={loadingCards || loadingTimeouts}
+                className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loadingCards || loadingTimeouts ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Neu laden</span>
+              </button>
+            </div>
+          )}
+
+          {/* Unified action bar: search + filter segments | sort + shortcuts + multi-select + LW + scope */}
+          <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-[260px]">
               <div className="relative w-full sm:max-w-[280px] shrink-0">
                 <Search
                   className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -1386,16 +2010,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="w-full h-9 pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-accent transition selectable"
+                  className="w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
                     aria-label="Suche leeren"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-on-surface-variant hover:text-on-surface"
+                    className="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 ) : (
                   <kbd
@@ -1418,7 +2042,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={seg.active}
                     onClick={seg.onClick}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                    className={`pressable focus-ring min-h-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
                       seg.active
                         ? 'bg-surface-highest text-on-surface shadow-sm'
                         : 'text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
@@ -1434,7 +2058,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
               <div className="relative flex items-center">
                 <label htmlFor="pupil-sort" className="sr-only">
                   Sortieren:
@@ -1447,7 +2071,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-9 pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium focus:outline-none cursor-pointer transition max-w-[175px]"
+                  className="h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1459,8 +2083,54 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
               <button
                 type="button"
+                aria-label="Tastenkürzel"
+                aria-pressed={shortcutsEnabled}
+                onClick={toggleShortcuts}
+                title={
+                  shortcutsEnabled
+                    ? 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind aktiv — zum Deaktivieren klicken'
+                    : 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind deaktiviert — zum Aktivieren klicken'
+                }
+                className={`pressable focus-ring h-9 px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                  shortcutsEnabled
+                    ? 'bg-surface-highest text-on-surface shadow-sm'
+                    : 'bg-surface-2 text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
+                }`}
+              >
+                <Keyboard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Kürzel</span>
+                <span className="opacity-70 font-semibold" aria-hidden="true">
+                  {shortcutsEnabled ? 'An' : 'Aus'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={multiSelectMode}
+                onClick={toggleMultiSelectMode}
+                className={`pressable focus-ring h-9 px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
+                  multiSelectMode
+                    ? 'bg-accent/15 border-accent text-accent'
+                    : 'bg-surface-2 hover:bg-surface-3 border-hairline text-on-surface'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Mehrfachauswahl</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={filteredPupils.length === 0}
+                onClick={handleSelectWholeClass}
+                className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Ganze Klasse
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setViewMode('lw')}
-                className="pressable focus-ring h-9 px-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
+                className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
               >
                 <Clock className="w-3.5 h-3.5 text-critical" aria-hidden="true" />
                 <span>Lernwerkstatt</span>
@@ -1477,7 +2147,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={!isAllClassesView}
                     onClick={() => setViewMode('class')}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                    className={`pressable focus-ring min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center justify-center transition ${
                       !isAllClassesView
                         ? 'bg-surface-highest text-on-surface shadow-sm'
                         : 'text-on-surface-variant hover:text-on-surface'
@@ -1489,7 +2159,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     type="button"
                     aria-pressed={isAllClassesView}
                     onClick={() => setViewMode('all')}
-                    className={`pressable focus-ring px-2.5 py-1 rounded-lg text-2xs font-bold transition ${
+                    className={`pressable focus-ring min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center justify-center transition ${
                       isAllClassesView
                         ? 'bg-info text-surface-lowest shadow-sm'
                         : 'text-on-surface-variant hover:text-on-surface'
@@ -1513,12 +2183,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
-                  <h2 className="text-lg font-bold text-on-surface">
+                  <h1 className="text-lg font-bold text-on-surface">
                     Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
-                  </h2>
+                  </h1>
                 </div>
                 <p className="text-sm text-on-surface-variant mt-0.5">
-                  Disziplinäre Time-Outs und consequence-free Cool-Downs aus den Klassen.
+                  Disziplinäre Time-Outs und folgenfreie Cool-Downs aus den Klassen.
                 </p>
               </div>
 
@@ -1528,7 +2198,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={loadTimeoutsData}
+                  onClick={() => void loadTimeoutsData({ rerunIfInFlight: true })}
                   className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
                 >
                   Aktualisieren
@@ -1537,6 +2207,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </div>
 
             {/* Active Timeouts Grid */}
+            {timeoutsError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+                  <p className="text-sm text-critical-soft font-medium">{timeoutsError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadTimeoutsData()}
+                  disabled={loadingTimeouts}
+                  className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
+                >
+                  Neu laden
+                </button>
+              </div>
+            )}
             <div className="pt-4">
               {loadingTimeouts && activeTimeouts.length === 0 ? (
                 <div className="py-12 text-center text-on-surface-variant text-sm">
@@ -1572,9 +2261,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 Klasse {item.class_name}
                               </span>
                             </div>
-                            <h3 className="text-lg font-bold text-on-surface">
+                            <h2 className="text-lg font-bold text-on-surface">
                               {item.pupil_name}
-                            </h3>
+                            </h2>
                           </div>
 
                           <div className="text-right text-2xs text-on-surface-variant tabular">
@@ -1616,7 +2305,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteTimeout(item.id, item.pupil_name)}
-                            className="icon-button pressable focus-ring !min-h-10 !min-w-10 !p-2 text-critical-soft shrink-0"
+                            className="icon-button pressable focus-ring text-critical-soft shrink-0"
                             title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
                             aria-label={`Time-Out von ${item.pupil_name} löschen`}
                           >
@@ -1633,10 +2322,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           {timeoutHistory.length > 0 && (
             <div className="bg-surface-1 border border-hairline rounded-2xl p-4 shadow-md">
-              <h3 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
+              <h2 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-on-surface-variant" />
                 <span>Kürzlich erledigte Lernwerkstatt-Einträge (letzte 48 Stunden)</span>
-              </h3>
+              </h2>
 
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {timeoutHistory.map((h) => (
@@ -1672,7 +2361,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteTimeout(h.id, h.pupil_name)}
-                          className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5 text-critical-soft"
+                          className="icon-button pressable focus-ring text-critical-soft"
                           title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
                           aria-label={`Time-Out von ${h.pupil_name} löschen`}
                         >
@@ -1687,13 +2376,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           )}
         </div>
       ) : isAllClassesView ? (
-        <AllClassesBehaviorPanel
-          data={allClassesData}
-          loading={allClassesLoading}
-          error={allClassesError}
-          onRefresh={() => void loadAllClasses()}
-          onAction={handleAllClassesAction}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
+          <AllClassesBehaviorPanel
+            data={allClassesData}
+            loading={allClassesLoading}
+            error={allClassesError}
+            onRefresh={() => void loadAllClasses()}
+            onAction={handleAllClassesAction}
+            onBulkAction={handleAllClassesBulkAction}
+            selectionResetKey={allClassesSelectionResetKey}
+          />
+        </Suspense>
       ) : (
         /* ===================================================================== */
         /* LEDGER: pupil rows with subtle rank frame, dimmed zero counters,      */
@@ -1751,23 +2444,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             ) : (
               filteredPupils.map((pupil, index) => {
                 const isExpanded = expandedPupilId === pupil.id;
-                const { demotionSteps, subjectResults } = getPupilRank(pupil);
-                const pupilCards = cards.filter((c) => c.pupil_id === pupil.id);
-                const greenCards = pupilCards.filter((c) => c.card_type === 'green');
-                const yellowCards = pupilCards.filter((c) => c.card_type === 'yellow');
-                const redCards = pupilCards.filter((c) => c.card_type === 'red');
-                const cooldownCards = pupilCards.filter((c) => c.card_type === 'cooldown');
-
-                const pupilTimeouts = classTimeouts.filter((ti) => ti.pupil_id === pupil.id);
-                const timeoutCount = pupilTimeouts.filter((ti) => ti.kind === 'timeout' || !ti.kind).length;
-                const cooldownCount =
-                  cooldownCards.length > 0
-                    ? cooldownCards.length
-                    : pupilTimeouts.filter((ti) => ti.kind === 'cooldown').length;
-
-                const isYellowAlert = yellowCards.length >= 2;
-                const activeTimeoutIncident = activeTimeouts.find((ti) => ti.pupil_id === pupil.id);
-                const currentRank = getDisplayedRank(pupil, subjectResults, demotionSteps);
+                const derived = pupilDerivedById.get(pupil.id);
+                const pupilCards = derived?.pupilCards ?? [];
+                const greenCount = derived?.greenCount ?? 0;
+                const yellowCount = derived?.yellowCount ?? 0;
+                const redCount = derived?.redCount ?? 0;
+                const timeoutCount = derived?.timeoutCount ?? 0;
+                const cooldownCount = derived?.cooldownCount ?? 0;
+                const nonCooldownTimeouts = derived?.nonCooldownTimeouts ?? [];
+                const isYellowAlert = derived?.isYellowAlert ?? false;
+                const activeTimeoutIncident = derived?.activeTimeoutIncident;
+                const currentRank = derived?.displayedRank ?? null;
                 const rankLabel = currentRank ?? 'Ausstehend';
 
                 // Subtle rank-coloured frame around the whole row (dezent, not full-bleed).
@@ -1815,23 +2502,54 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                     : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
+                const isKeyboardTarget = !multiSelectMode && targetPupil?.id === pupil.id;
+                const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
-                    className={`rounded-2xl border transition-all ${rankBorder} ${
-                      isExpanded
-                        ? 'bg-surface-2 shadow-md overflow-hidden'
-                        : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
+                    data-keyboard-target={isKeyboardTarget ? 'true' : undefined}
+                    className={`rounded-2xl border transition-all ${
+                      isSelected
+                        ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
+                        : `${rankBorder} ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
+                            isExpanded
+                              ? 'bg-surface-2 shadow-md overflow-hidden'
+                              : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
+                          }`
                     }`}
                   >
                     {/* Main row */}
                     <div
-                      onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
+                      onClick={() =>
+                        multiSelectMode
+                          ? togglePupilSelection(pupil.id)
+                          : setExpandedPupilId(isExpanded ? null : pupil.id)
+                      }
                       className="cursor-pointer grid grid-cols-1 lg:grid-cols-12 items-center gap-2 p-3 lg:px-4 lg:py-3 min-h-[60px]"
                     >
-                      {/* Identity: avatar + rank badge + name + status pills */}
+                      {/* Identity: optional checkbox + avatar + rank badge + name + status pills */}
                       <div className="lg:col-span-5 flex items-center gap-3 min-w-0">
+                        {multiSelectMode && (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`${pupil.fullName} auswählen`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePupilSelection(pupil.id);
+                            }}
+                            className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? 'bg-emerald-400 border-emerald-400 text-on-accent'
+                                : 'bg-surface-lowest border-hairline-strong text-transparent hover:border-on-surface-variant'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1890,7 +2608,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             )}
                             {isYellowAlert && (
                               <span className="inline-flex px-2 py-0.5 rounded-full smile-card-red text-2xs leading-tight font-bold tracking-wide uppercase">
-                                Mahnstufe
+                                2+ Gelbe Karten
                               </span>
                             )}
                           </div>
@@ -1907,7 +2625,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5"
+                        className={`lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5 transition-opacity ${
+                          multiSelectMode ? 'opacity-50' : ''
+                        }`}
                       >
                         {/* No "Rückkehr" button here on purpose: it shifted the whole
                             row. Return from LW happens in the active-intervention bar
@@ -1917,28 +2637,44 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => {
                             setActiveCardModal({
-                              pupilId: pupil.id,
-                              pupilName: pupil.fullName,
                               cardType: 'green',
-                              classId: currentClass.id,
-                              className: currentClass.name,
+                              targets: [
+                                {
+                                  pupilId: pupil.id,
+                                  pupilName: pupil.fullName,
+                                  classId: currentClass.id,
+                                  className: currentClass.name,
+                                },
+                              ],
                             });
                             setCardNote('');
+                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCards.length}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`
+                              : `Grüne Karte vergeben (Lob) — bisher ${greenCount}`
+                          }
                           aria-label={`Grüne Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                greenCards.length > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {greenCards.length}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {greenCount}
+                              </span>
+                            )}
                           </div>
                           <span>Grün</span>
                         </button>
@@ -1947,28 +2683,44 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => {
                             setActiveCardModal({
-                              pupilId: pupil.id,
-                              pupilName: pupil.fullName,
                               cardType: 'yellow',
-                              classId: currentClass.id,
-                              className: currentClass.name,
+                              targets: [
+                                {
+                                  pupilId: pupil.id,
+                                  pupilName: pupil.fullName,
+                                  classId: currentClass.id,
+                                  className: currentClass.name,
+                                },
+                              ],
                             });
                             setCardNote('');
+                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCards.length}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`
+                              : `Gelbe Karte vergeben (Mahnung) — bisher ${yellowCount}`
+                          }
                           aria-label={`Gelbe Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                yellowCards.length > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {yellowCards.length}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {yellowCount}
+                              </span>
+                            )}
                           </div>
                           <span>Gelb</span>
                         </button>
@@ -1977,18 +2729,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenRedCardModal(pupil)}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCards.length}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
+                              : `Rote Karte vergeben (sofortiger Rangverlust) — bisher ${redCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                redCards.length > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {redCards.length}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {redCount}
+                              </span>
+                            )}
                           </div>
                           <span>Rot</span>
                         </button>
@@ -1997,18 +2760,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-timeout transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
+                              : `Ins Time-Out (Lernwerkstatt) schicken — bisher ${timeoutCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {timeoutCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {timeoutCount}
+                              </span>
+                            )}
                           </div>
                           <span>Time-Out</span>
                         </button>
@@ -2017,18 +2791,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-cooldown transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
-                          title={`Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`}
+                          title={
+                            shortcutsEnabled
+                              ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
+                              : `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich) — bisher ${cooldownCount}`
+                          }
                         >
                           <div className="flex items-center gap-1">
                             <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span
-                              aria-hidden="true"
-                              className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
-                              }`}
-                            >
-                              {cooldownCount}
-                            </span>
+                            {isInitialCardsLoading ? (
+                              <span
+                                aria-hidden="true"
+                                className="min-w-[16px] h-4 rounded-full skeleton inline-block"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
+                                  cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                                }`}
+                              >
+                                {cooldownCount}
+                              </span>
+                            )}
                           </div>
                           <span>Cool-Down</span>
                         </button>
@@ -2037,9 +2822,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
                           aria-expanded={isExpanded}
-                          aria-label={isExpanded ? 'Optionen und Details ausblenden' : 'Optionen und Details einblenden'}
+                          aria-controls={`pupil-drawer-${pupil.id}`}
+                          aria-label={
+                            isExpanded
+                              ? `Optionen und Details für ${pupil.fullName} ausblenden`
+                              : `Optionen und Details für ${pupil.fullName} einblenden`
+                          }
                           title={isExpanded ? 'Details ausblenden' : 'Verlauf, Notiz & Profil'}
-                          className={`focus-ring w-8 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+                          className={`focus-ring w-11 h-11 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                             isExpanded
                               ? 'bg-surface-3 text-on-surface'
                               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-3'
@@ -2055,7 +2845,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                     {/* Expandable Drawer Content */}
                     {isExpanded && (
-                      <div className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-3 bg-surface-lowest/60 border-t border-hairline/60 animate-row-reveal">
+                      <div
+                        id={`pupil-drawer-${pupil.id}`}
+                        className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-3 bg-surface-lowest/60 border-t border-hairline/60 animate-row-reveal"
+                      >
                         {/* Active LW Callout */}
                         {activeTimeoutIncident && (
                           <div className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-2 border border-hairline/60">
@@ -2121,14 +2914,19 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                     />
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center justify-between gap-2 text-2xs">
-                                        <span className="font-bold">
-                                          {c.card_type === 'green'
-                                            ? 'Grüne Karte'
-                                            : c.card_type === 'yellow'
-                                            ? 'Gelbe Karte'
-                                            : c.card_type === 'cooldown'
-                                            ? 'Cool-Down'
-                                            : 'Rote Karte'}
+                                        <span className="font-bold flex items-center gap-1.5 flex-wrap">
+                                          <span>
+                                            {c.card_type === 'green'
+                                              ? 'Grüne Karte'
+                                              : c.card_type === 'yellow'
+                                              ? 'Gelbe Karte'
+                                              : c.card_type === 'cooldown'
+                                              ? 'Cool-Down'
+                                              : 'Rote Karte'}
+                                          </span>
+                                          {c.tag_label && (
+                                            <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
+                                          )}
                                         </span>
                                         <span className="opacity-80 tabular shrink-0">
                                           {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
@@ -2142,6 +2940,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         cardId={c.id}
                                         cardType={c.card_type}
                                         note={c.note}
+                                        hasTag={Boolean(c.tag_id || c.tag_label)}
                                         canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
                                         isEditing={editingCardId === c.id}
                                         onStartEdit={() => setEditingCardId(c.id)}
@@ -2165,7 +2964,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                       e.stopPropagation();
                                       handleRevokeCard(c);
                                     }}
-                                    className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
                                     title="Karte zurücknehmen"
                                     aria-label="Karte zurücknehmen"
                                   >
@@ -2184,11 +2983,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                         {/* Time-Out entries (active + resolved; cooldowns are already
                             listed as cards above, so they are not repeated here) */}
-                        {pupilTimeouts.some((ti) => ti.kind !== 'cooldown') && (
+                        {nonCooldownTimeouts.length > 0 && (
                           <div className="space-y-1.5">
-                            {pupilTimeouts
-                              .filter((ti) => ti.kind !== 'cooldown')
-                              .map((ti) => (
+                            {nonCooldownTimeouts.map((ti) => (
                                 <div
                                   key={ti.id}
                                   className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-critical/40 bg-critical/5"
@@ -2196,6 +2993,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2 text-2xs flex-wrap">
                                       <span className="font-bold">Time-Out</span>
+                                      {ti.tag_label && (
+                                        <BehaviorTagBadge
+                                          label={ti.tag_label}
+                                          targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                                        />
+                                      )}
                                       <span
                                         className={`rounded-full px-1.5 py-0.5 font-bold ${
                                           ti.status === 'active'
@@ -2245,18 +3048,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
                         {/* Quick Observation Note Bar */}
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
-                            value={inlineNotes[pupil.id] || ''}
-                            onChange={(e) =>
-                              setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
-                            }}
-                            className="h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm flex-1 focus:outline-none focus:border-accent selectable"
-                          />
+                          <FormField
+                            label={`Kurznotiz für ${pupil.fullName} hinzufügen`}
+                            visuallyHiddenLabel
+                            className="flex-1 min-w-0"
+                          >
+                            <input
+                              type="text"
+                              placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
+                              value={inlineNotes[pupil.id] || ''}
+                              onChange={(e) =>
+                                setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
+                            />
+                          </FormField>
                           <button
                             type="button"
                             onClick={() => handleSaveInlineNote(pupil.id)}
@@ -2299,7 +3108,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 {[
                   { dot: 'bg-emerald-400', label: 'Grün · Lob' },
                   { dot: 'bg-amber-400', label: 'Gelb · Ermahnung' },
-                  { dot: 'bg-rose-400', label: 'Rot · Mahnstufe' },
+                  { dot: 'bg-rose-400', label: 'Rot · Rangverlust' },
                   { dot: 'bg-orange-400', label: 'Time-Out · LW' },
                   { dot: 'bg-sky-400', label: 'Cool-Down' },
                 ].map((l) => (
@@ -2321,52 +3130,81 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               )}
             </section>
           )}
+
+          <BulkCardActionBar
+            selectedCount={selectedClassPupils.length}
+            onClearSelection={() => setSelectedPupilIds(new Set())}
+            onIssueGreen={() => openBulkClassCardModal('green')}
+            onIssueYellow={() => openBulkClassCardModal('yellow')}
+          />
         </>
 
       )}
 
-      <SchulalltagActionSheets
-        activeCardModal={activeCardModal}
-        onCloseCardModal={() => setActiveCardModal(null)}
-        cardNote={cardNote}
-        onCardNoteChange={setCardNote}
-        submittingCard={submittingCard}
-        onConfirmCard={handleConfirmCard}
-        redCardTarget={redCardTarget}
-        onCloseRedCard={() => setRedCardTarget(null)}
-        redCardStep={redCardStep}
-        onRedCardStepChange={setRedCardStep}
-        redCardNote={redCardNote}
-        onRedCardNoteChange={setRedCardNote}
-        submittingRedCard={submittingRedCard}
-        onConfirmRedCard={handleConfirmRedCard}
-        timeoutTarget={timeoutTarget}
-        onCloseTimeout={() => setTimeoutTarget(null)}
-        timeoutTask={timeoutTask}
-        onTimeoutTaskChange={setTimeoutTask}
-        timeoutRetroactive={timeoutRetroactive}
-        onTimeoutRetroactiveChange={setTimeoutRetroactive}
-        timeoutRetroDate={timeoutRetroDate}
-        onTimeoutRetroDateChange={setTimeoutRetroDate}
-        timeoutRetroPeriod={timeoutRetroPeriod}
-        onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
-        submittingTimeout={submittingTimeout}
-        onConfirmTimeout={handleConfirmTimeout}
-      />
+      <Suspense fallback={null}>
+        {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
+          <SchulalltagActionSheets
+            behaviorTags={behaviorTags}
+            canManageTags={canManageBehaviorTags}
+            onManageTags={onManageBehaviorTags}
+            activeCardModal={activeCardModal}
+            onCloseCardModal={() => {
+              setActiveCardModal(null);
+              setCardTagId(null);
+            }}
+            cardNote={cardNote}
+            onCardNoteChange={setCardNote}
+            cardTagId={cardTagId}
+            onCardTagIdChange={setCardTagId}
+            submittingCard={submittingCard}
+            onConfirmCard={handleConfirmCard}
+            redCardTarget={redCardTarget}
+            onCloseRedCard={() => {
+              setRedCardTarget(null);
+              setRedCardTagId(null);
+            }}
+            redCardStep={redCardStep}
+            onRedCardStepChange={setRedCardStep}
+            redCardNote={redCardNote}
+            onRedCardNoteChange={setRedCardNote}
+            redCardTagId={redCardTagId}
+            onRedCardTagIdChange={setRedCardTagId}
+            submittingRedCard={submittingRedCard}
+            onConfirmRedCard={handleConfirmRedCard}
+            timeoutTarget={timeoutTarget}
+            onCloseTimeout={() => {
+              setTimeoutTarget(null);
+              setTimeoutTagId(null);
+            }}
+            timeoutTask={timeoutTask}
+            onTimeoutTaskChange={setTimeoutTask}
+            timeoutTagId={timeoutTagId}
+            onTimeoutTagIdChange={setTimeoutTagId}
+            timeoutRetroactive={timeoutRetroactive}
+            onTimeoutRetroactiveChange={setTimeoutRetroactive}
+            timeoutRetroDate={timeoutRetroDate}
+            onTimeoutRetroDateChange={setTimeoutRetroDate}
+            timeoutRetroPeriod={timeoutRetroPeriod}
+            onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
+            submittingTimeout={submittingTimeout}
+            onConfirmTimeout={handleConfirmTimeout}
+          />
+        )}
 
-      {/* Modal: Schüler-Verhaltensprofil & Stufenpyramide */}
-      {activeProfilePupilId && (
-        <PupilProfileModal
-          pupilId={activeProfilePupilId}
-          currentUser={currentUser}
-          isKv={currentClass?.isKv}
-          onClose={() => setActiveProfilePupilId(null)}
-          onRefreshParent={() => {
-            if (currentClass) loadClassCards(currentClass.id);
-            onRefreshClassData();
-          }}
-        />
-      )}
+        {/* Modal: Schüler-Verhaltensprofil & Stufenpyramide */}
+        {activeProfilePupilId && (
+          <PupilProfileModal
+            pupilId={activeProfilePupilId}
+            currentUser={currentUser}
+            isKv={currentClass?.isKv}
+            onClose={() => setActiveProfilePupilId(null)}
+            onRefreshParent={() => {
+              if (currentClass) loadClassCards(currentClass.id);
+              onRefreshClassData();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

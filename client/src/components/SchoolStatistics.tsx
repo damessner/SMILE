@@ -9,23 +9,24 @@ import {
   Layers,
   ExternalLink,
   ChevronRight,
-  ChevronsUpDown,
-  ArrowUp,
-  ArrowDown,
   AlertTriangle,
   Download,
   Flame,
   CalendarClock,
+  Calendar,
   TrendingDown,
   Minus,
   ChevronDown,
+  Tag,
 } from 'lucide-react';
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
-import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
+import { BEHAVIOR_TAG_TARGET_LABELS } from './BehaviorTagPicker';
+import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, SortableHeader, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
-import type { User } from '../types';
+import { escapeCsvCell } from '../lib/csvExport';
+import type { BehaviorTagTargetType, SchoolClass, User } from '../types';
 
 export interface CardsSummaryTotals {
   green: number;
@@ -86,13 +87,25 @@ export interface PupilCardStat {
     stageTitle: string;
     status: string;
     notes: string | null;
+    tagLabel?: string | null;
   } | null;
+}
+
+export interface TagBreakdownItem {
+  tagId: string;
+  targetType: BehaviorTagTargetType;
+  label: string;
+  isActive: boolean;
+  count: number;
 }
 
 export interface StatData {
   classes: Array<{ id: number; name: string; grade: number }>;
-  /** Dashboard metadata, e.g. the last successful WebUntis sync. */
-  meta?: { lastUntisSyncAt: string | null };
+  /** Dashboard metadata, e.g. the last successful WebUntis sync and active date range. */
+  meta?: {
+    lastUntisSyncAt: string | null;
+    dateRange?: { startDate: string | null; endDate: string | null } | null;
+  };
   cardsSummary?: {
     totals: CardsSummaryTotals;
     incidentsByDayOfWeek: IncidentByDayOfWeek[];
@@ -102,12 +115,17 @@ export interface StatData {
   };
   classBreakdown?: ClassBreakdownItem[];
   pupilCardStats?: PupilCardStat[];
+  tagBreakdown?: TagBreakdownItem[];
   /** Confirmed ranks per pupil — feeds the Rang column (display only, no decision text). */
   pupils?: Array<{ id: number; fullName: string; conferenceDecision?: { rank: string } | null }>;
 }
 
 export interface SchoolStatisticsProps {
   initialClassId?: number | null;
+  selectedClassId?: number | null;
+  classSelectVersion?: number;
+  classes?: SchoolClass[];
+  onSelectClass?: (classId: number) => void;
   currentUser?: User;
 }
 
@@ -176,9 +194,15 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
       <div className={`${def.highlight ? 'text-3xl' : 'text-2xl'} font-black tabular ${def.textClass}`}>
         {def.format ? def.format(def.count, total) : def.count}
       </div>
-      <p className="text-2xs text-slate-400 mt-0.5">{def.sub}</p>
+      <p className="text-2xs text-on-surface-muted mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
-        <Meter track value={sharePct} className={def.colorClass} />
+        <Meter
+          track
+          value={sharePct}
+          className={def.colorClass}
+          label={`${def.label} Anteil`}
+          valueText={`${sharePct} % aller Einträge`}
+        />
       </div>
     </div>
   );
@@ -211,16 +235,17 @@ const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: str
             <div className="w-full h-24 bg-surface-0/60 rounded-xl p-1 flex items-end justify-center border border-hairline">
               <Meter
                 vertical
+                decorative
                 value={Math.max(8, barHeightPct)}
                 className={`w-full rounded-lg transition-all duration-500 flex items-center justify-center text-2xs font-bold ${
-                  d.count > 0 ? `${activeClass} text-slate-950 shadow-sm` : 'bg-slate-800 text-slate-500'
+                  d.count > 0 ? `${activeClass} text-on-accent shadow-sm` : 'bg-surface-2 text-on-surface-muted'
                 }`}
               >
                 {d.count > 0 ? d.count : 0}
               </Meter>
             </div>
-            <span className="text-sm font-bold text-slate-300 mt-2">{d.label}</span>
-            {d.sub && <span className="text-2xs text-slate-500 truncate max-w-full">{d.sub}</span>}
+            <span className="text-sm font-bold text-on-surface-variant mt-2">{d.label}</span>
+            {d.sub && <span className="text-2xs text-on-surface-muted truncate max-w-full">{d.sub}</span>}
           </div>
         );
       })}
@@ -243,7 +268,7 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
   const total = rowSums.reduce((a, b) => a + b, 0);
 
   if (total === 0) {
-    return <p className="text-sm text-slate-500 pt-2">Keine Vorfälle im gewählten Zeitraum.</p>;
+    return <p className="text-sm text-on-surface-muted pt-2">Keine Vorfälle im gewählten Zeitraum.</p>;
   }
 
   return (
@@ -252,15 +277,15 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
         {/* header row: period labels */}
         <span />
         {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-bold text-slate-400" title={`${p + 1}. Stunde`}>
+          <span key={p} className="text-center text-2xs font-bold text-on-surface-muted" title={`${p + 1}. Stunde`}>
             {p + 1}.
           </span>
         ))}
-        <span className="text-center text-2xs font-bold text-slate-500">Σ</span>
+        <span className="text-center text-2xs font-bold text-on-surface-muted">Σ</span>
 
         {matrix.map((row, d) => (
           <React.Fragment key={d}>
-            <span className="text-2xs font-bold text-slate-400">{HEAT_DAYS[d]}</span>
+            <span className="text-2xs font-bold text-on-surface-muted">{HEAT_DAYS[d]}</span>
             {periods.map((p) => {
               const count = row[p] ?? 0;
               const intensity = count / max;
@@ -276,21 +301,21 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
                 </div>
               );
             })}
-            <span className="text-center text-2xs font-black text-slate-300 tabular">{rowSums[d]}</span>
+            <span className="text-center text-2xs font-black text-on-surface-variant tabular">{rowSums[d]}</span>
           </React.Fragment>
         ))}
 
         {/* footer row: column sums */}
         <span />
         {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-black text-slate-300 tabular">
+          <span key={p} className="text-center text-2xs font-black text-on-surface-variant tabular">
             {colSums[p] > 0 ? colSums[p] : ''}
           </span>
         ))}
         <span className="text-center text-2xs font-black text-accent tabular">{total}</span>
       </div>
 
-      <div className="flex items-center gap-2 mt-3 text-2xs text-slate-500">
+      <div className="flex items-center gap-2 mt-3 text-2xs text-on-surface-muted">
         <span>wenige</span>
         <div className="heat-legend h-2 flex-1 rounded-full border border-hairline" aria-hidden="true" />
         <span>viele</span>
@@ -300,22 +325,23 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
 };
 
 /* --------------------------------------------------------------------------
-   Hotspots: the class with the most entries per pupil, and the top 3 pupils
-   by entry count — pure arithmetic on the already-loaded breakdown data.
+   Hotspots: the class with the most incidents per pupil, and the top 3 pupils
+   by incident count (yellow + red + timeout) — excludes green cards.
 --------------------------------------------------------------------------- */
 const HotspotsPanel: React.FC<{
   classBreakdown: ClassBreakdownItem[];
   pupilCardStats: PupilCardStat[];
 }> = ({ classBreakdown, pupilCardStats }) => {
   const withRatio = classBreakdown
-    .map((cb) => ({ cb, ratio: cb.pupilCount > 0 ? cb.totalCards / cb.pupilCount : 0 }))
-    .filter((x) => x.cb.totalCards > 0)
+    .map((cb) => ({ cb, ratio: cb.pupilCount > 0 ? cb.totalIncidents / cb.pupilCount : 0 }))
+    .filter((x) => x.cb.totalIncidents > 0)
     .sort((a, b) => b.ratio - a.ratio);
   const hotspot = withRatio[0] ?? null;
 
-  const topPupils = [...pupilCardStats]
-    .filter((p) => p.total > 0)
-    .sort((a, b) => b.total - a.total)
+  const topPupils = pupilCardStats
+    .map((p) => ({ p, incidents: p.yellow + p.red + p.timeout }))
+    .filter((x) => x.incidents > 0)
+    .sort((a, b) => b.incidents - a.incidents)
     .slice(0, 3);
 
   if (!hotspot && topPupils.length === 0) return null;
@@ -324,46 +350,48 @@ const HotspotsPanel: React.FC<{
     <div className="surface-1 rounded-2xl p-4 shadow-lg">
       <div className="flex items-center gap-2 mb-3">
         <Flame className="w-4 h-4 text-critical" />
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">Hotspots</h3>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h3>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Klasse mit den meisten Einträgen pro Schüler
+          <p className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1.5">
+            Klasse mit den meisten Vorfällen pro Schüler
           </p>
           {hotspot ? (
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-sm text-accent font-bold">
                 {hotspot.cb.className}
               </span>
-              <span className="text-sm text-slate-300">
-                {hotspot.cb.totalCards} Einträge bei {hotspot.cb.pupilCount} Schülern
+              <span className="text-sm text-on-surface-variant">
+                {hotspot.cb.totalIncidents} {hotspot.cb.totalIncidents === 1 ? 'Vorfall' : 'Vorfälle'} bei {hotspot.cb.pupilCount} Schülern
               </span>
               <Chip tone="rose">Ø {hotspot.ratio.toFixed(1)}/Schüler</Chip>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-on-surface-muted">Keine Vorfälle vorhanden.</p>
           )}
         </div>
         <div>
-          <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Schüler mit den meisten Einträgen
+          <p className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1.5">
+            Schüler mit den meisten Vorfällen
           </p>
           {topPupils.length > 0 ? (
             <ul className="space-y-1">
-              {topPupils.map((p, i) => (
+              {topPupils.map(({ p, incidents }, i) => (
                 <li key={p.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-5 text-2xs font-black text-slate-500 tabular">{i + 1}.</span>
-                  <span className="font-bold text-slate-100 truncate">{p.fullName}</span>
-                  <span className="text-2xs text-slate-500">{p.className}</span>
+                  <span className="w-5 text-2xs font-black text-on-surface-muted tabular">{i + 1}.</span>
+                  <span className="font-bold text-on-surface truncate">{p.fullName}</span>
+                  <span className="text-2xs text-on-surface-muted">{p.className}</span>
                   <span className="ml-auto">
-                    <Chip tone={p.red > 0 ? 'rose' : p.yellow > 0 ? 'amber' : 'green'}>{p.total} gesamt</Chip>
+                    <Chip tone={p.red > 0 || p.timeout > 0 ? 'rose' : 'amber'}>
+                      {incidents} {incidents === 1 ? 'Vorfall' : 'Vorfälle'}
+                    </Chip>
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-on-surface-muted">Keine Vorfälle vorhanden.</p>
           )}
         </div>
       </div>
@@ -371,37 +399,147 @@ const HotspotsPanel: React.FC<{
   );
 };
 
-type PupilSortKey = 'className' | 'fullName' | 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'total';
+const TAG_TONE_MAP: Record<BehaviorTagTargetType, { chip: ChipTone; bar: string }> = {
+  green: { chip: 'green', bar: 'bg-emerald-500' },
+  yellow: { chip: 'amber', bar: 'bg-amber-400' },
+  red: { chip: 'rose', bar: 'bg-rose-500' },
+  timeout: { chip: 'orange', bar: 'bg-orange-500' },
+  cooldown: { chip: 'sky', bar: 'bg-sky-400' },
+  stage_action: { chip: 'amber', bar: 'bg-amber-400' },
+};
 
-/* Sortable column header for the pupil table. Stays a <th> (not a button) so
-   the card-type filter buttons keep their unique accessible names. */
-const SortTh: React.FC<{
-  label: string;
-  sortKey: PupilSortKey;
-  currentKey: PupilSortKey;
-  dir: 'asc' | 'desc';
-  onSort: (key: PupilSortKey) => void;
-  className?: string;
-}> = ({ label, sortKey, currentKey, dir, onSort, className = '' }) => (
-  <th
-    aria-sort={currentKey === sortKey ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-    onClick={() => onSort(sortKey)}
-    className={`py-2.5 px-3 cursor-pointer select-none hover:text-slate-200 transition ${className}`}
-    title={`Nach ${label} sortieren`}
-  >
-    <span className="inline-flex items-center gap-1">
-      {label}
-      {currentKey === sortKey ? (
-        dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
-      ) : (
-        <ChevronsUpDown className="w-3 h-3 opacity-40" />
-      )}
-    </span>
-  </th>
-);
+const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) => {
+  if (items.length === 0) return null;
+  const maxCount = Math.max(1, ...items.map((item) => item.count));
 
+  return (
+    <div className="surface-1 rounded-2xl p-4 shadow-lg">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Tag className="w-4 h-4 text-accent" />
+          <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+            Häufigste Verhaltenstags
+          </h3>
+        </div>
+        <span className="text-2xs text-on-surface-muted">
+          {items.reduce((sum, item) => sum + item.count, 0)} getaggte Einträge
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {items.slice(0, 12).map((item) => {
+          const tone = TAG_TONE_MAP[item.targetType] ?? { chip: 'amber' as ChipTone, bar: 'bg-amber-400' };
+          const pct = Math.max(8, Math.round((item.count / maxCount) * 100));
+          return (
+            <div
+              key={item.tagId}
+              className="rounded-xl bg-surface-0/60 border border-hairline px-3 py-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Chip tone={tone.chip}>
+                    {BEHAVIOR_TAG_TARGET_LABELS[item.targetType]}
+                  </Chip>
+                  <span className="text-sm font-bold text-on-surface truncate">
+                    {item.label}
+                    {!item.isActive && (
+                      <span className="ml-1 text-2xs font-normal text-on-surface-muted">(archiviert)</span>
+                    )}
+                  </span>
+                </div>
+                <span className="text-sm font-black text-on-surface tabular shrink-0">
+                  {item.count}
+                </span>
+              </div>
+              <div className="h-1.5">
+                <Meter track decorative value={pct} className={tone.bar} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+type PupilSortKey =
+  | 'className'
+  | 'fullName'
+  | 'rank'
+  | 'stage'
+  | 'green'
+  | 'yellow'
+  | 'red'
+  | 'timeout'
+  | 'cooldown'
+  | 'total'
+  | 'trend14d';
+
+type PeriodPreset = 'all' | 'week' | 'last30' | 'schoolYear' | 'custom';
+
+const PERIOD_PRESETS: Array<{ key: PeriodPreset; label: string }> = [
+  { key: 'all', label: 'Gesamt' },
+  { key: 'week', label: 'Diese Woche' },
+  { key: 'last30', label: 'Letzte 30 Tage' },
+  { key: 'schoolYear', label: 'Schuljahr' },
+  { key: 'custom', label: 'Benutzerdefiniert' },
+];
+
+function formatIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDisplayDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  return `${match[3]}.${match[2]}.${match[1]}`;
+}
+
+/**
+ * Computes inclusive local YYYY-MM-DD bounds for the quick period presets.
+ * Austrian school years start on September 1.
+ */
+function computePresetDateRange(
+  preset: Exclude<PeriodPreset, 'custom'>,
+  now = new Date(),
+): { startDate: string | null; endDate: string | null } {
+  if (preset === 'all') {
+    return { startDate: null, endDate: null };
+  }
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endDate = formatIsoDate(today);
+
+  if (preset === 'week') {
+    const dayOfWeek = today.getDay(); // 0=Sun, 1=Mon, ...
+    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - diffToMonday);
+    return { startDate: formatIsoDate(monday), endDate };
+  }
+
+  if (preset === 'last30') {
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+    return { startDate: formatIsoDate(start), endDate };
+  }
+
+  // schoolYear: Sept 1 of current school year through today
+  const schoolYearStartYear = today.getMonth() >= 8 ? today.getFullYear() : today.getFullYear() - 1;
+  return { startDate: `${schoolYearStartYear}-09-01`, endDate };
+}
+
+const RANK_SORT_ORDER: Record<string, number> = {
+  Lehrling: 1,
+  Geselle: 2,
+  Meister: 3,
+};
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
+  selectedClassId: externalSelectedClassId,
+  classSelectVersion = 0,
+  classes,
+  onSelectClass,
   currentUser,
 }) => {
   const [data, setData] = useState<StatData | null>(null);
@@ -412,6 +550,18 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [selectedClassId, setSelectedClassId] = useState<string>(() =>
     initialClassId != null ? String(initialClassId) : 'all',
   );
+  const lastClassSelectVersionRef = useRef(classSelectVersion);
+
+  useEffect(() => {
+    if (classSelectVersion > lastClassSelectVersionRef.current && externalSelectedClassId != null) {
+      withViewTransition(() => setSelectedClassId(String(externalSelectedClassId)));
+    }
+    lastClassSelectVersionRef.current = classSelectVersion;
+  }, [classSelectVersion, externalSelectedClassId]);
+
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('all');
+  const [customStartDate, setCustomStartDate] = useState<string>('');
+  const [customEndDate, setCustomEndDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [pupilFilter, setPupilFilter] = useState<'all' | 'has_cards' | 'green' | 'yellow' | 'red' | 'timeout'>('all');
   const [selectedPupilForModal, setSelectedPupilForModal] = useState<number | null>(null);
@@ -420,12 +570,41 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [sortKey, setSortKey] = useState<PupilSortKey>('green');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
-  const fetchData = async (cid: string) => {
+  const resolvedRange = useMemo(() => {
+    if (periodPreset === 'custom') {
+      return {
+        startDate: customStartDate || null,
+        endDate: customEndDate || null,
+      };
+    }
+    return computePresetDateRange(periodPreset);
+  }, [periodPreset, customStartDate, customEndDate]);
+
+  const customRangeError = useMemo(() => {
+    if (
+      periodPreset === 'custom' &&
+      customStartDate &&
+      customEndDate &&
+      customStartDate > customEndDate
+    ) {
+      return 'Das Startdatum darf nicht nach dem Enddatum liegen.';
+    }
+    return null;
+  }, [periodPreset, customStartDate, customEndDate]);
+
+  const fetchData = async (
+    cid: string,
+    startDate: string | null = resolvedRange.startDate,
+    endDate: string | null = resolvedRange.endDate,
+  ) => {
     const generation = ++loadGenerationRef.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await getStatistics(cid);
+      const res =
+        startDate || endDate
+          ? await getStatistics(cid, { startDate, endDate })
+          : await getStatistics(cid);
       if (generation !== loadGenerationRef.current) return;
       setData(res);
     } catch (e) {
@@ -440,15 +619,57 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   useEffect(() => {
-    void fetchData(selectedClassId);
-  }, [selectedClassId]);
+    if (customRangeError) return;
+    void fetchData(selectedClassId, resolvedRange.startDate, resolvedRange.endDate);
+  }, [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, customRangeError]);
 
   const handlePrint = () => {
     window.print();
   };
 
   /** Class switch cross-fades the whole stats region (view transition). */
-  const selectClass = (cid: string) => withViewTransition(() => setSelectedClassId(cid));
+  const selectClass = (cid: string) => {
+    withViewTransition(() => setSelectedClassId(cid));
+    if (cid !== 'all') {
+      const numericId = Number(cid);
+      if (
+        Number.isFinite(numericId) &&
+        (!classes || classes.some((cls) => cls.id === numericId))
+      ) {
+        onSelectClass?.(numericId);
+      }
+    }
+  };
+
+  const selectPeriodPreset = (preset: PeriodPreset) => {
+    withViewTransition(() => {
+      if (preset === 'custom' && !customStartDate && !customEndDate) {
+        const fallback =
+          resolvedRange.startDate && resolvedRange.endDate
+            ? { startDate: resolvedRange.startDate, endDate: resolvedRange.endDate }
+            : computePresetDateRange('last30');
+        setCustomStartDate(fallback.startDate ?? '');
+        setCustomEndDate(fallback.endDate ?? '');
+      }
+      setPeriodPreset(preset);
+    });
+  };
+
+  const activePeriodLabel = useMemo(() => {
+    const { startDate, endDate } = resolvedRange;
+    if (startDate && endDate) {
+      return `${formatDisplayDate(startDate)} – ${formatDisplayDate(endDate)}`;
+    }
+    if (startDate) return `ab ${formatDisplayDate(startDate)}`;
+    if (endDate) return `bis ${formatDisplayDate(endDate)}`;
+    return 'Gesamt';
+  }, [resolvedRange]);
+
+  const activeClassLabel = useMemo(() => {
+    if (selectedClassId === 'all') return 'Alle Klassen (Schulweit)';
+    const found = data?.classes.find((c) => String(c.id) === selectedClassId);
+    return found ? `Klasse ${found.name}` : `Klasse ${selectedClassId}`;
+  }, [selectedClassId, data?.classes]);
 
   const totals = data?.cardsSummary?.totals || {
     green: 0,
@@ -587,8 +808,34 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   }, [data?.pupilCardStats, searchQuery, pupilFilter]);
 
   const sortedPupils = useMemo(() => {
+    const compareNullableNumber = (va: number | null, vb: number | null): number => {
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      const cmp = va - vb;
+      return sortDir === 'asc' ? cmp : -cmp;
+    };
+
     const arr = [...filteredPupils];
     arr.sort((a, b) => {
+      if (sortKey === 'rank') {
+        const ra = rankByPupil.get(a.id);
+        const rb = rankByPupil.get(b.id);
+        return compareNullableNumber(
+          ra ? (RANK_SORT_ORDER[ra] ?? null) : null,
+          rb ? (RANK_SORT_ORDER[rb] ?? null) : null,
+        );
+      }
+      if (sortKey === 'stage') {
+        const sa = a.stage && a.stage.level < 0 ? Math.abs(a.stage.level) : null;
+        const sb = b.stage && b.stage.level < 0 ? Math.abs(b.stage.level) : null;
+        return compareNullableNumber(sa, sb);
+      }
+      if (sortKey === 'trend14d') {
+        const ta = a.trend14d ? a.trend14d.delta : null;
+        const tb = b.trend14d ? b.trend14d.delta : null;
+        return compareNullableNumber(ta, tb);
+      }
       const va = a[sortKey];
       const vb = b[sortKey];
       const cmp =
@@ -598,7 +845,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return arr;
-  }, [filteredPupils, sortKey, sortDir]);
+  }, [filteredPupils, sortKey, sortDir, rankByPupil]);
 
   const toggleSort = (key: PupilSortKey) => {
     if (sortKey === key) {
@@ -623,17 +870,25 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       p.timeout,
       p.cooldown,
       p.total,
-      p.trend14d ? String(p.trend14d.delta) : '',
+      p.trend14d ? p.trend14d.delta : '',
       p.lastAction ? p.lastAction.stageTitle : '',
     ]);
     const csv = [header, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))
+      .map((r) => r.map(escapeCsvCell).join(';'))
       .join('\r\n');
     const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `schulstatistik_schueler_${selectedClassId}.csv`;
+    const rangeSuffix =
+      resolvedRange.startDate && resolvedRange.endDate
+        ? `_${resolvedRange.startDate}_${resolvedRange.endDate}`
+        : resolvedRange.startDate
+          ? `_ab_${resolvedRange.startDate}`
+          : resolvedRange.endDate
+            ? `_bis_${resolvedRange.endDate}`
+            : '';
+    a.download = `schulstatistik_schueler_${selectedClassId}${rangeSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -748,7 +1003,22 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         </div>
       )}
 
-      {/* Top Header with class filter */}
+      {/* Print-only header showing school, class scope, and active period */}
+      <div className="hidden print:block border-b border-hairline pb-3 mb-4">
+        <div className="flex items-baseline justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-on-surface">Schulstatistik — {SCHOOL_NAME}</h1>
+            <p className="text-sm text-on-surface-variant">
+              {activeClassLabel} · Zeitraum: {activePeriodLabel}
+            </p>
+          </div>
+          <span className="text-2xs text-on-surface-muted tabular">
+            Stand: {new Date().toLocaleDateString('de-AT')}
+          </span>
+        </div>
+      </div>
+
+      {/* Top Header with class & period filter */}
       <div className="surface-1 rounded-2xl p-4 shadow-lg print:hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div className="flex items-center gap-3">
@@ -756,20 +1026,20 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-slate-500 mb-0.5">
-                Schulverwaltung <span className="text-slate-600">/</span> Analytik &amp; Evaluation{' '}
-                <span className="text-slate-600">/</span>{' '}
+              <p className="text-2xs text-on-surface-muted mb-0.5">
+                Schulverwaltung <span className="text-on-surface-muted">/</span> Analytik &amp; Evaluation{' '}
+                <span className="text-on-surface-muted">/</span>{' '}
                 <span className="text-accent font-bold">{SCHOOL_NAME}</span>
               </p>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg font-bold text-slate-50 leading-tight">Schulstatistik</h1>
+                <h1 className="text-lg font-bold text-on-surface leading-tight">Schulstatistik</h1>
                 {syncBadge && (
                   <Chip tone="green" title={`Letzter erfolgreicher WebUntis-Sync: ${syncBadge.full}`}>
                     ✓ Untis Sync: {syncBadge.label}
                   </Chip>
                 )}
               </div>
-              <p className="text-2xs text-slate-400">
+              <p className="text-2xs text-on-surface-muted">
                 Fakten &amp; Kennzahlen zur Verteilung von Karten und Vorfällen
               </p>
             </div>
@@ -792,27 +1062,93 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
         </div>
 
-        {/* Class Filter: segmented control, same primitive as the main nav */}
-        <div className="pt-3 overflow-x-auto no-scrollbar">
-          <div className="segmented w-max">
-            <button
-              className="segmented-item pressable focus-ring"
-              aria-current={selectedClassId === 'all' ? 'true' : undefined}
-              onClick={() => selectClass('all')}
-            >
-              Alle Klassen (Schulweit)
-            </button>
-            {data?.classes.map((c) => (
+        {/* Filter Rows: class & period segmented controls */}
+        <div className="pt-3 flex flex-col gap-2.5">
+          {/* Row 1: Class Segmented Control */}
+          <div className="overflow-x-auto no-scrollbar">
+            <div className="segmented w-max" role="group" aria-label="Klassenauswahl">
               <button
-                key={c.id}
+                type="button"
                 className="segmented-item pressable focus-ring"
-                aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
-                onClick={() => selectClass(String(c.id))}
+                aria-current={selectedClassId === 'all' ? 'true' : undefined}
+                onClick={() => selectClass('all')}
               >
-                Klasse {c.name}
+                Alle Klassen (Schulweit)
               </button>
-            ))}
+              {data?.classes.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="segmented-item pressable focus-ring"
+                  aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
+                  onClick={() => selectClass(String(c.id))}
+                >
+                  Klasse {c.name}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Row 2: Period Segmented Control + Inline Custom Date Inputs */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="segmented w-max" role="group" aria-label="Zeitraumauswahl">
+                {PERIOD_PRESETS.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className="segmented-item pressable focus-ring"
+                    aria-current={periodPreset === preset.key ? 'true' : undefined}
+                    onClick={() => selectPeriodPreset(preset.key)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {periodPreset === 'custom' && (
+                <>
+                  <label className="inline-flex items-center gap-1.5 text-2xs text-on-surface-muted">
+                    <Calendar className="w-3.5 h-3.5 text-on-surface-muted shrink-0" aria-hidden="true" />
+                    <span>Von:</span>
+                    <input
+                      type="date"
+                      aria-label="Von"
+                      value={customStartDate}
+                      max={customEndDate || undefined}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="field focus-ring px-2 py-1 text-2xs tabular"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-2xs text-on-surface-muted">
+                    <Calendar className="w-3.5 h-3.5 text-on-surface-muted shrink-0" aria-hidden="true" />
+                    <span>Bis:</span>
+                    <input
+                      type="date"
+                      aria-label="Bis"
+                      value={customEndDate}
+                      min={customStartDate || undefined}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="field focus-ring px-2 py-1 text-2xs tabular"
+                    />
+                  </label>
+                </>
+              )}
+              {(resolvedRange.startDate || resolvedRange.endDate) && !customRangeError && (
+                <span className="text-2xs text-on-surface-muted tabular">
+                  Zeitraum: {activePeriodLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {customRangeError && (
+            <p role="alert" className="text-2xs text-critical">
+              {customRangeError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -830,10 +1166,10 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Gesamte Farb- &amp; Vorfallsverteilung
               </h3>
-              <span className="text-2xs text-slate-400">
+              <span className="text-2xs text-on-surface-muted">
                 ({totals.total} Einträge)
               </span>
             </div>
@@ -853,15 +1189,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               globalSegments.map((seg) => (
                 <Meter
                   key={seg.key}
+                  decorative
                   value={seg.pct}
-                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-slate-950 text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
+                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-on-accent text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
                   title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
                 >
                   {seg.pct >= 8 && `${seg.pct}%`}
                 </Meter>
               ))
             ) : (
-              <div className="w-full flex items-center justify-center text-sm text-slate-500">
+              <div className="w-full flex items-center justify-center text-sm text-on-surface-muted">
                 Keine Karten oder Vorfälle erfasst
               </div>
             )}
@@ -870,7 +1207,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
           {totals.total > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-              <span className="text-2xs text-slate-500">
+              <span className="text-2xs text-on-surface-muted">
                 Positiv : Intervention = {ratioText} (Ziel: mindestens 4 : 1)
               </span>
               <Chip tone={goalMet ? 'green' : 'amber'}>{goalMet ? 'Ziel erreicht' : 'Noch unter Ziel'}</Chip>
@@ -884,16 +1221,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           pupilCardStats={data?.pupilCardStats ?? []}
         />
 
+        {/* School-wide behavior tag breakdown */}
+        <TagBreakdownPanel items={data?.tagBreakdown ?? []} />
+
         {/* Class Overview Table with distribution bars; row click filters */}
         <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
           <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Klassenübersicht (Karten &amp; Vorfälle)
               </h3>
             </div>
-            <span className="text-2xs text-slate-500 hidden sm:inline">
+            <span className="text-2xs text-on-surface-muted hidden sm:inline">
               Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
             </span>
           </div>
@@ -901,7 +1241,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
+                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
                   <th className="py-2.5 px-3">Klasse</th>
                   <th className="py-2.5 px-3 text-center">Schüler</th>
                   <th className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
@@ -939,29 +1279,39 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           title={`${grade}. Jahrgang ein-/ausklappen`}
                           className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
                         >
-                          <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                              {grade}. Jg.
-                            </span>
-                            <span className="text-slate-400 text-2xs">
-                              {items.length} Klassen · {agg.pupilCount} Sch.
-                            </span>
-                            {collapsed ? (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            )}
+                          <td className="py-2 px-3 font-bold text-on-surface">
+                            <button
+                              type="button"
+                              aria-expanded={!collapsed}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleGrade(grade);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
+                            >
+                              <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                {grade}. Jg.
+                              </span>
+                              <span className="text-on-surface-muted text-2xs">
+                                {items.length} Klassen · {agg.pupilCount} Sch.
+                              </span>
+                              {collapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5 text-on-surface-muted" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 text-on-surface-muted" aria-hidden="true" />
+                              )}
+                            </button>
                           </td>
-                          <td className="py-2 px-3 text-center text-slate-400">{agg.pupilCount}</td>
+                          <td className="py-2 px-3 text-center text-on-surface-muted">{agg.pupilCount}</td>
                           <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
                           <td className="py-2 px-3 text-center font-bold text-amber-400">{agg.yellow}</td>
                           <td className="py-2 px-3 text-center font-bold text-rose-400">{agg.red}</td>
                           <td className="py-2 px-3 text-center font-bold text-orange-400">{agg.timeout}</td>
                           <td className="py-2 px-3 text-center font-bold text-sky-400">{agg.cooldown}</td>
-                          <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                          <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                             {agg.totalCards}
                           </td>
-                          <td className="py-2 px-3 text-center text-slate-400 tabular">
+                          <td className="py-2 px-3 text-center text-on-surface-muted tabular">
                             {agg.pupilCount > 0 ? (agg.totalCards / agg.pupilCount).toFixed(1) : '—'}
                           </td>
                           <td className="py-2 px-3">
@@ -973,12 +1323,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 segments.map((seg) => (
                                   <Meter
                                     key={seg.key}
+                                    decorative
                                     value={seg.pct}
                                     className={`${seg.colorClass} rounded-sm`}
                                   />
                                 ))
                               ) : (
-                                <div className="w-full text-center text-2xs text-slate-600">—</div>
+                                <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
                               )}
                             </div>
                           </td>
@@ -1002,22 +1353,33 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 title={`Auf Klasse ${cb.className} filtern`}
                                 className="hover:bg-surface-2/40 cursor-pointer transition"
                               >
-                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100 flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                                    {cb.className}
-                                  </span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                <td className="py-2 pl-8 pr-3 font-bold text-on-surface">
+                                  <button
+                                    type="button"
+                                    aria-current={selectedClassId === String(cb.classId) ? 'true' : undefined}
+                                    aria-label={`Auf Klasse ${cb.className} filtern`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      selectClass(String(cb.classId));
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
+                                  >
+                                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                      {cb.className}
+                                    </span>
+                                    <ChevronRight className="w-3.5 h-3.5 text-on-surface-muted" aria-hidden="true" />
+                                  </button>
                                 </td>
-                                <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
+                                <td className="py-2 px-3 text-center text-on-surface-muted">{cb.pupilCount}</td>
                                 <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
                                 <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
                                 <td className="py-2 px-3 text-center font-bold text-rose-400">{cb.red}</td>
                                 <td className="py-2 px-3 text-center font-bold text-orange-400">{cb.timeout}</td>
                                 <td className="py-2 px-3 text-center font-bold text-sky-400">{cb.cooldown}</td>
-                                <td className="py-2 px-3 text-center font-black text-slate-200 tabular">
+                                <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                                   {cb.totalCards}
                                 </td>
-                                <td className="py-2 px-3 text-center text-slate-400 tabular">
+                                <td className="py-2 px-3 text-center text-on-surface-muted tabular">
                                   {cb.pupilCount > 0 ? (cb.totalCards / cb.pupilCount).toFixed(1) : '—'}
                                 </td>
                                 <td className="py-2 px-3">
@@ -1029,12 +1391,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                       segs.map((seg) => (
                                         <Meter
                                           key={seg.key}
+                                          decorative
                                           value={seg.pct}
                                           className={`${seg.colorClass} rounded-sm`}
                                         />
                                       ))
                                     ) : (
-                                      <div className="w-full text-center text-2xs text-slate-600">—</div>
+                                      <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
                                     )}
                                   </div>
                                 </td>
@@ -1046,7 +1409,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={10} className="py-6 text-center text-slate-500">
+                    <td colSpan={10} className="py-6 text-center text-on-surface-muted">
                       Keine Klassen gefunden.
                     </td>
                   </tr>
@@ -1063,16 +1426,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-accent" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Wochentag
                 </h3>
               </div>
-              <span className="text-2xs text-slate-500">Montag – Freitag</span>
+              <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
             </div>
             {weekdayItems.length > 0 ? (
               <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-amber-500" />
             ) : (
-              <p className="text-sm text-slate-500 pt-2">Keine Daten.</p>
+              <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
             )}
           </div>
 
@@ -1081,16 +1444,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-orange-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Unterrichtsstunde
                 </h3>
               </div>
-              <span className="text-2xs text-slate-500">1. bis 6. Stunde</span>
+              <span className="text-2xs text-on-surface-muted">1. bis 6. Stunde</span>
             </div>
             {periodItems.length > 0 ? (
               <MiniBars items={periodItems} colsClass="grid-cols-6" activeClass="bg-orange-500" />
             ) : (
-              <p className="text-sm text-slate-500 pt-2">Keine Daten.</p>
+              <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
             )}
           </div>
         </div>
@@ -1101,12 +1464,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <CalendarClock className="w-4 h-4 text-critical" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Heatmap: Wochentag × Unterrichtsstunde
                 </h3>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xs text-slate-500">Gelbe/rote Karten &amp; Time-Outs</span>
+                <span className="text-2xs text-on-surface-muted">Gelbe/rote Karten &amp; Time-Outs</span>
                 {heatPeak && <Chip tone="amber">Schwerpunkt: {heatPeak}</Chip>}
               </div>
             </div>
@@ -1117,16 +1480,28 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         {/* Pupil-Level Overview (searchable, filterable, sortable table) */}
         <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
           <div className="p-3 border-b border-hairline flex flex-col sm:flex-row items-center justify-between gap-2.5">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Schüler nach Name suchen..."
-                className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
-              />
-            </div>
+            <FormField
+              label="Schüler nach Name suchen"
+              visuallyHiddenLabel
+              className="w-full sm:w-72"
+            >
+              {(fieldProps) => (
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    {...fieldProps}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Schüler nach Name suchen..."
+                    className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
+                  />
+                </div>
+              )}
+            </FormField>
 
             <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
               <div className="segmented w-max">
@@ -1157,18 +1532,18 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
-                  <SortTh label="Klasse" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
-                  <SortTh label="Schüler" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
-                  <th className="py-2.5 px-3 text-center" title="Bestätigter SMILE-Rang">Rang</th>
-                  <th className="py-2.5 px-3 text-center" title="Aktuelle Stufe aus Karten & Time-Outs">Mahnstufe</th>
-                  <SortTh label="🟢 Grün" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
-                  <SortTh label="🟡 Gelb" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
-                  <SortTh label="🔴 Rot" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
-                  <SortTh label="⏱️ Time-Out" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
-                  <SortTh label="❄️ Cool-Down" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
-                  <SortTh label="Gesamt" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
-                  <th className="py-2.5 px-3 text-center" title="Trend der letzten 14 Tage vs. die 14 davor">Trend 14T</th>
+                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
+                  <SortableHeader label="Klasse" sortLabel="Nach Klasse sortieren" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
+                  <SortableHeader label="Schüler" sortLabel="Nach Schüler sortieren" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
+                  <SortableHeader label="Rang" sortLabel="Nach Rang sortieren" sortKey="rank" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Bestätigter SMILE-Rang" />
+                  <SortableHeader label="Mahnstufe" sortLabel="Nach Mahnstufe sortieren" sortKey="stage" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Aktuelle Stufe aus Karten & Time-Outs" />
+                  <SortableHeader label="🟢 Grün" sortLabel="Nach Grün sortieren" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
+                  <SortableHeader label="🟡 Gelb" sortLabel="Nach Gelb sortieren" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
+                  <SortableHeader label="🔴 Rot" sortLabel="Nach Rot sortieren" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
+                  <SortableHeader label="⏱️ Time-Out" sortLabel="Nach Time-Out sortieren" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
+                  <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
+                  <SortableHeader label="Gesamt" sortLabel="Nach Gesamt sortieren" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
+                  <SortableHeader label="Trend 14T" sortLabel="Nach Trend 14T sortieren" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor" />
                   <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
                   <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
                   <th className="py-2.5 px-3 text-right">Aktion</th>
@@ -1196,13 +1571,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             {p.className}
                           </span>
                         </td>
-                        <td className="py-2 px-3 font-bold text-slate-100">{p.fullName}</td>
+                        <td className="py-2 px-3 font-bold text-on-surface">{p.fullName}</td>
                         <td className="py-2 px-3 text-center">
                           {(() => {
                             const r = rankByPupil.get(p.id);
-                            if (!r) return <span className="text-slate-600 text-2xs">—</span>;
+                            if (!r) return <span className="text-on-surface-muted text-2xs">—</span>;
                             return (
-                              <Chip tone={r === 'Meister' ? 'green' : r === 'Geselle' ? 'amber' : 'rose'}>
+                              <Chip tone={r === 'Meister' ? 'amber' : r === 'Geselle' ? 'sky' : 'rose'}>
                                 {r}
                               </Chip>
                             );
@@ -1217,7 +1592,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               {p.stage.title}
                             </Chip>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 text-center font-bold text-emerald-400 tabular">{p.green}</td>
@@ -1225,7 +1600,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         <td className="py-2 px-3 text-center font-bold text-rose-400 tabular">{p.red}</td>
                         <td className="py-2 px-3 text-center font-bold text-orange-400 tabular">{p.timeout}</td>
                         <td className="py-2 px-3 text-center font-bold text-sky-400 tabular">{p.cooldown}</td>
-                        <td className="py-2 px-3 text-center font-black text-slate-200 tabular">{p.total}</td>
+                        <td className="py-2 px-3 text-center font-black text-on-surface tabular">{p.total}</td>
                         <td className="py-2 px-3 text-center">
                           {p.trend14d ? (
                             <span
@@ -1234,7 +1609,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                   ? 'text-rose-400'
                                   : p.trend14d.delta < 0
                                     ? 'text-emerald-400'
-                                    : 'text-slate-500'
+                                    : 'text-on-surface-muted'
                               }`}
                               title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
                             >
@@ -1248,19 +1623,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
                             </span>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 text-center">
                           {p.lastAction ? (
                             <span
-                              className="text-2xs text-slate-300"
+                              className="text-2xs text-on-surface-variant"
                               title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
                             >
                               {p.lastAction.stageTitle}
                             </span>
                           ) : (
-                            <span className="text-slate-600 text-2xs">—</span>
+                            <span className="text-on-surface-muted text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3">
@@ -1272,25 +1647,27 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               segments.map((seg) => (
                                 <Meter
                                   key={seg.key}
+                                  decorative
                                   value={seg.pct}
                                   className={`${seg.colorClass} rounded-sm`}
                                 />
                               ))
                             ) : (
-                              <div className="w-full text-center text-2xs text-slate-600">—</div>
+                              <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
                             )}
                           </div>
                         </td>
                         <td className="py-2 px-3 text-right">
                           {currentUser && (
-                            <button
-                              type="button"
+                            <IconButton
+                              label="Profil & Historie anzeigen"
+                              tooltip
+                              size="sm"
                               onClick={() => setSelectedPupilForModal(p.id)}
-                              className="icon-button pressable focus-ring !min-h-8 !min-w-8 !p-1.5"
-                              title="Profil & Historie anzeigen"
+                              className="icon-button !min-h-8 !min-w-8 !p-1.5"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
-                            </button>
+                            </IconButton>
                           )}
                         </td>
                       </tr>
@@ -1298,7 +1675,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={14} className="py-6 text-center text-slate-500">
+                    <td colSpan={14} className="py-6 text-center text-on-surface-muted">
                       Keine Schüler gefunden.
                     </td>
                   </tr>

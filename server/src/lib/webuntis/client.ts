@@ -864,10 +864,27 @@ export class WebUntisClient {
     return lessons.find((lesson) => lesson.id === lessonId) ?? null;
   }
 
+  private static toClassIdFilterSet(classId?: number | readonly number[]): Set<number> | null {
+    if (classId === undefined) return null;
+    if (typeof classId === 'number') return new Set([classId]);
+    return new Set(classId);
+  }
+
+  private static matchesClassFilter(
+    recordClassId: number | undefined,
+    classFilter: Set<number> | null,
+  ): boolean {
+    if (classFilter === null) return true;
+    return recordClassId !== undefined && classFilter.has(recordClassId);
+  }
+
   public async getAbsences(
     targetDate: Date | string | number = new Date(),
-    classId?: number,
+    classId?: number | readonly number[],
   ): Promise<WebUntisAbsence[]> {
+    const classFilter = WebUntisClient.toClassIdFilterSet(classId);
+    if (classFilter !== null && classFilter.size === 0) return [];
+
     await this.authenticate();
     const dateStr = toUntisDateStr(targetDate);
     const dateInt = toUntisDateInt(targetDate);
@@ -894,9 +911,9 @@ export class WebUntisClient {
       if (rpcData?.periodsWithAbsences && Array.isArray(rpcData.periodsWithAbsences)) {
         return rpcData.periodsWithAbsences
           // The RPC payload may omit classId. Never widen a filtered request:
-          // if the record cannot be attributed to the requested class, drop it
+          // if the record cannot be attributed to a requested class, drop it
           // and let the caller fall back to its own pupil scope.
-          .filter((absence) => !classId || absence.classId === classId)
+          .filter((absence) => WebUntisClient.matchesClassFilter(absence.classId, classFilter))
           .map((absence) => ({
             id: absence.id,
             studentId: absence.studentId,
@@ -923,7 +940,13 @@ export class WebUntisClient {
    * Returns `null` when the REST view is unavailable so the caller can fall back
    * to JSON-RPC. An empty array is a real "no absences" answer.
    */
-  private async getAbsencesFromRest(dateStr: string, classId?: number): Promise<WebUntisAbsence[] | null> {
+  private async getAbsencesFromRest(
+    dateStr: string,
+    classId?: number | readonly number[],
+  ): Promise<WebUntisAbsence[] | null> {
+    const classFilter = WebUntisClient.toClassIdFilterSet(classId);
+    if (classFilter !== null && classFilter.size === 0) return [];
+
     const headers: Record<string, string> = {
       Cookie: this.getCookieHeader(),
       'X-Requested-With': 'XMLHttpRequest',
@@ -953,7 +976,7 @@ export class WebUntisClient {
       if (!json?.data || !Array.isArray(json.data)) return null;
 
       return json.data
-        .filter((absence) => !classId || absence.classId === classId)
+        .filter((absence) => WebUntisClient.matchesClassFilter(absence.classId, classFilter))
         .map((absence) => ({
           id: absence.id,
           studentId: absence.studentId,
@@ -977,11 +1000,14 @@ export class WebUntisClient {
   }
 
   public async getRecentEvents(
-    classId?: number,
+    classId?: number | readonly number[],
     categoryId?: number,
     startDate?: Date | string | number,
     endDate?: Date | string | number,
   ): Promise<WebUntisClassregEvent[]> {
+    const classFilter = WebUntisClient.toClassIdFilterSet(classId);
+    if (classFilter !== null && classFilter.size === 0) return [];
+
     const today = new Date();
     const defaultStart = new Date(today);
     defaultStart.setDate(defaultStart.getDate() - 14);
@@ -1009,7 +1035,7 @@ export class WebUntisClient {
     }
 
     return raw
-      .filter((event) => !classId || event.classId === classId)
+      .filter((event) => WebUntisClient.matchesClassFilter(event.classId, classFilter))
       .filter((event) => !categoryId || event.categoryId === categoryId)
       .map((event) => {
         const text = typeof event.text === 'string' ? event.text : '';

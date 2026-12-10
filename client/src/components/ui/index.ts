@@ -1,7 +1,35 @@
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
+export {
+  FormField,
+  type FormFieldControlProps,
+  type FormFieldProps,
+} from './FormField';
+export {
+  IconButton,
+  type IconButtonProps,
+  type IconButtonSize,
+  type IconButtonVariant,
+} from './IconButton';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { Meter, type MeterProps } from './Meter';
 export { Skeleton, SkeletonText } from './Skeleton';
-export { EmptyState } from './EmptyState';
-export { Dialog } from './Dialog';
+export { EmptyState, type EmptyStateProps } from './EmptyState';
+export { Dialog, type DialogProps } from './Dialog';
 export { useDialogA11y, type DialogA11yOptions } from './useDialogA11y';
+export { useMenuA11y, type MenuA11yOptions } from './useMenuA11y';
+export { SortableHeader, type SortableHeaderProps, type SortDirection } from './SortableHeader';
+export { Listbox, ListboxOption, type ListboxProps, type ListboxOptionProps } from './Listbox';
+export {
+  SegmentedTabs,
+  type SegmentedTabsProps,
+  type SegmentedTabItem,
+  type SegmentedTabsMode,
+  type SegmentedTabsVariant,
+} from './SegmentedTabs';
+export {
+  StatusBanner,
+  type StatusBannerProps,
+  type StatusBannerTone,
+  type StatusBannerDensity,
+  type StatusBannerLiveMode,
+} from './StatusBanner';

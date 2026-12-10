@@ -18,9 +18,28 @@ const classState = vi.hoisted(() => ({
   behaviorCards: [] as Array<Record<string, unknown>>,
   pupilSubjectTeachers: [] as Array<Record<string, unknown>>,
   schoolClassName: null as string | null,
+  schoolClasses: [] as Array<{
+    id: number;
+    name: string;
+    grade: number;
+    headTeacher1: string | null;
+    headTeacher2: string | null;
+  }>,
+  teachers: [] as Array<{ id: number; shortName: string; fullName: string; active: boolean }>,
+  teachingAssignments: [] as Array<{
+    id: number;
+    teacherId: number;
+    classId: number;
+    subjectCode: string;
+    subjectName: string;
+  }>,
   /** Timetable rows the raw SQL path hands back; empty is the normal case. */
   hoursRows: [] as Array<Record<string, unknown>>,
   access: null as Record<string, unknown> | null,
+  useRealGuards: false,
+  selectTables: [] as string[],
+  schoolClassWhereParams: [] as unknown[][],
+  poolQueryCount: 0,
 }));
 
 // Only the decision inputs are mocked: who the caller is, and what each table
@@ -29,12 +48,16 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/guards.js')>();
   return {
     ...actual,
-    getClassAccess: vi.fn(async () => classState.access),
+    getClassAccess: vi.fn(async (user, classId: number) =>
+      classState.useRealGuards ? actual.getClassAccess(user, classId) : (classState.access as never),
+    ),
   };
 });
 
 vi.mock('../db/index.js', async (importOriginal) => {
   const { getTableName } = await import('drizzle-orm');
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const dialect = new PgDialect();
   /**
    * Identify a table by its physical name rather than by module identity: a
    * dynamically imported module is a separate module instance under vitest, so
@@ -52,8 +75,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
   // calls cannot clobber each other's source table.
   function makeSelectBuilder() {
     let source: unknown = null;
+    let whereExpr: unknown = undefined;
     const rows = (): unknown[] => {
-      switch (tableName(source)) {
+      const name = tableName(source);
+      const params = whereExpr ? dialect.sqlToQuery(whereExpr as never).params : [];
+      switch (name) {
         case 'pupils':
           return classState.pupils;
         case 'observation_rounds':
@@ -70,8 +96,33 @@ vi.mock('../db/index.js', async (importOriginal) => {
           return [classState.classLockRow];
         case 'pupil_subject_teachers':
           return classState.pupilSubjectTeachers;
-        case 'school_classes':
+        case 'teachers':
+          return params.length > 0
+            ? classState.teachers.filter((t) => t.id === params[0])
+            : classState.teachers;
+        case 'teaching_assignments':
+          if (params.length === 0) return classState.teachingAssignments;
+          if (params.length === 1) {
+            return classState.teachingAssignments.filter((a) => a.teacherId === params[0]);
+          }
+          return classState.teachingAssignments.filter(
+            (a) => a.teacherId === params[0] && params.slice(1).includes(a.classId),
+          );
+        case 'school_classes': {
+          if (classState.schoolClasses.length > 0) {
+            if (whereExpr) {
+              classState.schoolClassWhereParams.push(params);
+            }
+            // Real-classes filter (`name <> 'LW' AND grade > 0`) vs ID lookup (`id IN (...)` / `id = $1`)
+            if (params.length > 0 && params.every((p) => typeof p === 'number')) {
+              return classState.schoolClasses.filter((c) => params.includes(c.id));
+            }
+            return classState.schoolClasses
+              .filter((c) => c.name !== 'LW' && c.grade > 0)
+              .sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name) || a.id - b.id);
+          }
           return classState.schoolClassName ? [{ name: classState.schoolClassName }] : [];
+        }
         default:
           return [];
       }
@@ -80,9 +131,13 @@ vi.mock('../db/index.js', async (importOriginal) => {
     const query = {
       from: (table: unknown) => {
         source = table;
+        classState.selectTables.push(tableName(table) ?? 'unknown');
         return query;
       },
-      where: () => query,
+      where: (expr?: unknown) => {
+        whereExpr = expr;
+        return query;
+      },
       orderBy: () => query,
       then: <T>(onFulfilled: (value: unknown[]) => T) => Promise.resolve(rows()).then(onFulfilled),
       limit: async () => rows(),
@@ -90,16 +145,22 @@ vi.mock('../db/index.js', async (importOriginal) => {
     return query;
   }
 
+  const poolMock = {
+    query: async () => {
+      classState.poolQueryCount += 1;
+      return { rows: classState.hoursRows };
+    },
+  };
+
   return {
     ...(await importOriginal<typeof import('../db/index.js')>()),
+    getPool: () => poolMock,
     db: {
       select: () => makeSelectBuilder(),
       // Timetable hours are advisory: the route tolerates the lookup failing,
       // and the mock must too, or a shape mismatch would silently mask a real
       // break in the fields this test is about.
-      getPool: () => ({
-        query: async () => ({ rows: classState.hoursRows }),
-      }),
+      getPool: () => poolMock,
     },
   };
 });
@@ -159,7 +220,14 @@ function resetState(): void {
   classState.behaviorCards = [];
   classState.pupilSubjectTeachers = [];
   classState.schoolClassName = null;
+  classState.schoolClasses = [];
+  classState.teachers = [];
+  classState.teachingAssignments = [];
   classState.hoursRows = [];
+  classState.selectTables = [];
+  classState.schoolClassWhereParams = [];
+  classState.poolQueryCount = 0;
+  classState.useRealGuards = false;
   classState.access = {
     classId: 1,
     exists: true,
@@ -316,6 +384,154 @@ describe('GET /api/classes/:classId/pupils rubric configuration', () => {
     const preRed = body.pupils.find((p: any) => p.id === 5573);
     expect(preRed.finalRank).toBe('Geselle');
     expect(preRed.rankDemotionSteps).toBe(0);
+    expect(typeof body.officialConferenceDate).toBe('string');
+    expect(Number.isFinite(new Date(body.officialConferenceDate).getTime())).toBe(true);
+  });
+});
+
+describe('GET /api/classes batched access and pagination', () => {
+  function teacherSessionCookie(teacherId: number): string {
+    return app!.jwt.sign(
+      {
+        id: `teacher-${teacherId}`,
+        username: `teacher-${teacherId}`,
+        role: 'teacher',
+        teacherId,
+        mustChangePassword: false,
+        sessionVersion: 0,
+      },
+      { expiresIn: '1h' },
+    );
+  }
+
+  it('executes a constant number of database queries for N=10 and N=20 visible classes', async () => {
+    const { getTeacher, invalidateTeacherCache, getClassAccess } = await import('../lib/guards.js');
+    const teacherId = 42;
+
+    const counts: Record<number, { selects: number; poolQueries: number; total: number }> = {};
+
+    for (const n of [10, 20]) {
+      resetState();
+      classState.useRealGuards = true;
+      invalidateTeacherCache();
+      vi.mocked(getClassAccess).mockClear();
+
+      classState.teachers = [
+        { id: teacherId, shortName: 'TST', fullName: 'Test Teacher', active: true },
+      ];
+      classState.schoolClasses = Array.from({ length: n }, (_, i) => ({
+        id: i + 1,
+        name: `${Math.floor(i / 5) + 1}${String.fromCharCode(65 + (i % 5))}`,
+        grade: Math.floor(i / 5) + 1,
+        headTeacher1: i === 0 ? 'Test Teacher (TST)' : null,
+        headTeacher2: null,
+      }));
+      classState.teachingAssignments = Array.from({ length: n }, (_, i) => ({
+        id: i + 1,
+        teacherId,
+        classId: i + 1,
+        subjectCode: i % 2 === 0 ? 'D' : 'MUS',
+        subjectName: i % 2 === 0 ? 'Deutsch' : 'Musik',
+      }));
+
+      // Warm the teacher cache before measuring the request
+      await getTeacher(teacherId);
+      classState.selectTables = [];
+      classState.poolQueryCount = 0;
+
+      const res = await app!.inject({
+        method: 'GET',
+        url: '/api/classes',
+        headers: { cookie: 'smile_session=' + teacherSessionCookie(teacherId) },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body).toHaveLength(n);
+      expect(body[0]).toMatchObject({
+        id: 1,
+        isKv: true,
+        isCoreTeacher: true,
+        canAccessRaster: true,
+        canRate: true,
+      });
+      expect(body[1]).toMatchObject({
+        id: 2,
+        isKv: false,
+        isCoreTeacher: false,
+        canAccessRaster: false,
+        canRate: true,
+      });
+      // Must NOT fall back to per-class getClassAccess loops
+      expect(getClassAccess).not.toHaveBeenCalled();
+
+      counts[n] = {
+        selects: classState.selectTables.length,
+        poolQueries: classState.poolQueryCount,
+        total: classState.selectTables.length + classState.poolQueryCount,
+      };
+    }
+
+    // Constant O(1) query count across N=10 and N=20:
+    // 2 (getGlobalAccess) + 1 (realClasses) + 1 (timetable hours) + 2 (getClassAccessMap) = 6
+    expect(counts[10]).toEqual({ selects: 5, poolQueries: 1, total: 6 });
+    expect(counts[20]).toEqual({ selects: 5, poolQueries: 1, total: 6 });
+  });
+
+  it('filters visible classes before paginating and preserves grade, name, id order before getClassAccessMap', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    const teacherId = 77;
+    resetState();
+    invalidateTeacherCache();
+
+    classState.teachers = [
+      { id: teacherId, shortName: 'PAG', fullName: 'Page Teacher', active: true },
+    ];
+    // Unordered input to confirm grade, name, id ordering is preserved
+    classState.schoolClasses = [
+      { id: 10, name: '1A', grade: 1, headTeacher1: null, headTeacher2: null },
+      { id: 11, name: '1B', grade: 1, headTeacher1: null, headTeacher2: null },
+      { id: 20, name: '2A', grade: 2, headTeacher1: null, headTeacher2: null },
+      { id: 21, name: '2B', grade: 2, headTeacher1: null, headTeacher2: null },
+      { id: 30, name: '3A', grade: 3, headTeacher1: null, headTeacher2: null },
+      { id: 31, name: '3B', grade: 3, headTeacher1: null, headTeacher2: null },
+      { id: 40, name: '4A', grade: 4, headTeacher1: null, headTeacher2: null },
+      { id: 41, name: '4B', grade: 4, headTeacher1: null, headTeacher2: null },
+    ];
+    // Teacher only sees 5 of the 8 classes: 1B (11), 2B (21), 3A (30), 3B (31), 4B (41)
+    classState.teachingAssignments = [11, 21, 30, 31, 41].map((classId, idx) => ({
+      id: idx + 1,
+      teacherId,
+      classId,
+      subjectCode: 'M',
+      subjectName: 'Mathematik',
+    }));
+
+    await getTeacher(teacherId);
+    classState.selectTables = [];
+    classState.schoolClassWhereParams = [];
+    classState.poolQueryCount = 0;
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/classes?limit=2&offset=2',
+      headers: { cookie: 'smile_session=' + teacherSessionCookie(teacherId) },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    // Filtered visible list is [11 (1B), 21 (2B), 30 (3A), 31 (3B), 41 (4B)].
+    // Offset 2, limit 2 must return [30 (3A), 31 (3B)] in grade, name, id order.
+    expect(body.map((c: { id: number; name: string }) => ({ id: c.id, name: c.name }))).toEqual([
+      { id: 30, name: '3A' },
+      { id: 31, name: '3B' },
+    ]);
+
+    // The batched getClassAccessMap lookup on school_classes must receive ONLY the paginated IDs [30, 31]
+    const idLookupParams = classState.schoolClassWhereParams.filter(
+      (params) => params.length > 0 && params.every((p) => typeof p === 'number'),
+    );
+    expect(idLookupParams).toEqual([[30, 31]]);
   });
 });
 

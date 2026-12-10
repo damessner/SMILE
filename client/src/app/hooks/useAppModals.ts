@@ -13,6 +13,7 @@ export function useAppModals() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false);
   const [notificationSettingsOpen, setNotificationSettingsOpen] = useState(false);
+  const [behaviorTagManagerOpen, setBehaviorTagManagerOpen] = useState(false);
 
   /**
    * Close every modal/drawer. Called when the signed-in identity changes: a
@@ -31,6 +32,7 @@ export function useAppModals() {
     setWhatsNewOpen(false);
     setReleaseHistoryOpen(false);
     setNotificationSettingsOpen(false);
+    setBehaviorTagManagerOpen(false);
   }, []);
 
   return {
@@ -57,6 +59,8 @@ export function useAppModals() {
     setReleaseHistoryOpen,
     notificationSettingsOpen,
     setNotificationSettingsOpen,
+    behaviorTagManagerOpen,
+    setBehaviorTagManagerOpen,
   };
 }
 

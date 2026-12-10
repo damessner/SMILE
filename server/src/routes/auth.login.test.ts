@@ -315,6 +315,23 @@ describe('login lockout per username', () => {
     setNow(now + 15 * MINUTE_MS + 1000);
     expect((await login('muster', PASSWORD)).statusCode).toBe(200);
   });
+
+  it('bounds password spraying across usernames with a per-IP aggregate lock', async () => {
+    const { LOGIN_IP_MAX_FAILURES } = await import('./auth.js');
+    const now = Date.now();
+    setNow(now);
+    state.users = [makeUser({ passwordIssuedAt: new Date(now) })];
+
+    // One wrong guess per username: the per-username lock never trips, so only
+    // the aggregate per-IP counter can stop the spray.
+    for (let i = 0; i < LOGIN_IP_MAX_FAILURES; i++) {
+      expect((await login(`spray-${i}`, WRONG)).statusCode).toBe(401);
+    }
+    // The next wrong password — even for a brand-new username — is refused.
+    expect((await login('spray-fresh', WRONG)).statusCode).toBe(429);
+    // Same correct-password bypass as the username lock: the owner still gets in.
+    expect((await login('muster', PASSWORD)).statusCode).toBe(200);
+  });
 });
 
 describe('login source contract', () => {
