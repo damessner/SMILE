@@ -157,7 +157,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   ? 'z.B. Vorbildliches Engagement, herausragende Mitarbeit...'
                   : 'z.B. Wiederholte Störung, Hausübung unvollständig...'
               }
-              className="w-full p-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+              className="w-full p-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:border-amber-400"
             />
           </div>
 
@@ -299,7 +299,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   value={redCardNote}
                   onChange={(e) => onRedCardNoteChange(e.target.value)}
                   placeholder="Beschreiben Sie präzise und sachlich den Vorfall..."
-                  className="w-full p-3.5 rounded-2xl bg-slate-950 border border-rose-500/40 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-rose-400 focus-ring"
+                  className="w-full p-3.5 rounded-2xl bg-slate-950 border border-rose-500/40 text-sm text-slate-50 placeholder-slate-500 focus:border-rose-400 focus-ring"
                 />
               </div>
 
@@ -410,7 +410,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                             min={earliestRetroactiveDateKey()}
                             max={localDateKey()}
                             onChange={(event) => onTimeoutRetroDateChange(event.target.value)}
-                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400 focus:outline-none"
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400"
                           />
                         </div>
                         <div>
@@ -421,7 +421,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                             aria-label="Schulstunde"
                             value={timeoutRetroPeriod}
                             onChange={(event) => onTimeoutRetroPeriodChange(Number(event.target.value))}
-                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400 focus:outline-none"
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400"
                           >
                             {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
                               <option key={period} value={period}>

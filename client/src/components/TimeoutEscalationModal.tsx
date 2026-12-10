@@ -272,7 +272,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                             setNotesInput((prev) => ({ ...prev, [item.pupilId]: e.target.value }))
                           }
                           placeholder="z.B. Nachholtermin Freitag 14:00 Uhr mit Mutter vereinbart..."
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:border-amber-400"
                         />
                       </div>
 

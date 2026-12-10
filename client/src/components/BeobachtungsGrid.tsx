@@ -622,7 +622,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               disabled={!canWrite || isLockedByConference || isPastDeadline}
               rows={2}
               placeholder="z.B. Zeigt im Unterricht hohe Motivation, arbeitet verlässlich in Gruppen..."
-              className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 resize-none transition"
+              className="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 resize-none transition"
             />
           </div>
           {/* Beobachtungsbogen Accordion Button (On Click Only) */}

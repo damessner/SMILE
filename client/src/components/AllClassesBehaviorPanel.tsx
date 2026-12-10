@@ -287,7 +287,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Schüler suchen…"
                   aria-label="Schüler suchen"
-                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-sky-400"
+                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-slate-50 placeholder-slate-500 focus:border-sky-400"
                 />
               </div>
               <Button

@@ -813,7 +813,7 @@ export function WebUntisView({
                   onSelectClass?.(nextValue);
                 }
               }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-sm font-bold text-slate-100 focus:outline-none focus:border-sky-500"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-sm font-bold text-slate-100 focus:border-sky-500"
             >
               <option value="all">Alle meine Klassen & Stunden</option>
               {classes.map((c) => (
@@ -868,7 +868,7 @@ export function WebUntisView({
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-sm font-bold text-slate-200 px-2 py-0.5 focus:outline-none cursor-pointer"
+                className="bg-transparent text-sm font-bold text-slate-200 px-2 py-0.5 cursor-pointer"
               />
 
               <button
@@ -1368,7 +1368,7 @@ export function WebUntisView({
                                         setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
                                       }
                                       placeholder="Thema / Lehrstoff..."
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-2xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
+                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-2xs text-slate-100 placeholder-slate-600 focus:border-sky-500"
                                     />
                                     <button
                                       onClick={() => handleSaveTeachingContent(lesson)}
@@ -1512,7 +1512,7 @@ export function WebUntisView({
                               setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
                             }
                             placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
-                            className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-sky-500"
+                            className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:border-sky-500"
                           />
                           <button
                             onClick={() => handleSaveTeachingContent(lesson)}
@@ -1578,7 +1578,7 @@ export function WebUntisView({
                 value={absenceSearch}
                 onChange={(e) => setAbsenceSearch(e.target.value)}
                 placeholder="Schüler / Klasse suchen..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:border-sky-500"
               />
             </div>
           </div>
@@ -1690,7 +1690,7 @@ export function WebUntisView({
                   value={eventSearch}
                   onChange={(e) => setEventSearch(e.target.value)}
                   placeholder="Eintrag suchen..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:border-sky-500"
                 />
               </div>
 
@@ -1895,7 +1895,7 @@ export function WebUntisView({
                   value={modalPupilId}
                   onChange={(e) => setModalPupilId(Number(e.target.value))}
                   disabled={loadingModalPupils}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-sky-500 disabled:opacity-60"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:border-sky-500 disabled:opacity-60"
                 >
                   <option value={0}>
                     {loadingModalPupils ? '-- Schüler*innen werden geladen... --' : '-- Schüler*in auswählen --'}
@@ -1914,7 +1914,7 @@ export function WebUntisView({
                 <select
                   value={modalCategoryId}
                   onChange={(e) => setModalCategoryId(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 focus:border-sky-500"
                 >
                   <option value={2}>Verhalten (Disziplinar)</option>
                   <option value={3}>Sonstiges</option>
@@ -1929,7 +1929,7 @@ export function WebUntisView({
                   value={modalText}
                   onChange={(e) => setModalText(e.target.value)}
                   placeholder="Beschreibung des Vorfalls im Unterricht..."
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-slate-200 placeholder-slate-600 focus:border-sky-500"
                 />
               </div>
 

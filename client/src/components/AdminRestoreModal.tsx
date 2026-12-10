@@ -239,7 +239,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                   onChange={(e) => setConfirmInput(e.target.value)}
                   disabled={restoring}
                   placeholder="WIEDERHERSTELLEN"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-600 font-mono text-sm focus:outline-none focus:border-rose-500 focus-ring transition"
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-600 font-mono text-sm focus:border-rose-500 focus-ring transition"
                   autoFocus
                 />
               </div>

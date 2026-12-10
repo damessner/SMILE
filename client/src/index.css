@@ -448,6 +448,7 @@
     --color-sky-200: #075985;
     --color-sky-300: #0369a1;
     --color-sky-400: #0369a1;
+    --color-sky-500: #0284c7;
     --color-orange-200: #9a3412;
     --color-orange-300: #c2410c;
     --color-orange-400: #c2410c;
@@ -542,7 +543,6 @@
   .field::placeholder { color: var(--field-placeholder); }
   .field:focus {
 
-    outline: none;
     border-color: var(--field-border-focus);
   }
 
@@ -810,6 +810,14 @@
 .pressable:active:not(:disabled) { transform: scale(0.96); }
 
 /* Focus ring for keyboard users. iPadOS with a trackpad needs this. */
+button:focus-visible,
+a[href]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible,
+[role="button"]:focus-visible,
 .focus-ring:focus-visible {
 
   outline: var(--ring);

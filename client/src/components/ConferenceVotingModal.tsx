@@ -1249,7 +1249,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           }
                         }}
                         aria-label={`Rang für ${pupil.fullName}`}
-                        className={`min-w-[140px] rounded-xl border px-3 py-2 text-sm font-bold focus:outline-none focus-ring ${
+                        className={`min-w-[140px] rounded-xl border px-3 py-2 text-sm font-bold focus-ring ${
                           cur.rank
                             ? 'border-slate-700 bg-slate-950 text-slate-50'
                             : 'border-amber-500/50 bg-amber-500/10 text-amber-200'
