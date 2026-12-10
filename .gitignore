@@ -11,6 +11,7 @@
 *.certSigningRequest
 *.p8
 ios_signing/
+generated_rclone.conf
 
 # Dependencies and build output
 node_modules/
