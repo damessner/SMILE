@@ -138,9 +138,9 @@ function ToastViewport({
 }) {
   return (
     <div
-      // Bottom-centre: reachable with a thumb on a held iPad, and clear of the
-      // pupil rows in the middle of the screen.
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
+      // Bottom-centre: above MobileBottomNav + safe area on mobile, and bottom-4
+      // on md+ viewports where the bottom bar is hidden.
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
                  items-center w-[min(28rem,calc(100vw-2rem))] pointer-events-none"
       role="region"
       aria-label="Benachrichtigungen"

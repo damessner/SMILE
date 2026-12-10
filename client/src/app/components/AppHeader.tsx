@@ -16,10 +16,12 @@ import {
   BookOpen,
   ChevronDown,
   User as UserIcon,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
-import { ThemeToggle } from '../../components/ThemeToggle';
+import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -76,8 +78,13 @@ export function AppHeader({
     setNotificationSettingsOpen,
   } = modals;
   const isHeadmaster = isSchoolLeadership;
+  const { theme, toggle } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
+  const avatarAriaLabel = hasMobileEscalationBadge
+    ? `Konto und Werkzeuge (${pendingTimeoutCount} ${pendingTimeoutCount === 1 ? 'offene Mahnung' : 'offene Mahnungen'})`
+    : 'Konto und Werkzeuge';
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -284,8 +291,8 @@ export function AppHeader({
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            aria-label="Konto und Werkzeuge"
-            className="pressable focus-ring flex items-center gap-2 rounded-full p-0.5 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
+            aria-label={avatarAriaLabel}
+            className="relative pressable focus-ring flex items-center gap-2 rounded-full p-0.5 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
           >
             <span className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center font-bold text-2xs shrink-0">
               {currentUser.teacher?.shortName ? (
@@ -294,6 +301,14 @@ export function AppHeader({
                 <UserIcon className="w-4 h-4" aria-hidden="true" />
               )}
             </span>
+            {hasMobileEscalationBadge && (
+              <span
+                aria-hidden="true"
+                className="sm:hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-critical text-surface-lowest text-2xs font-bold flex items-center justify-center leading-none"
+              >
+                {pendingTimeoutCount}
+              </span>
+            )}
             <span className="hidden lg:inline text-sm font-semibold text-on-surface truncate max-w-[110px]">
               {userShort}
             </span>
@@ -382,6 +397,23 @@ export function AppHeader({
               >
                 <Bell className="w-4 h-4 text-info" />
                 <span>E-Mail-Benachrichtigungen</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  withViewTransition(toggle);
+                }}
+                className="menu-item sm:hidden"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-accent" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4 text-accent" aria-hidden="true" />
+                )}
+                <span>{theme === 'dark' ? 'Helles Design' : 'Dunkles Design'}</span>
               </button>
 
               <button
