@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   assessmentRubrics,
@@ -44,22 +44,37 @@ interface ParsedDateRange {
   endDate: string | null;
   startBound: Date | null;
   endBound: Date | null;
+  /** Local wall-clock bound for SQL comparisons; see {@link parseLocalDateBound}. */
+  startSql: string | null;
+  endSql: string | null;
 }
 
 /**
  * Strictly parses a YYYY-MM-DD calendar date into local school-day start or end bounds,
  * matching the calendar validation pattern in webuntis/client.ts (`parseDateOnly`).
+ *
+ * Two representations are returned on purpose. `date` is the local instant used for the
+ * in-process filtering of already loaded rows, where node-postgres has likewise decoded
+ * the `timestamp` (without time zone) columns as local wall clock. `sql` is the same
+ * boundary as a bare local timestamp string, because Drizzle serializes a `Date` with
+ * `toISOString()` and PostgreSQL then *drops* the offset when casting to `timestamp`:
+ * passing the `Date` would shift the whole window by the server's UTC offset (one hour in
+ * Europe/Vienna), silently dropping the last hour of the end day and pulling in two extra
+ * hours of the day before the start.
+ *
+ * Exported for the unit test that pins the wall-clock form; the route is the only caller.
  */
-function parseLocalDateBound(
+export function parseLocalDateBound(
   raw: string,
   bound: 'start' | 'end',
-): { iso: string; date: Date } | null {
+): { iso: string; date: Date; sql: string } | null {
   const trimmed = raw.trim();
   const match = ISO_DATE_ONLY.exec(trimmed);
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
+  const time = bound === 'start' ? '00:00:00.000' : '23:59:59.999';
   const date =
     bound === 'start'
       ? new Date(year, month - 1, day, 0, 0, 0, 0)
@@ -67,7 +82,12 @@ function parseLocalDateBound(
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
     return null;
   }
-  return { iso: trimmed, date };
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return {
+    iso: trimmed,
+    date,
+    sql: `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)} ${time}`,
+  };
 }
 
 function parseDateRangeQuery(
@@ -79,6 +99,7 @@ function parseDateRangeQuery(
 
   let startDate: string | null = null;
   let startBound: Date | null = null;
+  let startSql: string | null = null;
   if (startTrimmed !== '') {
     const parsed = parseLocalDateBound(startTrimmed, 'start');
     if (!parsed) {
@@ -86,10 +107,12 @@ function parseDateRangeQuery(
     }
     startDate = parsed.iso;
     startBound = parsed.date;
+    startSql = parsed.sql;
   }
 
   let endDate: string | null = null;
   let endBound: Date | null = null;
+  let endSql: string | null = null;
   if (endTrimmed !== '') {
     const parsed = parseLocalDateBound(endTrimmed, 'end');
     if (!parsed) {
@@ -97,13 +120,14 @@ function parseDateRangeQuery(
     }
     endDate = parsed.iso;
     endBound = parsed.date;
+    endSql = parsed.sql;
   }
 
   if (startBound && endBound && startBound.getTime() > endBound.getTime()) {
     return { ok: false, error: 'Das Startdatum darf nicht nach dem Enddatum liegen.' };
   }
 
-  return { ok: true, range: { startDate, endDate, startBound, endBound } };
+  return { ok: true, range: { startDate, endDate, startBound, endBound, startSql, endSql } };
 }
 
 function isWithinDateBounds(
@@ -174,7 +198,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!parsedRange.ok) {
       return reply.status(400).send({ error: parsedRange.error });
     }
-    const { startDate, endDate, startBound, endBound } = parsedRange.range;
+    const { startDate, endDate, startBound, endBound, startSql, endSql } = parsedRange.range;
     const dateRangeMeta = startDate !== null || endDate !== null ? { startDate, endDate } : null;
     const trendAnchorMs = endBound ? endBound.getTime() : Date.now();
 
@@ -294,12 +318,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       inArray(behaviorCards.classId, targetClassIds),
       isNull(behaviorCards.revokedAt),
     ];
-    if (startBound) cardPredicates.push(gte(behaviorCards.createdAt, startBound));
-    if (endBound) cardPredicates.push(lte(behaviorCards.createdAt, endBound));
+    // Compare against the local wall-clock string, never the `Date`: Drizzle serializes a
+    // Date with `toISOString()` and PostgreSQL drops the offset when casting to `timestamp`,
+    // which would shift the window by the server's UTC offset. See `parseLocalDateBound`.
+    if (startSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${startSql}`);
+    if (endSql) cardPredicates.push(sql`${behaviorCards.createdAt} <= ${endSql}`);
 
     const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
-    if (startBound) timeoutPredicates.push(gte(timeoutIncidents.sentAt, startBound));
-    if (endBound) timeoutPredicates.push(lte(timeoutIncidents.sentAt, endBound));
+    if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
+    if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
 
     const [
       classPupils,

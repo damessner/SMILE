@@ -451,6 +451,7 @@ export const timeoutIncidents = pgTable(
     index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
     // Accelerates date-range filtered statistics queries per class.
     index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt),
+    index('timeout_incidents_tag_idx').on(t.tagId),
     index('timeout_incidents_expires_at_active_idx').on(t.expiresAt).where(sql`status = 'active'`),
     uniqueIndex('timeout_incidents_retroactive_slot_uidx')
       .on(t.pupilId, t.classId, t.kind, t.sentAt)
@@ -509,6 +510,7 @@ export const pupilBehaviorActions = pgTable(
       t.actionDate.desc(),
       t.createdAt.desc(),
     ),
+    index('pupil_behavior_actions_tag_idx').on(t.tagId),
   ],
 );
 

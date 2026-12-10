@@ -303,14 +303,24 @@ async function authorizeClassSubjectWrite(
   return { user, access, teacherId, canonicalSubject };
 }
 
-/** Verifies pupil class membership and split-group subject assignment. */
+/**
+ * Verifies pupil class membership and split-group subject assignment.
+ *
+ * `allowArchived` is for *correction and finalisation* writes: fixing an already filed
+ * rating, changing the proposed rank, submitting or reopening a ballot. An archived
+ * pupil is invisible on every roster and the archive is irreversible, so those are the
+ * only writes that must keep working — the same split the card and time-out routes draw
+ * (a new card/time-out rejects an archived pupil; the correction does not). A write that
+ * creates a *new* cell on an archived pupil stays rejected.
+ */
 async function authorizePupilSubjectWrite(
   reply: FastifyReply,
   auth: AuthorizedClassSubjectWrite,
   pupilId: number,
   classId: number,
+  opts?: { allowArchived?: boolean },
 ): Promise<boolean> {
-  const pupil = await findPupilInClass(pupilId, classId);
+  const pupil = await findPupilInClass(pupilId, classId, opts);
   if (!pupil) {
     await badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
     return false;
@@ -684,7 +694,10 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
       if (!auth || !pupilId || !classId) return;
       const { teacherId, canonicalSubject } = auth;
 
-      if (!(await authorizePupilSubjectWrite(reply, auth, pupilId, classId))) return;
+      if (
+        !(await authorizePupilSubjectWrite(reply, auth, pupilId, classId, { allowArchived: true }))
+      )
+        return;
 
       const round = await requireUnlockedOpenRound(reply, classId);
       if (!round) return;
@@ -843,7 +856,10 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
       if (!auth || !pupilId || !classId) return;
       const { teacherId, canonicalSubject } = auth;
 
-      if (!(await authorizePupilSubjectWrite(reply, auth, pupilId, classId))) return;
+      if (
+        !(await authorizePupilSubjectWrite(reply, auth, pupilId, classId, { allowArchived: true }))
+      )
+        return;
 
       const round = await requireUnlockedOpenRound(reply, classId);
       if (!round) return;
@@ -974,7 +990,10 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
       if (!auth || !pupilId || !classId) return;
       const { teacherId, canonicalSubject } = auth;
 
-      if (!(await authorizePupilSubjectWrite(reply, auth, pupilId, classId))) return;
+      if (
+        !(await authorizePupilSubjectWrite(reply, auth, pupilId, classId, { allowArchived: true }))
+      )
+        return;
 
       const round = await requireUnlockedOpenRound(reply, classId);
       if (!round) return;
@@ -1110,7 +1129,12 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
       const validation = validateBatchItems(items, rubricIndex, MAX_BATCH_ITEMS);
       if (!validation.ok) return badRequest(reply, validation.error);
 
-      if (!(await authorizePupilSubjectWrite(reply, auth, pupilId, classId))) return;
+      // A batch made only of already filed cells is a correction and must work for an
+      // archived pupil; a batch that creates a new cell is a new official write and stays
+      // rejected by the archived-pupil guard in `findPupilInClass`.
+      const onlyCorrections = validation.items.every((item) => item.version > 0);
+      const writeOpts = { allowArchived: onlyCorrections };
+      if (!(await authorizePupilSubjectWrite(reply, auth, pupilId, classId, writeOpts))) return;
 
       const round = await requireUnlockedOpenRound(reply, classId);
       if (!round) return;

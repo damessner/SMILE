@@ -922,3 +922,30 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(badCalendar.json().error).toMatch(/Ungültiges Enddatum/i);
   });
 });
+
+describe('date range SQL bounds', () => {
+  it('emits local wall-clock bounds, not UTC instants', async () => {
+    // A `Date` is serialized by Drizzle with `toISOString()`; PostgreSQL drops the offset
+    // when casting it to the `timestamp` (without time zone) columns, which shifted the
+    // whole window by the server's UTC offset - one hour in Europe/Vienna, dropping the
+    // last hour of the end day and adding two hours of the previous day.
+    const { parseLocalDateBound } = await import('../routes/statistics.js');
+
+    expect(parseLocalDateBound('2026-12-09', 'start')?.sql).toBe('2026-12-09 00:00:00.000');
+    expect(parseLocalDateBound('2026-12-09', 'end')?.sql).toBe('2026-12-09 23:59:59.999');
+
+    // A calendar day, not an instant: DST transitions must not move the boundary.
+    expect(parseLocalDateBound('2026-03-29', 'end')?.sql).toBe('2026-03-29 23:59:59.999');
+    expect(parseLocalDateBound('2026-10-25', 'start')?.sql).toBe('2026-10-25 00:00:00.000');
+
+    // The local instant stays available for filtering already loaded rows in process.
+    const end = parseLocalDateBound('2026-12-09', 'end');
+    expect(end?.date.getHours()).toBe(23);
+    expect(end?.date.getMinutes()).toBe(59);
+    expect(end?.date.getSeconds()).toBe(59);
+
+    // Calendar validation is unchanged.
+    expect(parseLocalDateBound('2026-02-30', 'start')).toBeNull();
+    expect(parseLocalDateBound('09.12.2026', 'start')).toBeNull();
+  });
+});

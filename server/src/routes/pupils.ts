@@ -295,13 +295,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
 
       const pupil = await getPupil(pid);
       if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
-      if (pupil.isArchived) {
-        return badRequest(
-          reply,
-          'Dieser Schüler ist archiviert. Es können keine neuen Verhaltensmaßnahmen angelegt werden.',
-        );
-      }
 
+      // Archived pupils are readable on purpose: this is the only route that returns a
+      // pupil's full behaviour record (cards, time-outs, stage actions, rank), and the
+      // archive is irreversible. Refusing it would make the history of every past cohort
+      // unreachable for the Klassenvorstand, the Schulleitung and any print/export. The
+      // "no new official write on an invisible pupil" rule belongs on the write routes.
       const access = await getClassAccess(user, pupil.classId);
       if (!access.canRead) {
         return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });

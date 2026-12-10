@@ -303,6 +303,23 @@ describe('GET /api/pupils/:id/behavior-profile', () => {
     expect(body.calculation.stats.yellowCount).toBe(1);
   });
 
+  it('keeps the profile readable for an archived pupil', async () => {
+    // Archiving is irreversible and pupils are archived at the end of every school year.
+    // Refusing this read would make the behaviour record of every past cohort unreachable;
+    // the "no new official write on an invisible pupil" rule belongs on the write routes.
+    state.pupilsById[12] = { id: 12, fullName: 'Archiviert Kind', classId: 10, isArchived: true };
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/pupils/12/behavior-profile',
+      headers: { cookie: cookieHeader() },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().pupil.id).toBe(12);
+    delete state.pupilsById[12];
+  });
+
   it('scopes final_ranks to latest round and falls back to demoted majority proposed_status', async () => {
     // Prior round had Meister confirmed, latest round (round-2) has no confirmed rank yet.
     state.finalRanks = [

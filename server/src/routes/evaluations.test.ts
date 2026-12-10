@@ -841,18 +841,26 @@ describe('audit rows commit with the data write they record', () => {
     expect(handler).toContain('submitted?.proposedStatus ?? finalProposedStatus');
   });
 
-  it('evaluation writes look the pupil up without the archived correction bypass', () => {
-    // Archived pupils keep counting in pupil-wide aggregates but are invisible
-    // on rosters; new rating writes on them must be refused by the default
-    // findPupilInClass behaviour (only correction paths pass allowArchived).
+  it('only correction and finalisation routes bypass the archived-pupil guard', () => {
+    // An archived pupil is invisible on every roster and cannot be un-archived, but the
+    // rating is part of the official record. Fixing a filed rating, changing the proposed
+    // rank, submitting and reopening must therefore keep working; the bypass is opt-in per
+    // call site, never the helper's default, so a new official write stays rejected.
     const helperBody = helperCode('authorizePupilSubjectWrite');
-    expect(helperBody).toContain('findPupilInClass(pupilId, classId)');
+    expect(helperBody).toContain('findPupilInClass(pupilId, classId, opts)');
     expect(helperBody).not.toContain('allowArchived: true');
 
-    for (const route of ['/status', '/submit', '/reopen', '/batch-items']) {
+    for (const route of ['/status', '/submit', '/reopen']) {
       expect(routeCode(route)).toContain('authorizePupilSubjectWrite(');
-      expect(routeCode(route)).not.toContain('allowArchived: true');
+      expect(routeCode(route)).toContain('{ allowArchived: true }');
     }
+
+    // Rapid entry may only bypass the guard when every cell it writes already exists.
+    const batch = routeCode('/batch-items');
+    expect(batch).toContain('onlyCorrections');
+    expect(batch).toContain('item.version > 0');
+    expect(batch).toContain('{ allowArchived: onlyCorrections }');
+    expect(batch).not.toContain('{ allowArchived: true }');
   });
 });
 
