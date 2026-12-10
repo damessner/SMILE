@@ -1,12 +1,30 @@
 """
 SSH connection utilities with strict host key verification and shared Proxmox helpers.
 """
+from __future__ import annotations
+
 import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import getpass
 import os
-import paramiko
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import paramiko
+else:
+    try:
+        import paramiko
+    except ModuleNotFoundError:  # pragma: no cover - allows non-SSH helpers (e.g. deploy --dry-run)
+        paramiko = None
+
+
+def _require_paramiko():
+    if paramiko is None:
+        raise ModuleNotFoundError(
+            "paramiko is required for SSH connections; install it with 'pip install paramiko'"
+        )
+    return paramiko
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
 DEFAULT_PROXMOX_USER = 'root'
@@ -52,14 +70,15 @@ def create_ssh_client(known_hosts_file: str | None = None) -> paramiko.SSHClient
     or the path specified by the SSH_KNOWN_HOSTS environment variable.
     Enforces RejectPolicy to reject unknown host keys.
     """
-    client = paramiko.SSHClient()
+    ssh_mod = _require_paramiko()
+    client = ssh_mod.SSHClient()
     client.load_system_host_keys()
 
     custom_hosts = known_hosts_file or os.environ.get('SSH_KNOWN_HOSTS')
     if custom_hosts and os.path.exists(custom_hosts):
         client.load_host_keys(custom_hosts)
 
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    client.set_missing_host_key_policy(ssh_mod.RejectPolicy())
     return client
 
 
@@ -92,11 +111,12 @@ def connect_proxmox_ssh(
     else:
         connect_kwargs['key_filename'] = cfg.key_file
 
+    ssh_mod = _require_paramiko()
     client = create_ssh_client(known_hosts_file=known_hosts_file)
     try:
         client.connect(cfg.host, username=cfg.user, **connect_kwargs)
         return client
-    except paramiko.AuthenticationException:
+    except ssh_mod.AuthenticationException:
         client.close()
         if not interactive_fallback or cfg.password or not has_key:
             raise
