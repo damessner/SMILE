@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards } from '../db/schema.js';
 import { config } from '../config.js';
@@ -24,8 +24,17 @@ import { queueClassEventNotification } from '../lib/notification-events.js';
 import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
+const MAX_BULK_CARD_BATCH = 60;
 
 type CardType = 'green' | 'yellow' | 'red';
+type BulkCardType = 'green' | 'yellow';
+
+class BulkRevokeConflictError extends Error {
+  constructor() {
+    super('Bulk revoke conflict');
+    this.name = 'BulkRevokeConflictError';
+  }
+}
 
 function canModifyCard(
   user: ReturnType<typeof requireAuth>,
@@ -227,6 +236,409 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
     return reply.status(201).send({ card, alertTriggered });
   });
+
+  /**
+   * POST /api/cards/bulk — atomically issue a green or yellow card to 1–60 unique pupils.
+   *
+   * Red cards are intentionally excluded from the schema because they trigger instant
+   * rank loss and require per-pupil confirmation. Every class permission and pupil
+   * membership check runs before opening the transaction so any invalid target rejects
+   * the whole batch with zero rows written.
+   */
+  fastify.post(
+    '/bulk',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['items', 'cardType'],
+          additionalProperties: false,
+          properties: {
+            items: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_BULK_CARD_BATCH,
+              items: {
+                type: 'object',
+                required: ['pupilId', 'classId'],
+                additionalProperties: false,
+                properties: {
+                  pupilId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
+                  classId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
+                },
+              },
+            },
+            cardType: { enum: ['green', 'yellow'] },
+            note: { type: 'string', nullable: true, maxLength: 2000 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const { items, cardType, note } = (request.body ?? {}) as {
+        items?: Array<{ pupilId: number; classId: number }>;
+        cardType?: string;
+        note?: string | null;
+      };
+
+      if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
+        return badRequest(reply, `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Schüler*innen angegeben werden.`);
+      }
+      if (cardType !== 'green' && cardType !== 'yellow') {
+        return badRequest(reply, 'Für Sammelvergaben sind nur Grüne oder Gelbe Karten zulässig.');
+      }
+      const typedCard: BulkCardType = cardType;
+
+      const seenPupilIds = new Set<number>();
+      for (const item of items) {
+        if (seenPupilIds.has(item.pupilId)) {
+          return badRequest(reply, 'Doppelte Schüler*innen in einer Sammelvergabe sind nicht zulässig.');
+        }
+        seenPupilIds.add(item.pupilId);
+      }
+
+      const cleanNote = note?.trim() || null;
+      if (cleanNote && cleanNote.length > 2000) {
+        return badRequest(reply, 'Die Begründung ist zu lang.');
+      }
+
+      const actorId = user.teacherId;
+      if (!hasPersistedTeacherActor(actorId)) {
+        return reply.status(503).send({
+          error:
+            'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+        });
+      }
+
+      // Validate class access once per unique class before writing anything.
+      const uniqueClassIds = Array.from(new Set(items.map((item) => item.classId)));
+      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
+      for (const cid of uniqueClassIds) {
+        const access = await getClassAccess(user, cid);
+        if (!access.exists) {
+          return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+        }
+        const crossClass = !access.canRecord;
+        if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
+          return reply.status(403).send({
+            error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
+          });
+        }
+        accessByClassId.set(cid, access);
+      }
+
+      // Validate every pupil belongs to its claimed class before opening the transaction.
+      const validatedTargets: Array<{
+        pupilId: number;
+        classId: number;
+        pupilName: string;
+        crossClass: boolean;
+      }> = [];
+      for (const item of items) {
+        const pupil = await findPupilInClass(item.pupilId, item.classId);
+        if (!pupil) {
+          return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
+        }
+        const access = accessByClassId.get(item.classId)!;
+        validatedTargets.push({
+          pupilId: item.pupilId,
+          classId: item.classId,
+          pupilName: pupil.fullName,
+          crossClass: !access.canRecord,
+        });
+      }
+
+      const createdCards = await db.transaction(async (tx) => {
+        const inserted = await tx
+          .insert(behaviorCards)
+          .values(
+            validatedTargets.map((target) => ({
+              pupilId: target.pupilId,
+              classId: target.classId,
+              teacherId: actorId,
+              cardType: typedCard,
+              note: cleanNote,
+            })),
+          )
+          .returning();
+
+        const crossClassTargets = validatedTargets.filter((target) => target.crossClass);
+        if (crossClassTargets.length > 0) {
+          await tx.insert(auditLogs).values(
+            crossClassTargets.map((target) => ({
+              actorId: safeTeacherId(user.teacherId),
+              action: 'CROSS_CLASS_BEHAVIOUR_CARD',
+              entity: 'pupil',
+              entityId: String(target.pupilId),
+              payload: {
+                classId: target.classId,
+                cardType: typedCard,
+                note: cleanNote,
+                bulk: true,
+              },
+            })),
+          );
+        }
+
+        return inserted;
+      });
+
+      // Evaluate yellow-card escalation alerts across all affected pupils.
+      let alertPupilIds: number[] = [];
+      if (typedCard === 'yellow') {
+        const since = new Date();
+        since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
+        const targetPupilIds = validatedTargets.map((target) => target.pupilId);
+        const counts = await db
+          .select({
+            pupilId: behaviorCards.pupilId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(behaviorCards)
+          .where(
+            and(
+              inArray(behaviorCards.pupilId, targetPupilIds),
+              eq(behaviorCards.cardType, 'yellow'),
+              isNull(behaviorCards.revokedAt),
+              gte(behaviorCards.createdAt, since),
+            ),
+          )
+          .groupBy(behaviorCards.pupilId);
+
+        alertPupilIds = counts
+          .filter((row) => (row.count ?? 0) >= config.yellowCardAlertThreshold)
+          .map((row) => row.pupilId);
+      }
+
+      const alertPupilSet = new Set(alertPupilIds);
+      const cardsByClass = new Map<number, typeof createdCards>();
+      for (const card of createdCards) {
+        const group = cardsByClass.get(card.classId) ?? [];
+        group.push(card);
+        cardsByClass.set(card.classId, group);
+      }
+
+      for (const [cid, classCards] of cardsByClass) {
+        const classAlertPupilIds = classCards
+          .map((c) => c.pupilId)
+          .filter((pid) => alertPupilSet.has(pid));
+        broadcastToClass(cid, {
+          type: 'CARDS_BULK_ISSUED',
+          classId: cid,
+          cards: classCards,
+          cardType: typedCard,
+          alertTriggered: classAlertPupilIds.length > 0,
+          alertPupilIds: classAlertPupilIds,
+        });
+      }
+
+      const pupilNameById = new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName]));
+      for (const card of createdCards) {
+        const pupilName = pupilNameById.get(card.pupilId) ?? '';
+        queueClassEventNotification({
+          type: typedCard,
+          classId: card.classId,
+          pupilName,
+          teacherId: actorId,
+          note: cleanNote,
+        });
+
+        if (typedCard === 'yellow') {
+          queueWebUntisClassregEvent({
+            pupilId: card.pupilId,
+            classId: card.classId,
+            type: 'yellow',
+            note: cleanNote,
+            teacherUserId: user.id,
+            sourceId: card.id,
+          });
+          queueRedCardRankChange({
+            pupilId: card.pupilId,
+            classId: card.classId,
+            actorTeacherId: actorId,
+            direction: 'issued',
+            cardType: 'yellow',
+            cardId: card.id,
+            source: `${config.yellowCardRankLossThreshold} Gelbe Karten`,
+            note: cleanNote,
+          });
+        }
+      }
+
+      return reply.status(201).send({
+        cards: createdCards,
+        alertTriggered: alertPupilIds.length > 0,
+        alertPupilIds,
+      });
+    },
+  );
+
+  /**
+   * POST /api/cards/bulk-revoke — atomically withdraw a batch of cards (e.g. toast undo).
+   *
+   * Every card is verified for existence, active state, and caller permission before
+   * revoking any row.
+   */
+  fastify.post(
+    '/bulk-revoke',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['cardIds'],
+          additionalProperties: false,
+          properties: {
+            cardIds: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_BULK_CARD_BATCH,
+              items: { type: 'string', minLength: 1 },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const { cardIds } = (request.body ?? {}) as { cardIds?: string[] };
+      if (!Array.isArray(cardIds) || cardIds.length === 0 || cardIds.length > MAX_BULK_CARD_BATCH) {
+        return badRequest(reply, `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Karten-IDs angegeben werden.`);
+      }
+
+      const seenIds = new Set<string>();
+      for (const id of cardIds) {
+        if (!parseUuidParam(id)) {
+          return badRequest(reply, 'Ungültige Karten-ID.');
+        }
+        if (seenIds.has(id)) {
+          return badRequest(reply, 'Doppelte Karten-IDs sind nicht zulässig.');
+        }
+        seenIds.add(id);
+      }
+
+      const existingCards = await db
+        .select()
+        .from(behaviorCards)
+        .where(inArray(behaviorCards.id, cardIds));
+
+      if (existingCards.length !== cardIds.length) {
+        return reply.status(404).send({ error: 'Eine oder mehrere Karten wurden nicht gefunden.' });
+      }
+      if (existingCards.some((card) => Boolean(card.revokedAt))) {
+        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
+      }
+
+      const uniqueClassIds = Array.from(new Set(existingCards.map((card) => card.classId)));
+      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
+      for (const cid of uniqueClassIds) {
+        accessByClassId.set(cid, await getClassAccess(user, cid));
+      }
+
+      const isIssuerByCardId = new Map<string, boolean>();
+      for (const card of existingCards) {
+        const access = accessByClassId.get(card.classId)!;
+        const { isIssuer, allowed } = canModifyCard(user, card, access);
+        if (!allowed) {
+          return reply.status(403).send({
+            error:
+              'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karten zurückziehen.',
+          });
+        }
+        isIssuerByCardId.set(card.id, isIssuer);
+      }
+
+      let revokedRows: typeof existingCards;
+      try {
+        revokedRows = await db.transaction(async (tx) => {
+          const rows = await tx
+            .update(behaviorCards)
+            .set({ revokedAt: new Date(), revokedBy: safeTeacherId(user.teacherId) })
+            .where(and(inArray(behaviorCards.id, cardIds), isNull(behaviorCards.revokedAt)))
+            .returning();
+
+          if (rows.length !== cardIds.length) {
+            throw new BulkRevokeConflictError();
+          }
+
+          await tx.insert(auditLogs).values(
+            rows.map((row) => ({
+              actorId: safeTeacherId(user.teacherId),
+              action: 'CARD_REVOKED',
+              entity: 'pupil',
+              entityId: String(row.pupilId),
+              payload: {
+                cardId: row.id,
+                cardType: row.cardType,
+                wasIssuer: isIssuerByCardId.get(row.id) ?? false,
+                bulk: true,
+              },
+            })),
+          );
+
+          return rows;
+        });
+      } catch (err) {
+        if (err instanceof BulkRevokeConflictError) {
+          return badRequest(reply, 'Mindestens eine Karte wurde soeben von jemand anderem zurückgezogen.');
+        }
+        throw err;
+      }
+
+      const revokedByClass = new Map<number, typeof revokedRows>();
+      for (const row of revokedRows) {
+        const group = revokedByClass.get(row.classId) ?? [];
+        group.push(row);
+        revokedByClass.set(row.classId, group);
+      }
+
+      for (const [cid, classRows] of revokedByClass) {
+        broadcastToClass(cid, {
+          type: 'CARDS_BULK_REVOKED',
+          classId: cid,
+          cardIds: classRows.map((r) => r.id),
+          pupilIds: classRows.map((r) => r.pupilId),
+        });
+      }
+
+      for (const row of revokedRows) {
+        if (row.cardType === 'yellow' || row.cardType === 'red') {
+          queueWebUntisClassregCorrection({
+            pupilId: row.pupilId,
+            classId: row.classId,
+            type: row.cardType,
+            note: row.note,
+            occurredAt: row.createdAt,
+            teacherUserId: user.id,
+            sourceId: row.id,
+          });
+          queueRedCardRankChange({
+            pupilId: row.pupilId,
+            classId: row.classId,
+            actorTeacherId: user.teacherId ?? null,
+            direction: 'revoked',
+            cardType: row.cardType,
+            cardId: row.id,
+            cardCreatedAt: row.createdAt,
+            source:
+              row.cardType === 'red'
+                ? 'Rote Karte'
+                : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
+            note: row.note,
+          });
+        }
+      }
+
+      return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });
+    },
+  );
 
   /**
    * PUT /api/cards/:id/note — add or amend the note on an existing active card.

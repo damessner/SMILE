@@ -74,7 +74,9 @@ describe('useLiveSync event handling symmetry', () => {
 
     const SERVER_EMITTED_EVENTS = [
       'CARD_ISSUED',
+      'CARDS_BULK_ISSUED',
       'CARD_REVOKED',
+      'CARDS_BULK_REVOKED',
       'CARD_NOTE_UPDATED',
       'BATCH_ITEMS_UPDATED',
       'BATCH_DEFAULTS_APPLIED',

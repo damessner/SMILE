@@ -15,7 +15,16 @@ vi.mock('../services/api', () => ({
   getActiveTimeouts: vi.fn().mockResolvedValue([]),
   getTimeoutHistory: vi.fn().mockResolvedValue([]),
   issueCard: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1' } }),
+  issueBulkCards: vi.fn().mockResolvedValue({
+    cards: [
+      { id: 'bc-1', pupilId: 1, classId: 3, teacherId: 1, cardType: 'green', note: null, createdAt: '', revokedAt: null },
+      { id: 'bc-2', pupilId: 2, classId: 3, teacherId: 1, cardType: 'green', note: null, createdAt: '', revokedAt: null },
+    ],
+    alertTriggered: false,
+    alertPupilIds: [],
+  }),
   revokeCard: vi.fn().mockResolvedValue({ success: true }),
+  revokeBulkCards: vi.fn().mockResolvedValue({ success: true, cards: [], revokedCount: 2 }),
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
@@ -1067,6 +1076,82 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t9');
       });
+    });
+  });
+
+  describe('Roster multi-select and bulk card awarding', () => {
+    it('selects all currently filtered pupils via Ganze Klasse, issues bulk cards, exits selection mode, and supports batch undo', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.revokeBulkCards).mockClear();
+
+      const anna = pupil(1, 'Anna Gruber');
+      const lukas = pupil(2, 'Lukas Bauer');
+      const mia = pupil(3, 'Mia Hofer');
+      renderSchulalltag([anna, lukas, mia]);
+
+      // Filter down to two pupils ("er" matches Gruber, Bauer, Hofer — use "a" to match Anna and Lukas)
+      await user.type(screen.getByRole('textbox', { name: 'Lernende suchen' }), 'a');
+      expect(screen.getByText('Anna Gruber')).toBeInTheDocument();
+      expect(screen.getByText('Lukas Bauer')).toBeInTheDocument();
+
+      // Click Ganze Klasse -> selects currently filtered pupils and opens floating action bar
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('3 Schüler*innen ausgewählt')).toBeInTheDocument();
+
+      // Uncheck Mia Hofer via checkbox -> 2 selected
+      await user.click(screen.getByRole('checkbox', { name: 'Mia Hofer auswählen' }));
+      expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+
+      // Open bulk green card modal
+      await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+      expect(screen.getByText(/Grüne Karte an 2 Schüler\*innen vergeben/)).toBeInTheDocument();
+      const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
+      await user.type(noteInput, 'Starke Gruppenarbeit');
+
+      await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      await waitFor(() => {
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenCalledWith(
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          'Starke Gruppenarbeit',
+        );
+      });
+
+      // Selection mode exited and floating action bar closed
+      await waitFor(() => {
+        expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+      });
+
+      // Toast offers one-tap Rückgängig that revokes the entire batch
+      const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await user.click(undoBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeBulkCards)).toHaveBeenCalledWith(['bc-1', 'bc-2']);
+      });
+    });
+
+    it('clears selection via Auswahl aufheben and hides the floating action bar', async () => {
+      const user = userEvent.setup();
+      renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
+
+      await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+      await user.click(screen.getByRole('checkbox', { name: 'Anna Gruber auswählen' }));
+
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+
+      await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
+      expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
     });
   });
 });

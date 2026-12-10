@@ -24,12 +24,16 @@ export function earliestRetroactiveDateKey(): string {
   return localDateKey(date);
 }
 
-export interface ActiveCardModalState {
+export interface CardModalRecipient {
   pupilId: number;
   pupilName: string;
-  cardType: 'green' | 'yellow';
   classId: number;
   className: string;
+}
+
+export interface ActiveCardModalState {
+  cardType: 'green' | 'yellow';
+  targets: CardModalRecipient[];
 }
 
 export interface RedCardTargetState {
@@ -127,7 +131,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
             <h3 id="schulalltag-card-modal-title" className="font-bold text-slate-50 text-base flex items-center gap-2">
               <span>
-                {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'} vergeben
+                {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'}{' '}
+                {activeCardModal.targets.length > 1
+                  ? `an ${activeCardModal.targets.length} Schüler*innen vergeben`
+                  : 'vergeben'}
               </span>
             </h3>
             <button
@@ -140,13 +147,48 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             </button>
           </div>
 
-          <p className="text-sm text-slate-300 mb-3">
-            Für Schüler*in: <strong className="text-slate-50">{activeCardModal.pupilName}</strong> (Klasse {activeCardModal.className})
-          </p>
+          {activeCardModal.targets.length === 1 ? (
+            <p className="text-sm text-slate-300 mb-3">
+              Für Schüler*in:{' '}
+              <strong className="text-slate-50">{activeCardModal.targets[0]!.pupilName}</strong>{' '}
+              (Klasse {activeCardModal.targets[0]!.className})
+            </p>
+          ) : (
+            <div className="mb-3 rounded-2xl bg-slate-950/70 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-2xs font-bold uppercase tracking-wider text-slate-400">
+                <span>Empfänger*innen ({activeCardModal.targets.length})</span>
+                <span>
+                  {Array.from(new Set(activeCardModal.targets.map((t) => t.className)))
+                    .map((name) => `Klasse ${name}`)
+                    .join(', ')}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {activeCardModal.targets.slice(0, 8).map((recipient) => (
+                  <span
+                    key={recipient.pupilId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-2xs font-semibold text-slate-100"
+                  >
+                    <span>{recipient.pupilName}</span>
+                    {new Set(activeCardModal.targets.map((t) => t.classId)).size > 1 && (
+                      <span className="text-slate-400">({recipient.className})</span>
+                    )}
+                  </span>
+                ))}
+                {activeCardModal.targets.length > 8 && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-800/70 border border-slate-700 text-2xs font-bold text-slate-300">
+                    +{activeCardModal.targets.length - 8} weitere
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="mb-4">
             <label className="text-2xs font-bold text-slate-400 uppercase block mb-1">
-              Begründung / Notiz (optional)
+              {activeCardModal.targets.length > 1
+                ? 'Gemeinsame Begründung / Notiz (optional)'
+                : 'Begründung / Notiz (optional)'}
             </label>
             <textarea
               rows={3}
@@ -177,7 +219,11 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   : 'bg-amber-500 hover:bg-amber-400 shadow-sm'
               }`}
             >
-              {submittingCard ? 'Speichere...' : 'Karte jetzt vergeben'}
+              {submittingCard
+                ? 'Speichere...'
+                : activeCardModal.targets.length > 1
+                  ? `${activeCardModal.targets.length} Karten vergeben`
+                  : 'Karte jetzt vergeben'}
             </button>
           </div>
         </Dialog>
