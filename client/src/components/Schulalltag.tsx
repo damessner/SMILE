@@ -1468,9 +1468,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-lg font-bold text-on-surface tracking-tight">
+                    <h1 className="text-lg font-bold text-on-surface tracking-tight">
                       Klasse {currentClass.name}
-                    </span>
+                    </h1>
                     {currentLessonMatchesClass ? (
                       <span className="px-2 py-0.5 rounded-full bg-positive/15 text-positive text-2xs font-bold">
                         In Unterricht
@@ -1730,9 +1730,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
-                  <h2 className="text-lg font-bold text-on-surface">
+                  <h1 className="text-lg font-bold text-on-surface">
                     Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
-                  </h2>
+                  </h1>
                 </div>
                 <p className="text-sm text-on-surface-variant mt-0.5">
                   Disziplinäre Time-Outs und folgenfreie Cool-Downs aus den Klassen.
@@ -1789,9 +1789,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 Klasse {item.class_name}
                               </span>
                             </div>
-                            <h3 className="text-lg font-bold text-on-surface">
+                            <h2 className="text-lg font-bold text-on-surface">
                               {item.pupil_name}
-                            </h3>
+                            </h2>
                           </div>
 
                           <div className="text-right text-2xs text-on-surface-variant tabular">
@@ -1850,10 +1850,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           {timeoutHistory.length > 0 && (
             <div className="bg-surface-1 border border-hairline rounded-2xl p-4 shadow-md">
-              <h3 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
+              <h2 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-on-surface-variant" />
                 <span>Kürzlich erledigte Lernwerkstatt-Einträge (letzte 48 Stunden)</span>
-              </h3>
+              </h2>
 
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {timeoutHistory.map((h) => (

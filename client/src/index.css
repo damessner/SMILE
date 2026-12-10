@@ -623,9 +623,15 @@
     gap: 0.625rem;
     transition: background-color 140ms var(--ease-out-quint);
   }
-  .menu-item:hover { background-color: var(--color-surface-2); }
+  .menu-item:hover,
+  .menu-item:focus-visible { background-color: var(--color-surface-2); }
+  .menu-item:focus-visible {
+    outline: var(--ring);
+    outline-offset: -2px;
+  }
   .menu-item[data-tone='danger'] { color: var(--color-critical); }
-  .menu-item[data-tone='danger']:hover {
+  .menu-item[data-tone='danger']:hover,
+  .menu-item[data-tone='danger']:focus-visible {
 
     background-color: color-mix(in srgb, var(--color-critical) 10%, transparent);
   }

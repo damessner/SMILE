@@ -150,6 +150,7 @@ export function MainContent({
   if (classLoadError && pupils.length === 0) {
     return (
       <EmptyState
+        headingLevel={1}
         icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
         title="Klassendaten nicht verfügbar."
         description={classLoadError}
@@ -160,6 +161,7 @@ export function MainContent({
   if (classListError && !currentClass) {
     return (
       <EmptyState
+        headingLevel={1}
         icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
         title="Klassenliste nicht verfügbar."
         description={classListError}
@@ -192,6 +194,7 @@ export function MainContent({
       // permissions problem that does not exist.
       return (
         <EmptyState
+          headingLevel={1}
           icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
           title="Klassenliste nicht verfügbar."
           description={classListError}
@@ -201,6 +204,7 @@ export function MainContent({
     }
     return (
       <EmptyState
+        headingLevel={1}
         icon={<Users className="h-6 w-6" aria-hidden="true" />}
         title="Keine Klassen zugewiesen oder verfügbar."
         description="Sobald Ihrem Konto Klassen zugeordnet sind, erscheinen sie hier."
@@ -210,6 +214,7 @@ export function MainContent({
   if (currentClass) {
     return (
       <div aria-busy={loadingClass}>
+        <h1 className="sr-only">Einstufung – Klasse {currentClass.name}</h1>
         {loadingClass && (
           // A live-sync refresh keeps the grid readable; this strip says the data on
           // screen is being replaced, instead of silently swapping it out.
