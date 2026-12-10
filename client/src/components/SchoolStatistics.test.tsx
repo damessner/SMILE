@@ -318,4 +318,70 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(container.textContent).not.toMatch(/klimastatus/i);
     expect(container.textContent).not.toMatch(/förder.*radar/i);
   });
+
+  it('neutralizes formula-leading strings in CSV export while keeping negative trend deltas numeric', async () => {
+    const formulaData = {
+      ...mockData,
+      pupils: [
+        { id: 1, fullName: '+1+1', conferenceDecision: { rank: 'Geselle' } },
+        { id: 2, fullName: 'Ben Problem', conferenceDecision: { rank: 'Lehrling' } },
+      ],
+      pupilCardStats: [
+        {
+          ...mockData.pupilCardStats[0],
+          fullName: '+1+1',
+          trend14d: { prev: 2, curr: 1, delta: -1 },
+          lastAction: {
+            date: new Date().toISOString(),
+            stageLevel: -5,
+            stageTitle: '=1+1',
+            status: 'pending',
+            notes: '',
+          },
+        },
+        mockData.pupilCardStats[1],
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValueOnce(formulaData);
+
+    let capturedBlob: Blob | null = null;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      capturedBlob = blob as Blob;
+      return 'blob:mock-csv';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+      await waitFor(() => {
+        expect(screen.getByTitle('Gefilterte Schülerliste als CSV herunterladen')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTitle('Gefilterte Schülerliste als CSV herunterladen'));
+
+      expect(capturedBlob).not.toBeNull();
+      const csvText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(capturedBlob!);
+      });
+
+      expect(csvText).toContain('"\'=1+1"');
+      expect(csvText).toContain('"\'+1+1"');
+      expect(csvText).not.toContain('"=1+1"');
+      expect(csvText).not.toContain('"+1+1"');
+      // Negative numeric trend14d.delta stays numeric (not single-quote prefixed)
+      expect(csvText).toContain('";"-1";');
+      expect(csvText).not.toContain('"\'-1"');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      anchorClickSpy.mockRestore();
+    }
+  });
 });
