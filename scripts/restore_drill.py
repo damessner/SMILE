@@ -19,6 +19,7 @@ import glob
 import tempfile
 import datetime
 import subprocess
+import urllib.parse
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 
@@ -47,8 +48,29 @@ def load_env():
 def resolve_setting(loaded, key, default=""):
     return os.environ.get(key) or loaded.get(key, default)
 
-def run_cmd(cmd, check=True, capture=True):
-    res = subprocess.run(cmd, capture_output=capture, text=True)
+def pg_conninfo_and_env(db_url):
+    """Split a postgresql:// URL into (passwordless_conninfo, env_overrides).
+
+    Passwords in argv are readable by every local user via /proc/<pid>/cmdline
+    for the lifetime of psql/pg_restore. libpq reads PGPASSWORD from the
+    environment when the conninfo carries none — pass the secret that way.
+    """
+    parsed = urllib.parse.urlparse(db_url)
+    if not parsed.password:
+        return db_url, {}
+    host = parsed.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parsed.username:
+        netloc = f"{urllib.parse.quote(urllib.parse.unquote(parsed.username), safe='')}@{netloc}"
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+    passwordless = urllib.parse.urlunparse(parsed._replace(netloc=netloc))
+    return passwordless, {"PGPASSWORD": urllib.parse.unquote(parsed.password)}
+
+def run_cmd(cmd, check=True, capture=True, env=None):
+    res = subprocess.run(cmd, capture_output=capture, text=True, env=env)
     if check and res.returncode != 0:
         err = res.stderr.strip() if res.stderr else res.stdout.strip()
         raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{err}")
@@ -92,13 +114,18 @@ def main():
 
     def exec_db_admin(sql):
         if base_url:
-            return run_cmd(["psql", base_url, "-c", sql])
+            conninfo, pg_env = pg_conninfo_and_env(base_url)
+            return run_cmd(["psql", conninfo, "-c", sql], env={**os.environ, **pg_env})
         else:
             return run_cmd(["su", "-", "postgres", "-c", f"psql -c '{sql}'"])
 
     def query_count(target_db_url, target_db_name, table):
         if target_db_url:
-            res = run_cmd(["psql", target_db_url, "-t", "-A", "-c", f"SELECT count(*) FROM {table};"])
+            conninfo, pg_env = pg_conninfo_and_env(target_db_url)
+            res = run_cmd(
+                ["psql", conninfo, "-t", "-A", "-c", f"SELECT count(*) FROM {table};"],
+                env={**os.environ, **pg_env},
+            )
         else:
             res = run_cmd(["su", "-", "postgres", "-c", f"psql -d {target_db_name} -t -A -c 'SELECT count(*) FROM {table};'"])
         return int(res.stdout.strip() or 0)
@@ -113,9 +140,11 @@ def main():
                 "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
                 "-in", selected_backup,
                 "-out", decrypted_dump,
-                "-pass", f"pass:{passphrase}",
+                # Never in argv (/proc exposes it to local users); env only,
+                # mirroring backup_m365.py's encrypt_file().
+                "-pass", "env:SMILE_BACKUP_PASSPHRASE",
             ]
-            run_cmd(decrypt_cmd)
+            run_cmd(decrypt_cmd, env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase})
             restore_file = decrypted_dump
         else:
             restore_file = selected_backup
@@ -134,16 +163,19 @@ def main():
         # Step 4: Run pg_restore into isolated database
         log(f"Restoring archive into {drill_db}...")
         if drill_url:
+            conninfo, pg_env = pg_conninfo_and_env(drill_url)
             pg_cmd = [
-                "pg_restore", "--exit-on-error", "-d", drill_url,
+                "pg_restore", "--exit-on-error", "-d", conninfo,
                 "--no-owner", "--no-acl", restore_file,
             ]
+            pg_env_full = {**os.environ, **pg_env}
         else:
             pg_cmd = [
                 "su", "-", "postgres", "-c",
                 f"pg_restore --exit-on-error -d {drill_db} --no-owner --no-acl {restore_file}",
             ]
-        pg_res = subprocess.run(pg_cmd, capture_output=True, text=True)
+            pg_env_full = None
+        pg_res = subprocess.run(pg_cmd, capture_output=True, text=True, env=pg_env_full)
         # pg_restore exit 1 means "ran with errors"; a drill that accepts it can
         # report a partial restore as a successful proof of recoverability.
         if pg_res.returncode != 0:

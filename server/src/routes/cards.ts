@@ -32,7 +32,9 @@ function canModifyCard(
   card: { teacherId: number },
   access: Awaited<ReturnType<typeof getClassAccess>>,
 ): { isIssuer: boolean; allowed: boolean } {
-  const isIssuer = user.teacherId != null && card.teacherId === user.teacherId;
+  // A pupil-role account linked to the issuing teacher row must not inherit
+  // issuer rights (fail-closed, same rule as getClassAccess).
+  const isIssuer = user.role !== 'pupil' && user.teacherId != null && card.teacherId === user.teacherId;
   return {
     isIssuer,
     allowed: isIssuer || access.isKv || access.isHeadmaster || access.isAdmin,
@@ -287,7 +289,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const pupil = await findPupilInClass(existing.pupilId, existing.classId);
+      // Note edit is a correction to an already-filed card: keep it working
+      // even if the pupil has since been archived.
+      const pupil = await findPupilInClass(existing.pupilId, existing.classId, { allowArchived: true });
       if (!pupil) {
         return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
       }

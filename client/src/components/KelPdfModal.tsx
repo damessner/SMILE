@@ -1,7 +1,7 @@
 import React from 'react';
 import { Printer, X, Award, CheckCircle } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
-import { isSubjectMatch, scoreSubject } from '../lib/pupilItems';
+import { dedupeSubjectCodes, evaluationForSubject, scoreSubject } from '../lib/pupilItems';
 
 interface KelPdfModalProps {
   pupil: PupilWithData;
@@ -25,14 +25,14 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
   const effectiveSubjects =
     subjects && subjects.length > 0
       ? subjects
-      : Array.from(new Set(pupil.evaluations.map((e) => e.subjectCode))).map((code) => ({
+      : dedupeSubjectCodes(pupil.evaluations.map((e) => e.subjectCode)).map((code) => ({
           code,
           name: code,
         }));
 
   const subjectResults = effectiveSubjects.map((s) => {
     const scored = scoreSubject(pupil.evaluations, s.code, rubricItemKeys);
-    const evalRecord = pupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, s.code));
+    const evalRecord = evaluationForSubject(pupil.evaluations, s.code);
     // Only real, teacher-entered cells carry a raster rank (2026-10-12 decision).
     // A submitted proposal without cells is still shown, clearly labelled.
     const proposed = evalRecord?.proposedStatus ?? null;

@@ -97,6 +97,29 @@ def setting(loaded, key, default=""):
         return value
     return loaded.get(key, default)
 
+def pg_conninfo_and_env(db_url):
+    """Split a postgresql:// URL into (passwordless_conninfo, env_overrides).
+
+    The password must never travel in argv: every local user's /proc exposes
+    the full command line for the lifetime of pg_dump/psql/pg_restore. libpq
+    reads PGPASSWORD from the environment when the conninfo carries none, so
+    the child gets the secret via env instead — same rule encrypt_file()
+    already applies to the openssl passphrase.
+    """
+    parsed = urllib.parse.urlparse(db_url)
+    if not parsed.password:
+        return db_url, {}
+    host = parsed.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if parsed.username:
+        netloc = f"{urllib.parse.quote(urllib.parse.unquote(parsed.username), safe='')}@{netloc}"
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+    passwordless = urllib.parse.urlunparse(parsed._replace(netloc=netloc))
+    return passwordless, {"PGPASSWORD": urllib.parse.unquote(parsed.password)}
+
 # ---------------------------------------------------------------------------
 # Encryption
 # ---------------------------------------------------------------------------
@@ -383,7 +406,10 @@ def main():
 
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     backup_root = os.environ.get("BACKUP_DIR", "/var/backups/smile")
-    os.makedirs(backup_root, exist_ok=True)
+    # Create dumps/reports private from the first byte, not via a chmod after
+    # pg_dump has written a world-readable file under the default umask.
+    os.umask(0o077)
+    os.makedirs(backup_root, mode=0o700, exist_ok=True)
 
     # Fail before dumping, not after, if the configuration cannot possibly work.
     if preflight(loaded):
@@ -417,15 +443,18 @@ def main():
     local_dump_file = os.path.join(backup_root, f"smile_db_{stamp}.dump")
     log(f"Starting local database dump: {local_dump_file}")
 
+    conninfo, pg_env = pg_conninfo_and_env(db_url)
     cmd_dump = [
         "pg_dump",
-        "--dbname", db_url,
+        "--dbname", conninfo,
         "--format=custom",
         "--compress=6",
         "--no-owner", "--no-acl",
         "--file", local_dump_file,
     ]
-    res_dump = subprocess.run(cmd_dump, capture_output=True, text=True)
+    res_dump = subprocess.run(
+        cmd_dump, capture_output=True, text=True, env={**os.environ, **pg_env}
+    )
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
         fail(f"pg_dump failed: {res_dump.stderr.strip()}")
 

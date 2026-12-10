@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Printer, Award, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { PupilWithData, RubricCriterion, User, SchoolClass } from '../types';
-import { hasSubmittedForSubject, isSubjectMatch, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import { dedupeSubjectCodes, evaluationForSubject, hasSubmittedForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { Meter } from './ui';
 
 interface TeacherClassReportModalProps {
@@ -36,7 +36,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
   const subjectsToReport =
     mySubjects.length > 0
       ? mySubjects
-      : Array.from(new Set(pupils.flatMap((p) => p.evaluations.map((e) => e.subjectCode)))).map((code) => ({
+      : dedupeSubjectCodes(pupils.flatMap((p) => p.evaluations.map((e) => e.subjectCode))).map((code) => ({
           code,
           name: code,
         }));
@@ -44,7 +44,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
   const subjectReports = subjectsToReport.map((s) => {
     const pupilStats = pupils.map((p, idx) => {
       const scored = scoreSubject(p.evaluations, s.code, rubricItemKeys);
-      const evalRecord = p.evaluations.find((e) => isSubjectMatch(e.subjectCode, s.code));
+      const evalRecord = evaluationForSubject(p.evaluations, s.code);
       const isSubmitted = hasSubmittedForSubject(p.evaluations, s.code);
       const submittedAt = evalRecord?.submittedAt;
       const rank: AssessmentRank = scored.rank ?? 'Lehrling';

@@ -267,6 +267,9 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
 
     const pupil = await getPupil(pid);
     if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+    if (pupil.isArchived) {
+      return badRequest(reply, 'Dieser Schüler ist archiviert. Es können keine neuen Verhaltensmaßnahmen angelegt werden.');
+    }
 
     const access = await getClassAccess(user, pupil.classId);
     if (!access.canRead) {

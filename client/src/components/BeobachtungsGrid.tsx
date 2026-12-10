@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, ClipboardList, ChevronUp, ChevronDown } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
-import { hasSubmittedForSubject, isSubjectMatch, itemVersionForSubject, scoreSubject } from '../lib/pupilItems';
+import { evaluationForSubject, hasSubmittedForSubject, isSubjectMatch, itemVersionForSubject, scoreSubject } from '../lib/pupilItems';
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { BeobachtungsGridProps, FolderTab, SubmitNotice } from './beobachtungsGrid/types';
@@ -94,8 +94,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     : (mySubjects.find((s) => s.code === activeSubjectCode) || primarySubject);
 
   const mySubjectCode = mySubject.code;
-  const isSubjectCore = mySubjects.length > 0 ? mySubject.isCoreSmile : canAccessRaster;
-  const effectiveCanAccessRaster = isSubjectCore;
   // A class may be visible to a KV who has no teaching assignment. Class-level visibility
   // alone does not grant a subject write, and neither does the leadership exception: a
   // rating is always written *into a subject*, so an account without an assigned subject
@@ -236,7 +234,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   useEffect(() => {
     if (selectedPupil) {
       const lookupCode = isAllSubjectsMode ? primarySubject.code : mySubjectCode;
-      const existing = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, lookupCode));
+      const existing = evaluationForSubject(selectedPupil.evaluations, lookupCode);
       setVotedRank((existing?.proposedStatus as any) || null);
       setVotedComment(existing?.comment || '');
       // A write lands on every subject in scope, so the box can be backed by any
@@ -408,6 +406,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
     beginSave();
     const pendingSubjects: string[] = [];
     let submittedAny = false;
+    let lastSubmittedRank: 'Lehrling' | 'Geselle' | 'Meister' | null = null;
     try {
       if (onSubmitPupil) {
         for (const subCode of targetSubjectCodes) {
@@ -419,16 +418,26 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           // in Mathe on the strength of a Deutsch raster. The subject is left
           // for the teacher, and it keeps the pupil out of the submitted list
           // (see `isSubmitted`, which requires every subject).
-          const subRank = effectiveCanAccessRaster
-            ? (scored.rank ?? votedRank)
-            : (votedRank || scored.rank);
+          // One precedence for every subject (invariant E13): a calculated
+          // rank wins; the manual proposal only fills an unrated subject.
+          // The previous non-core branch preferred the proposal, so the rank
+          // submitted could differ from the calculated rank the header shows.
+          const subRank = scored.rank ?? votedRank;
           if (!subRank) {
             pendingSubjects.push(subCode);
             continue;
           }
           await onSubmitPupil(selectedPupil.id, subRank, votedComment, subCode);
           submittedAny = true;
+          lastSubmittedRank = subRank;
         }
+      }
+      // Keep the QuickGrade selection in sync with what was actually stored,
+      // otherwise the stale manual proposal stays highlighted as "Gewählt"
+      // against the submitted rank. Single-subject mode only: in Gesamt mode
+      // each subject carries its own rank and there is no single proposal.
+      if (lastSubmittedRank && !isAllSubjectsMode) {
+        setVotedRank(lastSubmittedRank);
       }
       finishSave();
     } catch (error) {
@@ -501,7 +510,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   const myEval = selectedPupil.evaluations.find((e) => isSubjectMatch(e.subjectCode, mySubjectCode));
   const isSubmitted = isAllSubjectsMode
     ? mySubjects.length > 0 && mySubjects.every((s) => hasSubmittedForSubject(selectedPupil.evaluations, s.code))
-    : Boolean(myEval?.isSubmitted);
+    : hasSubmittedForSubject(selectedPupil.evaluations, mySubjectCode);
   const submittedAt = isAllSubjectsMode
     ? selectedPupil.evaluations.find((e) => mySubjects.some((s) => isSubjectMatch(s.code, e.subjectCode)) && e.isSubmitted)?.submittedAt
     : myEval?.submittedAt;

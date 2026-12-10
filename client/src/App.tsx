@@ -71,7 +71,7 @@ export function App() {
     loadClasses,
   } = classData;
 
-  const { currentUser, loadingAuth, handleLoginSuccess, handleLogout, handlePasswordChanged } =
+  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
     useAuthSession({
       toast,
       loadClasses,
@@ -158,7 +158,26 @@ export function App() {
   }
 
   if (!currentUser) {
-    return <LoginModal onSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <LoginModal onSuccess={handleLoginSuccess} />
+        {authBootError && (
+          <div
+            role="alert"
+            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-rose-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            <span>{authBootError}</span>
+            <button
+              type="button"
+              onClick={() => void retryAuthBoot()}
+              className="rounded bg-white/20 px-3 py-1 text-xs font-semibold hover:bg-white/30"
+            >
+              Erneut versuchen
+            </button>
+          </div>
+        )}
+      </>
+    );
   }
 
   // A freshly seeded account is on the shared bootstrap password. Until it is

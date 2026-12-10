@@ -209,6 +209,7 @@ export function broadcastToClass(
         type: 'ERROR',
         message: 'Ihr Zugriff auf diese Klasse wurde beendet.',
         code: 'CLASS_ACCESS_REVOKED',
+        classId,
       });
       return;
     }
@@ -535,7 +536,9 @@ async function onCellFocus(client: ClientConnection, payload: unknown): Promise<
   if (!canRateSubject(access, knownSubject.code)) return;
   if (!(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))) return;
 
-  const pupil = await findPupilInClass(pupilId, classId);
+  // Focus is advisory presence only; allow it for archived pupils so a cell
+  // that is still rendered does not lose its lock signal. Writes reject them.
+  const pupil = await findPupilInClass(pupilId, classId, { allowArchived: true });
   if (!pupil) return;
   const rubric = await loadRubricIndex();
   if (!resolveCriterionId(rubric, itemKey)) return;

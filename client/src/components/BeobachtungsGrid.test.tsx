@@ -1489,7 +1489,9 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
   it('selects only the manual proposal when the raster and the proposal disagree', () => {
     // The teacher hand-edited the raster to Meister (16 positives) but had
     // already proposed Lehrling. Two buttons lighting up tells the room two
-    // things at once, and the one that actually gets submitted is the proposal.
+    // things at once, so only the manual proposal carries the "Gewählt" ring.
+    // (What is submitted is pinned by the disagreement test below: per E13 the
+    // calculated rank wins, and the selection syncs to it after submitting.)
     const anna = pupil(1, 'Anna Muster', [meisterEval('Lehrling')]);
 
     renderGrid({
@@ -1503,6 +1505,29 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
     expect(screen.getAllByText('Gewählt')).toHaveLength(1);
     expect(quickGradeButton('Lehrling').className).toContain('ring-rose-500/50');
     expect(quickGradeButton('Meister').className).not.toContain('ring-amber-400/50');
+  });
+
+  it('submits the calculated rank when it disagrees with the manual proposal (E13)', async () => {
+    // Regression: the header/badge showed the raster rank while submit sent
+    // the manual proposal for non-core subjects, and never re-synced the
+    // selection afterwards. One precedence everywhere: calculated wins.
+    const anna = pupil(1, 'Anna Muster', [meisterEval('Lehrling')]);
+    const onSubmitPupil = vi.fn().mockResolvedValue(undefined);
+
+    renderGrid({
+      pupils: [anna],
+      mySubjects: [GERMAN],
+      criteria: EIGHTEEN_CRITERIA_QUICK,
+      selectedPupilIdProp: 1,
+      onSubmitPupil,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Ranking einreichen/i }));
+
+    await vi.waitFor(() => {
+      expect(onSubmitPupil).toHaveBeenCalledWith(1, 'Meister', expect.any(String), 'D');
+    });
+    expect(onSubmitPupil).not.toHaveBeenCalledWith(1, 'Lehrling', expect.any(String), 'D');
   });
 
   it('does not pre-select any quick-grade card when there is no manual proposal', () => {
@@ -1639,4 +1664,3 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
     });
   });
 });
-

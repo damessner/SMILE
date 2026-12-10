@@ -169,8 +169,11 @@ fun LoginScreen(api: ApiClient) {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Mit Biometrie anmelden")
             .setSubtitle("Fingerabdruck oder Gesichtserkennung")
+            // BIOMETRIC_STRONG only: the Keystore key requires strong biometry
+            // (setUserAuthenticationRequired), so offering DEVICE_CREDENTIAL
+            // here would let a shared device PIN unlock the stored password.
             .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
             )
             .build()
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))

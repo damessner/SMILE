@@ -419,6 +419,14 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       const start = query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
       const end = query.endDate || query.date ? parseDateOnly(query.endDate ?? query.date!) : start;
       if (!start || !end) return badRequest(reply, 'Ungültiges Datum.');
+      // A reversed or multi-year range would be forwarded verbatim to WebUntis;
+      // bound it to a sane timetable window (31 days).
+      if (end.getTime() < start.getTime()) {
+        return badRequest(reply, 'Das Enddatum liegt vor dem Startdatum.');
+      }
+      if (end.getTime() - start.getTime() > 31 * 24 * 60 * 60 * 1000) {
+        return badRequest(reply, 'Der Zeitraum darf höchstens 31 Tage umfassen.');
+      }
 
       if (requestedClassId !== undefined) {
         const access = await getClassAccess(user, requestedClassId);
@@ -783,7 +791,18 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         )
         .returning({ id: webuntisSyncOutbox.id });
 
-      const result = updated.length > 0 ? await processWebUntisOutbox({ limit: 50, now }) : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+      const result =
+        updated.length > 0
+          ? await processWebUntisOutbox({ limit: 50, now, userId: user.id })
+          : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_OUTBOX_RETRY',
+        entity: 'user',
+        entityId: user.id,
+        payload: { requeued: updated.length, processed: result.processed, succeeded: result.succeeded, failed: result.failed },
+      });
 
       return reply.send({
         success: true,

@@ -511,6 +511,33 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
         })
         .returning();
 
+      // Audit ballot-changing writes and any touch of an already-submitted
+      // ballot (post-deadline comment edits included) in the same transaction.
+      // Comment autosave on an open ballot is deliberately not audited: there
+      // is no official state change yet and the audit row would be pure spam.
+      // Payload carries field names only, never comment/rank values.
+      if (changesBallot || row?.isSubmitted) {
+        const changedFields = [
+          ...(proposedStatus !== undefined ? ['proposedStatus'] : []),
+          ...(nextStep !== undefined ? ['nextStep'] : []),
+          ...(comment !== undefined ? ['comment'] : []),
+        ];
+        await tx.insert(auditLogs).values({
+          actorId: teacherId,
+          action: 'EVALUATION_STATUS_UPDATED',
+          entity: 'evaluation',
+          entityId: String(row?.id ?? ''),
+          payload: {
+            pupilId,
+            classId,
+            subjectCode: canonicalSubject,
+            roundId: round.id,
+            changedFields,
+            wasSubmitted: Boolean(row?.isSubmitted),
+          },
+        });
+      }
+
       return row ?? null;
     });
 
@@ -671,7 +698,9 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
         action: 'PUPIL_RANKING_SUBMITTED',
         entity: 'pupil',
         entityId: String(pupilId),
-        payload: { classId, subjectCode: canonicalSubject, proposedStatus },
+        // Record the rank actually stored (an omitted request rank keeps the
+        // previously stored one), not the raw body value.
+        payload: { classId, subjectCode: canonicalSubject, proposedStatus: submitted?.proposedStatus ?? finalProposedStatus },
       });
 
       return submitted;

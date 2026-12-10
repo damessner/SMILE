@@ -26,6 +26,10 @@ export function useAuthSession({
 }: UseAuthSessionOptions) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
+  // Set when the boot probe fails for a reason OTHER than "not logged in"
+  // (network error, 500, 503 during a restore). Previously every failure
+  // collapsed to the plain login screen, indistinguishable from logged-out.
+  const [authBootError, setAuthBootError] = useState<string | null>(null);
 
   /** A user who may proceed gets their class list; a forced password change waits. */
   const handleAuthenticated = (user: User) => {
@@ -36,12 +40,28 @@ export function useAuthSession({
   };
 
   // 1. Check Auth on mount
-  useEffect(() => {
-    getMe()
-      .then((user) => handleAuthenticated(user))
-      .catch(() => setCurrentUser(null))
-      .finally(() => setLoadingAuth(false));
+  const boot = useCallback(async () => {
+    setLoadingAuth(true);
+    try {
+      const user = await getMe();
+      setAuthBootError(null);
+      handleAuthenticated(user);
+    } catch (error) {
+      setCurrentUser(null);
+      const status = (error as { status?: unknown } | null)?.status;
+      setAuthBootError(
+        status === 401
+          ? null
+          : 'Der Server konnte nicht erreicht werden. Bitte die Verbindung prüfen und es erneut versuchen.',
+      );
+    } finally {
+      setLoadingAuth(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
 
   const handleSessionExpired = useCallback(() => {
     if (currentUser) toast.error('Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
@@ -62,6 +82,10 @@ export function useAuthSession({
     try {
       await logout();
     } catch (error) {
+      // A 401 from /auth/logout already dispatched SESSION_EXPIRED_EVENT in
+      // apiFetch, and handleSessionExpired has signed the user out. Toasting
+      // "logout not confirmed" on top would contradict that.
+      if ((error as { status?: unknown } | null)?.status === 401) return;
       // The cookie is httpOnly. Clearing local state after a failed logout
       // would show the login screen while a reload signs the same user back in
       // on a shared device. Keep them logged in and tell them the truth.
@@ -86,6 +110,8 @@ export function useAuthSession({
   return {
     currentUser,
     loadingAuth,
+    authBootError,
+    retryAuthBoot: boot,
     handleLoginSuccess: handleAuthenticated,
     handleLogout,
     handlePasswordChanged,

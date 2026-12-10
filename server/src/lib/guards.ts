@@ -293,6 +293,12 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   if (!cls) return base;
 
   base.exists = true;
+  // Pupil logins are not wired up, but the data model allows a `users` row with
+  // role 'pupil' linked to a teacher row. Fail closed HERE, before any KV /
+  // teaches / headmaster derivation: handlers that grant on `isKv` or issuer
+  // identity directly (not via canRecord) must never see a pupil account
+  // carrying staff privileges. Mirrors the isHeadmasterUser pupil guard.
+  if (user.role === 'pupil') return base;
   base.isAdmin = user.role === 'admin';
   if (base.isAdmin) {
     return { ...base, isHeadmaster: true, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canManagePupils: true, canRunConference: true };
@@ -333,7 +339,6 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   if (base.isHeadmaster) {
     return { ...base, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canRunConference: true };
   }
-  if (user.role === 'pupil') return base; // pupil logins are not wired up yet
 
   const isResponsible = base.teaches || base.isKv;
   const isLwDuty =
@@ -442,10 +447,17 @@ export interface PupilLookup {
  * Every write endpoint accepts `pupilId` and `classId` from the request body. Without
  * this check a caller can file a card against a pupil of one class while crediting
  * another, which silently corrupts the per-class rank aggregations.
+ *
+ * Archived pupils are rejected by default: they are invisible on every roster
+ * (there is no unarchive path) yet still counted in pupil-wide aggregates and
+ * notifications, so a new official write on them would land nowhere visible.
+ * Correction paths that must keep working on an already-filed record (card
+ * note edit, time-out delete) pass `{ allowArchived: true }` explicitly.
  */
 export async function findPupilInClass(
   pupilId: number,
   classId: number,
+  opts?: { allowArchived?: boolean },
 ): Promise<PupilLookup | undefined> {
   const [row] = await db
     .select({
@@ -457,6 +469,8 @@ export async function findPupilInClass(
     .from(pupils)
     .where(and(eq(pupils.id, pupilId), eq(pupils.classId, classId)))
     .limit(1);
+  if (!row) return undefined;
+  if (row.isArchived && !opts?.allowArchived) return undefined;
   return row;
 }
 

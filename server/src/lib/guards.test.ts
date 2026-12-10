@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { buildSessionGuard, canRateSubject, getGlobalAccess, hasPersistedTeacherActor, isHeadmasterUser, kvFieldMatches, mayRecordBehaviourSchoolWide, parseIdParam, parsePositiveInt, parseUuidParam, safeTeacherId, type ClassAccess } from './guards.js';
 
@@ -370,5 +371,28 @@ describe('buildSessionGuard durable identity', () => {
     await runGuard(guard, request, reply);
 
     expect(calls).toEqual([]);
+  });
+});
+
+/**
+ * Structural pins for the two fail-closed rules in guards.ts that cannot be
+ * driven end-to-end here (both need PostgreSQL):
+ *  - getClassAccess must refuse pupil-role accounts BEFORE deriving KV /
+ *    teaches privileges from a linked teacher row.
+ *  - findPupilInClass must reject archived pupils unless the caller opts in.
+ */
+describe('guards.ts fail-closed structure', () => {
+  const source = readFileSync(new URL('./guards.ts', import.meta.url), 'utf8');
+
+  it('getClassAccess returns the zeroed base for pupils before any KV derivation', () => {
+    const pupilGuard = source.indexOf("if (user.role === 'pupil') return base;");
+    const kvDerivation = source.indexOf('base.isKv =');
+    expect(pupilGuard).toBeGreaterThan(-1);
+    expect(kvDerivation).toBeGreaterThan(-1);
+    expect(pupilGuard).toBeLessThan(kvDerivation);
+  });
+
+  it('findPupilInClass rejects archived pupils by default', () => {
+    expect(source).toContain('if (row.isArchived && !opts?.allowArchived) return undefined;');
   });
 });

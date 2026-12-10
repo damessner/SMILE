@@ -26,7 +26,7 @@ import {
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
 import { isSchoolLeadershipUser } from '../app/helpers';
-import { scoreSubject, type AssessmentRank } from '../lib/pupilItems';
+import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { PupilProfileModal } from './PupilProfileModal';
@@ -412,7 +412,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const subjectsToScore =
       currentClass?.mySubjects && currentClass.mySubjects.length > 0
         ? currentClass.mySubjects
-        : Array.from(new Set(p.evaluations.map((e) => e.subjectCode))).map((code) => ({
+        : dedupeSubjectCodes(p.evaluations.map((e) => e.subjectCode)).map((code) => ({
             code,
             name: code,
           }));
@@ -481,8 +481,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       Geselle: 0,
       Meister: 0,
     };
-    for (const evaluation of p.evaluations) {
-      if (!evaluation.isSubmitted || !evaluation.proposedStatus) continue;
+    // One vote per canonical subject: alias-duplicate rows (`SD` + `D`) are
+    // one ballot and must not vote twice. The newest row per subject counts.
+    const votedSubjects = dedupeSubjectCodes(
+      p.evaluations.filter((e) => e.isSubmitted && e.proposedStatus).map((e) => e.subjectCode),
+    );
+    for (const code of votedSubjects) {
+      const evaluation = evaluationForSubject(p.evaluations, code);
+      if (!evaluation?.isSubmitted || !evaluation.proposedStatus) continue;
       votes[evaluation.proposedStatus] += 1;
     }
 

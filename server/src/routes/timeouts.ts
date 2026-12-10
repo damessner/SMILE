@@ -541,7 +541,9 @@ error:
     if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
 
     const isIssuer =
-      hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+      user.role !== 'pupil' &&
+      hasPersistedTeacherActor(user.teacherId) &&
+      existing.sentByTeacherId === user.teacherId;
     const isLeadership =
       user.role === 'admin' || isHeadmasterUser(user) || (await isSchoolLeader(user));
     if (!isIssuer && !isLeadership) {
@@ -552,7 +554,8 @@ error:
     }
 
     // The incident row alone is not trusted: it must still match a real pupil of its class.
-    const pupil = await findPupilInClass(existing.pupilId, existing.classId);
+    // Delete is a correction path, so it stays available for archived pupils.
+    const pupil = await findPupilInClass(existing.pupilId, existing.classId, { allowArchived: true });
     if (!pupil) return reply.status(404).send({ error: 'Schüler nicht in dieser Klasse gefunden' });
 
     const deleted = await db.transaction(async (tx) => {
@@ -676,7 +679,8 @@ error:
          FROM timeout_incidents ti
          LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
         WHERE ti.class_id = $1
-        ORDER BY ti.sent_at DESC`,
+        ORDER BY ti.sent_at DESC
+        LIMIT 1000`,
       [cid],
     );
     return reply.send(rows.rows);

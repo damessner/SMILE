@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dedupeSubjectCodes,
+  evaluationForSubject,
   findItemForSubjects,
   hasSubmittedForSubject,
   isPupilFullySubmitted,
@@ -309,6 +311,42 @@ describe('hasSubmittedForSubject', () => {
   });
 });
 
+describe('evaluationForSubject', () => {
+  // Alias-duplicate rows (`SD` beside `D`) are one ballot; the newest wins,
+  // tie-broken by the greater id — the same rule scoreSubject applies.
+  const dupes = [
+    { id: 'b', subjectCode: 'SD', updatedAt: '2026-10-01T00:00:00.000Z', proposedStatus: 'Meister' },
+    { id: 'a', subjectCode: 'D', updatedAt: '2026-10-02T00:00:00.000Z', proposedStatus: 'Geselle' },
+  ];
+
+  it('resolves alias duplicates to the newest row regardless of order', () => {
+    expect(evaluationForSubject(dupes, 'D')?.proposedStatus).toBe('Geselle');
+    expect(evaluationForSubject([...dupes].reverse(), 'D')?.proposedStatus).toBe('Geselle');
+    expect(evaluationForSubject(dupes, 'SD')?.proposedStatus).toBe('Geselle');
+  });
+
+  it('breaks equal timestamps by the lexicographically greater id', () => {
+    const tied = dupes.map((e) => ({ ...e, updatedAt: '2026-10-01T00:00:00.000Z' }));
+    expect(evaluationForSubject(tied, 'D')?.id).toBe('b');
+  });
+
+  it('returns null when the subject holds no evaluation', () => {
+    expect(evaluationForSubject(dupes, 'M')).toBeNull();
+    expect(evaluationForSubject([], 'D')).toBeNull();
+  });
+});
+
+describe('dedupeSubjectCodes', () => {
+  it('collapses alias spellings to the first-seen code', () => {
+    expect(dedupeSubjectCodes(['SD', 'D', 'M', 'Mathematik'])).toEqual(['SD', 'M']);
+  });
+
+  it('keeps distinct subjects and order', () => {
+    expect(dedupeSubjectCodes(['M', 'D', 'BO'])).toEqual(['M', 'D', 'BO']);
+    expect(dedupeSubjectCodes([])).toEqual([]);
+  });
+});
+
 describe('isPupilFullySubmitted', () => {
   it('is false while any subject in scope is still open', () => {
     // The regression this exists for: the pupil submitted Deutsch, so an
@@ -549,4 +587,3 @@ describe('scoreSubject', () => {
     expect(scoreSubject(evals, 'SD', RUBRIC_KEYS).subjectCode).toBe('D');
   });
 });
-

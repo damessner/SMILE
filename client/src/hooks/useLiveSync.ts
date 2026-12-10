@@ -99,6 +99,8 @@ export interface ErrorMessage {
   message?: string;
   code?: string;
   clientMutationId?: string;
+  /** Set on CLASS_ACCESS_REVOKED so the client can drop only that room's rights. */
+  classId?: number;
 }
 
 /** Broadcasts relayed unchanged to `onRatingUpdated`; the consumer reloads or patches the class. */
@@ -148,7 +150,7 @@ export type LiveSyncInbound =
   | PassthroughMessage;
 
 /** Payload delivered to `onRatingUpdated`. */
-export type LiveSyncEvent = RatingUpdatedMessage | PassthroughMessage;
+export type LiveSyncEvent = RatingUpdatedMessage | PassthroughMessage | ErrorMessage;
 
 /** One row of the POST /evaluations/batch-items response, as serialised to JSON. */
 interface BatchUpdatedItem {
@@ -532,6 +534,18 @@ export function useLiveSync(
                   msg.clientMutationId,
                   new Error(msg.message || 'Die Bewertung konnte nicht gespeichert werden.'),
                 );
+                if (msg.code === 'CLASS_ACCESS_REVOKED' && typeof msg.classId === 'number') {
+                  // The server evicted this socket from the room: drop the
+                  // writable state for that class immediately and let the app
+                  // reload it (which surfaces the 403). Without this the grid
+                  // stayed writable-looking with a stale roster on screen.
+                  setClassSyncState(msg.classId, { canRate: false });
+                  onRatingUpdated?.(msg);
+                }
+                if (msg.code === 'ACCOUNT_DEACTIVATED') {
+                  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+                  ws.close(1008, 'account deactivated');
+                }
                 if (typeof msg.clientMutationId !== 'string') {
                   setConnectionError(msg.message || 'Live-Sync-Anfrage konnte nicht verarbeitet werden.');
                   if (msg.code === 'PASSWORD_CHANGE_REQUIRED') {

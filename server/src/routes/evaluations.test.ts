@@ -542,6 +542,34 @@ describe('audit rows commit with the data write they record', () => {
       handler.indexOf("action: 'PUPIL_RANKING_REOPENED'"),
     );
   });
+
+  it('/status audits ballot changes in the transaction (incl. submitted-ballot comment edits)', () => {
+    // /status used to upsert with no audit row at all, so a rank/next-step change
+    // on an open ballot — and a post-deadline comment edit on a submitted one —
+    // left no trace despite being part of the official record.
+    const handler = routeCode('/status');
+    expect(handler).toContain('tx.insert(auditLogs)');
+    expect(handler).toContain("action: 'EVALUATION_STATUS_UPDATED'");
+    expect(handler).toContain('if (changesBallot || row?.isSubmitted)');
+    expect(handler.indexOf('tx.insert(auditLogs)')).toBeLessThan(
+      handler.indexOf("action: 'EVALUATION_STATUS_UPDATED'"),
+    );
+  });
+
+  it('/submit audit payload records the stored rank, not the raw body value', () => {
+    const handler = routeCode('/submit');
+    expect(handler).toContain('submitted?.proposedStatus ?? finalProposedStatus');
+  });
+
+  it('evaluation writes look the pupil up without the archived correction bypass', () => {
+    // Archived pupils keep counting in pupil-wide aggregates but are invisible
+    // on rosters; new rating writes on them must be refused by the default
+    // findPupilInClass behaviour (only correction paths pass allowArchived).
+    for (const route of ['/status', '/submit', '/reopen', '/batch-items']) {
+      expect(routeCode(route)).toContain('findPupilInClass(pupilId, classId)');
+      expect(routeCode(route)).not.toContain('allowArchived: true');
+    }
+  });
 });
 
 describe('getOpenRound resolution policy', () => {

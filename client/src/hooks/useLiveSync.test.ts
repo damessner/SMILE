@@ -163,6 +163,34 @@ describe('useLiveSync event handling symmetry', () => {
     expect(result.current.connectionError).toBe('Klasse konnte nicht geöffnet werden.');
   });
 
+  it('drops canRate and forwards CLASS_ACCESS_REVOKED so the app can reload the class', async () => {
+    // The server evicts the socket from the room when access is revoked. The
+    // client used to ignore the code entirely, leaving a writable-looking
+    // grid on a stale roster until a write failed with a misleading error.
+    const onRatingUpdated = vi.fn();
+    const { result } = renderHook(() => useLiveSync(101, mockUser, onRatingUpdated));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    const ws = MockWebSocket.instances.at(-1)!;
+    act(() => ws.simulateMessage({ type: 'SYNCED', classId: 101, canRate: true }));
+    expect(result.current.canRate).toBe(true);
+
+    act(() =>
+      ws.simulateMessage({
+        type: 'ERROR',
+        code: 'CLASS_ACCESS_REVOKED',
+        classId: 101,
+        message: 'Ihr Zugriff auf diese Klasse wurde beendet.',
+      }),
+    );
+
+    expect(result.current.canRate).toBe(false);
+    expect(onRatingUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'ERROR', code: 'CLASS_ACCESS_REVOKED', classId: 101 }),
+    );
+  });
+
   it('sends the subject with a focus message so matching-item locks do not cross subjects', async () => {
     const { result } = renderHook(() => useLiveSync(101, mockUser));
     await act(async () => {

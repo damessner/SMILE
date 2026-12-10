@@ -17,6 +17,8 @@ node_modules/
 */node_modules/
 dist/
 */dist/
+dist-demo/
+*/dist-demo/
 coverage/
 .vitest/
 *.tsbuildinfo
