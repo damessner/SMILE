@@ -301,22 +301,23 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
 };
 
 /* --------------------------------------------------------------------------
-   Hotspots: the class with the most entries per pupil, and the top 3 pupils
-   by entry count — pure arithmetic on the already-loaded breakdown data.
+   Hotspots: the class with the most incidents per pupil, and the top 3 pupils
+   by incident count (yellow + red + timeout) — excludes green cards.
 --------------------------------------------------------------------------- */
 const HotspotsPanel: React.FC<{
   classBreakdown: ClassBreakdownItem[];
   pupilCardStats: PupilCardStat[];
 }> = ({ classBreakdown, pupilCardStats }) => {
   const withRatio = classBreakdown
-    .map((cb) => ({ cb, ratio: cb.pupilCount > 0 ? cb.totalCards / cb.pupilCount : 0 }))
-    .filter((x) => x.cb.totalCards > 0)
+    .map((cb) => ({ cb, ratio: cb.pupilCount > 0 ? cb.totalIncidents / cb.pupilCount : 0 }))
+    .filter((x) => x.cb.totalIncidents > 0)
     .sort((a, b) => b.ratio - a.ratio);
   const hotspot = withRatio[0] ?? null;
 
-  const topPupils = [...pupilCardStats]
-    .filter((p) => p.total > 0)
-    .sort((a, b) => b.total - a.total)
+  const topPupils = pupilCardStats
+    .map((p) => ({ p, incidents: p.yellow + p.red + p.timeout }))
+    .filter((x) => x.incidents > 0)
+    .sort((a, b) => b.incidents - a.incidents)
     .slice(0, 3);
 
   if (!hotspot && topPupils.length === 0) return null;
@@ -330,7 +331,7 @@ const HotspotsPanel: React.FC<{
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Klasse mit den meisten Einträgen pro Schüler
+            Klasse mit den meisten Vorfällen pro Schüler
           </p>
           {hotspot ? (
             <div className="flex items-center gap-2 flex-wrap">
@@ -338,33 +339,35 @@ const HotspotsPanel: React.FC<{
                 {hotspot.cb.className}
               </span>
               <span className="text-sm text-slate-300">
-                {hotspot.cb.totalCards} Einträge bei {hotspot.cb.pupilCount} Schülern
+                {hotspot.cb.totalIncidents} {hotspot.cb.totalIncidents === 1 ? 'Vorfall' : 'Vorfälle'} bei {hotspot.cb.pupilCount} Schülern
               </span>
               <Chip tone="rose">Ø {hotspot.ratio.toFixed(1)}/Schüler</Chip>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-slate-500">Keine Vorfälle vorhanden.</p>
           )}
         </div>
         <div>
           <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Schüler mit den meisten Einträgen
+            Schüler mit den meisten Vorfällen
           </p>
           {topPupils.length > 0 ? (
             <ul className="space-y-1">
-              {topPupils.map((p, i) => (
+              {topPupils.map(({ p, incidents }, i) => (
                 <li key={p.id} className="flex items-center gap-2 text-sm">
                   <span className="w-5 text-2xs font-black text-slate-500 tabular">{i + 1}.</span>
                   <span className="font-bold text-slate-100 truncate">{p.fullName}</span>
                   <span className="text-2xs text-slate-500">{p.className}</span>
                   <span className="ml-auto">
-                    <Chip tone={p.red > 0 ? 'rose' : p.yellow > 0 ? 'amber' : 'green'}>{p.total} gesamt</Chip>
+                    <Chip tone={p.red > 0 || p.timeout > 0 ? 'rose' : 'amber'}>
+                      {incidents} {incidents === 1 ? 'Vorfall' : 'Vorfälle'}
+                    </Chip>
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">Keine Einträge vorhanden.</p>
+            <p className="text-sm text-slate-500">Keine Vorfälle vorhanden.</p>
           )}
         </div>
       </div>
@@ -372,34 +375,69 @@ const HotspotsPanel: React.FC<{
   );
 };
 
-type PupilSortKey = 'className' | 'fullName' | 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'total';
+type PupilSortKey =
+  | 'className'
+  | 'fullName'
+  | 'rank'
+  | 'stage'
+  | 'green'
+  | 'yellow'
+  | 'red'
+  | 'timeout'
+  | 'cooldown'
+  | 'total'
+  | 'trend14d';
 
-/* Sortable column header for the pupil table. Stays a <th> (not a button) so
-   the card-type filter buttons keep their unique accessible names. */
+const RANK_SORT_ORDER: Record<string, number> = {
+  Lehrling: 1,
+  Geselle: 2,
+  Meister: 3,
+};
+
+/* Sortable column header for the pupil table. Uses a native <button> with a
+   plain-text aria-label ("Nach <Spalte> sortieren") so keyboard users can sort
+   without colliding with the card-type filter button names. */
 const SortTh: React.FC<{
   label: string;
+  sortLabel?: string;
   sortKey: PupilSortKey;
   currentKey: PupilSortKey;
   dir: 'asc' | 'desc';
   onSort: (key: PupilSortKey) => void;
   className?: string;
-}> = ({ label, sortKey, currentKey, dir, onSort, className = '' }) => (
-  <th
-    aria-sort={currentKey === sortKey ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-    onClick={() => onSort(sortKey)}
-    className={`py-2.5 px-3 cursor-pointer select-none hover:text-slate-200 transition ${className}`}
-    title={`Nach ${label} sortieren`}
-  >
-    <span className="inline-flex items-center gap-1">
-      {label}
-      {currentKey === sortKey ? (
-        dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
-      ) : (
-        <ChevronsUpDown className="w-3 h-3 opacity-40" />
-      )}
-    </span>
-  </th>
-);
+  title?: string;
+}> = ({ label, sortLabel, sortKey, currentKey, dir, onSort, className = '', title }) => {
+  const isActive = currentKey === sortKey;
+  const accessibleLabel = `Nach ${sortLabel ?? label} sortieren`;
+  return (
+    <th
+      scope="col"
+      aria-sort={isActive ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      className={`py-2.5 px-3 select-none ${className}`}
+      title={title ?? accessibleLabel}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        aria-label={accessibleLabel}
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-0.5 cursor-pointer transition focus-ring hover:text-slate-200 ${
+          isActive ? 'bg-accent/10 ring-1 ring-accent/50 text-accent' : ''
+        }`}
+      >
+        <span>{label}</span>
+        {isActive ? (
+          dir === 'asc' ? (
+            <ArrowUp className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <ArrowDown className="w-3 h-3" aria-hidden="true" />
+          )
+        ) : (
+          <ChevronsUpDown className="w-3 h-3 opacity-40" aria-hidden="true" />
+        )}
+      </button>
+    </th>
+  );
+};
 
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
@@ -588,8 +626,34 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   }, [data?.pupilCardStats, searchQuery, pupilFilter]);
 
   const sortedPupils = useMemo(() => {
+    const compareNullableNumber = (va: number | null, vb: number | null): number => {
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      const cmp = va - vb;
+      return sortDir === 'asc' ? cmp : -cmp;
+    };
+
     const arr = [...filteredPupils];
     arr.sort((a, b) => {
+      if (sortKey === 'rank') {
+        const ra = rankByPupil.get(a.id);
+        const rb = rankByPupil.get(b.id);
+        return compareNullableNumber(
+          ra ? (RANK_SORT_ORDER[ra] ?? null) : null,
+          rb ? (RANK_SORT_ORDER[rb] ?? null) : null,
+        );
+      }
+      if (sortKey === 'stage') {
+        const sa = a.stage && a.stage.level < 0 ? Math.abs(a.stage.level) : null;
+        const sb = b.stage && b.stage.level < 0 ? Math.abs(b.stage.level) : null;
+        return compareNullableNumber(sa, sb);
+      }
+      if (sortKey === 'trend14d') {
+        const ta = a.trend14d ? a.trend14d.delta : null;
+        const tb = b.trend14d ? b.trend14d.delta : null;
+        return compareNullableNumber(ta, tb);
+      }
       const va = a[sortKey];
       const vb = b[sortKey];
       const cmp =
@@ -599,7 +663,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return arr;
-  }, [filteredPupils, sortKey, sortDir]);
+  }, [filteredPupils, sortKey, sortDir, rankByPupil]);
 
   const toggleSort = (key: PupilSortKey) => {
     if (sortKey === key) {
@@ -940,18 +1004,28 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           title={`${grade}. Jahrgang ein-/ausklappen`}
                           className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
                         >
-                          <td className="py-2 px-3 font-bold text-slate-100 flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                              {grade}. Jg.
-                            </span>
-                            <span className="text-slate-400 text-2xs">
-                              {items.length} Klassen · {agg.pupilCount} Sch.
-                            </span>
-                            {collapsed ? (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            )}
+                          <td className="py-2 px-3 font-bold text-slate-100">
+                            <button
+                              type="button"
+                              aria-expanded={!collapsed}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleGrade(grade);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-slate-50 transition focus-ring cursor-pointer"
+                            >
+                              <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                {grade}. Jg.
+                              </span>
+                              <span className="text-slate-400 text-2xs">
+                                {items.length} Klassen · {agg.pupilCount} Sch.
+                              </span>
+                              {collapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              )}
+                            </button>
                           </td>
                           <td className="py-2 px-3 text-center text-slate-400">{agg.pupilCount}</td>
                           <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
@@ -1003,11 +1077,21 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 title={`Auf Klasse ${cb.className} filtern`}
                                 className="hover:bg-surface-2/40 cursor-pointer transition"
                               >
-                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100 flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                                    {cb.className}
-                                  </span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                <td className="py-2 pl-8 pr-3 font-bold text-slate-100">
+                                  <button
+                                    type="button"
+                                    aria-label={`Auf Klasse ${cb.className} filtern`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      selectClass(String(cb.classId));
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 hover:text-slate-50 transition focus-ring cursor-pointer"
+                                  >
+                                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                      {cb.className}
+                                    </span>
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                  </button>
                                 </td>
                                 <td className="py-2 px-3 text-center text-slate-400">{cb.pupilCount}</td>
                                 <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
@@ -1161,15 +1245,15 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
                   <SortTh label="Klasse" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <SortTh label="Schüler" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
-                  <th className="py-2.5 px-3 text-center" title="Bestätigter SMILE-Rang">Rang</th>
-                  <th className="py-2.5 px-3 text-center" title="Aktuelle Stufe aus Karten & Time-Outs">Mahnstufe</th>
-                  <SortTh label="🟢 Grün" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
-                  <SortTh label="🟡 Gelb" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
-                  <SortTh label="🔴 Rot" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
-                  <SortTh label="⏱️ Time-Out" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
-                  <SortTh label="❄️ Cool-Down" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
+                  <SortTh label="Rang" sortKey="rank" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Bestätigter SMILE-Rang" />
+                  <SortTh label="Mahnstufe" sortKey="stage" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Aktuelle Stufe aus Karten & Time-Outs" />
+                  <SortTh label="🟢 Grün" sortLabel="Grün" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
+                  <SortTh label="🟡 Gelb" sortLabel="Gelb" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
+                  <SortTh label="🔴 Rot" sortLabel="Rot" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
+                  <SortTh label="⏱️ Time-Out" sortLabel="Time-Out" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
+                  <SortTh label="❄️ Cool-Down" sortLabel="Cool-Down" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
                   <SortTh label="Gesamt" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
-                  <th className="py-2.5 px-3 text-center" title="Trend der letzten 14 Tage vs. die 14 davor">Trend 14T</th>
+                  <SortTh label="Trend 14T" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor" />
                   <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
                   <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
                   <th className="py-2.5 px-3 text-right">Aktion</th>
@@ -1203,7 +1287,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             const r = rankByPupil.get(p.id);
                             if (!r) return <span className="text-slate-600 text-2xs">—</span>;
                             return (
-                              <Chip tone={r === 'Meister' ? 'green' : r === 'Geselle' ? 'amber' : 'rose'}>
+                              <Chip tone={r === 'Meister' ? 'amber' : r === 'Geselle' ? 'sky' : 'rose'}>
                                 {r}
                               </Chip>
                             );
