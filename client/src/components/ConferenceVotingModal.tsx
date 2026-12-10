@@ -28,10 +28,7 @@ import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
 import { IconButton, Meter, StatusBanner, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
-import {
-  getRankVisuals,
-  type SubjectEvidenceItem,
-} from '../lib/conferenceEvidence';
+import { getRankVisuals } from '../lib/conferenceEvidence';
 import type { AssessmentRank } from '../lib/pupilItems';
 
 interface ConferenceRound {

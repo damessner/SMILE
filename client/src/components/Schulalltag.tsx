@@ -1,6 +1,5 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Users,
   Clock,
   Search,
   Plus,
@@ -52,11 +51,7 @@ import { BehaviorTagBadge } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { localDateKey } from './schulalltag/dateHelpers';
-import type {
-  ActiveCardModalState,
-  RedCardTargetState,
-  TimeoutTargetState,
-} from './schulalltag/SchulalltagActionSheets';
+import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import {
   issueCard,
@@ -150,10 +145,8 @@ function formatElapsedMinutes(isoDate: string): string {
 
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
-  classes,
   pupils,
   currentUser,
-  onSelectClass,
   onRefreshClassData,
   criteria,
   timetableSnapshot = null,
@@ -1157,7 +1150,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
 
     setSavingInlineNote(pupilId);
-    const classId = currentClass.id;
     const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
       pupilId,
       classId,
@@ -1749,9 +1741,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       })),
     });
   };
-
-  // Day names helper
-  const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
 
   return (
     <div

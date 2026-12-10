@@ -24,7 +24,7 @@ import {
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
-import { StatusBanner, useMenuA11y } from '../../components/ui';
+import { useMenuA11y } from '../../components/ui';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -269,7 +269,14 @@ export function AppHeader({
                   }`}
                 />
               )}
-              <span className="whitespace-nowrap">{label}</span>
+              <span
+                role={isFault ? 'alert' : 'status'}
+                aria-live={isFault ? 'assertive' : 'polite'}
+                aria-atomic="true"
+                className="whitespace-nowrap"
+              >
+                {label}
+              </span>
             </button>
           );
         })()}
@@ -520,7 +527,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setBehaviorTagManagerOpen(true);
                   }}
                   className="menu-item"

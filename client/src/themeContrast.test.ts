@@ -173,7 +173,7 @@ describe('SMILE theme token WCAG AA contrast', () => {
   it('uses var(--color-on-accent) for active segmented items without a hardcoded hex color override', () => {
     const activeRule = extractBlock(
       INDEX_CSS,
-      /\.segmented-item\[aria-current='true'\],\s*\.segmented-item\[aria-pressed='true'\]\s*\{/,
+      /\.segmented-item\[aria-current='true'\],\s*\.segmented-item\[aria-pressed='true'\](?:,\s*\.segmented-item\[aria-selected='true'\])?\s*\{/,
     );
     expect(activeRule).toContain('background-color: var(--color-accent)');
     expect(activeRule).toContain('color: var(--color-on-accent)');

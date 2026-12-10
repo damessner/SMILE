@@ -9,6 +9,7 @@ import {
   Send,
   Trash2,
   Info,
+  AlertTriangle,
 } from 'lucide-react';
 import { BehaviorStage, PupilBehaviorProfile, PupilBehaviorAction, User } from '../types';
 import { BehaviorPyramid } from './BehaviorPyramid';

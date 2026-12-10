@@ -452,7 +452,7 @@ const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) =
                 </span>
               </div>
               <div className="h-1.5">
-                <Meter track value={pct} className={tone.bar} />
+                <Meter track decorative value={pct} className={tone.bar} />
               </div>
             </div>
           );

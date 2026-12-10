@@ -33,18 +33,14 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   onSendFocus,
   onSendBlur,
   onRate,
-  onOpenCardDrawer,
-  onOpenKelReport,
   isLockedByConference,
   canRate = true,
-  canAccessRaster = true,
   submissionDeadline = null,
   mySubjects = [],
   selectedPupilIdProp,
   onSubmitPupil,
   onReopenPupil,
   onBatchUpdate,
-  onOpenReportModal,
   currentTeacherId,
 }) => {
   const confirm = useConfirm();
@@ -111,7 +107,6 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   });
   const [votedRank, setVotedRank] = useState<'Lehrling' | 'Geselle' | 'Meister' | null>(null);
   const [votedComment, setVotedComment] = useState<string>('');
-  const [isSavingVote, setIsSavingVote] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [autoAdvanceQuickGrade, setAutoAdvanceQuickGrade] = useState(false);
 

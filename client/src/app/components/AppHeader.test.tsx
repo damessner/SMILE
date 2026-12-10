@@ -1,4 +1,3 @@
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,6 +33,8 @@ const mockModals: AppModals = {
   setNotificationSettingsOpen: vi.fn(),
   onboardingOpen: false,
   setOnboardingOpen: vi.fn(),
+  behaviorTagManagerOpen: false,
+  setBehaviorTagManagerOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 
@@ -113,7 +114,7 @@ describe('AppHeader user menu accessibility', () => {
       </ThemeProvider>,
     );
 
-    const trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    const trigger = screen.getByRole('button', { name: /^Konto und Werkzeuge/ });
     trigger.focus();
     await user.keyboard('{Enter}');
 
@@ -125,14 +126,19 @@ describe('AppHeader user menu accessibility', () => {
     // initial focus must land on the first visible desktop item.
     const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
     const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
+    const onboardingTour = screen.getByRole('menuitem', { name: 'Einführungstour starten' });
     const pdfExport = screen.getByRole('menuitem', { name: 'Gesamtexport aller Klassen (PDF)' });
     const logout = screen.getByRole('menuitem', { name: 'Abmelden' });
 
     expect(document.activeElement).toBe(pupilMgmt);
 
-    // ArrowDown moves to E-Mail-Benachrichtigungen, then skips sm:hidden Hilfe & Änderungen.
+    // ArrowDown moves to E-Mail-Benachrichtigungen, skips sm:hidden theme toggle -> Einführungstour starten,
+    // then skips sm:hidden Hilfe & Änderungen -> Gesamtexport aller Klassen (PDF).
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(notifications);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(onboardingTour);
 
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(pdfExport);
@@ -224,7 +230,7 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
   it('shows mobile-only theme switch row in user menu and toggles data-theme between dark and light', () => {
     renderMobileHeader();
 
-    const avatarBtn = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    const avatarBtn = screen.getByRole('button', { name: /^Konto und Werkzeuge/ });
     expect(avatarBtn.className).toContain('min-h-[44px]');
     expect(avatarBtn.className).toContain('min-w-[44px]');
 

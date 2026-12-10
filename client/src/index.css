@@ -557,9 +557,6 @@
     font-weight: 700;
     box-shadow: var(--shadow-sm);
   }
-  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .segmented-item[aria-current='true'],
-  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .segmented-item[aria-pressed='true'],
-  [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) .segmented-item[aria-selected='true'] { color: #ffffff; }
 
   /* Square icon-only button in the header (44px target). */
   .icon-button {

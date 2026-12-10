@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { useNetworkStatus } from './hooks/useNetworkStatus';

@@ -113,8 +113,8 @@ export function useBehaviorData({
   const loadClassCards = useCallback(
     async (cid: number, options?: RunRefreshOptions) => {
       if (loadedClassIdRef.current !== cid) {
-        setCards([]);
-        setClassTimeouts([]);
+        setCards((prev) => (prev.length === 0 ? prev : []));
+        setClassTimeouts((prev) => (prev.length === 0 ? prev : []));
         setCardsError(null);
       }
 
@@ -133,8 +133,12 @@ export function useBehaviorData({
             if (!isCurrent()) return;
             loadedClassIdRef.current = cid;
             setLoadedClassId(cid);
-            setCards(Array.isArray(cardsRes) ? cardsRes : []);
-            setClassTimeouts(Array.isArray(timeoutsRes) ? timeoutsRes : []);
+            const nextCards = Array.isArray(cardsRes) ? cardsRes : [];
+            const nextTimeouts = Array.isArray(timeoutsRes) ? timeoutsRes : [];
+            setCards((prev) => (prev.length === 0 && nextCards.length === 0 ? prev : nextCards));
+            setClassTimeouts((prev) =>
+              prev.length === 0 && nextTimeouts.length === 0 ? prev : nextTimeouts,
+            );
             setCardsError(null);
           } catch (e) {
             if (!isCurrent()) return;

@@ -48,7 +48,7 @@ interface WebUntisViewProps {
   selectedClassId?: number | null;
   classSelectVersion?: number;
   onSelectClass?: (classId: number) => void;
-  currentUser: User;
+  currentUser?: User;
   pupils: PupilWithData[];
 }
 
@@ -196,7 +196,6 @@ export function WebUntisView({
   selectedClassId: externalSelectedClassId,
   classSelectVersion = 0,
   onSelectClass,
-  currentUser,
   pupils,
 }: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');

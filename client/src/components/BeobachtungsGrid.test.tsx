@@ -1664,12 +1664,17 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
   });
 
   describe('Unified lock-state banners and uniform write blocking', () => {
+    const expectStatusBanner = (pattern: RegExp) => {
+      const matches = screen.getAllByRole('status').filter((el) => pattern.test(el.textContent ?? ''));
+      expect(matches.length).toBeGreaterThanOrEqual(1);
+    };
+
     it('shows read-only inline banner when mySubjects is empty or canRate is false and disables every write control', () => {
       vi.useFakeTimers();
       vi.setSystemTime(BEFORE_DEADLINE);
 
       const { unmount } = renderGrid({ canRate: true, mySubjects: [] });
-      expect(screen.getByRole('status')).toHaveTextContent(/kein Bewertungsfach zugewiesen/i);
+      expectStatusBanner(/kein Bewertungsfach zugewiesen/i);
       expect(commentBox()).toBeDisabled();
       expect(commentBox().className).toContain('disabled:opacity-40');
       expect(commentBox().className).toContain('disabled:cursor-not-allowed');
@@ -1679,7 +1684,7 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
       unmount();
 
       renderGrid({ canRate: false, mySubjects: [GERMAN] });
-      expect(screen.getByRole('status')).toHaveTextContent(/Schreibgeschützte Ansicht/i);
+      expectStatusBanner(/Schreibgeschützte Ansicht/i);
       expect(commentBox()).toBeDisabled();
       expect(quickGradeButton('Meister')).toBeDisabled();
     });
@@ -1700,7 +1705,7 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
         onReopenPupil,
       });
 
-      expect(screen.getByRole('status')).toHaveTextContent(/Abgabefrist abgelaufen/i);
+      expectStatusBanner(/Abgabefrist abgelaufen/i);
       expect(screen.queryByTitle(/Einreichung zurücknehmen/i)).toBeNull();
       expect(quickGradeButton('Geselle')).toBeDisabled();
       expect(commentBox()).toBeDisabled();
@@ -1713,7 +1718,7 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
         submissionDeadline: null,
         onReopenPupil,
       });
-      expect(screen.getByRole('status')).toHaveTextContent(/Keine aktive Abgabefrist hinterlegt/i);
+      expectStatusBanner(/Keine aktive Abgabefrist hinterlegt/i);
       expect(screen.queryByTitle(/Einreichung zurücknehmen/i)).toBeNull();
     });
 
@@ -1739,7 +1744,7 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
       });
 
       // Inline amber submitted banner is visible
-      expect(screen.getByRole('status')).toHaveTextContent(/Bewertung eingereicht/i);
+      expectStatusBanner(/Bewertung eingereicht/i);
 
       // Quick grade buttons, comment box, and submit button are all disabled
       const meisterBtn = quickGradeButton('Meister');

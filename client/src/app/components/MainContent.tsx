@@ -280,7 +280,6 @@ export function MainContent({
             onSubmitPupil={onSubmitPupil}
             onReopenPupil={onReopenPupil}
             onBatchUpdate={onBatchUpdate}
-            onOpenReportModal={() => setTeacherReportModalOpen(true)}
             currentTeacherId={currentUser.teacherId}
           />
         </Suspense>

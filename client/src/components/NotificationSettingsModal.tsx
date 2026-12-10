@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog, FormField, StatusBanner } from './ui';
+import { Dialog, FormField } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -177,14 +177,6 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             )}
           </FormField>
 
-          {error && !loadFailed ? (
-            <StatusBanner
-              tone="error"
-              className="mt-4 border-rose-500/40 bg-rose-500/10 py-2 text-rose-200"
-            >
-              {error}
-            </StatusBanner>
-          ) : null}
           {loading ? (
             <div className="py-12 text-center text-sm text-on-surface-muted">Lade Klassen…</div>
           ) : loadFailed ? (

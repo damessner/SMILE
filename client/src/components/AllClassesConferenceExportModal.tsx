@@ -2,21 +2,12 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Printer,
-  FileText,
   RefreshCw,
-  Award,
-  Users,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  ChevronDown,
   Layers,
   Download,
-  Filter,
 } from 'lucide-react';
 import { type ConferencePupilSummary, SchoolClass, User } from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
-import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import {
   buildConferenceExportClasses,
   buildConferenceExportHtml,
@@ -34,13 +25,12 @@ interface ClassConferenceData {
 
 interface AllClassesConferenceExportModalProps {
   classes: SchoolClass[];
-  currentUser: User;
+  currentUser?: User;
   onClose: () => void;
 }
 
 export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExportModalProps> = ({
   classes,
-  currentUser,
   onClose,
 }) => {
   const [dataMap, setDataMap] = useState<Map<number, ClassConferenceData>>(new Map());

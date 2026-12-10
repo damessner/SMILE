@@ -88,7 +88,7 @@ describe('useAppLiveSync reconnect reload', () => {
       });
 
       expect(loadClassData).toHaveBeenCalledTimes(1);
-      expect(loadClassData).toHaveBeenCalledWith(101);
+      expect(loadClassData).toHaveBeenCalledWith(101, { rerunIfInFlight: true });
       expect(refreshYellowCardAlerts).toHaveBeenCalledTimes(1);
     } finally {
       unmount();

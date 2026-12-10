@@ -1,4 +1,3 @@
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MainContent, type MainContentProps } from './MainContent';
@@ -88,6 +87,8 @@ const mockModals: AppModals = {
   setNotificationSettingsOpen: vi.fn(),
   onboardingOpen: false,
   setOnboardingOpen: vi.fn(),
+  behaviorTagManagerOpen: false,
+  setBehaviorTagManagerOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 
@@ -218,7 +219,7 @@ describe('MainContent view-level h1 headings', () => {
     expect(h1s[0]).toHaveTextContent('Einstufung – Klasse 1A');
     expect(h1s[0]).toHaveClass('sr-only');
 
-    const h2s = screen.getAllByRole('heading', { level: 2 });
+    const h2s = await screen.findAllByRole('heading', { level: 2 });
     expect(h2s.some((h) => h.textContent?.includes('Anna Muster'))).toBe(true);
   });
 

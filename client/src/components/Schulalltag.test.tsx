@@ -1,4 +1,3 @@
-import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1002,43 +1001,44 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     expect(onViewModeChange).not.toHaveBeenCalledWith('lw');
   });
 
-  describe('Time-Out löschen (doppelte/versehentliche Einträge)', () => {
-    const activeItem = (sentBy: number) =>
-      ({
-        id: 't1',
-        pupil_id: 1,
-        class_id: CLASS_ID,
-        sent_by_teacher_id: sentBy,
-        sent_at: new Date().toISOString(),
-        task_assignment: 'Arbeitsblatt',
-        kind: 'timeout',
-        status: 'active',
-        pupil_name: 'Anna Multi',
-        class_name: '3a',
-        sent_by_short: 'TST',
-      }) as any;
+  const activeItem = (sentBy: number) =>
+    ({
+      id: 't1',
+      pupil_id: 1,
+      class_id: CLASS_ID,
+      sent_by_teacher_id: sentBy,
+      sent_at: new Date().toISOString(),
+      task_assignment: 'Arbeitsblatt',
+      kind: 'timeout',
+      status: 'active',
+      pupil_name: 'Anna Multi',
+      class_name: '3a',
+      sent_by_short: 'TST',
+    }) as any;
 
-    function renderLwView(_sentBy: number) {
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
-      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
-      return render(
-        <ToastProvider>
-          <ConfirmProvider>
-            <Schulalltag
-              currentClass={currentClass}
-              classes={[currentClass]}
-              pupils={[pupil(1, 'Anna Multi')]}
-              currentUser={currentUser}
-              criteria={CRITERIA}
-              viewMode="lw"
-              onViewModeChange={vi.fn()}
-              onSelectClass={vi.fn()}
-              onRefreshClassData={vi.fn()}
-            />
-          </ConfirmProvider>
-        </ToastProvider>,
-      );
-    }
+  function renderLwView(_sentBy: number) {
+    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+    return render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <Schulalltag
+            currentClass={currentClass}
+            classes={[currentClass]}
+            pupils={[pupil(1, 'Anna Multi')]}
+            currentUser={currentUser}
+            criteria={CRITERIA}
+            viewMode="lw"
+            onViewModeChange={vi.fn()}
+            onSelectClass={vi.fn()}
+            onRefreshClassData={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+  }
+
+  describe('Time-Out löschen (doppelte/versehentliche Einträge)', () => {
 
     it('shows the delete button to the issuing teacher and deletes after confirm', async () => {
       const api = await import('../services/api');

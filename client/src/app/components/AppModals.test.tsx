@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModals } from './AppModals';
@@ -46,6 +45,8 @@ function createClosedModals(overrides: Partial<AppModalsState> = {}): AppModalsS
     setReleaseHistoryOpen: vi.fn(),
     notificationSettingsOpen: false,
     setNotificationSettingsOpen: vi.fn(),
+    behaviorTagManagerOpen: false,
+    setBehaviorTagManagerOpen: vi.fn(),
     resetModals: vi.fn(),
     ...overrides,
   };
@@ -77,8 +78,11 @@ describe('AppModals lazy gating', () => {
         criteria={[]}
         isAccountAdministrator={false}
         isSystemAdministrator={false}
+        canAccessConference={false}
         activeTab="schulalltag"
         setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
         loadClassData={vi.fn().mockResolvedValue(undefined)}
         refreshPendingTimeoutCount={vi.fn()}
         onReloadSelectedClass={vi.fn()}
@@ -103,8 +107,11 @@ describe('AppModals lazy gating', () => {
         criteria={[]}
         isAccountAdministrator={false}
         isSystemAdministrator={false}
+        canAccessConference={false}
         activeTab="schulalltag"
         setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
         loadClassData={vi.fn().mockResolvedValue(undefined)}
         refreshPendingTimeoutCount={vi.fn()}
         onReloadSelectedClass={vi.fn()}

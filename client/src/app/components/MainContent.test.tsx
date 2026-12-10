@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MainContent, type MainContentProps } from './MainContent';
@@ -50,6 +49,8 @@ function createModals(): AppModals {
     setReleaseHistoryOpen: vi.fn(),
     notificationSettingsOpen: false,
     setNotificationSettingsOpen: vi.fn(),
+    behaviorTagManagerOpen: false,
+    setBehaviorTagManagerOpen: vi.fn(),
     resetModals: vi.fn(),
   };
 }

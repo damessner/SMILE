@@ -339,6 +339,14 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
   }
 
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const npmExecOpts = {
+    cwd,
+    encoding: 'utf8',
+    stdio: 'pipe',
+    // Node.js >= 20.12 rejects execFileSync('*.cmd') without shell on Windows (CVE-2024-27980);
+    // all arguments passed below are fixed static literals.
+    shell: process.platform === 'win32',
+  };
   const touchesClient = existingFiles.some((f) => f.startsWith('client/'));
   const touchesClientTs = existingFiles.some(
     (f) => f.startsWith('client/') && (f.endsWith('.ts') || f.endsWith('.tsx')),
@@ -349,11 +357,7 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
 
   if (touchesClient && existsSync(join(cwd, 'client', 'scripts', 'lint-design.mjs'))) {
     try {
-      execFileSync(npmCmd, ['run', 'lint:design', '--workspace=client'], {
-        cwd,
-        encoding: 'utf8',
-        stdio: 'pipe',
-      });
+      execFileSync(npmCmd, ['run', 'lint:design', '--workspace=client'], npmExecOpts);
     } catch (err) {
       const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
       failures.push({
@@ -366,11 +370,7 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
 
   if (touchesClientTs && existsSync(join(cwd, 'node_modules'))) {
     try {
-      execFileSync(npmCmd, ['run', 'typecheck', '--workspace=client'], {
-        cwd,
-        encoding: 'utf8',
-        stdio: 'pipe',
-      });
+      execFileSync(npmCmd, ['run', 'typecheck', '--workspace=client'], npmExecOpts);
     } catch (err) {
       const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
       failures.push({
@@ -383,11 +383,7 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
 
   if (touchesServerTs && existsSync(join(cwd, 'node_modules'))) {
     try {
-      execFileSync(npmCmd, ['run', 'typecheck', '--workspace=server'], {
-        cwd,
-        encoding: 'utf8',
-        stdio: 'pipe',
-      });
+      execFileSync(npmCmd, ['run', 'typecheck', '--workspace=server'], npmExecOpts);
     } catch (err) {
       const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
       failures.push({

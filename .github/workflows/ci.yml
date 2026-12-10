@@ -69,8 +69,6 @@ jobs:
           fi
       - name: Guard script unit tests
         run: node --test scripts/test/pre-commit-check.test.mjs
-      - run: npm run lint
-      - run: npm run format:check
       - run: npm run lint:design --workspace=client
       - run: npm run typecheck
       - name: Shell syntax

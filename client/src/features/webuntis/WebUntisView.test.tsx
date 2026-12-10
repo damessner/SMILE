@@ -541,7 +541,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -570,7 +569,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -594,7 +592,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -638,7 +635,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -661,7 +657,7 @@ describe('WebUntisView', () => {
         classes={[mockClass, class2A]}
         selectedClassId={430}
         classSelectVersion={0}
-        currentUser={mockUser}
+        currentUser={undefined}
         pupils={[]}
       />,
     );
@@ -678,7 +674,7 @@ describe('WebUntisView', () => {
         classes={[mockClass, class2A]}
         selectedClassId={440}
         classSelectVersion={1}
-        currentUser={mockUser}
+        currentUser={undefined}
         pupils={[]}
       />,
     );
@@ -698,7 +694,7 @@ describe('WebUntisView', () => {
         classes={[mockClass, class2A]}
         selectedClassId={440}
         classSelectVersion={2}
-        currentUser={mockUser}
+        currentUser={undefined}
         pupils={[]}
       />,
     );
@@ -719,7 +715,7 @@ describe('WebUntisView', () => {
         selectedClassId={430}
         classSelectVersion={0}
         onSelectClass={onSelectClass}
-        currentUser={mockUser}
+        currentUser={undefined}
         pupils={[]}
       />,
     );
@@ -738,7 +734,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -814,7 +809,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -831,7 +825,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
