@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, GraduationCap, History, Sparkles, X } from 'lucide-react';
 import type { User } from '../types';
-import { Button, Dialog } from './ui';
+import { Dialog } from './ui';
 import {
   LATEST_RELEASE,
   RELEASES,
@@ -29,9 +29,9 @@ const ReleaseNoteList: React.FC<{ release: Release; dense?: boolean }> = ({ rele
             {meta.label}
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-bold leading-snug text-slate-100">{note.title}</p>
+            <p className="text-sm font-bold leading-snug text-on-surface">{note.title}</p>
             {note.text && (
-              <p className="mt-0.5 text-sm leading-relaxed text-slate-400">{note.text}</p>
+              <p className="mt-0.5 text-sm leading-relaxed text-on-surface-muted">{note.text}</p>
             )}
           </div>
         </li>
@@ -64,18 +64,18 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="whats-new-title"
-      panelClassName="w-full max-w-xl max-h-[90vh] overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 shadow-2xl flex flex-col animate-modal-in"
+      panelClassName="w-full max-w-xl max-h-[90vh] overflow-hidden rounded-3xl border border-hairline-strong bg-surface-1 shadow-2xl flex flex-col animate-modal-in"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-slate-800 bg-slate-950/60 px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b border-hairline bg-surface-0/60 px-5 py-4">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="whats-new-title" className="text-lg font-black leading-tight text-slate-50">
+            <h2 id="whats-new-title" className="text-lg font-black leading-tight text-on-surface">
               Was ist neu in SMILE?
             </h2>
-            <p className="mt-0.5 text-sm font-semibold text-slate-400">
+            <p className="mt-0.5 text-sm font-semibold text-on-surface-muted">
               Version {release.version} · {formatReleaseDate(release.date)}
             </p>
           </div>
@@ -84,33 +84,41 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Hinweis schließen"
-          className="pressable focus-ring rounded-xl p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-50"
+          className="pressable focus-ring rounded-xl p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <p className="text-sm leading-relaxed text-slate-300">
+        <p className="text-sm leading-relaxed text-on-surface-variant">
           Hallo {displayName},
         </p>
-        <p className="text-sm leading-relaxed text-slate-300">{release.summary}</p>
+        <p className="text-sm leading-relaxed text-on-surface-variant">{release.summary}</p>
         <ReleaseNoteList release={release} />
-        <p className="text-2xs leading-relaxed text-on-surface-variant">
+        <p className="text-2xs leading-relaxed text-on-surface-muted/80">
           Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
           du jederzeit über das Fragezeichen (?) in der Kopfzeile.
         </p>
       </div>
 
-      <div className="flex flex-col-reverse gap-2 border-t border-slate-800 bg-slate-950/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <Button variant="secondary" onClick={onOpenHistory}>
+      <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-surface-0/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-3.5 text-sm font-bold text-on-surface transition hover:bg-surface-bright"
+        >
           <History className="h-4 w-4" aria-hidden="true" />
           <span>Alle Änderungen ansehen</span>
-        </Button>
-        <Button variant="primary" onClick={onClose} className="px-4 font-black">
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-on-accent shadow-md transition hover:bg-amber-400"
+        >
           <span>Verstanden</span>
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
+        </button>
       </div>
     </Dialog>
   );
@@ -132,18 +140,18 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
   <Dialog
     onClose={onClose}
     labelledBy="release-history-title"
-    panelClassName="w-full max-w-3xl max-h-[90vh] overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 shadow-2xl flex flex-col animate-modal-in"
+    panelClassName="w-full max-w-3xl max-h-[90vh] overflow-hidden rounded-3xl border border-hairline-strong bg-surface-1 shadow-2xl flex flex-col animate-modal-in"
   >
-    <div className="flex items-start justify-between gap-3 border-b border-slate-800 bg-slate-950/60 px-5 py-4">
+    <div className="flex items-start justify-between gap-3 border-b border-hairline bg-surface-0/60 px-5 py-4">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-accent/30 bg-accent/15 text-accent">
           <History className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>
-          <h2 id="release-history-title" className="text-lg font-black leading-tight text-slate-50">
+          <h2 id="release-history-title" className="text-lg font-black leading-tight text-on-surface">
             Hilfe &amp; Versionsverlauf
           </h2>
-          <p className="mt-0.5 text-sm font-semibold text-slate-400">
+          <p className="mt-0.5 text-sm font-semibold text-on-surface-muted">
             Alle Releases im Überblick · aktuell Version {LATEST_RELEASE.version}
           </p>
         </div>
@@ -152,7 +160,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
         type="button"
         onClick={onClose}
         aria-label="Versionsverlauf schließen"
-        className="pressable focus-ring rounded-xl p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-50"
+        className="pressable focus-ring rounded-xl p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
       >
         <X className="h-5 w-5" aria-hidden="true" />
       </button>
@@ -171,7 +179,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
           className={`rounded-2xl border p-4 ${
             index === 0
               ? 'border-amber-500/35 bg-amber-500/5'
-              : 'border-slate-800 bg-slate-950/40'
+              : 'border-hairline bg-surface-0/40'
           }`}
         >
           <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -179,12 +187,12 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
               className={`rounded-lg border px-2 py-0.5 text-sm font-black ${
                 index === 0
                   ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-700 bg-slate-800 text-slate-300'
+                  : 'border-hairline-strong bg-surface-2 text-on-surface-variant'
               }`}
             >
               v{release.version}
             </span>
-            <span className="text-sm font-bold text-slate-400">
+            <span className="text-sm font-bold text-on-surface-muted">
               {formatReleaseDate(release.date)}
             </span>
             {index === 0 && (
@@ -193,22 +201,30 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
               </span>
             )}
           </div>
-          <h3 className="text-base font-bold leading-tight text-slate-50">{release.title}</h3>
-          <p className="mb-3 mt-1 text-sm leading-relaxed text-slate-400">{release.summary}</p>
+          <h3 className="text-base font-bold leading-tight text-on-surface">{release.title}</h3>
+          <p className="mb-3 mt-1 text-sm leading-relaxed text-on-surface-muted">{release.summary}</p>
           <ReleaseNoteList release={release} dense />
         </section>
       ))}
     </div>
 
-    <div className="flex flex-col-reverse gap-2 border-t border-slate-800 bg-slate-950/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <Button variant="secondary" onClick={onStartTour}>
+    <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-surface-0/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <button
+        type="button"
+        onClick={onStartTour}
+        className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-3.5 text-sm font-bold text-on-surface transition hover:bg-surface-bright"
+      >
         <GraduationCap className="h-4 w-4" aria-hidden="true" />
         <span>Einführung &amp; Tour starten</span>
-      </Button>
-      <Button variant="primary" onClick={onClose} className="px-4 font-black">
+      </button>
+      <button
+        type="button"
+        onClick={onClose}
+        className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-on-accent shadow-md transition hover:bg-amber-400"
+      >
         <span>Schließen</span>
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
-      </Button>
+      </button>
     </div>
   </Dialog>
 );

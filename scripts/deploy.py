@@ -11,7 +11,7 @@ Remote layout (created by the one-time migration step 1, or by install-lxc.sh on
 
 Flow:
   local bundle -> pre-flight backups -> one-time layout migration (only if /opt/smile
-  is a plain directory) -> upload + extract into a new release -> npm install --omit=dev
+  is a plain directory) -> upload + extract into a new release -> npm ci --omit=dev
   inside the release -> atomic symlink switch -> restart smile.service -> /health check
   -> keep the newest 5 releases.
 
@@ -28,8 +28,9 @@ Usage:
   python scripts/deploy.py --allow-dirty    # ships working-tree content of tracked files
 """
 import argparse
-import base64
 import datetime as dt
+import getpass
+import hashlib
 import io
 import os
 import re
@@ -39,12 +40,26 @@ import tarfile
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pg_env_helper import pg_env_prelude
+
 if sys.platform == 'win32':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ssh_utils import (
+    ProxmoxConfig,
+    SSHConfigurationError,
+    build_pct_exec_command,
+    connect_proxmox_ssh,
+    exec_ssh_command,
+    load_proxmox_config,
+)
+
+_CONFIG = load_proxmox_config()
+HOST = _CONFIG.host
+USER = _CONFIG.user
+CID = _CONFIG.container_id
 HEALTH_URL = 'http://127.0.0.1:3000/health'
 
 BASE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -182,6 +197,15 @@ def build_archive(files, version):
     return tar_path
 
 
+def sha256_file(path, chunk_size=65536):
+    """Compute the lowercase SHA-256 hex digest of a file in streaming chunks."""
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(chunk_size), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def verify_archive(tar_path, files):
     """Return a list of problems. Empty list means the archive is safe to ship."""
     with tarfile.open(tar_path, 'r:gz') as tar:
@@ -213,9 +237,8 @@ BACKUP_SH = r'''set -euo pipefail
 export LC_ALL=C
 STAMP='__STAMP__'
 mkdir -p /var/backups/smile && chmod 700 /var/backups/smile
-DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile/.env | cut -d= -f2- | tr -d '"')
-f=/var/backups/smile/smile_db_$STAMP.dump
-pg_dump "$DATABASE_URL" -Fc -f "$f"
+''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db_$STAMP.dump
+pg_dump "$PG_URI" -Fc -f "$f"
 chmod 600 "$f"
 pg_restore --list "$f" >/dev/null && echo "database backup: VALID ($f)"
 tar czf /var/backups/smile/opt-smile-$STAMP.tar.gz -C /opt/smile --exclude=node_modules --exclude=.git --exclude=.env .
@@ -272,11 +295,18 @@ echo "legacy tree kept at $LEG; .env copy at /var/backups/smile/env-premigration
 
 EXTRACT_SH = r'''set -euo pipefail
 STAMP='__STAMP__'
+EXPECTED_SHA256='__SHA256__'
 REL=/opt/smile-releases/$STAMP
 INC=/opt/smile-releases/.incoming-$STAMP
 TARBALL=/tmp/smile_update-$STAMP.tar.gz
 if [ -e "$REL" ]; then echo "ABORT: $REL already exists"; exit 1; fi
 rm -rf "$INC"; mkdir -p "$INC"
+if ! printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL" | sha256sum -c -; then
+  echo "ABORT: bundle SHA-256 mismatch for $TARBALL" >&2
+  rm -f "$TARBALL"
+  rm -rf "$INC"
+  exit 1
+fi
 tar -xzf "$TARBALL" -C "$INC" --no-same-owner
 rm -f "$TARBALL"
 for f in VERSION package.json package-lock.json server/package.json client/package.json server/dist/index.js client/dist/index.html server/drizzle/meta/_journal.json; do
@@ -291,7 +321,7 @@ cat "$REL/VERSION"
 
 NPM_SH = r'''set -euo pipefail
 cd /opt/smile-releases/__STAMP__
-npm install --omit=dev --ignore-scripts --no-fund --no-audit
+npm ci --omit=dev --ignore-scripts --no-fund --no-audit
 chown -R smile:smile /opt/smile-releases/__STAMP__
 echo "dependencies installed in /opt/smile-releases/__STAMP__"
 '''
@@ -311,8 +341,7 @@ echo "rolled back: /opt/smile -> $(readlink /opt/smile)"
 systemctl restart smile.service
 '''
 
-COUNT_SH = r'''export DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile-shared/.env | cut -d= -f2- | tr -d '"')
-psql "$DATABASE_URL" -tAc "SELECT count(*) FROM drizzle.__drizzle_migrations" 2>/dev/null || echo 0
+COUNT_SH = pg_env_prelude('/opt/smile-shared/.env') + r'''psql "$PG_URI" -tAc "SELECT count(*) FROM drizzle.__drizzle_migrations" 2>/dev/null || echo 0
 '''
 
 VERIFY_SH = r'''curl -s -D- -o /dev/null -m 5 http://127.0.0.1:3000/health | grep -iE "content-security|x-frame|cache-control" || true
@@ -432,39 +461,34 @@ def render(template, **values):
 
 # --- remote transport ---------------------------------------------------------
 
-def _ssh_factory():
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from ssh_utils import create_ssh_client
-    return create_ssh_client()
-
-
 class Remote:
     def __init__(self):
         self.ssh = None
-        self.kwargs = {}
-        self.password = os.environ.get('PROXMOX_PASSWORD')
+        self.config = load_proxmox_config()
+        self.password = self.config.password
+
+    def _effective_config(self):
+        return ProxmoxConfig(
+            host=HOST,
+            user=USER,
+            password=self.password,
+            container_id=CID,
+            key_file=self.config.key_file,
+        )
+
+    def _prompt_password(self, prompt):
+        self.password = getpass.getpass(prompt)
+        return self.password
 
     def connect(self):
-        import paramiko
-        key_file = os.path.expanduser('~/.ssh/id_ed25519')
-        if not self.password and not os.path.exists(key_file):
-            raise DeployError('Neither PROXMOX_PASSWORD nor ~/.ssh/id_ed25519 is configured.')
-        self.kwargs = {'timeout': 25}
-        if self.password:
-            self.kwargs['password'] = self.password
-        elif os.path.exists(key_file):
-            self.kwargs['key_filename'] = key_file
-        self.ssh = _ssh_factory()
         try:
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
-        except paramiko.AuthenticationException:
-            if self.password:
-                raise
-            import getpass
-            self.password = getpass.getpass(f'SSH key authentication failed. Enter SSH password for {USER}@{HOST}: ')
-            self.kwargs = {'timeout': 25, 'password': self.password}
-            self.ssh = _ssh_factory()
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
+            self.ssh = connect_proxmox_ssh(
+                self._effective_config(),
+                interactive_fallback=True,
+                password_prompt=self._prompt_password,
+            )
+        except SSHConfigurationError as exc:
+            raise DeployError(str(exc)) from exc
         self._keepalive()
 
     def _keepalive(self):
@@ -475,21 +499,19 @@ class Remote:
         transport = self.ssh.get_transport() if self.ssh else None
         if not transport or not transport.is_active():
             print('Re-establishing SSH connection...')
-            self.ssh = _ssh_factory()
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
+            self.ssh = connect_proxmox_ssh(
+                self._effective_config(),
+                interactive_fallback=False,
+            )
             self._keepalive()
 
     def _exec(self, cmd, timeout):
         self._ensure()
         try:
-            _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
+            return exec_ssh_command(self.ssh, cmd, timeout=timeout)
         except Exception:
             self._ensure()
-            _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
-        out = stdout.read().decode('utf-8', errors='replace')
-        err = stderr.read().decode('utf-8', errors='replace')
-        rc = stdout.channel.recv_exit_status()
-        return rc, out, err
+            return exec_ssh_command(self.ssh, cmd, timeout=timeout)
 
     def run(self, cmd, timeout=300, label=None, check=True):
         rc, out, err = self._exec(cmd, timeout)
@@ -506,8 +528,7 @@ class Remote:
 
     def ex(self, script, timeout=300, label=None, check=True):
         """Run a bash script inside the container (pct exec)."""
-        b64 = base64.b64encode(script.encode()).decode()
-        return self.run(f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"',
+        return self.run(build_pct_exec_command(CID, script),
                         timeout=timeout, label=label, check=check)
 
     def host(self, cmd, timeout=300, label=None, check=True):
@@ -543,7 +564,9 @@ def rollback(remote, prev):
     return ok
 
 
-def deploy(bundle_path, stamp, sha, branch, dirty):
+def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
+    if bundle_sha256 is None:
+        bundle_sha256 = sha256_file(bundle_path)
     remote = Remote()
     tmp_host = f'/tmp/smile_update-{stamp}.tar.gz'
     lock = f'{RELEASES}/.deploy.lock'
@@ -582,9 +605,14 @@ def deploy(bundle_path, stamp, sha, branch, dirty):
         sftp.put(bundle_path, tmp_host)
         sftp.close()
         print('\n  bundle uploaded to Proxmox host')
+        remote.host(
+            f"printf '%s  %s\\n' '{bundle_sha256}' '{tmp_host}' | sha256sum -c - "
+            f"|| {{ rm -f '{tmp_host}'; echo 'ABORT: bundle SHA-256 mismatch on Proxmox host' >&2; exit 1; }}",
+            label='2a. verify bundle sha256 on Proxmox host',
+        )
         remote.host(f'pct push {CID} {tmp_host} {tmp_host}', label='2. push bundle into container')
-        remote.ex(render(EXTRACT_SH, STAMP=stamp), label='2. extract into new release')
-        remote.ex(render(NPM_SH, STAMP=stamp), timeout=900, label='3. npm install --omit=dev (in release)')
+        remote.ex(render(EXTRACT_SH, STAMP=stamp, SHA256=bundle_sha256), label='2. extract into new release')
+        remote.ex(render(NPM_SH, STAMP=stamp), timeout=900, label='3. npm ci --omit=dev (in release)')
 
         _, prev_out, _ = remote.ex('readlink /opt/smile 2>/dev/null || echo NONE',
                                    label='4. current live release (rollback target)')
@@ -694,9 +722,11 @@ def main(argv):
     version = version_text(sha, branch, stamp, bool(dirty))
     tar_path = build_archive(files, version)
     try:
+        bundle_sha256 = sha256_file(tar_path)
         names, problems = verify_archive(tar_path, files)
         print('\n--- archive validation (fail-closed) ---')
         print(f'  entries: {len(names)}  size: {os.path.getsize(tar_path) // 1024} KB')
+        print(f'  sha256 : {bundle_sha256}')
         if problems:
             print('REFUSING TO DEPLOY - archive failed validation:')
             for p in problems[:30]:
@@ -717,7 +747,7 @@ def main(argv):
             print('\nDRY RUN: archive validated; nothing was sent to Proxmox. Temp archive removed.')
             return 0
 
-        deploy(tar_path, stamp, sha, branch, bool(dirty))
+        deploy(tar_path, stamp, sha, branch, bool(dirty), bundle_sha256)
         return 0
     finally:
         if os.path.exists(tar_path):

@@ -15,7 +15,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username || !password) return;
     setLoading(true);
@@ -35,16 +35,16 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-lg relative overflow-hidden">
+      <div className="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg relative overflow-hidden">
         <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="text-center mb-8 relative">
-          <div className="inline-flex items-center justify-center rounded-2xl bg-white/95 px-6 py-3.5 mb-4 shadow-md border border-slate-200/70">
+          <div className="inline-flex items-center justify-center rounded-2xl bg-white/95 px-6 py-3.5 mb-4 shadow-md border border-hairline/70">
             <img src="/smile-logo.svg" alt="SMILE" className="h-12 w-auto" />
           </div>
           <h1 className="sr-only">SMILE Plattform</h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-on-surface-muted">
             {SCHOOL_NAME} · Beobachtung &amp; Konferenz
           </p>
         </div>
@@ -62,7 +62,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
           <div>
             <label
               htmlFor="username"
-              className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
             >
               Benutzername / Lehrerkürzel
             </label>
@@ -74,14 +74,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="z.B. ofj, zia, brt oder admin"
-              className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400 focus-ring transition"
+              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
             />
           </div>
 
           <div>
             <label
               htmlFor="password"
-              className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
             >
               Passwort
             </label>
@@ -92,7 +92,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400 focus-ring transition"
+              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
             />
           </div>
 
@@ -119,12 +119,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
           the administrator) has been removed. New accounts start with a shared initial
           password and must change it at first login.
         */}
-        <div className="mt-8 pt-6 border-t border-slate-800/80 text-center space-y-1">
-          <p className="text-sm text-on-surface-variant">
+        <div className="mt-8 pt-6 border-t border-hairline/80 text-center space-y-1">
+          <p className="text-sm text-on-surface-muted">
             Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim
             ersten Anmelden geändert werden.
           </p>
-          <p className="text-sm text-on-surface-variant">
+          <p className="text-sm text-on-surface-muted">
             Passwort vergessen? Bitte die Schulleitung kontaktieren.
           </p>
         </div>

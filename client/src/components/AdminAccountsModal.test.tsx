@@ -1,14 +1,21 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminAccountsModal } from './AdminAccountsModal';
+import { ConfirmProvider } from './ConfirmDialog';
 import { ToastProvider } from './Toast';
-import { getAdminUsers, resetStartPassword, requestPasswordReset } from '../services/api';
+import {
+  getAdminUsers,
+  resetStartPassword,
+  requestPasswordReset,
+  startViewAs,
+} from '../services/api';
 
 vi.mock('../services/api', () => ({
   getAdminUsers: vi.fn(),
   resetStartPassword: vi.fn(),
   requestPasswordReset: vi.fn(),
+  startViewAs: vi.fn(),
 }));
 
 const ACCOUNTS = [
@@ -35,7 +42,9 @@ const ACCOUNTS = [
 function renderModal() {
   return render(
     <ToastProvider>
-      <AdminAccountsModal onClose={() => {}} />
+      <ConfirmProvider>
+        <AdminAccountsModal onClose={() => {}} />
+      </ConfirmProvider>
     </ToastProvider>
   );
 }
@@ -52,6 +61,7 @@ describe('AdminAccountsModal', () => {
       notice: 'Dieses Passwort wird genau einmal angezeigt.',
     });
     vi.mocked(requestPasswordReset).mockResolvedValue({ success: true } as any);
+    vi.mocked(startViewAs).mockResolvedValue({ success: true } as any);
   });
 
   it('lists accounts and marks which ones still owe a password choice', async () => {
@@ -64,7 +74,7 @@ describe('AdminAccountsModal', () => {
     expect(screen.getByText('Passwort offen')).toBeInTheDocument();
   });
 
-  it('shows an issued credential exactly once and does not copy it to the clipboard', async () => {
+  it('requires danger confirmation before issuing a one-time password and never copies it to the clipboard', async () => {
     const writeText = vi.fn();
     Object.assign(navigator, { clipboard: { writeText } });
 
@@ -75,7 +85,22 @@ describe('AdminAccountsModal', () => {
     const issueButtons = screen.getAllByRole('button', { name: /einmal-passwort/i });
     await user.click(issueButtons[1]);
 
+    // Cancelling the confirmation dialog must not call the API.
+    const cancelDialog = screen.getByRole('alertdialog');
+    const cancelBtn = within(cancelDialog).getByRole('button', { name: /abbrechen/i });
+    expect(cancelBtn).toHaveFocus();
+    await user.click(cancelBtn);
+    expect(resetStartPassword).not.toHaveBeenCalled();
+
+    // Confirming calls the API and displays the temporary password once.
+    await user.click(issueButtons[1]);
+    const confirmDialog = screen.getByRole('alertdialog');
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: /einmal-passwort erstellen/i })
+    );
+
     await waitFor(() => expect(screen.getByText('kQ7bTn2pLmZ9xR4w')).toBeInTheDocument());
+    expect(screen.getByText('kQ7bTn2pLmZ9xR4w').closest('[role="status"]')).toBeInTheDocument();
     expect(resetStartPassword).toHaveBeenCalledWith('maria');
 
     // A clipboard copy would outlive the dialog and defeat "shown once".
@@ -91,12 +116,12 @@ describe('AdminAccountsModal', () => {
     vi.mocked(getAdminUsers).mockRejectedValue(new Error('Zugriff verweigert'));
     renderModal();
 
-    await waitFor(() => expect(screen.getByText('Zugriff verweigert')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Zugriff verweigert'));
     // An empty list would read as "no accounts exist", which is a different claim.
     expect(screen.queryByRole('button', { name: /einmal-passwort/i })).not.toBeInTheDocument();
   });
 
-  it('keeps the force-reset action available only for accounts that owe a password', async () => {
+  it('enables force-reset for active accounts, disables it when already pending, and requires danger confirmation', async () => {
     const user = userEvent.setup();
     renderModal();
     await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
@@ -105,12 +130,46 @@ describe('AdminAccountsModal', () => {
     const adminRow = buttons[0];
     const mariaRow = buttons[1];
 
-    // 'admin' already chose its own password; forcing a reset there would lock a working
-    // account out for nothing.
-    expect(adminRow).toBeDisabled();
-    expect(mariaRow).toBeEnabled();
+    // 'admin' is active (mustChangePassword: false) -> force-reset is enabled.
+    // 'maria' already owes a password change (mustChangePassword: true) -> disabled.
+    expect(adminRow).toBeEnabled();
+    expect(mariaRow).toBeDisabled();
 
-    await user.click(mariaRow);
-    await waitFor(() => expect(requestPasswordReset).toHaveBeenCalledWith('maria'));
+    // Clicking opens a danger confirm dialog focused on Abbrechen; cancelling does not call API.
+    await user.click(adminRow);
+    const firstDialog = screen.getByRole('alertdialog');
+    const cancelBtn = within(firstDialog).getByRole('button', { name: /abbrechen/i });
+    expect(cancelBtn).toHaveFocus();
+    await user.click(cancelBtn);
+    expect(requestPasswordReset).not.toHaveBeenCalled();
+
+    // Confirming calls requestPasswordReset for 'admin'.
+    await user.click(adminRow);
+    const confirmDialog = screen.getByRole('alertdialog');
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: /passwortwechsel erzwingen/i })
+    );
+    await waitFor(() => expect(requestPasswordReset).toHaveBeenCalledWith('admin'));
+  });
+
+  it('requires default confirmation before switching to read-only view-as mode', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
+
+    const viewAsButton = screen.getByRole('button', { name: /ansehen als/i });
+    await user.click(viewAsButton);
+
+    const dialog = screen.getByRole('alertdialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: /ansicht öffnen/i });
+    expect(confirmBtn).toHaveFocus();
+
+    await user.click(within(dialog).getByRole('button', { name: /abbrechen/i }));
+    expect(startViewAs).not.toHaveBeenCalled();
+
+    await user.click(viewAsButton);
+    const confirmDialog = screen.getByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: /ansicht öffnen/i }));
+    await waitFor(() => expect(startViewAs).toHaveBeenCalledWith('maria'));
   });
 });

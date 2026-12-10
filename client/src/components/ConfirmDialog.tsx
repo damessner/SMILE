@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 
 /**
@@ -81,25 +82,17 @@ function ConfirmDialog({
   // For a destructive action the safe choice gets focus, so a stray Enter does
   // not delete/archive/restore anything. Non-destructive confirmations keep the
   // fast Enter-to-confirm behaviour.
-  React.useEffect(() => {
-    (danger ? cancelRef : confirmRef).current?.focus();
-  }, [danger]);
-
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center scrim backdrop-blur-sm p-4"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onSettle(false);
-      }}
+    <Dialog
+      onClose={() => onSettle(false)}
+      role="alertdialog"
+      labelledBy="confirm-title"
+      describedBy={message ? 'confirm-message' : undefined}
+      backdropClassName="z-[110] backdrop-blur-sm"
+      panelClassName="w-full max-w-md bg-surface-1 border border-hairline-strong rounded-3xl p-6 shadow-lg"
+      initialFocusRef={danger ? cancelRef : confirmRef}
     >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        aria-describedby={message ? 'confirm-message' : undefined}
-        className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-lg"
-      >
-        <div className="flex items-start gap-3 mb-4">
+      <div className="flex items-start gap-3 mb-4">
           {danger && (
             <div className="shrink-0 w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400
                             flex items-center justify-center">
@@ -135,7 +128,6 @@ function ConfirmDialog({
             {confirmLabel}
           </Button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

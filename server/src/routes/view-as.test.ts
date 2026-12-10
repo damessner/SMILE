@@ -255,8 +255,25 @@ describe('POST /api/auth/view-as/stop', () => {
 });
 
 describe('session guard: read-only while "Ansehen als" is active', () => {
-  const activeState = { sessionVersion: 3, mustChangePassword: true, teacherActive: true };
-  const guard = buildSessionGuard(async () => activeState);
+  const targetState = {
+    sessionVersion: 3,
+    mustChangePassword: true,
+    teacherActive: true,
+    role: 'teacher',
+    teacherId: 265,
+    teacherShortName: 'LOM',
+  };
+  const validMedActorState = {
+    sessionVersion: 3,
+    mustChangePassword: false,
+    teacherActive: true,
+    role: 'head_teacher',
+    teacherId: 183,
+    teacherShortName: 'MED',
+  };
+  const guard = buildSessionGuard(async (userId) =>
+    userId === 'med-user-id' ? validMedActorState : targetState,
+  );
 
   function request(overrides: Partial<FastifyRequest> = {}): FastifyRequest {
     return {
@@ -302,5 +319,101 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
     );
     expect(reply.statusCode).toBe(403);
     expect(reply.payload).toMatchObject({ code: 'PASSWORD_CHANGE_REQUIRED' });
+  });
+
+  it('allows valid admin actors even when their placeholder teacher row is inactive', async () => {
+    const adminGuard = buildSessionGuard(async (userId) =>
+      userId === 'admin-1'
+        ? { sessionVersion: 1, mustChangePassword: false, teacherActive: false, role: 'admin', teacherId: 1, teacherShortName: 'ADM' }
+        : targetState,
+    );
+    const reply = replyStub();
+    await (adminGuard as any)(
+      request({
+        authUser: { ...TARGET_USER, viewAs: true, act: 'admin-1', actUsername: 'admin', actSessionVersion: 1, sessionVersion: 3 },
+      } as never) as never,
+      reply as never,
+      () => {},
+    );
+    expect(reply.payload).toBeUndefined();
+  });
+
+  it('allows valid SLC headmaster actors', async () => {
+    const slcGuard = buildSessionGuard(async (userId) =>
+      userId === 'slc-1'
+        ? { sessionVersion: 2, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 99, teacherShortName: 'SLC' }
+        : targetState,
+    );
+    const reply = replyStub();
+    await (slcGuard as any)(
+      request({
+        authUser: { ...TARGET_USER, viewAs: true, act: 'slc-1', actUsername: 'slc', actSessionVersion: 2, sessionVersion: 3 },
+      } as never) as never,
+      reply as never,
+      () => {},
+    );
+    expect(reply.payload).toBeUndefined();
+  });
+
+  it('returns 401 and clears the cookie when the actor is demoted from admin to teacher', async () => {
+    const demotedGuard = buildSessionGuard(async (userId) =>
+      userId === 'admin-1'
+        ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 42, teacherShortName: 'XYZ' }
+        : targetState,
+    );
+    const reply = replyStub();
+    const clearCookieSpy = vi.spyOn(reply, 'clearCookie');
+    await (demotedGuard as any)(
+      request({
+        authUser: { ...TARGET_USER, viewAs: true, act: 'admin-1', actUsername: 'admin', actSessionVersion: 1, sessionVersion: 3 },
+      } as never) as never,
+      reply as never,
+      () => {},
+    );
+    expect(reply.statusCode).toBe(401);
+    expect(reply.payload).toEqual({ error: 'Nicht authentifiziert' });
+    expect(clearCookieSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 401 and clears the cookie when the actor is re-linked away from SLC/MED', async () => {
+    const relinkedGuard = buildSessionGuard(async (userId) =>
+      userId === 'med-user-id'
+        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 200, teacherShortName: 'ZIA' }
+        : targetState,
+    );
+    const reply = replyStub();
+    const clearCookieSpy = vi.spyOn(reply, 'clearCookie');
+    await (relinkedGuard as any)(request() as never, reply as never, () => {});
+    expect(reply.statusCode).toBe(401);
+    expect(reply.payload).toEqual({ error: 'Nicht authentifiziert' });
+    expect(clearCookieSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 401 and clears the cookie when the actor is changed to pupil even if linked to MED', async () => {
+    const pupilGuard = buildSessionGuard(async (userId) =>
+      userId === 'med-user-id'
+        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, role: 'pupil', teacherId: 183, teacherShortName: 'MED' }
+        : targetState,
+    );
+    const reply = replyStub();
+    const clearCookieSpy = vi.spyOn(reply, 'clearCookie');
+    await (pupilGuard as any)(request() as never, reply as never, () => {});
+    expect(reply.statusCode).toBe(401);
+    expect(reply.payload).toEqual({ error: 'Nicht authentifiziert' });
+    expect(clearCookieSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 401 and clears the cookie when the actor role is missing', async () => {
+    const missingRoleGuard = buildSessionGuard(async (userId) =>
+      userId === 'med-user-id'
+        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, teacherShortName: 'MED' }
+        : targetState,
+    );
+    const reply = replyStub();
+    const clearCookieSpy = vi.spyOn(reply, 'clearCookie');
+    await (missingRoleGuard as any)(request() as never, reply as never, () => {});
+    expect(reply.statusCode).toBe(401);
+    expect(reply.payload).toEqual({ error: 'Nicht authentifiziert' });
+    expect(clearCookieSpy).toHaveBeenCalledTimes(1);
   });
 });

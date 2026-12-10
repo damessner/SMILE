@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   KeyRound,
@@ -15,7 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Button } from '../../components/ui/Button';
+import { Dialog, FormField, StatusBanner } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -25,6 +25,11 @@ interface WebUntisConnectModalProps {
   onDisconnected: () => void;
 }
 
+const TELFS_SERVER = 'ms-telfs.webuntis.com';
+const TELFS_SCHOOL = 'ms-telfs';
+const PLAYGROUND_SERVER = 'playground.webuntis.com';
+const PLAYGROUND_SCHOOL = 'PG6ef0f7d3-abdf-49b5-ab74-044ef932d877';
+
 export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   isOpen,
   onClose,
@@ -32,8 +37,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   onSuccess,
   onDisconnected,
 }) => {
-  const currentServer = accountStatus?.account?.server || 'ms-telfs.webuntis.com';
-  const currentSchool = accountStatus?.account?.school || 'ms-telfs';
+  const currentServer = accountStatus?.account?.server || TELFS_SERVER;
+  const currentSchool = accountStatus?.account?.school || TELFS_SCHOOL;
   const currentUsername = accountStatus?.account?.username || '';
   const currentTeacherShort = accountStatus?.account?.teacherShort || '';
 
@@ -46,21 +51,32 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setServer(currentServer);
+    setSchool(currentSchool);
+    setUsername(currentUsername);
+    setSecret('');
+    setError(null);
+    setSuccessInfo(null);
+  }, [isOpen, currentServer, currentSchool, currentUsername]);
 
   if (!isOpen) return null;
 
   const handleSelectPreset = (preset: 'telfs' | 'playground') => {
     if (preset === 'telfs') {
-      setServer('ms-telfs.webuntis.com');
-      setSchool('ms-telfs');
+      setServer(TELFS_SERVER);
+      setSchool(TELFS_SCHOOL);
     } else {
-      setServer('playground.webuntis.com');
-      setSchool('PG6ef0f7d3-abdf-49b5-ab74-044ef932d877');
+      setServer(PLAYGROUND_SERVER);
+      setSchool(PLAYGROUND_SCHOOL);
     }
     setError(null);
   };
 
-  const handleConnect = async (e: React.FormEvent) => {
+  const handleConnect = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username.trim() || !secret.trim()) {
       setError('Bitte geben Sie Ihren WebUntis-Benutzernamen und das Passwort ein.');
@@ -110,31 +126,31 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="connect-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 scrim backdrop-blur-sm animate-fade-in"
+    <Dialog
+      onClose={onClose}
+      labelledBy="connect-modal-title"
+      initialFocusRef={usernameInputRef}
+      backdropClassName="backdrop-blur-sm animate-fade-in"
+      panelClassName="relative w-full max-w-lg rounded-2xl bg-surface-1 border border-hairline shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
-      <div className="relative w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/50">
+      {/* Header */}
+        <div className="px-6 py-4 border-b border-hairline/80 flex items-center justify-between bg-surface-1/50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="connect-modal-title" className="text-base font-bold text-slate-100">
+              <h2 id="connect-modal-title" className="text-base font-bold text-on-surface">
                 Eigenes WebUntis-Konto verknüpfen
               </h2>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-on-surface-muted">
                 Stundenplan, fehlender Lehrstoff & Anwesenheitskontrolle
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+            className="p-1.5 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
             aria-label="Schließen"
           >
             <X className="w-5 h-5" />
@@ -170,7 +186,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
           )}
 
           {/* Intro Explanation */}
-          <p className="text-sm text-slate-300 leading-relaxed">
+          <p className="text-sm text-on-surface-variant leading-relaxed">
             Verbinden Sie Ihren persönlichen WebUntis-Zugang, damit SMILE automatisch Ihre Stunden abgleicht,
             Sie an fehlenden Lehrstoff und nicht geprüfte Anwesenheiten erinnert und Vorfälle direkt in Ihrem Namen erfasst.
           </p>
@@ -178,18 +194,25 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
           <form onSubmit={handleConnect} className="space-y-4">
             {/* Server & School Preset Chips */}
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-400 flex items-center justify-between">
+              <div
+                id="webuntis-server-preset-label"
+                className="text-sm font-semibold text-on-surface-muted flex items-center justify-between"
+              >
                 <span>Schul-Server</span>
-                <span className="text-2xs text-on-surface-variant">Schnellauswahl:</span>
-              </label>
-              <div className="flex gap-2">
+                <span className="text-2xs text-on-surface-muted">Schnellauswahl:</span>
+              </div>
+              <div
+                role="group"
+                aria-labelledby="webuntis-server-preset-label"
+                className="flex gap-2"
+              >
                 <button
                   type="button"
                   onClick={() => handleSelectPreset('telfs')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === 'ms-telfs'
+                    school === TELFS_SCHOOL
                       ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
                   }`}
                 >
                   <Server className="w-3 h-3" />
@@ -199,9 +222,9 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   type="button"
                   onClick={() => handleSelectPreset('playground')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school !== 'ms-telfs'
+                    school === PLAYGROUND_SCHOOL
                       ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
                   }`}
                 >
                   <Server className="w-3 h-3" />
@@ -212,92 +235,114 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
             {/* Server Host & School Identifier */}
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Server Host</label>
+              <FormField
+                label="Server Host"
+                labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
+                className=""
+              >
                 <input
                   type="text"
                   value={server}
                   onChange={(e) => setServer(e.target.value)}
                   placeholder="ms-telfs.webuntis.com"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
                 />
-              </div>
-              <div>
-                <label className="block text-2xs font-semibold text-slate-400 mb-1">Schulname / ID</label>
+              </FormField>
+              <FormField
+                label="Schulname / ID"
+                labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
+                className=""
+              >
                 <input
                   type="text"
                   value={school}
                   onChange={(e) => setSchool(e.target.value)}
                   placeholder="ms-telfs"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
                 />
-              </div>
+              </FormField>
             </div>
 
             {/* Username & Secret */}
             <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
-                  WebUntis Benutzername
-                </label>
+              <FormField
+                label="WebUntis Benutzername"
+                labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                className=""
+              >
                 <input
+                  ref={usernameInputRef}
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
-                  autoFocus
                 />
-              </div>
+              </FormField>
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-300 mb-1">
-                  WebUntis Passwort
-                </label>
+              <FormField
+                label="WebUntis Passwort"
+                labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                className=""
+              >
                 <input
                   type="password"
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
                 />
-              </div>
+              </FormField>
             </div>
 
             {/* Error & Success Feedback */}
             {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{error}</span>
-              </div>
+              <StatusBanner
+                tone="error"
+                icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+                className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-300"
+              >
+                {error}
+              </StatusBanner>
             )}
 
             {successInfo && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{successInfo}</span>
-              </div>
+              <StatusBanner
+                tone="success"
+                icon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                className="p-3 bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              >
+                {successInfo}
+              </StatusBanner>
             )}
 
             {/* Privacy Note */}
-            <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-2xs text-slate-400 flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-surface-2/40 border border-hairline text-2xs text-on-surface-muted flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
               <span>
-                Ihre Anmeldedaten werden mit AES-256-GCM verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
+                Ihre Anmeldedaten werden sicher verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
                 Echtzeit-Synchronisierung Ihres Klassenbuchs.
               </span>
             </div>
 
             {/* Submit Button */}
             <div className="pt-2 flex items-center justify-end gap-3">
-              <Button variant="ghost" onClick={onClose}>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
+              >
                 Abbrechen
-              </Button>
-              <Button type="submit" variant="info" disabled={loading} className="px-5">
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 rounded-xl text-sm font-bold bg-sky-500 hover:bg-sky-400 text-on-accent transition flex items-center gap-2 shadow-md shadow-sky-500/20 disabled:opacity-50"
+              >
                 {loading ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -309,11 +354,10 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                     <span>Verbindung testen & verknüpfen</span>
                   </>
                 )}
-              </Button>
+              </button>
             </div>
           </form>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from './ui/Button';
 
@@ -40,17 +40,17 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-lg space-y-4">
+        <div className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto border border-rose-500/30">
               <AlertTriangle className="w-7 h-7" />
             </div>
-            <h1 className="text-xl font-bold text-slate-50">Anwendungsfehler aufgetreten</h1>
-            <p className="text-sm text-slate-400">
+            <h1 className="text-xl font-bold text-on-surface">Anwendungsfehler aufgetreten</h1>
+            <p className="text-sm text-on-surface-muted">
               Es ist ein unerwarteter Rendering-Fehler aufgetreten.
             </p>
             {this.state.error && (
-              <pre className="text-2xs bg-slate-950 p-3 rounded-xl text-rose-300 font-mono text-left overflow-auto max-h-36 border border-slate-800">
+              <pre className="text-2xs bg-surface-0 p-3 rounded-xl text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline">
                 {this.state.error.message || String(this.state.error)}
               </pre>
             )}

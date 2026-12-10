@@ -395,7 +395,9 @@ const FIXTURES: Record<string, unknown> = {
   getClassRubric: { criteria: CRITERIA },
   getClassPupils: (classId: number) => ({
     pupils: classId === 3 ? PUPILS_3A : classId === 1 ? PUPILS_1A : [],
-    submissionDeadline: '2026-12-05T23:59:00+01:00',
+    round: { id: 'round-demo', name: '1. Semester 2026/27', isLocked: false },
+    submissionDeadline: '2026-12-15T23:59:00+01:00',
+    officialConferenceDate: '2026-12-20T15:00:00+01:00',
     rubricConfig: { meister: 14, geselle: 8, itemCount: 18 },
     isLockedByConference: false,
     canRate: true,

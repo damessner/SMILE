@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   assessmentRubrics,
   behaviorCards,
+  behaviorTags,
   evaluationItems,
   evaluations,
   finalRanks,
@@ -36,6 +37,96 @@ import {
 import { PERIOD_TIMES } from '../lib/period-times.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+interface ParsedDateRange {
+  startDate: string | null;
+  endDate: string | null;
+  startBound: Date | null;
+  endBound: Date | null;
+}
+
+/**
+ * Strictly parses a YYYY-MM-DD calendar date into local school-day start or end bounds,
+ * matching the calendar validation pattern in webuntis/client.ts (`parseDateOnly`).
+ */
+function parseLocalDateBound(raw: string, bound: 'start' | 'end'): { iso: string; date: Date } | null {
+  const trimmed = raw.trim();
+  const match = ISO_DATE_ONLY.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date =
+    bound === 'start'
+      ? new Date(year, month - 1, day, 0, 0, 0, 0)
+      : new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return { iso: trimmed, date };
+}
+
+function parseDateRangeQuery(
+  rawStart?: string,
+  rawEnd?: string,
+): { ok: true; range: ParsedDateRange } | { ok: false; error: string } {
+  const startTrimmed = typeof rawStart === 'string' ? rawStart.trim() : '';
+  const endTrimmed = typeof rawEnd === 'string' ? rawEnd.trim() : '';
+
+  let startDate: string | null = null;
+  let startBound: Date | null = null;
+  if (startTrimmed !== '') {
+    const parsed = parseLocalDateBound(startTrimmed, 'start');
+    if (!parsed) {
+      return { ok: false, error: 'Ungültiges Startdatum. Erwartet wird das Format JJJJ-MM-TT.' };
+    }
+    startDate = parsed.iso;
+    startBound = parsed.date;
+  }
+
+  let endDate: string | null = null;
+  let endBound: Date | null = null;
+  if (endTrimmed !== '') {
+    const parsed = parseLocalDateBound(endTrimmed, 'end');
+    if (!parsed) {
+      return { ok: false, error: 'Ungültiges Enddatum. Erwartet wird das Format JJJJ-MM-TT.' };
+    }
+    endDate = parsed.iso;
+    endBound = parsed.date;
+  }
+
+  if (startBound && endBound && startBound.getTime() > endBound.getTime()) {
+    return { ok: false, error: 'Das Startdatum darf nicht nach dem Enddatum liegen.' };
+  }
+
+  return { ok: true, range: { startDate, endDate, startBound, endBound } };
+}
+
+function isWithinDateBounds(ts: Date | string, startBound: Date | null, endBound: Date | null): boolean {
+  const time = new Date(ts).getTime();
+  if (startBound && time < startBound.getTime()) return false;
+  if (endBound && time > endBound.getTime()) return false;
+  return true;
+}
+
+function groupBy<T, K>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> {
+  const map = new Map<K, T[]>();
+  for (const item of items) {
+    const key = keyFn(item);
+    const bucket = map.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      map.set(key, [item]);
+    }
+  }
+  return map;
+}
 
 /**
  * 14-day trend: incident count in the last 14 days vs. the 14 days before that.
@@ -62,28 +153,70 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
    */
   fastify.get('/overview', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user: AuthUser = requireAuth(request);
-    const { classId } = request.query as { classId?: string };
+    const { classId, startDate: rawStartDate, endDate: rawEndDate } = request.query as {
+      classId?: string;
+      startDate?: string;
+      endDate?: string;
+    };
 
     if (user.role === 'pupil') {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
     }
 
-    // Last successful WebUntis sync, shown as a badge on the dashboard.
-    const doneSyncs = await db
-      .select({ updatedAt: webuntisSyncOutbox.updatedAt, status: webuntisSyncOutbox.status })
-      .from(webuntisSyncOutbox)
-      .where(eq(webuntisSyncOutbox.status, 'done'));
+    const parsedRange = parseDateRangeQuery(rawStartDate, rawEndDate);
+    if (!parsedRange.ok) {
+      return reply.status(400).send({ error: parsedRange.error });
+    }
+    const { startDate, endDate, startBound, endBound } = parsedRange.range;
+    const dateRangeMeta =
+      startDate !== null || endDate !== null ? { startDate, endDate } : null;
+    const trendAnchorMs = endBound ? endBound.getTime() : Date.now();
+
+    const schoolWide = config.statisticsSchoolWide;
+
+    // Wave 1 (<= 4 concurrent queries): latest WebUntis sync, school classes,
+    // latest observation round, and global access scope when restricted.
+    // `.then((rows) => rows)` materializes a single Promise from the Drizzle
+    // thenable so awaiting it in both Wave 1 and `getGlobalAccess` executes
+    // `school_classes` exactly once.
+    const schoolClassesPromise = db
+      .select({
+        id: schoolClasses.id,
+        name: schoolClasses.name,
+        grade: schoolClasses.grade,
+        headTeacher1: schoolClasses.headTeacher1,
+        headTeacher2: schoolClasses.headTeacher2,
+      })
+      .from(schoolClasses)
+      .orderBy(schoolClasses.grade, schoolClasses.name)
+      .then((rows) => rows);
+
+    const [doneSyncs, rawClasses, latestRounds, global] = await Promise.all([
+      // Last successful WebUntis sync, shown as a badge on the dashboard.
+      db
+        .select({ updatedAt: webuntisSyncOutbox.updatedAt, status: webuntisSyncOutbox.status })
+        .from(webuntisSyncOutbox)
+        .where(eq(webuntisSyncOutbox.status, 'done'))
+        .orderBy(desc(webuntisSyncOutbox.updatedAt))
+        .limit(1),
+      schoolClassesPromise,
+      db
+        .select()
+        .from(observationRounds)
+        .orderBy(desc(observationRounds.createdAt))
+        .limit(1),
+      schoolWide
+        ? Promise.resolve({ classIds: null as number[] | null })
+        : getGlobalAccess(user, { schoolClassesPromise }),
+    ]);
     let lastUntisSyncAt: Date | null = null;
     for (const row of doneSyncs) {
-      // Status is filtered in SQL; the JS check keeps the max correct under test mocks too.
+      // Status and ordering are enforced in SQL; this keeps the result defensive under mocks too.
       if (row.status === 'done' && row.updatedAt && (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)) {
         lastUntisSyncAt = row.updatedAt;
       }
     }
-    const statsMeta = { lastUntisSyncAt };
-
-    const schoolWide = config.statisticsSchoolWide;
-    const global = schoolWide ? { classIds: null } : await getGlobalAccess(user);
+    const statsMeta = { lastUntisSyncAt, dateRange: dateRangeMeta };
 
     const buildScope = () => ({
       restricted: global.classIds !== null,
@@ -100,6 +233,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats: [],
         cardsSummary: emptyCardsSummary(),
+        tagBreakdown: [],
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
@@ -107,21 +241,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const allClasses = await db
-      .select({ id: schoolClasses.id, name: schoolClasses.name, grade: schoolClasses.grade })
-      .from(schoolClasses)
-      .orderBy(schoolClasses.grade, schoolClasses.name);
+    const allClasses = rawClasses.map(({ id, name, grade }) => ({ id, name, grade }));
 
     const visibleClasses =
       global.classIds === null
         ? allClasses
         : allClasses.filter((c) => global.classIds!.includes(c.id));
 
-    const [round] = await db
-      .select()
-      .from(observationRounds)
-      .orderBy(desc(observationRounds.createdAt))
-      .limit(1);
+    const [round] = latestRounds;
 
     let targetClassIds: number[];
     if (classId && classId !== 'all') {
@@ -148,6 +275,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats: [],
         cardsSummary: emptyCardsSummary(),
+        tagBreakdown: [],
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
@@ -155,65 +283,161 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const classPupils = await db
-      .select({
-        id: pupils.id,
-        fullName: pupils.fullName,
-        classId: pupils.classId,
-        className: schoolClasses.name,
-        grade: schoolClasses.grade,
-      })
-      .from(pupils)
-      .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
-      .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false)))
-      .orderBy(schoolClasses.grade, schoolClasses.name, pupils.fullName);
+    // Wave 2 (3 or 5 concurrent queries): class-scoped reads plus teachers when a round exists.
+    const cardPredicates = [
+      inArray(behaviorCards.classId, targetClassIds),
+      isNull(behaviorCards.revokedAt),
+    ];
+    if (startBound) cardPredicates.push(gte(behaviorCards.createdAt, startBound));
+    if (endBound) cardPredicates.push(lte(behaviorCards.createdAt, endBound));
+
+    const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
+    if (startBound) timeoutPredicates.push(gte(timeoutIncidents.sentAt, startBound));
+    if (endBound) timeoutPredicates.push(lte(timeoutIncidents.sentAt, endBound));
+
+    const [classPupils, rawActiveCards, rawClassTimeouts, classAssignments, allTeachers, allBehaviorTags] = await Promise.all([
+      db
+        .select({
+          id: pupils.id,
+          fullName: pupils.fullName,
+          classId: pupils.classId,
+          className: schoolClasses.name,
+          grade: schoolClasses.grade,
+        })
+        .from(pupils)
+        .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
+        .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false)))
+        .orderBy(schoolClasses.grade, schoolClasses.name, pupils.fullName),
+      // Fetch active behavioral cards and timeouts (filtered by inclusive local school-day bounds when present)
+      db
+        .select({
+          id: behaviorCards.id,
+          pupilId: behaviorCards.pupilId,
+          classId: behaviorCards.classId,
+          cardType: behaviorCards.cardType,
+          tagId: behaviorCards.tagId,
+          createdAt: behaviorCards.createdAt,
+          note: behaviorCards.note,
+        })
+        .from(behaviorCards)
+        .where(and(...cardPredicates)),
+      db
+        .select({
+          id: timeoutIncidents.id,
+          pupilId: timeoutIncidents.pupilId,
+          classId: timeoutIncidents.classId,
+          kind: timeoutIncidents.kind,
+          tagId: timeoutIncidents.tagId,
+          sentAt: timeoutIncidents.sentAt,
+          recordedAt: timeoutIncidents.recordedAt,
+          status: timeoutIncidents.status,
+        })
+        .from(timeoutIncidents)
+        .where(and(...timeoutPredicates)),
+      round
+        ? db
+            .select({
+              classId: teachingAssignments.classId,
+              subjectCode: teachingAssignments.subjectCode,
+              subjectName: teachingAssignments.subjectName,
+            })
+            .from(teachingAssignments)
+            .where(inArray(teachingAssignments.classId, targetClassIds))
+        : Promise.resolve([]),
+      round ? db.select().from(teachers) : Promise.resolve([]),
+      db
+        .select({
+          id: behaviorTags.id,
+          targetType: behaviorTags.targetType,
+          label: behaviorTags.label,
+          isActive: behaviorTags.isActive,
+          sortOrder: behaviorTags.sortOrder,
+        })
+        .from(behaviorTags),
+    ]);
+
+    const targetClassSet = new Set(targetClassIds);
+    // Date and class bounds are filtered in SQL; the JS guard keeps mocked unit tests consistent too.
+    const activeCards = rawActiveCards.filter(
+      (c) =>
+        targetClassSet.has(c.classId) &&
+        isWithinDateBounds(c.createdAt, startBound, endBound),
+    );
+    const classTimeouts = rawClassTimeouts.filter(
+      (t) =>
+        targetClassSet.has(t.classId) &&
+        isWithinDateBounds(t.sentAt, startBound, endBound),
+    );
 
     const pupilIds = classPupils.map((p) => p.id);
 
-    // Fetch active behavioral cards and timeouts
-    const activeCards = await db
-      .select({
-        id: behaviorCards.id,
-        pupilId: behaviorCards.pupilId,
-        classId: behaviorCards.classId,
-        cardType: behaviorCards.cardType,
-        createdAt: behaviorCards.createdAt,
-        note: behaviorCards.note,
-      })
-      .from(behaviorCards)
-      .where(and(
-        inArray(behaviorCards.classId, targetClassIds),
-        isNull(behaviorCards.revokedAt)
-      ));
+    type ItemRow = {
+      id: string;
+      evaluationId: string;
+      criterionId: string;
+      itemKey: string;
+      rating: string;
+      version: number;
+      updatedByTeacherId: number | null;
+      updatedAt: Date;
+    };
 
-    const classTimeouts = await db
-      .select({
-        id: timeoutIncidents.id,
-        pupilId: timeoutIncidents.pupilId,
-        classId: timeoutIncidents.classId,
-        kind: timeoutIncidents.kind,
-        sentAt: timeoutIncidents.sentAt,
-        recordedAt: timeoutIncidents.recordedAt,
-        status: timeoutIncidents.status,
-      })
-      .from(timeoutIncidents)
-      .where(inArray(timeoutIncidents.classId, targetClassIds));
+    // Wave 3 (1 or 4 concurrent queries, only when pupilIds is non-empty):
+    // latest behavior action per pupil, confirmed ranks, evaluations, and evaluation items.
+    const [behaviorActions, confirmedRanks, allEvals, allItems] = pupilIds.length > 0
+      ? await Promise.all([
+          // Latest behavior action (pädagogische Maßnahme) per pupil.
+          db
+            .selectDistinctOn([pupilBehaviorActions.pupilId], {
+              pupilId: pupilBehaviorActions.pupilId,
+              stageLevel: pupilBehaviorActions.stageLevel,
+              stageTitle: pupilBehaviorActions.stageTitle,
+              status: pupilBehaviorActions.status,
+              actionDate: pupilBehaviorActions.actionDate,
+              tagId: pupilBehaviorActions.tagId,
+              notes: pupilBehaviorActions.notes,
+              createdAt: pupilBehaviorActions.createdAt,
+            })
+            .from(pupilBehaviorActions)
+            .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
+            .orderBy(
+              pupilBehaviorActions.pupilId,
+              desc(pupilBehaviorActions.actionDate),
+              desc(pupilBehaviorActions.createdAt),
+            ),
+          // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
+          round
+            ? db
+                .select()
+                .from(finalRanks)
+                .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
+            : Promise.resolve([]),
+          round
+            ? db
+                .select()
+                .from(evaluations)
+                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
+            : Promise.resolve([]),
+          round
+            ? db
+                .select({
+                  id: evaluationItems.id,
+                  evaluationId: evaluationItems.evaluationId,
+                  criterionId: evaluationItems.criterionId,
+                  itemKey: evaluationItems.itemKey,
+                  rating: evaluationItems.rating,
+                  version: evaluationItems.version,
+                  updatedByTeacherId: evaluationItems.updatedByTeacherId,
+                  updatedAt: evaluationItems.updatedAt,
+                })
+                .from(evaluationItems)
+                .innerJoin(evaluations, eq(evaluationItems.evaluationId, evaluations.id))
+                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
+            : Promise.resolve([] as ItemRow[]),
+        ])
+      : [[], [], [], [] as ItemRow[]];
 
-    // Latest behavior action (pädagogische Maßnahme) per pupil.
-    const behaviorActions = pupilIds.length > 0
-      ? await db
-          .select({
-            pupilId: pupilBehaviorActions.pupilId,
-            stageLevel: pupilBehaviorActions.stageLevel,
-            stageTitle: pupilBehaviorActions.stageTitle,
-            status: pupilBehaviorActions.status,
-            actionDate: pupilBehaviorActions.actionDate,
-            notes: pupilBehaviorActions.notes,
-            createdAt: pupilBehaviorActions.createdAt,
-          })
-          .from(pupilBehaviorActions)
-          .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
-      : [];
+    const tagById = new Map(allBehaviorTags.map((t) => [t.id, t]));
 
     const lastActionByPupil = new Map<number, (typeof behaviorActions)[number]>();
     for (const action of behaviorActions) {
@@ -227,10 +451,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
+    // Pre-group active cards and timeouts by pupilId for O(1) lookup
+    const cardsByPupil = groupBy(activeCards, (c) => c.pupilId);
+    const timeoutsByPupil = groupBy(classTimeouts, (t) => t.pupilId);
+
     // Calculate individual pupil factual card stats
     const pupilCardStats = classPupils.map((p) => {
-      const cards = activeCards.filter((c) => c.pupilId === p.id);
-      const timeouts = classTimeouts.filter((t) => t.pupilId === p.id);
+      const cards = cardsByPupil.get(p.id) ?? [];
+      const timeouts = timeoutsByPupil.get(p.id) ?? [];
       const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(cards, timeouts);
       const total = green + yellow + red + cooldown + timeout;
 
@@ -258,28 +486,22 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         cooldown,
         total,
         stage: { level: stage.currentStage, title: stage.stageInfo.title, type: stage.stageInfo.type },
-        trend14d: computeTrend14d(incidentTimes),
+        trend14d: computeTrend14d(incidentTimes, trendAnchorMs),
         lastAction: lastAction
           ? {
               date: lastAction.actionDate,
               stageLevel: lastAction.stageLevel,
               stageTitle: lastAction.stageTitle,
               status: lastAction.status,
+              tagLabel: lastAction.tagId ? (tagById.get(lastAction.tagId)?.label ?? null) : null,
               notes: lastAction.notes ?? null,
             }
           : null,
       };
     });
 
-    // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
-    const confirmedRanks = round && pupilIds.length > 0
-      ? await db
-          .select()
-          .from(finalRanks)
-          .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
-      : [];
-
     const cardsSummary = computeCardsSummary(activeCards, classTimeouts);
+    const tagBreakdown = computeTagBreakdown(activeCards, classTimeouts, behaviorActions, tagById);
     const classBreakdown = computeClassBreakdown(
       allClasses.filter((c) => targetClassIds.includes(c.id)),
       classPupils,
@@ -299,6 +521,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats,
         cardsSummary,
+        tagBreakdown,
         classBreakdown,
         gradeProgression,
         scope: buildScope(),
@@ -306,42 +529,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const allEvals = await db
-      .select()
-      .from(evaluations)
-      .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)));
-
-    const evalIds = allEvals.map((e) => e.id);
-
-    type ItemRow = {
-      id: string;
-      evaluationId: string;
-      criterionId: string;
-      itemKey: string;
-      rating: string;
-      version: number;
-      updatedByTeacherId: number | null;
-      updatedAt: Date;
-    };
-
-    let allItems: ItemRow[] = [];
-    if (evalIds.length > 0) {
-      allItems = await db
-        .select({
-          id: evaluationItems.id,
-          evaluationId: evaluationItems.evaluationId,
-          criterionId: evaluationItems.criterionId,
-          itemKey: evaluationItems.itemKey,
-          rating: evaluationItems.rating,
-          version: evaluationItems.version,
-          updatedByTeacherId: evaluationItems.updatedByTeacherId,
-          updatedAt: evaluationItems.updatedAt,
-        })
-        .from(evaluationItems)
-        .where(inArray(evaluationItems.evaluationId, evalIds));
-    }
-
-    const allTeachers = await db.select().from(teachers);
     const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
 
     const itemsByEvalId = new Map<string, ItemRow[]>();
@@ -350,15 +537,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       list.push(it);
       itemsByEvalId.set(it.evaluationId, list);
     }
-
-    const classAssignments = await db
-      .select({
-        classId: teachingAssignments.classId,
-        subjectCode: teachingAssignments.subjectCode,
-        subjectName: teachingAssignments.subjectName,
-      })
-      .from(teachingAssignments)
-      .where(inArray(teachingAssignments.classId, targetClassIds));
 
     const assignmentsByClass = new Map<number, Array<{ subjectCode: string; subjectName: string }>>();
     for (const a of classAssignments) {
@@ -395,6 +573,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       pupils: pupilsSummary,
       pupilCardStats,
       cardsSummary,
+      tagBreakdown,
       classBreakdown,
       gradeProgression,
       scope: buildScope(),
@@ -580,10 +759,14 @@ function computeClassBreakdown(
     confirmedMap.set(cr.pupilId, cr.rank);
   }
 
+  const pupilsByClass = groupBy(classPupils, (p) => p.classId);
+  const cardsByClass = groupBy(activeCards, (c) => c.classId);
+  const timeoutsByClass = groupBy(classTimeouts, (t) => t.classId);
+
   return classes.map((sc) => {
-    const classPupilsInThisClass = classPupils.filter((p) => p.classId === sc.id);
-    const cardsInClass = activeCards.filter((c) => c.classId === sc.id);
-    const timeoutsInClass = classTimeouts.filter((t) => t.classId === sc.id);
+    const classPupilsInThisClass = pupilsByClass.get(sc.id) ?? [];
+    const cardsInClass = cardsByClass.get(sc.id) ?? [];
+    const timeoutsInClass = timeoutsByClass.get(sc.id) ?? [];
     const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(
       cardsInClass,
       timeoutsInClass,
@@ -634,6 +817,43 @@ function computeClassBreakdown(
       percentMeister: pct(meister),
     };
   });
+}
+
+function computeTagBreakdown(
+  activeCards: Array<{ cardType: string; tagId?: string | null }>,
+  classTimeouts: Array<{ kind: string; tagId?: string | null }>,
+  behaviorActions: Array<{ tagId?: string | null }>,
+  tagById: Map<string, { id: string; targetType: string; label: string; isActive: boolean; sortOrder: number }>,
+) {
+  const counts = new Map<string, number>();
+  for (const card of activeCards) {
+    // Cooldowns are also stored in timeout_incidents; count them once from classTimeouts.
+    if (card.cardType === 'cooldown' || !card.tagId) continue;
+    counts.set(card.tagId, (counts.get(card.tagId) ?? 0) + 1);
+  }
+  for (const incident of classTimeouts) {
+    if (!incident.tagId) continue;
+    counts.set(incident.tagId, (counts.get(incident.tagId) ?? 0) + 1);
+  }
+  for (const action of behaviorActions) {
+    if (!action.tagId) continue;
+    counts.set(action.tagId, (counts.get(action.tagId) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .map(([tagId, count]) => {
+      const tag = tagById.get(tagId);
+      if (!tag) return null;
+      return {
+        tagId: tag.id,
+        label: tag.label,
+        targetType: tag.targetType,
+        isActive: tag.isActive,
+        count,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'de'));
 }
 
 function computeGradeProgression(classBreakdown: ReturnType<typeof computeClassBreakdown>) {

@@ -135,11 +135,6 @@ async function main() {
   console.log('--- done ---');
 }
 
-/** Exported so a test can assert the query shape without a database. */
-export async function clearTimetable(): Promise<void> {
-  await db.delete(timetableLessons);
-}
-
 const invokedDirectly = process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (invokedDirectly) {
   main()

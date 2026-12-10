@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
-import { Button } from './ui/Button';
+import { Dialog, FormField } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -32,28 +32,43 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   const [classes, setClasses] = useState<NotificationClassSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadReqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadPreferences = useCallback(() => {
+    const reqId = ++loadReqRef.current;
     setLoading(true);
+    setLoadError(null);
     getNotificationPreferences()
       .then((data) => {
-        if (cancelled) return;
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
         setEmail(data.email ?? '');
         setClasses(data.classes ?? []);
       })
-      .catch((e: any) => {
-        if (!cancelled) setError(e.message || 'Benachrichtigungen konnten nicht geladen werden.');
+      .catch((e: unknown) => {
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
+        const message =
+          e instanceof Error && e.message
+            ? e.message
+            : 'Server nicht erreichbar. Bitte später erneut versuchen.';
+        setLoadError(message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!mountedRef.current || reqId !== loadReqRef.current) return;
+        setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    loadPreferences();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [loadPreferences]);
+
+  const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
 
   const setFlag = (classId: number, key: FlagKey, value: boolean) => {
@@ -68,6 +83,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   };
 
   const handleSave = async () => {
+    if (loading || loadFailed) return;
+
     const active = classes.filter(hasAnyFlag);
     if (active.length > 0 && !EMAIL_RE.test(email.trim())) {
       toast.error('Bitte eine gültige E-Mail-Adresse eingeben.');
@@ -102,16 +119,22 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center scrim p-3 backdrop-blur-md sm:p-6">
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 rounded-xl bg-accent/15 p-2 text-accent">
-              <Bell className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-50">E-Mail-Benachrichtigungen</h2>
-              <p className="mt-0.5 text-sm text-slate-400">
+    <Dialog
+      onClose={onClose}
+      labelledBy="notification-settings-title"
+      backdropClassName="p-3 backdrop-blur-md sm:p-6"
+      panelClassName="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-hairline-strong bg-surface-1 shadow-2xl"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 rounded-xl bg-accent/15 p-2 text-accent">
+            <Bell className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 id="notification-settings-title" className="text-lg font-bold text-on-surface">
+              E-Mail-Benachrichtigungen
+            </h2>
+              <p className="mt-0.5 text-sm text-on-surface-muted">
                 Eigene Meldungen pro Klasse zusammenstellen. Die Adresse wird ohne Bestätigung
                 gespeichert.
               </p>
@@ -119,7 +142,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl bg-slate-800 p-2 text-slate-400 transition hover:bg-slate-700 hover:text-slate-50"
+            className="rounded-xl bg-surface-2 p-2 text-on-surface-muted transition hover:bg-surface-3 hover:text-on-surface"
             aria-label="Schließen"
           >
             <X className="h-4 w-4" />
@@ -127,37 +150,68 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          <label className="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-slate-400">
-            Empfängeradresse
-          </label>
-          <div className="relative max-w-xl">
-            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="lehrkraft@schule.at"
-              className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 text-sm text-slate-50 placeholder-slate-600 focus:border-amber-400 focus:outline-none"
-              autoComplete="email"
-            />
-          </div>
-          <p className="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90">
-            Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für
-            Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben.
-          </p>
-
-          {error ? (
-            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-              {error}
-            </div>
-          ) : null}
+          <FormField
+            label="Empfängeradresse"
+            labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
+            hint="Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben."
+            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90"
+            className=""
+          >
+            {(fieldProps) => (
+              <div className="relative max-w-xl">
+                <Mail
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  {...fieldProps}
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  disabled={loading || loadFailed}
+                  placeholder="lehrkraft@schule.at"
+                  className="min-h-[44px] w-full rounded-xl border border-hairline-strong bg-surface-0 pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  autoComplete="email"
+                />
+              </div>
+            )}
+          </FormField>
 
           {loading ? (
-            <div className="py-12 text-center text-sm text-on-surface-variant">Lade Klassen…</div>
+            <div className="py-12 text-center text-sm text-on-surface-muted">Lade Klassen…</div>
+          ) : loadFailed ? (
+            <div
+              role="alert"
+              className="mt-5 flex items-start gap-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5"
+            >
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-rose-300">
+                <AlertCircle className="h-5 w-5" />
+              </div>
+              <div className="flex-1 space-y-3">
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold text-on-surface">
+                    Benachrichtigungen konnten nicht geladen werden
+                  </h3>
+                  <p className="text-sm leading-relaxed text-on-surface-variant">
+                    {loadError} Ihre gespeicherten Einstellungen bleiben unverändert.
+                  </p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    onClick={loadPreferences}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-3.5 py-2 text-sm font-semibold text-on-surface transition hover:bg-surface-3"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>Erneut laden</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
-            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-800">
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-slate-950/95 text-2xs uppercase tracking-wider text-slate-400">
+                <thead className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted">
                   <tr>
                     <th className="px-3 py-2.5 font-bold">Klasse</th>
                     {FLAGS.map((flag) => (
@@ -165,11 +219,11 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                         <button
                           type="button"
                           onClick={() => toggleAll(flag.key)}
-                          className="inline-flex flex-col items-center gap-0.5 text-slate-400 transition hover:text-slate-100"
+                          className="inline-flex flex-col items-center gap-0.5 text-on-surface-muted transition hover:text-on-surface"
                           title={`${flag.label}: alle Klassen ein-/ausschalten`}
                         >
                           <span>{flag.short}</span>
-                          <span className="text-2xs font-normal normal-case text-on-surface-variant">
+                          <span className="text-2xs font-normal normal-case text-on-surface-muted">
                             alle
                           </span>
                         </button>
@@ -177,13 +231,13 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80">
+                <tbody className="divide-y divide-hairline/80">
                   {classes.map((row) => (
                     <tr
                       key={row.classId}
-                      className={hasAnyFlag(row) ? 'bg-slate-800/30' : 'hover:bg-slate-800/20'}
+                      className={hasAnyFlag(row) ? 'bg-surface-2/30' : 'hover:bg-surface-2/20'}
                     >
-                      <td className="whitespace-nowrap px-3 py-2 font-bold text-slate-100">
+                      <td className="whitespace-nowrap px-3 py-2 font-bold text-on-surface">
                         {row.className}
                       </td>
                       {FLAGS.map((flag) => (
@@ -192,7 +246,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                             type="checkbox"
                             checked={row[flag.key]}
                             onChange={(event) => setFlag(row.classId, flag.key, event.target.checked)}
-                            className={`h-5 w-5 cursor-pointer rounded border-slate-600 bg-slate-900 ${flag.className}`}
+                            className={`h-5 w-5 cursor-pointer rounded border-hairline-strong bg-surface-1 ${flag.className}`}
                             aria-label={`${row.className}: ${flag.label}`}
                           />
                         </td>
@@ -205,27 +259,35 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           )}
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-slate-800 bg-slate-950/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm text-slate-400">
+        <div className="flex flex-col gap-3 border-t border-hairline bg-surface-0/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 text-sm text-on-surface-muted">
             <CalendarDays className="h-4 w-4 text-violet-400" />
             <span>
               Wochenübersicht: montags ab 07:00 für die Vorwoche, pro ausgewählter Klasse.
             </span>
           </div>
           <div className="flex items-center justify-end gap-2">
-            <span className="mr-2 text-sm text-on-surface-variant">
-              {selectedCount} Klasse(n) aktiv
-            </span>
-            <Button variant="secondary" onClick={onClose}>
+            {!loadFailed && (
+              <span className="mr-2 text-sm text-on-surface-muted">
+                {selectedCount} Klasse(n) aktiv
+              </span>
+            )}
+            <button
+              onClick={onClose}
+              className="min-h-[44px] rounded-xl bg-surface-2 px-4 text-sm font-bold text-on-surface-variant transition hover:bg-surface-3"
+            >
               Abbrechen
-            </Button>
-            <Button variant="primary" onClick={handleSave} disabled={saving || loading}>
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving || loading || loadFailed}
+              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
               <Save className="h-4 w-4" />
               {saving ? 'Speichere…' : 'Speichern'}
-            </Button>
+            </button>
           </div>
         </div>
-      </div>
-    </div>
+      </Dialog>
   );
 }

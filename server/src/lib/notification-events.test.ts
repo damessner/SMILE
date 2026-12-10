@@ -1,8 +1,12 @@
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { sendMailMock, selectResults, configState } = vi.hoisted(() => ({
+const { sendMailMock, selectMock, selectResults, capturedWheres, configState } = vi.hoisted(() => ({
   sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
+  selectMock: vi.fn(),
   selectResults: { queue: [] as unknown[][] },
+  capturedWheres: [] as unknown[],
   configState: {
     leadershipTo: ['slc@ms-telfs.at', 'med@ms-telfs.at'],
   },
@@ -18,7 +22,10 @@ function makeSelectChain() {
   chain.from = () => chain;
   chain.innerJoin = () => chain;
   chain.leftJoin = () => chain;
-  chain.where = () => chain;
+  chain.where = (cond: unknown) => {
+    capturedWheres.push(cond);
+    return chain;
+  };
   chain.orderBy = () => chain;
   chain.limit = () => chain;
   return chain;
@@ -37,7 +44,7 @@ vi.mock('../config.js', () => ({
 
 vi.mock('../db/index.js', () => ({
   db: {
-    select: vi.fn(() => makeSelectChain()),
+    select: selectMock.mockImplementation(() => makeSelectChain()),
   },
 }));
 
@@ -197,7 +204,9 @@ describe('buildTimeoutEscalationEmail', () => {
 describe('queue notification delivery with timeout history', () => {
   beforeEach(() => {
     sendMailMock.mockClear();
+    selectMock.mockClear();
     selectResults.queue = [];
+    capturedWheres.length = 0;
     configState.leadershipTo = ['slc@ms-telfs.at', 'med@ms-telfs.at'];
   });
 
@@ -264,5 +273,96 @@ describe('queue notification delivery with timeout history', () => {
     expect(slcMail?.text).toContain('Time-Outs insgesamt: 3');
     expect(slcMail?.text).toContain('Time-Out-Verlauf:');
     expect(teacherMail?.text).not.toContain('Time-Outs insgesamt:');
+  });
+
+  it('filters out pupils and inactive non-admin teachers in the subscription SQL query', async () => {
+    selectResults.queue = [
+      [{ email: 'active-teacher@example.test', userRole: 'teacher', teacherShortName: 'LBE', teacherActive: true }],
+      [{ name: '3a' }],
+      [{ fullName: 'Max Mustermann' }],
+    ];
+
+    queueClassEventNotification({
+      type: 'timeout',
+      classId: 3,
+      pupilId: 99,
+      pupilName: 'Anna Muster',
+      teacherId: 42,
+      note: 'Aufgabe fertigstellen',
+      occurredAt: new Date('2026-11-24T09:15:00Z'),
+    });
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(1));
+
+    const dialect = new PgDialect();
+    const compiled = dialect.sqlToQuery(capturedWheres[0] as SQL);
+    expect(compiled.sql).toContain('"users"."role" <> $');
+    expect(compiled.sql).toContain('"users"."role" = $');
+    expect(compiled.sql).toContain('"teachers"."active" = $');
+    expect(compiled.params).toContain('pupil');
+    expect(compiled.params).toContain('admin');
+    expect(compiled.params).toContain(true);
+  });
+
+  it('excludes deactivated teachers, deactivated SLC/MED, null-teacher staff, and pupils without loading timeout history', async () => {
+    selectResults.queue = [
+      [
+        { email: 'active-teacher@example.test', userRole: 'teacher', teacherShortName: 'LBE', teacherActive: true },
+        { email: 'deactivated-teacher@example.test', userRole: 'teacher', teacherShortName: 'OLD', teacherActive: false },
+        { email: 'deactivated-slc@example.test', userRole: 'head_teacher', teacherShortName: 'SLC', teacherActive: false },
+        { email: 'deactivated-med@example.test', userRole: 'head_teacher', teacherShortName: 'MED', teacherActive: false },
+        { email: 'unlinked-staff@example.test', userRole: 'teacher', teacherShortName: null, teacherActive: null },
+        { email: 'pupil@example.test', userRole: 'pupil', teacherShortName: null, teacherActive: null },
+      ], // 1. subscription query
+      [{ name: '3a' }], // 2. resolveNames: schoolClasses
+      [{ fullName: 'Max Mustermann' }], // 3. resolveNames: teachers (no loadTimeoutHistory query)
+    ];
+
+    queueClassEventNotification({
+      type: 'timeout',
+      classId: 3,
+      pupilId: 99,
+      pupilName: 'Anna Muster',
+      teacherId: 42,
+      note: 'Aufgabe fertigstellen',
+      occurredAt: new Date('2026-11-24T09:15:00Z'),
+    });
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(1));
+    expect(sendMailMock.mock.calls[0][0].to).toEqual(['active-teacher@example.test']);
+    expect(sendMailMock.mock.calls[0][0].text).not.toContain('Time-Outs insgesamt:');
+    expect(selectMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('delivers subscribed notifications and timeout history to admin accounts with inactive placeholder teacher rows', async () => {
+    selectResults.queue = [
+      [
+        { email: 'admin@example.test', userRole: 'admin', teacherShortName: 'ADM-9000000', teacherActive: false },
+        { email: 'deactivated-slc@example.test', userRole: 'head_teacher', teacherShortName: 'SLC', teacherActive: false },
+      ], // 1. subscription query
+      [{ name: '3a' }], // 2. resolveNames: schoolClasses
+      sampleHistory.map((h) => ({
+        sentAt: h.sentAt,
+        teacherFullName: h.teacherName,
+        taskAssignment: h.taskAssignment,
+        retroactive: h.retroactive,
+      })), // 3. loadTimeoutHistory
+      [{ fullName: 'Max Mustermann' }], // 4. resolveNames: teachers
+    ];
+
+    queueClassEventNotification({
+      type: 'timeout',
+      classId: 3,
+      pupilId: 99,
+      pupilName: 'Anna Muster',
+      teacherId: 42,
+      note: 'Aufgabe fertigstellen',
+      occurredAt: new Date('2026-11-24T09:15:00Z'),
+    });
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(1));
+    const sent = sendMailMock.mock.calls[0][0];
+    expect(sent.to).toEqual(['admin@example.test']);
+    expect(sent.text).toContain('Time-Outs insgesamt: 3');
   });
 });

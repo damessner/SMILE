@@ -3,28 +3,23 @@ import {
   X,
   Printer,
   Sparkles,
-  Award,
   Crown,
-  Star,
-  AlertTriangle,
-  ShieldAlert,
   Clock,
-  CheckCircle2,
   FileText,
-  Calendar,
   Send,
   Trash2,
-  ChevronRight,
   Info,
+  AlertTriangle,
 } from 'lucide-react';
 import { BehaviorStage, PupilBehaviorProfile, PupilBehaviorAction, User } from '../types';
 import { BehaviorPyramid } from './BehaviorPyramid';
+import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog } from './ui/Dialog';
-import { Button } from './ui/Button';
+import { Dialog, FormField, IconButton } from './ui';
 
 interface PupilProfileModalProps {
   pupilId: number;
@@ -45,6 +40,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const confirm = useConfirm();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<PupilBehaviorProfile | null>(null);
   const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>('pyramid');
   const [selectedStage, setSelectedStage] = useState<BehaviorStage | null>(null);
@@ -52,19 +48,24 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
   // New action form state
   const [actionNotes, setActionNotes] = useState('');
+  const [actionTagId, setActionTagId] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
+  const { tags: stageActionTags } = useBehaviorTags('stage_action');
 
   const loadProfile = async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await getPupilBehaviorProfile(pupilId);
       setProfile(data);
       // Select the pupil's active dominant stage by default
       const dominant = data.stages.find((s) => s.level === data.calculation.currentStage);
       if (dominant) setSelectedStage(dominant);
       else if (data.stages.length > 0) setSelectedStage(data.stages[0]);
-    } catch (err: any) {
-      toast.error(err.message || 'Fehler beim Laden des Schülerprofils');
+    } catch {
+      const message = 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -83,9 +84,11 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         stageTitle: stage.title,
         notes: actionNotes.trim() || undefined,
         status: 'completed',
+        ...(actionTagId ? { tagId: actionTagId } : {}),
       });
       toast.success(`Maßnahme „${stage.title}“ erfolgreich dokumentiert.`);
       setActionNotes('');
+      setActionTagId(null);
       await loadProfile();
       onRefreshParent?.();
     } catch (err: any) {
@@ -123,7 +126,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
       <Dialog
         onClose={onClose}
         labelledBy="pupil-profile-loading-title"
-        panelClassName="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400"
+        panelClassName="bg-surface-1 border border-hairline rounded-2xl p-6 text-center text-on-surface-muted"
       >
         <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
         <p id="pupil-profile-loading-title" className="text-sm font-semibold">
@@ -133,7 +136,43 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     );
   }
 
-  if (!profile) return null;
+  if (!profile) {
+    return (
+      <Dialog
+        onClose={onClose}
+        labelledBy="pupil-profile-error-title"
+        panelClassName="bg-surface-1 border border-hairline rounded-2xl p-6 max-w-md w-full text-center space-y-4 shadow-xl"
+      >
+        <div className="w-12 h-12 rounded-2xl bg-critical/15 border border-critical/30 text-critical flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <h2 id="pupil-profile-error-title" className="text-base font-bold text-on-surface">
+            Schülerprofil konnte nicht geladen werden
+          </h2>
+          <p className="text-sm text-on-surface-variant">
+            {error || 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => void loadProfile()}
+            className="pressable focus-ring px-4 py-2 rounded-xl bg-accent hover:brightness-110 text-on-accent text-sm font-bold transition"
+          >
+            Erneut versuchen
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="pressable focus-ring px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-semibold transition"
+          >
+            Schließen
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
 
   const { pupil, calculation, stages, cards, timeouts, actions } = profile;
   const grade = calculation.behaviorGrade;
@@ -142,27 +181,27 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="pupil-profile-modal-title"
-      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:max-h-none print:max-w-none print:border-none print:shadow-none print:text-black"
+      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:max-h-none print:max-w-none print:border-none print:shadow-none print:text-black"
     >
         {/* Top Header Bar */}
-        <div className="shrink-0 bg-slate-900 px-4 sm:px-6 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
+        <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center font-bold text-lg">
               {pupil.fullName.charAt(0)}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 id="pupil-profile-modal-title" className="text-xl font-bold text-slate-50 print:text-black">
+                <h2 id="pupil-profile-modal-title" className="text-xl font-bold text-on-surface print:text-black">
                   {pupil.fullName}
                 </h2>
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-sm font-semibold">
+                <span className="px-2 py-0.5 rounded-md bg-surface-2 text-on-surface-variant text-sm font-semibold">
                   Klasse {pupil.className}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-sm font-semibold">
                   Rang: {pupil.currentRank}
                 </span>
               </div>
-              <p className="text-sm text-slate-400 print:text-gray-600 mt-0.5">
+              <p className="text-sm text-on-surface-muted print:text-gray-600 mt-0.5">
                 Pädagogisches Verhaltensprofil &amp; Stufenpyramide (Österreichisches Schulmodell)
               </p>
             </div>
@@ -185,32 +224,36 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               <span>Verhaltensnote: {grade}</span>
             </span>
 
-            <button
+            <IconButton
+              label="Drucken / PDF"
+              tooltip
+              variant="secondary"
               onClick={handlePrint}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 border border-slate-700 transition print:hidden"
-              title="Drucken / PDF"
+              className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface border-hairline-strong print:hidden"
             >
               <Printer className="w-4 h-4" />
-            </button>
+            </IconButton>
 
-            <button
+            <IconButton
+              label="Schließen"
+              tooltip
+              variant="secondary"
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border border-slate-700 transition print:hidden"
-              title="Schließen"
+              className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-rose-300 border-hairline-strong print:hidden"
             >
               <X className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="shrink-0 bg-slate-900/60 px-4 sm:px-6 py-2 border-b border-slate-800/80 flex items-center gap-2 overflow-x-auto print:hidden">
+        <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 flex items-center gap-2 overflow-x-auto print:hidden">
           <button
             onClick={() => setActiveTab('pyramid')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'pyramid'
-                ? 'bg-accent text-on-accent shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
+                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
             }`}
           >
             <Sparkles className="w-4 h-4" />
@@ -221,8 +264,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             onClick={() => setActiveTab('actions')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'actions'
-                ? 'bg-accent text-on-accent shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
+                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
             }`}
           >
             <FileText className="w-4 h-4" />
@@ -233,8 +276,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             onClick={() => setActiveTab('history')}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
               activeTab === 'history'
-                ? 'bg-accent text-on-accent shadow-md font-bold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
+                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
             }`}
           >
             <Clock className="w-4 h-4" />
@@ -248,7 +291,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
           {activeTab === 'pyramid' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left Column: Visual Pyramid */}
-              <div className="lg:col-span-8 bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 md:p-6 shadow-inner">
+              <div className="lg:col-span-8 bg-surface-1/60 border border-hairline/80 rounded-2xl p-4 md:p-6 shadow-inner">
                 <BehaviorPyramid
                   stages={stages}
                   calculation={calculation}
@@ -263,91 +306,100 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   <div
                     className={`rounded-2xl border p-5 shadow-lg ${
                       selectedStage.type === 'green'
-                        ? 'bg-emerald-950/25 border-emerald-500/35 text-slate-200'
+                        ? 'bg-emerald-950/25 border-emerald-500/35 text-on-surface'
                         : selectedStage.type === 'neutral'
-                        ? 'bg-slate-900 border-slate-800 text-slate-200'
-                        : 'bg-rose-950/25 border-rose-500/35 text-slate-200'
+                        ? 'bg-surface-1 border-hairline text-on-surface'
+                        : 'bg-rose-950/25 border-rose-500/35 text-on-surface'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-slate-800">
+                    <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-hairline">
                       <div className="flex items-center gap-2">
                         <span
                           className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold ${
                             selectedStage.type === 'green'
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
                               : selectedStage.type === 'neutral'
-                              ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                              ? 'bg-surface-2 text-on-surface-variant border border-hairline-strong'
                               : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
                           }`}
                         >
                           {selectedStage.level > 0 ? `+${selectedStage.level}` : selectedStage.level}
                         </span>
-                        <h3 className="font-bold text-base text-slate-50">{selectedStage.title}</h3>
+                        <h3 className="font-bold text-base text-on-surface">{selectedStage.title}</h3>
                       </div>
                     </div>
 
                     <div className="space-y-3 text-sm">
                       <div>
-                        <span className="text-slate-400 font-bold uppercase tracking-wider text-2xs block">
+                        <span className="text-on-surface-muted font-bold uppercase tracking-wider text-2xs block">
                           Pädagogische Beschreibung:
                         </span>
-                        <p className="text-slate-300 mt-0.5 leading-relaxed">
+                        <p className="text-on-surface-variant mt-0.5 leading-relaxed">
                           {selectedStage.description}
                         </p>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
+                      <div className="p-2.5 rounded-xl bg-surface-0/60 border border-hairline/80 space-y-1">
                         <div className="flex items-center justify-between text-2xs">
-                          <span className="text-slate-400">Auslöser / Richtwert:</span>
+                          <span className="text-on-surface-muted">Auslöser / Richtwert:</span>
                           <span className="font-bold text-amber-300">
                             {selectedStage.thresholdLabel}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-2xs">
-                          <span className="text-slate-400">Verhaltensnote:</span>
-                          <span className="font-bold text-slate-200">
+                          <span className="text-on-surface-muted">Verhaltensnote:</span>
+                          <span className="font-bold text-on-surface">
                             {selectedStage.defaultGrade}
                           </span>
                         </div>
                       </div>
 
                       {/* Action recording box */}
-                      <div className="pt-3 border-t border-slate-800 space-y-2">
-                        <label className="text-slate-300 font-bold text-2xs block">
-                          Maßnahme zu dieser Stufe dokumentieren:
-                        </label>
-                        <textarea
-                          value={actionNotes}
-                          onChange={(e) => setActionNotes(e.target.value)}
-                          placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
-                          rows={2}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                      <div className="pt-3 border-t border-hairline space-y-2.5">
+                        <BehaviorTagPicker
+                          targetType="stage_action"
+                          tags={stageActionTags}
+                          selectedTagId={actionTagId}
+                          onSelectTag={setActionTagId}
+                          compact
                         />
-                        <Button
-                          variant="primary"
+                        <FormField
+                          label="Maßnahme zu dieser Stufe dokumentieren:"
+                          labelClassName="text-on-surface-variant font-bold text-2xs block"
+                          className="space-y-2"
+                        >
+                          <textarea
+                            value={actionNotes}
+                            onChange={(e) => setActionNotes(e.target.value)}
+                            placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
+                            rows={2}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-1 border border-hairline-strong text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+                          />
+                        </FormField>
+                        <button
                           onClick={() => handleRecordAction(selectedStage)}
                           disabled={submittingAction}
-                          className="w-full shadow-md shadow-amber-950/20"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-on-accent font-bold text-sm transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-950/20"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Maßnahme festhalten</span>
-                        </Button>
+                        </button>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="p-6 rounded-2xl bg-slate-900/40 border border-slate-800 text-center text-slate-400 text-sm">
+                  <div className="p-6 rounded-2xl bg-surface-1/40 border border-hairline text-center text-on-surface-muted text-sm">
                     Klicken Sie auf eine Stufe in der Pyramide, um Details und Dokumentationsoptionen anzuzeigen.
                   </div>
                 )}
 
                 {/* Quick Info Box: Austrian school context */}
-                <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-sm text-slate-400 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-slate-300">
+                <div className="p-4 rounded-2xl bg-surface-1/60 border border-hairline text-sm text-on-surface-muted space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-on-surface-variant">
                     <Info className="w-4 h-4 text-sky-400" />
                     <span>Österreichisches Schulmodell</span>
                   </div>
-                  <p className="text-2xs text-slate-400 leading-relaxed">
+                  <p className="text-2xs text-on-surface-muted leading-relaxed">
                     Dieses Stufenmodell verbindet positives Verstärken (Lob, Goodies, Urkunden) mit gestufter Disziplinierung (Zurechtweisung, Mitteilungsheft, Schulleitung, Bildungsdirektion Tirol gem. § 49 SchUG).
                   </p>
                 </div>
@@ -360,20 +412,20 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-bold text-slate-50">
+                  <h3 className="text-base font-bold text-on-surface">
                     Dokumentierte Verhaltensmaßnahmen
                   </h3>
-                  <p className="text-sm text-slate-400">
+                  <p className="text-sm text-on-surface-muted">
                     Protokoll über getätigte Interventionen, Elterngespräche, Mitteilungshefteinträge und Auszeichnungen.
                   </p>
                 </div>
               </div>
 
               {actions.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant bg-slate-900/40 rounded-2xl border border-slate-800/80">
-                  <FileText className="w-10 h-10 text-on-surface-variant mx-auto mb-2" />
-                  <p className="font-semibold text-on-surface">Noch keine Maßnahmen dokumentiert</p>
-                  <p className="text-sm text-on-surface-variant mt-0.5">
+                <div className="py-12 text-center text-on-surface-muted bg-surface-1/40 rounded-2xl border border-hairline/80">
+                  <FileText className="w-10 h-10 text-on-surface-muted mx-auto mb-2" />
+                  <p className="font-semibold text-on-surface-muted">Noch keine Maßnahmen dokumentiert</p>
+                  <p className="text-sm text-on-surface-muted mt-0.5">
                     Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu protokollieren.
                   </p>
                 </div>
@@ -386,33 +438,36 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         act.stage_level > 0
                           ? 'bg-emerald-950/20 border-emerald-500/30'
                           : act.stage_level === 0
-                          ? 'bg-slate-900 border-slate-800'
+                          ? 'bg-surface-1 border-hairline'
                           : 'bg-rose-950/20 border-rose-500/30'
                       }`}
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`px-2 py-0.5 rounded-lg text-sm font-bold ${
                               act.stage_level > 0
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                                 : act.stage_level === 0
-                                ? 'bg-slate-800 text-slate-300'
+                                ? 'bg-surface-2 text-on-surface-variant'
                                 : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
                             }`}
                           >
                             Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
                           </span>
-                          <h4 className="font-bold text-slate-50 text-sm">{act.stage_title}</h4>
+                          <h4 className="font-bold text-on-surface text-sm">{act.stage_title}</h4>
+                          {act.tag_label && (
+                            <BehaviorTagBadge label={act.tag_label} targetType="stage_action" />
+                          )}
                         </div>
 
                         {act.notes && (
-                          <p className="text-sm text-slate-300 pl-1 mt-1 border-l-2 border-slate-700 italic">
+                          <p className="text-sm text-on-surface-variant pl-1 mt-1 border-l-2 border-hairline-strong italic">
                             &bdquo;{act.notes}&ldquo;
                           </p>
                         )}
 
-                        <div className="flex items-center gap-3 text-2xs text-slate-400 pt-1">
+                        <div className="flex items-center gap-3 text-2xs text-on-surface-muted pt-1">
                           <span>
                             Erfasst von:{' '}
                             <strong className="text-amber-300">{act.teacher_short || 'Lehrkraft'}</strong>
@@ -431,13 +486,14 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         </div>
                       </div>
 
-                      <button
+                      <IconButton
+                        label="Eintrag entfernen"
+                        tooltip
                         onClick={() => handleDeleteAction(act)}
-                        className="p-2 rounded-xl text-slate-400 hover:text-rose-300 hover:bg-rose-950/30 transition self-end md:self-center"
-                        title="Eintrag entfernen"
+                        className="text-on-surface-muted hover:text-rose-300 hover:bg-rose-950/30 self-end md:self-center"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </IconButton>
                     </div>
                   ))}
                 </div>
@@ -450,15 +506,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             <div className="space-y-6">
               {/* Cards History */}
               <div className="space-y-3">
-                <h3 className="text-base font-bold text-slate-50 flex items-center gap-2">
+                <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
                   <span>Vergebene Verhaltenskarten</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-semibold">
+                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold">
                     {cards.length}
                   </span>
                 </h3>
 
                 {cards.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant italic py-2">
+                  <p className="text-sm text-on-surface-muted italic py-2">
                     Keine Verhaltenskarten erfasst.
                   </p>
                 ) : (
@@ -468,12 +524,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         key={c.id}
                         className={`p-3.5 rounded-2xl border text-sm flex flex-col justify-between gap-2 ${
                           c.card_type === 'green'
-                            ? 'bg-emerald-950/20 border-emerald-500/30 text-slate-200'
+                            ? 'bg-emerald-950/20 border-emerald-500/30 text-on-surface'
                             : c.card_type === 'yellow'
-                            ? 'bg-amber-950/20 border-amber-500/30 text-slate-200'
+                            ? 'bg-amber-950/20 border-amber-500/30 text-on-surface'
                             : c.card_type === 'cooldown'
-                            ? 'bg-sky-950/25 border-sky-500/40 text-slate-200'
-                            : 'bg-rose-950/25 border-rose-500/40 text-slate-200'
+                            ? 'bg-sky-950/25 border-sky-500/40 text-on-surface'
+                            : 'bg-rose-950/25 border-rose-500/40 text-on-surface'
                         }`}
                       >
                         <div>
@@ -498,15 +554,22 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                                 ? 'Cool-Down (kein Rangverlust)'
                                 : 'Rote Karte (Rangverlust)'}
                             </span>
-                            <span className="text-2xs text-slate-400 font-normal">
+                            <span className="text-2xs text-on-surface-muted font-normal">
                               von {c.teacher_short || 'SL'}
                             </span>
                           </div>
+
+                          {c.tag_label && (
+                            <div className="mb-1.5">
+                              <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
+                            </div>
+                          )}
 
                           <CardNoteEditor
                             cardId={c.id}
                             cardType={c.card_type}
                             note={c.note}
+                            hasTag={Boolean(c.tag_id || c.tag_label)}
                             canEdit={canEditCardNote(c, currentUser, isKv)}
                             isEditing={editingCardId === c.id}
                             onStartEdit={() => setEditingCardId(c.id)}
@@ -520,7 +583,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           />
                         </div>
 
-                        <div className="text-2xs text-slate-400 pt-1 border-t border-slate-800">
+                        <div className="text-2xs text-on-surface-muted pt-1 border-t border-hairline">
                           {new Date(c.created_at).toLocaleDateString('de-AT', {
                             day: '2-digit',
                             month: '2-digit',
@@ -536,16 +599,16 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               </div>
 
               {/* Time-Out Incidents */}
-              <div className="space-y-3 pt-4 border-t border-slate-800">
-                <h3 className="text-base font-bold text-slate-50 flex items-center gap-2">
+              <div className="space-y-3 pt-4 border-t border-hairline">
+                <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
                   <span>Lernwerkstatt Time-Out Einsätze</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-semibold">
+                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold">
                     {timeouts.length}
                   </span>
                 </h3>
 
                 {timeouts.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant italic py-2">
+                  <p className="text-sm text-on-surface-muted italic py-2">
                     Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.
                   </p>
                 ) : (
@@ -555,16 +618,24 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         key={ti.id}
                         className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'}`}>
-                            {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
-                          </span>
-                          {ti.retroactive && (
-                            <span className="rounded-md bg-slate-700 px-2 py-0.5 text-2xs font-bold text-slate-200">
-                              Nachtrag
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'}`}>
+                              {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
                             </span>
-                          )}
-                          <span className="text-slate-400 text-2xs">
+                            {ti.tag_label && (
+                              <BehaviorTagBadge
+                                label={ti.tag_label}
+                                targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                              />
+                            )}
+                            {ti.retroactive && (
+                              <span className="rounded-md bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface">
+                                Nachtrag
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-on-surface-muted text-2xs">
                             {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
                             {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
                               hour: '2-digit',
@@ -575,15 +646,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         </div>
 
                         <div>
-                          <strong className="text-slate-300">
+                          <strong className="text-on-surface-variant">
                             {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
                           </strong>
-                          <p className="text-slate-200 mt-0.5 italic">
+                          <p className="text-on-surface mt-0.5 italic">
                             &bdquo;{ti.task_assignment}&ldquo;
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between text-2xs text-slate-400 pt-1 border-t border-slate-800">
+                        <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
                           <span>
                             Geschickt von: <strong className="text-amber-300">{ti.sent_by_short}</strong>
                           </span>
