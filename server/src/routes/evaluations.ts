@@ -22,7 +22,7 @@ import {
   requireAuth,
 } from '../lib/guards.js';
 import { isRank, type Rank } from '../lib/ranking.js';
-import { isValidRating, loadRubricIndex, VALID_RATINGS, validateBatchItems } from '../lib/rubric.js';
+import { isValidRating, loadRubricIndex, VALID_RATINGS, validateBatchItems, type ValidatedBatchItem } from '../lib/rubric.js';
 import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
 import { broadcastToClass } from '../ws/live-sync.js';
 import {
@@ -41,11 +41,70 @@ import { getLatestRound } from '../lib/rounds.js';
  */
 const MAX_BATCH_ITEMS = 200;
 
-class BatchItemVersionConflict extends Error {
+export class BatchItemVersionConflict extends Error {
   constructor(readonly itemKey: string) {
     super(`Stale rating version for ${itemKey}`);
     this.name = 'BatchItemVersionConflict';
   }
+}
+
+export interface PreparedBatchItemWrite {
+  criterionId: string;
+  itemKey: string;
+  rating: string;
+  version: number;
+}
+
+export interface PreparedBatchItemPlan {
+  rows: PreparedBatchItemWrite[];
+  allKeysUnique: boolean;
+}
+
+/**
+ * Pure OCC validation and write-plan builder for `POST /api/evaluations/batch-items`.
+ *
+ * Checks every item's version precondition in request order against the snapshot of
+ * existing versions loaded under `acquireClassRoundLock`, advances the simulated
+ * version in memory for valid items, and collapses valid chained updates for the same
+ * `itemKey` into one final row so PostgreSQL `INSERT ... ON CONFLICT DO UPDATE` never
+ * fails with `21000` (cannot affect row a second time).
+ */
+export function prepareBatchItemWrites(
+  items: readonly ValidatedBatchItem[],
+  existingVersions: ReadonlyMap<string, number>,
+): PreparedBatchItemPlan {
+  const currentVersions = new Map(existingVersions);
+  const rowsByKey = new Map<string, PreparedBatchItemWrite>();
+  let allKeysUnique = true;
+
+  for (const it of items) {
+    const currentVersion = currentVersions.get(it.itemKey);
+    if (it.version === 0) {
+      if (currentVersion !== undefined) {
+        throw new BatchItemVersionConflict(it.itemKey);
+      }
+    } else if (currentVersion === undefined || currentVersion !== it.version) {
+      throw new BatchItemVersionConflict(it.itemKey);
+    }
+
+    if (rowsByKey.has(it.itemKey)) {
+      allKeysUnique = false;
+    }
+
+    const nextVersion = it.version + 1;
+    currentVersions.set(it.itemKey, nextVersion);
+    rowsByKey.set(it.itemKey, {
+      criterionId: it.criterionId,
+      itemKey: it.itemKey,
+      rating: it.rating,
+      version: nextVersion,
+    });
+  }
+
+  return {
+    rows: [...rowsByKey.values()],
+    allKeysUnique,
+  };
 }
 
 class ClassRoundLockedDuringWrite extends Error {
@@ -973,49 +1032,60 @@ export const evaluationRoutes: FastifyPluginAsync = async (fastify) => {
         // evidence shown for a submitted ballot can still be rewritten without /reopen.
         if (evaluation.isSubmitted) throw new EvaluationSubmittedDuringWrite();
 
-        const out: Array<typeof evaluationItems.$inferSelect> = [];
+        const uniqueItemKeys = [...new Set(validation.items.map((it) => it.itemKey))];
+        const existingRows = await tx
+          .select({
+            itemKey: evaluationItems.itemKey,
+            version: evaluationItems.version,
+          })
+          .from(evaluationItems)
+          .where(and(
+            eq(evaluationItems.evaluationId, evaluation.id),
+            inArray(evaluationItems.itemKey, uniqueItemKeys),
+          ));
+        const existingVersions = new Map(existingRows.map((row) => [row.itemKey, row.version]));
 
-        for (const it of validation.items) {
-          if (it.version !== undefined && it.version > 0) {
-            const [existingItem] = await tx
-              .select({ id: evaluationItems.id })
-              .from(evaluationItems)
-              .where(and(
-                eq(evaluationItems.evaluationId, evaluation.id),
-                eq(evaluationItems.itemKey, it.itemKey),
-              ))
-              .limit(1);
-            if (!existingItem) throw new BatchItemVersionConflict(it.itemKey);
-          }
+        const { rows: plannedRows, allKeysUnique } = prepareBatchItemWrites(
+          validation.items,
+          existingVersions,
+        );
 
-          const [row] = await tx
-            .insert(evaluationItems)
-            .values({
-              evaluationId: evaluation.id,
-              criterionId: it.criterionId,
-              itemKey: it.itemKey,
-              rating: it.rating,
-              version: 1,
+        const now = new Date();
+        const rowsToWrite = plannedRows.map((row) => ({
+          evaluationId: evaluation.id,
+          criterionId: row.criterionId,
+          itemKey: row.itemKey,
+          rating: row.rating,
+          version: row.version,
+          updatedByTeacherId: teacherId,
+          updatedAt: now,
+        }));
+
+        const returnedRows = await tx
+          .insert(evaluationItems)
+          .values(rowsToWrite)
+          .onConflictDoUpdate({
+            target: [evaluationItems.evaluationId, evaluationItems.itemKey],
+            set: {
+              rating: sql`excluded.rating`,
+              version: sql`excluded.version`,
               updatedByTeacherId: teacherId,
-              updatedAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: [evaluationItems.evaluationId, evaluationItems.itemKey],
-              set: {
-                rating: it.rating,
-                // `version + 1` is evaluated by Postgres, so concurrent writers
-                // cannot both read the same version and overwrite each other.
-                version: sql`${evaluationItems.version} + 1`,
-                updatedByTeacherId: teacherId,
-                updatedAt: new Date(),
-              },
-                setWhere: eq(evaluationItems.version, it.version),
-            })
-            .returning();
+              updatedAt: now,
+            },
+            ...(allKeysUnique
+              ? { setWhere: sql`${evaluationItems.version} = excluded.version - 1` }
+              : {}),
+          })
+          .returning();
 
+        // `returning()` does not guarantee row order, so index by `itemKey` and
+        // emit rows in request order while verifying every planned key was written.
+        const returnedByKey = new Map(returnedRows.map((row) => [row.itemKey, row]));
+        const out: Array<typeof evaluationItems.$inferSelect> = [];
+        for (const planned of plannedRows) {
+          const row = returnedByKey.get(planned.itemKey);
           if (!row) {
-            if (it.version !== undefined) throw new BatchItemVersionConflict(it.itemKey);
-            throw new Error('Batch item upsert did not return a row.');
+            throw new BatchItemVersionConflict(planned.itemKey);
           }
           out.push(row);
         }
