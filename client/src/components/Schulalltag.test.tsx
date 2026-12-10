@@ -92,6 +92,7 @@ function renderSchulalltag(
   mySubjects: Array<{ code: string; name: string; isCoreSmile: boolean }> = [GERMAN, MATHS],
   criteria: RubricCriterion[] = CRITERIA,
   userOverrides: Partial<User> = {},
+  timetableSnapshot: any = null,
 ) {
   const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects };
   const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1, ...userOverrides };
@@ -105,6 +106,7 @@ function renderSchulalltag(
           pupils={pupils}
           currentUser={currentUser}
           criteria={criteria}
+          timetableSnapshot={timetableSnapshot}
           onSelectClass={vi.fn()}
           onRefreshClassData={vi.fn()}
         />
@@ -146,13 +148,12 @@ describe('Schulalltag subject-scoped results and independent red card demotions'
   });
 
   it('uses the subject of the current lesson for the pupil tile rank', async () => {
-    const api = await import('../services/api');
-    vi.mocked(api.getCurrentTimetable).mockResolvedValueOnce({
+    const timetableSnapshot = {
       dayOfWeek: 2,
       period: 3,
       currentLesson: { className: '3a', subjectCode: 'M' },
       todayLessons: [],
-    } as any);
+    };
 
     const dItems = Array.from({ length: 18 }, (_, i) => ({
       id: `it-d-${i}`,
@@ -171,7 +172,7 @@ describe('Schulalltag subject-scoped results and independent red card demotions'
       evaluation('M', mItems as any),
     ]);
 
-    renderSchulalltag([anna]);
+    renderSchulalltag([anna], [GERMAN, MATHS], CRITERIA, {}, timetableSnapshot);
     const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
 
     await waitFor(() => expect(within(row).getByText('Meister')).toBeInTheDocument());
@@ -950,12 +951,14 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
   it('does NOT auto-switch to the LW view when the current lesson is a Lernwerkstatt duty', async () => {
     const api = await import('../services/api');
-    vi.mocked(api.getCurrentTimetable).mockResolvedValueOnce({
+    vi.mocked(api.getCurrentTimetable).mockClear();
+
+    const timetableSnapshot = {
       dayOfWeek: 2,
       period: 3,
       currentLesson: { className: 'LW', subjectCode: 'LW' },
       todayLessons: [],
-    } as any);
+    } as any;
 
     const onViewModeChange = vi.fn();
     const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
@@ -970,6 +973,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
             pupils={[pupil(1, 'Anna Multi')]}
             currentUser={currentUser}
             criteria={CRITERIA}
+            timetableSnapshot={timetableSnapshot}
             viewMode="class"
             onViewModeChange={onViewModeChange}
             onSelectClass={vi.fn()}
@@ -980,10 +984,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     );
 
     await screen.findByText('Anna Multi');
-    await waitFor(() => {
-      expect(vi.mocked(api.getCurrentTimetable)).toHaveBeenCalled();
-    });
-    // Regression: the timetable effect must not force the LW view on mount.
+    // Schulalltag must consume the passed timetableSnapshot without issuing a duplicate fetch.
+    expect(vi.mocked(api.getCurrentTimetable)).not.toHaveBeenCalled();
+    // Regression: the timetable snapshot must not force the LW view on mount.
     expect(onViewModeChange).not.toHaveBeenCalledWith('lw');
   });
 
