@@ -318,4 +318,181 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(container.textContent).not.toMatch(/klimastatus/i);
     expect(container.textContent).not.toMatch(/förder.*radar/i);
   });
+
+  it('triggers a single filtered API request when clicking period presets', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+    });
+
+    // Initial unfiltered load ("Gesamt")
+    expect(api.getStatistics).toHaveBeenCalledTimes(1);
+    expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+
+    // Click "Diese Woche"
+    fireEvent.click(screen.getByRole('button', { name: 'Diese Woche' }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledTimes(2);
+    });
+    const weekArgs = (api.getStatistics as any).mock.calls[1];
+    expect(weekArgs[0]).toBe('10');
+    expect(weekArgs[1].startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(weekArgs[1].endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(weekArgs[1].startDate <= weekArgs[1].endDate).toBe(true);
+
+    // Click "Letzte 30 Tage"
+    fireEvent.click(screen.getByRole('button', { name: 'Letzte 30 Tage' }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledTimes(3);
+    });
+    const last30Args = (api.getStatistics as any).mock.calls[2];
+    expect(last30Args[0]).toBe('10');
+    expect(last30Args[1].startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(last30Args[1].endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    // Click "Schuljahr"
+    fireEvent.click(screen.getByRole('button', { name: 'Schuljahr' }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledTimes(4);
+    });
+    const schoolYearArgs = (api.getStatistics as any).mock.calls[3];
+    expect(schoolYearArgs[0]).toBe('10');
+    expect(schoolYearArgs[1].startDate).toMatch(/^\d{4}-09-01$/);
+
+    // Back to "Gesamt"
+    fireEvent.click(screen.getByRole('button', { name: 'Gesamt' }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledTimes(5);
+    });
+    expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+  });
+
+  it('supports custom Von/Bis date inputs, validates inverted ranges, tags CSV filenames, and displays print header period', async () => {
+    const createObjectURL = vi.fn(() => 'blob:mock-csv');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true });
+
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const originalCreateElement = document.createElement.bind(document);
+    const anchors: HTMLAnchorElement[] = [];
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+      const el = originalCreateElement(tagName, options);
+      if (tagName.toLowerCase() === 'a') anchors.push(el as HTMLAnchorElement);
+      return el;
+    }) as typeof document.createElement);
+
+    try {
+      const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+      });
+
+      // Activate custom range
+      fireEvent.click(screen.getByRole('button', { name: 'Benutzerdefiniert' }));
+
+      const vonInput = screen.getByLabelText('Von') as HTMLInputElement;
+      const bisInput = screen.getByLabelText('Bis') as HTMLInputElement;
+      expect(vonInput).toBeInTheDocument();
+      expect(bisInput).toBeInTheDocument();
+
+      // Enter valid custom range
+      fireEvent.change(vonInput, { target: { value: '2026-10-01' } });
+      fireEvent.change(bisInput, { target: { value: '2026-10-31' } });
+
+      await waitFor(() => {
+        expect(api.getStatistics).toHaveBeenLastCalledWith('10', {
+          startDate: '2026-10-01',
+          endDate: '2026-10-31',
+        });
+      });
+
+      // Active period is shown in the header and print header
+      expect(screen.getAllByText(/Zeitraum: 01\.10\.2026 – 31\.10\.2026/).length).toBeGreaterThanOrEqual(2);
+      expect(container.querySelector('.print\\:block')?.textContent).toContain('01.10.2026 – 31.10.2026');
+
+      // Export CSV -> filename includes start and end dates
+      fireEvent.click(screen.getByRole('button', { name: /CSV/i }));
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(anchors.at(-1)?.download).toBe('schulstatistik_schueler_10_2026-10-01_2026-10-31.csv');
+
+      // Enter inverted range -> inline German error, no additional API call
+      const callsBeforeInvalid = (api.getStatistics as any).mock.calls.length;
+      fireEvent.change(vonInput, { target: { value: '2026-11-10' } });
+      fireEvent.change(bisInput, { target: { value: '2026-11-01' } });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/Startdatum darf nicht nach dem Enddatum liegen/i);
+      expect(api.getStatistics).toHaveBeenCalledTimes(callsBeforeInvalid);
+    } finally {
+      clickSpy.mockRestore();
+      createElementSpy.mockRestore();
+    }
+  });
+
+  it('renders clean zero state and empty heatmap message when selected range has no incidents', async () => {
+    const emptyData = {
+      ...mockData,
+      meta: { lastUntisSyncAt: null, dateRange: { startDate: '2026-12-24', endDate: '2026-12-31' } },
+      cardsSummary: {
+        totals: { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0, total: 0 },
+        incidentsByDayOfWeek: [
+          { day: 1, dayName: 'Mo', count: 0 },
+          { day: 2, dayName: 'Di', count: 0 },
+          { day: 3, dayName: 'Mi', count: 0 },
+          { day: 4, dayName: 'Do', count: 0 },
+          { day: 5, dayName: 'Fr', count: 0 },
+        ],
+        incidentsByPeriod: [
+          { period: 1, label: '1. Stunde', time: '07:45 - 08:35', count: 0 },
+          { period: 2, label: '2. Stunde', time: '08:40 - 09:30', count: 0 },
+          { period: 3, label: '3. Stunde', time: '09:45 - 10:35', count: 0 },
+          { period: 4, label: '4. Stunde', time: '10:40 - 11:30', count: 0 },
+          { period: 5, label: '5. Stunde', time: '11:35 - 12:25', count: 0 },
+          { period: 6, label: '6. Stunde', time: '12:30 - 13:20', count: 0 },
+        ],
+        incidentsByDayPeriod: [
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0],
+        ],
+      },
+      classBreakdown: [
+        {
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          pupilCount: 2,
+          green: 0,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          totalCards: 0,
+          totalIncidents: 0,
+        },
+      ],
+      pupilCardStats: mockData.pupilCardStats.map((p) => ({
+        ...p,
+        green: 0,
+        yellow: 0,
+        red: 0,
+        timeout: 0,
+        cooldown: 0,
+        total: 0,
+      })),
+    };
+    (api.getStatistics as any).mockResolvedValueOnce(emptyData);
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Keine Vorfälle im gewählten Zeitraum.')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
+  });
 });

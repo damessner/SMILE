@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   assessmentRubrics,
@@ -36,6 +36,82 @@ import {
 import { PERIOD_TIMES } from '../lib/period-times.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+interface ParsedDateRange {
+  startDate: string | null;
+  endDate: string | null;
+  startBound: Date | null;
+  endBound: Date | null;
+}
+
+/**
+ * Strictly parses a YYYY-MM-DD calendar date into local school-day start or end bounds,
+ * matching the calendar validation pattern in webuntis/client.ts (`parseDateOnly`).
+ */
+function parseLocalDateBound(raw: string, bound: 'start' | 'end'): { iso: string; date: Date } | null {
+  const trimmed = raw.trim();
+  const match = ISO_DATE_ONLY.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date =
+    bound === 'start'
+      ? new Date(year, month - 1, day, 0, 0, 0, 0)
+      : new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return { iso: trimmed, date };
+}
+
+function parseDateRangeQuery(
+  rawStart?: string,
+  rawEnd?: string,
+): { ok: true; range: ParsedDateRange } | { ok: false; error: string } {
+  const startTrimmed = typeof rawStart === 'string' ? rawStart.trim() : '';
+  const endTrimmed = typeof rawEnd === 'string' ? rawEnd.trim() : '';
+
+  let startDate: string | null = null;
+  let startBound: Date | null = null;
+  if (startTrimmed !== '') {
+    const parsed = parseLocalDateBound(startTrimmed, 'start');
+    if (!parsed) {
+      return { ok: false, error: 'Ungültiges Startdatum. Erwartet wird das Format JJJJ-MM-TT.' };
+    }
+    startDate = parsed.iso;
+    startBound = parsed.date;
+  }
+
+  let endDate: string | null = null;
+  let endBound: Date | null = null;
+  if (endTrimmed !== '') {
+    const parsed = parseLocalDateBound(endTrimmed, 'end');
+    if (!parsed) {
+      return { ok: false, error: 'Ungültiges Enddatum. Erwartet wird das Format JJJJ-MM-TT.' };
+    }
+    endDate = parsed.iso;
+    endBound = parsed.date;
+  }
+
+  if (startBound && endBound && startBound.getTime() > endBound.getTime()) {
+    return { ok: false, error: 'Das Startdatum darf nicht nach dem Enddatum liegen.' };
+  }
+
+  return { ok: true, range: { startDate, endDate, startBound, endBound } };
+}
+
+function isWithinDateBounds(ts: Date | string, startBound: Date | null, endBound: Date | null): boolean {
+  const time = new Date(ts).getTime();
+  if (startBound && time < startBound.getTime()) return false;
+  if (endBound && time > endBound.getTime()) return false;
+  return true;
+}
 
 /**
  * 14-day trend: incident count in the last 14 days vs. the 14 days before that.
@@ -62,11 +138,24 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
    */
   fastify.get('/overview', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user: AuthUser = requireAuth(request);
-    const { classId } = request.query as { classId?: string };
+    const { classId, startDate: rawStartDate, endDate: rawEndDate } = request.query as {
+      classId?: string;
+      startDate?: string;
+      endDate?: string;
+    };
 
     if (user.role === 'pupil') {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
     }
+
+    const parsedRange = parseDateRangeQuery(rawStartDate, rawEndDate);
+    if (!parsedRange.ok) {
+      return reply.status(400).send({ error: parsedRange.error });
+    }
+    const { startDate, endDate, startBound, endBound } = parsedRange.range;
+    const dateRangeMeta =
+      startDate !== null || endDate !== null ? { startDate, endDate } : null;
+    const trendAnchorMs = endBound ? endBound.getTime() : Date.now();
 
     // Last successful WebUntis sync, shown as a badge on the dashboard.
     const doneSyncs = await db
@@ -80,7 +169,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         lastUntisSyncAt = row.updatedAt;
       }
     }
-    const statsMeta = { lastUntisSyncAt };
+    const statsMeta = { lastUntisSyncAt, dateRange: dateRangeMeta };
 
     const schoolWide = config.statisticsSchoolWide;
     const global = schoolWide ? { classIds: null } : await getGlobalAccess(user);
@@ -170,8 +259,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const pupilIds = classPupils.map((p) => p.id);
 
-    // Fetch active behavioral cards and timeouts
-    const activeCards = await db
+    // Fetch active behavioral cards and timeouts (filtered by inclusive local school-day bounds when present)
+    const cardPredicates = [
+      inArray(behaviorCards.classId, targetClassIds),
+      isNull(behaviorCards.revokedAt),
+    ];
+    if (startBound) cardPredicates.push(gte(behaviorCards.createdAt, startBound));
+    if (endBound) cardPredicates.push(lte(behaviorCards.createdAt, endBound));
+
+    const rawActiveCards = await db
       .select({
         id: behaviorCards.id,
         pupilId: behaviorCards.pupilId,
@@ -181,12 +277,21 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         note: behaviorCards.note,
       })
       .from(behaviorCards)
-      .where(and(
-        inArray(behaviorCards.classId, targetClassIds),
-        isNull(behaviorCards.revokedAt)
-      ));
+      .where(and(...cardPredicates));
 
-    const classTimeouts = await db
+    const targetClassSet = new Set(targetClassIds);
+    // Date and class bounds are filtered in SQL; the JS guard keeps mocked unit tests consistent too.
+    const activeCards = rawActiveCards.filter(
+      (c) =>
+        targetClassSet.has(c.classId) &&
+        isWithinDateBounds(c.createdAt, startBound, endBound),
+    );
+
+    const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
+    if (startBound) timeoutPredicates.push(gte(timeoutIncidents.sentAt, startBound));
+    if (endBound) timeoutPredicates.push(lte(timeoutIncidents.sentAt, endBound));
+
+    const rawClassTimeouts = await db
       .select({
         id: timeoutIncidents.id,
         pupilId: timeoutIncidents.pupilId,
@@ -197,7 +302,13 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         status: timeoutIncidents.status,
       })
       .from(timeoutIncidents)
-      .where(inArray(timeoutIncidents.classId, targetClassIds));
+      .where(and(...timeoutPredicates));
+
+    const classTimeouts = rawClassTimeouts.filter(
+      (t) =>
+        targetClassSet.has(t.classId) &&
+        isWithinDateBounds(t.sentAt, startBound, endBound),
+    );
 
     // Latest behavior action (pädagogische Maßnahme) per pupil.
     const behaviorActions = pupilIds.length > 0
@@ -258,7 +369,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         cooldown,
         total,
         stage: { level: stage.currentStage, title: stage.stageInfo.title, type: stage.stageInfo.type },
-        trend14d: computeTrend14d(incidentTimes),
+        trend14d: computeTrend14d(incidentTimes, trendAnchorMs),
         lastAction: lastAction
           ? {
               date: lastAction.actionDate,
