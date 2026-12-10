@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Users,
   Clock,
@@ -30,14 +30,12 @@ import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type Assessment
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { FormField } from './ui';
-import { PupilProfileModal } from './PupilProfileModal';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import {
-  SchulalltagActionSheets,
-  localDateKey,
-  type ActiveCardModalState,
-  type RedCardTargetState,
-  type TimeoutTargetState,
+import { localDateKey } from './schulalltag/dateHelpers';
+import type {
+  ActiveCardModalState,
+  RedCardTargetState,
+  TimeoutTargetState,
 } from './schulalltag/SchulalltagActionSheets';
 import {
   issueCard,
@@ -55,10 +53,19 @@ import {
   type BehaviorOverview,
   type BehaviorOverviewPupil,
 } from '../services/api';
-import {
-  AllClassesBehaviorPanel,
-  type AllClassesAction,
-} from './AllClassesBehaviorPanel';
+import type { AllClassesAction } from './AllClassesBehaviorPanel';
+
+const PupilProfileModal = lazy(() =>
+  import('./PupilProfileModal').then((m) => ({ default: m.PupilProfileModal })),
+);
+const SchulalltagActionSheets = lazy(() =>
+  import('./schulalltag/SchulalltagActionSheets').then((m) => ({
+    default: m.SchulalltagActionSheets,
+  })),
+);
+const AllClassesBehaviorPanel = lazy(() =>
+  import('./AllClassesBehaviorPanel').then((m) => ({ default: m.AllClassesBehaviorPanel })),
+);
 
 interface BehaviorCardItem {
   id: string;
@@ -1905,13 +1912,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           )}
         </div>
       ) : isAllClassesView ? (
-        <AllClassesBehaviorPanel
-          data={allClassesData}
-          loading={allClassesLoading}
-          error={allClassesError}
-          onRefresh={() => void loadAllClasses()}
-          onAction={handleAllClassesAction}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Übersicht wird geladen...</div>}>
+          <AllClassesBehaviorPanel
+            data={allClassesData}
+            loading={allClassesLoading}
+            error={allClassesError}
+            onRefresh={() => void loadAllClasses()}
+            onAction={handleAllClassesAction}
+          />
+        </Suspense>
       ) : (
         /* ===================================================================== */
         /* LEDGER: pupil rows with subtle rank frame, dimmed zero counters,      */
@@ -2549,48 +2558,52 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
       )}
 
-      <SchulalltagActionSheets
-        activeCardModal={activeCardModal}
-        onCloseCardModal={() => setActiveCardModal(null)}
-        cardNote={cardNote}
-        onCardNoteChange={setCardNote}
-        submittingCard={submittingCard}
-        onConfirmCard={handleConfirmCard}
-        redCardTarget={redCardTarget}
-        onCloseRedCard={() => setRedCardTarget(null)}
-        redCardStep={redCardStep}
-        onRedCardStepChange={setRedCardStep}
-        redCardNote={redCardNote}
-        onRedCardNoteChange={setRedCardNote}
-        submittingRedCard={submittingRedCard}
-        onConfirmRedCard={handleConfirmRedCard}
-        timeoutTarget={timeoutTarget}
-        onCloseTimeout={() => setTimeoutTarget(null)}
-        timeoutTask={timeoutTask}
-        onTimeoutTaskChange={setTimeoutTask}
-        timeoutRetroactive={timeoutRetroactive}
-        onTimeoutRetroactiveChange={setTimeoutRetroactive}
-        timeoutRetroDate={timeoutRetroDate}
-        onTimeoutRetroDateChange={setTimeoutRetroDate}
-        timeoutRetroPeriod={timeoutRetroPeriod}
-        onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
-        submittingTimeout={submittingTimeout}
-        onConfirmTimeout={handleConfirmTimeout}
-      />
+      <Suspense fallback={null}>
+        {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
+          <SchulalltagActionSheets
+            activeCardModal={activeCardModal}
+            onCloseCardModal={() => setActiveCardModal(null)}
+            cardNote={cardNote}
+            onCardNoteChange={setCardNote}
+            submittingCard={submittingCard}
+            onConfirmCard={handleConfirmCard}
+            redCardTarget={redCardTarget}
+            onCloseRedCard={() => setRedCardTarget(null)}
+            redCardStep={redCardStep}
+            onRedCardStepChange={setRedCardStep}
+            redCardNote={redCardNote}
+            onRedCardNoteChange={setRedCardNote}
+            submittingRedCard={submittingRedCard}
+            onConfirmRedCard={handleConfirmRedCard}
+            timeoutTarget={timeoutTarget}
+            onCloseTimeout={() => setTimeoutTarget(null)}
+            timeoutTask={timeoutTask}
+            onTimeoutTaskChange={setTimeoutTask}
+            timeoutRetroactive={timeoutRetroactive}
+            onTimeoutRetroactiveChange={setTimeoutRetroactive}
+            timeoutRetroDate={timeoutRetroDate}
+            onTimeoutRetroDateChange={setTimeoutRetroDate}
+            timeoutRetroPeriod={timeoutRetroPeriod}
+            onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
+            submittingTimeout={submittingTimeout}
+            onConfirmTimeout={handleConfirmTimeout}
+          />
+        )}
 
-      {/* Modal: Schüler-Verhaltensprofil & Stufenpyramide */}
-      {activeProfilePupilId && (
-        <PupilProfileModal
-          pupilId={activeProfilePupilId}
-          currentUser={currentUser}
-          isKv={currentClass?.isKv}
-          onClose={() => setActiveProfilePupilId(null)}
-          onRefreshParent={() => {
-            if (currentClass) loadClassCards(currentClass.id);
-            onRefreshClassData();
-          }}
-        />
-      )}
+        {/* Modal: Schüler-Verhaltensprofil & Stufenpyramide */}
+        {activeProfilePupilId && (
+          <PupilProfileModal
+            pupilId={activeProfilePupilId}
+            currentUser={currentUser}
+            isKv={currentClass?.isKv}
+            onClose={() => setActiveProfilePupilId(null)}
+            onRefreshParent={() => {
+              if (currentClass) loadClassCards(currentClass.id);
+              onRefreshClassData();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

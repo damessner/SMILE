@@ -23,6 +23,23 @@ vi.mock('../services/api', () => ({
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
   deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
+  getPupilBehaviorProfile: vi.fn().mockResolvedValue({
+    pupil: { id: 2, fullName: 'Jonas Maier', classId: 3, className: '3a' },
+    calculation: {
+      currentStage: 1,
+      greenCount: 0,
+      yellowCount: 1,
+      redCount: 0,
+      timeoutCount: 0,
+      cooldownCount: 0,
+    },
+    stages: [],
+    cards: [],
+    timeouts: [],
+    actions: [],
+  }),
+  savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
+  deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 const CLASS_ID = 3;
@@ -377,7 +394,7 @@ describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubr
     await userEvent.click(screen.getByRole('button', { name: /^Rot$/i }));
 
     // Step 1 warning mirrors the real demotion: M Meister -> Geselle, not a fabricated Lehrling
-    expect(screen.getByText(/M: Meister/i)).toBeInTheDocument();
+    expect(await screen.findByText(/M: Meister/i)).toBeInTheDocument();
     expect(screen.getAllByText('Geselle').length).toBeGreaterThan(0);
     expect(screen.queryByText(/zu Lehrling degradieren/i)).toBeNull();
     // The pending subject is explicitly excluded from the demotion
@@ -424,7 +441,7 @@ describe('Schulalltag retroactive Time-Out', () => {
     );
 
     await userEvent.click(
-      screen.getByLabelText(/Time-Out nachträglich erfassen/),
+      await screen.findByLabelText(/Time-Out nachträglich erfassen/),
     );
     await userEvent.type(
       screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
@@ -892,7 +909,11 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     await userEvent.click(jonasRow);
 
     expect(screen.getByText(/Störung/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Profil & Verhaltenspyramide/i })).toBeInTheDocument();
+    const profileBtn = screen.getByRole('button', { name: /Profil & Verhaltenspyramide/i });
+    expect(profileBtn).toBeInTheDocument();
+
+    await userEvent.click(profileBtn);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('filters to flagged pupils when clicking the Auffällig chip', async () => {

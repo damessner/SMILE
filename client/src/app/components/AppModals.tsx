@@ -217,13 +217,15 @@ export function AppModals({
       )}
 
       {/* Interactive Spotlight Onboarding Tour */}
-      <OnboardingTour
-        isOpen={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        currentUser={currentUser}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-      />
+      {onboardingOpen && (
+        <OnboardingTour
+          isOpen={onboardingOpen}
+          onClose={() => setOnboardingOpen(false)}
+          currentUser={currentUser}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+        />
+      )}
     </Suspense>
   );
 }
