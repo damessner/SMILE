@@ -1,0 +1,3 @@
+# Enforce strict ShellCheck checking at warning severity and above.
+# Do not add global rule suppressions here.
+severity=warning
