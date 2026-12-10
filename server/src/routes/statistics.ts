@@ -82,22 +82,52 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
     }
 
-    // Last successful WebUntis sync, shown as a badge on the dashboard.
-    const doneSyncs = await db
-      .select({ updatedAt: webuntisSyncOutbox.updatedAt, status: webuntisSyncOutbox.status })
-      .from(webuntisSyncOutbox)
-      .where(eq(webuntisSyncOutbox.status, 'done'));
+    const schoolWide = config.statisticsSchoolWide;
+
+    // Wave 1 (<= 4 concurrent queries): latest WebUntis sync, school classes,
+    // latest observation round, and global access scope when restricted.
+    // `.then((rows) => rows)` materializes a single Promise from the Drizzle
+    // thenable so awaiting it in both Wave 1 and `getGlobalAccess` executes
+    // `school_classes` exactly once.
+    const schoolClassesPromise = db
+      .select({
+        id: schoolClasses.id,
+        name: schoolClasses.name,
+        grade: schoolClasses.grade,
+        headTeacher1: schoolClasses.headTeacher1,
+        headTeacher2: schoolClasses.headTeacher2,
+      })
+      .from(schoolClasses)
+      .orderBy(schoolClasses.grade, schoolClasses.name)
+      .then((rows) => rows);
+
+    const [doneSyncs, rawClasses, latestRounds, global] = await Promise.all([
+      // Last successful WebUntis sync, shown as a badge on the dashboard.
+      db
+        .select({ updatedAt: webuntisSyncOutbox.updatedAt, status: webuntisSyncOutbox.status })
+        .from(webuntisSyncOutbox)
+        .where(eq(webuntisSyncOutbox.status, 'done'))
+        .orderBy(desc(webuntisSyncOutbox.updatedAt))
+        .limit(1),
+      schoolClassesPromise,
+      db
+        .select()
+        .from(observationRounds)
+        .orderBy(desc(observationRounds.createdAt))
+        .limit(1),
+      schoolWide
+        ? Promise.resolve({ classIds: null as number[] | null })
+        : getGlobalAccess(user, { schoolClassesPromise }),
+    ]);
+
     let lastUntisSyncAt: Date | null = null;
     for (const row of doneSyncs) {
-      // Status is filtered in SQL; the JS check keeps the max correct under test mocks too.
+      // Status and ordering are enforced in SQL; this keeps the result defensive under mocks too.
       if (row.status === 'done' && row.updatedAt && (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)) {
         lastUntisSyncAt = row.updatedAt;
       }
     }
     const statsMeta = { lastUntisSyncAt };
-
-    const schoolWide = config.statisticsSchoolWide;
-    const global = schoolWide ? { classIds: null } : await getGlobalAccess(user);
 
     const buildScope = () => ({
       restricted: global.classIds !== null,
@@ -121,21 +151,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const allClasses = await db
-      .select({ id: schoolClasses.id, name: schoolClasses.name, grade: schoolClasses.grade })
-      .from(schoolClasses)
-      .orderBy(schoolClasses.grade, schoolClasses.name);
+    const allClasses = rawClasses.map(({ id, name, grade }) => ({ id, name, grade }));
 
     const visibleClasses =
       global.classIds === null
         ? allClasses
         : allClasses.filter((c) => global.classIds!.includes(c.id));
 
-    const [round] = await db
-      .select()
-      .from(observationRounds)
-      .orderBy(desc(observationRounds.createdAt))
-      .limit(1);
+    const [round] = latestRounds;
 
     let targetClassIds: number[];
     if (classId && classId !== 'all') {
@@ -169,65 +192,126 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const classPupils = await db
-      .select({
-        id: pupils.id,
-        fullName: pupils.fullName,
-        classId: pupils.classId,
-        className: schoolClasses.name,
-        grade: schoolClasses.grade,
-      })
-      .from(pupils)
-      .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
-      .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false)))
-      .orderBy(schoolClasses.grade, schoolClasses.name, pupils.fullName);
+    // Wave 2 (3 or 5 concurrent queries): class-scoped reads plus teachers when a round exists.
+    const [classPupils, activeCards, classTimeouts, classAssignments, allTeachers] = await Promise.all([
+      db
+        .select({
+          id: pupils.id,
+          fullName: pupils.fullName,
+          classId: pupils.classId,
+          className: schoolClasses.name,
+          grade: schoolClasses.grade,
+        })
+        .from(pupils)
+        .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
+        .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false)))
+        .orderBy(schoolClasses.grade, schoolClasses.name, pupils.fullName),
+      // Fetch active behavioral cards and timeouts
+      db
+        .select({
+          id: behaviorCards.id,
+          pupilId: behaviorCards.pupilId,
+          classId: behaviorCards.classId,
+          cardType: behaviorCards.cardType,
+          createdAt: behaviorCards.createdAt,
+          note: behaviorCards.note,
+        })
+        .from(behaviorCards)
+        .where(and(
+          inArray(behaviorCards.classId, targetClassIds),
+          isNull(behaviorCards.revokedAt)
+        )),
+      db
+        .select({
+          id: timeoutIncidents.id,
+          pupilId: timeoutIncidents.pupilId,
+          classId: timeoutIncidents.classId,
+          kind: timeoutIncidents.kind,
+          sentAt: timeoutIncidents.sentAt,
+          recordedAt: timeoutIncidents.recordedAt,
+          status: timeoutIncidents.status,
+        })
+        .from(timeoutIncidents)
+        .where(inArray(timeoutIncidents.classId, targetClassIds)),
+      round
+        ? db
+            .select({
+              classId: teachingAssignments.classId,
+              subjectCode: teachingAssignments.subjectCode,
+              subjectName: teachingAssignments.subjectName,
+            })
+            .from(teachingAssignments)
+            .where(inArray(teachingAssignments.classId, targetClassIds))
+        : Promise.resolve([]),
+      round ? db.select().from(teachers) : Promise.resolve([]),
+    ]);
 
     const pupilIds = classPupils.map((p) => p.id);
 
-    // Fetch active behavioral cards and timeouts
-    const activeCards = await db
-      .select({
-        id: behaviorCards.id,
-        pupilId: behaviorCards.pupilId,
-        classId: behaviorCards.classId,
-        cardType: behaviorCards.cardType,
-        createdAt: behaviorCards.createdAt,
-        note: behaviorCards.note,
-      })
-      .from(behaviorCards)
-      .where(and(
-        inArray(behaviorCards.classId, targetClassIds),
-        isNull(behaviorCards.revokedAt)
-      ));
+    type ItemRow = {
+      id: string;
+      evaluationId: string;
+      criterionId: string;
+      itemKey: string;
+      rating: string;
+      version: number;
+      updatedByTeacherId: number | null;
+      updatedAt: Date;
+    };
 
-    const classTimeouts = await db
-      .select({
-        id: timeoutIncidents.id,
-        pupilId: timeoutIncidents.pupilId,
-        classId: timeoutIncidents.classId,
-        kind: timeoutIncidents.kind,
-        sentAt: timeoutIncidents.sentAt,
-        recordedAt: timeoutIncidents.recordedAt,
-        status: timeoutIncidents.status,
-      })
-      .from(timeoutIncidents)
-      .where(inArray(timeoutIncidents.classId, targetClassIds));
-
-    // Latest behavior action (pädagogische Maßnahme) per pupil.
-    const behaviorActions = pupilIds.length > 0
-      ? await db
-          .select({
-            pupilId: pupilBehaviorActions.pupilId,
-            stageLevel: pupilBehaviorActions.stageLevel,
-            stageTitle: pupilBehaviorActions.stageTitle,
-            status: pupilBehaviorActions.status,
-            actionDate: pupilBehaviorActions.actionDate,
-            notes: pupilBehaviorActions.notes,
-            createdAt: pupilBehaviorActions.createdAt,
-          })
-          .from(pupilBehaviorActions)
-          .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
-      : [];
+    // Wave 3 (1 or 4 concurrent queries, only when pupilIds is non-empty):
+    // latest behavior action per pupil, confirmed ranks, evaluations, and evaluation items.
+    const [behaviorActions, confirmedRanks, allEvals, allItems] = pupilIds.length > 0
+      ? await Promise.all([
+          // Latest behavior action (pädagogische Maßnahme) per pupil.
+          db
+            .selectDistinctOn([pupilBehaviorActions.pupilId], {
+              pupilId: pupilBehaviorActions.pupilId,
+              stageLevel: pupilBehaviorActions.stageLevel,
+              stageTitle: pupilBehaviorActions.stageTitle,
+              status: pupilBehaviorActions.status,
+              actionDate: pupilBehaviorActions.actionDate,
+              notes: pupilBehaviorActions.notes,
+              createdAt: pupilBehaviorActions.createdAt,
+            })
+            .from(pupilBehaviorActions)
+            .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
+            .orderBy(
+              pupilBehaviorActions.pupilId,
+              desc(pupilBehaviorActions.actionDate),
+              desc(pupilBehaviorActions.createdAt),
+            ),
+          // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
+          round
+            ? db
+                .select()
+                .from(finalRanks)
+                .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
+            : Promise.resolve([]),
+          round
+            ? db
+                .select()
+                .from(evaluations)
+                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
+            : Promise.resolve([]),
+          round
+            ? db
+                .select({
+                  id: evaluationItems.id,
+                  evaluationId: evaluationItems.evaluationId,
+                  criterionId: evaluationItems.criterionId,
+                  itemKey: evaluationItems.itemKey,
+                  rating: evaluationItems.rating,
+                  version: evaluationItems.version,
+                  updatedByTeacherId: evaluationItems.updatedByTeacherId,
+                  updatedAt: evaluationItems.updatedAt,
+                })
+                .from(evaluationItems)
+                .innerJoin(evaluations, eq(evaluationItems.evaluationId, evaluations.id))
+                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
+            : Promise.resolve([] as ItemRow[]),
+        ])
+      : [[], [], [], [] as ItemRow[]];
 
     const lastActionByPupil = new Map<number, (typeof behaviorActions)[number]>();
     for (const action of behaviorActions) {
@@ -289,14 +373,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       };
     });
 
-    // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
-    const confirmedRanks = round && pupilIds.length > 0
-      ? await db
-          .select()
-          .from(finalRanks)
-          .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
-      : [];
-
     const cardsSummary = computeCardsSummary(activeCards, classTimeouts);
     const classBreakdown = computeClassBreakdown(
       allClasses.filter((c) => targetClassIds.includes(c.id)),
@@ -324,42 +400,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const allEvals = await db
-      .select()
-      .from(evaluations)
-      .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)));
-
-    const evalIds = allEvals.map((e) => e.id);
-
-    type ItemRow = {
-      id: string;
-      evaluationId: string;
-      criterionId: string;
-      itemKey: string;
-      rating: string;
-      version: number;
-      updatedByTeacherId: number | null;
-      updatedAt: Date;
-    };
-
-    let allItems: ItemRow[] = [];
-    if (evalIds.length > 0) {
-      allItems = await db
-        .select({
-          id: evaluationItems.id,
-          evaluationId: evaluationItems.evaluationId,
-          criterionId: evaluationItems.criterionId,
-          itemKey: evaluationItems.itemKey,
-          rating: evaluationItems.rating,
-          version: evaluationItems.version,
-          updatedByTeacherId: evaluationItems.updatedByTeacherId,
-          updatedAt: evaluationItems.updatedAt,
-        })
-        .from(evaluationItems)
-        .where(inArray(evaluationItems.evaluationId, evalIds));
-    }
-
-    const allTeachers = await db.select().from(teachers);
     const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
 
     const itemsByEvalId = new Map<string, ItemRow[]>();
@@ -368,15 +408,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       list.push(it);
       itemsByEvalId.set(it.evaluationId, list);
     }
-
-    const classAssignments = await db
-      .select({
-        classId: teachingAssignments.classId,
-        subjectCode: teachingAssignments.subjectCode,
-        subjectName: teachingAssignments.subjectName,
-      })
-      .from(teachingAssignments)
-      .where(inArray(teachingAssignments.classId, targetClassIds));
 
     const assignmentsByClass = new Map<number, Array<{ subjectCode: string; subjectName: string }>>();
     for (const a of classAssignments) {
