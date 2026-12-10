@@ -101,7 +101,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
               type="button"
               disabled={disabled}
               onClick={() => void onQuickGrade(opt.rank)}
-              className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between min-h-[82px] active:scale-98 ${
+              className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between min-h-[82px] active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed ${
                 isSelected
                   ? opt.active
                   : `bg-slate-900/60 ${opt.border} text-slate-300 hover:bg-slate-900`

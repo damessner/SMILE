@@ -255,6 +255,7 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({
         class: cls ?? { id: cid, name: 'LW', grade: 0 },
         submissionDeadline: config.submissionDeadline.toISOString(),
+        officialConferenceDate: config.officialConferenceDate.toISOString(),
         rubricConfig,
         pupils: [],
         canAccessRaster: false,
@@ -437,6 +438,7 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
       canRate: access.canRate,
       isKv: access.isKv,
       submissionDeadline: config.submissionDeadline.toISOString(),
+      officialConferenceDate: config.officialConferenceDate.toISOString(),
       rubricConfig,
       mySubjects: mySubjectsWithHours,
       pupils: pupilsWithData,

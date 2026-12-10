@@ -207,4 +207,69 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('renders live roundName, submissionDeadline, and officialConferenceDate in de-AT and wraps comments for print', () => {
+    const longComment =
+      'Sehr zuverlässige Mitarbeit im Unterricht, hilft Mitschülerinnen und Mitschülern aktiv und zeigt konstant hohe Eigenständigkeit.';
+    const anna = pupil(1, 'Anna Multi', [
+      { ...evaluation('D'), comment: longComment },
+    ]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    const { container, rerender } = render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        roundName="Frühjahrsrunde 2027"
+        submissionDeadline="2027-03-15T18:30:00.000Z"
+        officialConferenceDate="2027-03-22T14:00:00.000Z"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Frühjahrsrunde 2027/)).toBeInTheDocument();
+    expect(screen.getByText(/22\.03\.2027/)).toBeInTheDocument();
+    expect(screen.getByText(/15\.03\.2027/)).toBeInTheDocument();
+    expect(screen.queryByText(/03\.11\.2026/)).toBeNull();
+    expect(screen.queryByText(/30\.10\.2026/)).toBeNull();
+
+    // Shared print shell classes
+    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+
+    // Comment cell overrides truncation for print media
+    const commentCell = screen.getByText(longComment).closest('td');
+    expect(commentCell?.className).toContain('print:whitespace-normal');
+    expect(commentCell?.className).toContain('print:overflow-visible');
+    expect(commentCell?.className).toContain('print:max-w-none');
+
+    // Neutral fallbacks when round/dates are null
+    rerender(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        roundName={null}
+        submissionDeadline={null}
+        officialConferenceDate={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nicht festgelegt/).length).toBeGreaterThanOrEqual(2);
+  });
 });

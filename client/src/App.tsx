@@ -73,6 +73,8 @@ export function App() {
     pupils,
     criteria,
     submissionDeadline,
+    officialConferenceDate,
+    roundName,
     loadingClass,
     classLoadError,
     loadClassData,
@@ -421,6 +423,9 @@ export function App() {
         selectedClassId={selectedClassId}
         pupils={pupils}
         criteria={criteria}
+        roundName={roundName}
+        submissionDeadline={submissionDeadline}
+        officialConferenceDate={officialConferenceDate}
         isAccountAdministrator={isAccountAdministrator}
         isSystemAdministrator={isSystemAdministrator}
         activeTab={activeTab}

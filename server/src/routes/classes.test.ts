@@ -384,6 +384,8 @@ describe('GET /api/classes/:classId/pupils rubric configuration', () => {
     const preRed = body.pupils.find((p: any) => p.id === 5573);
     expect(preRed.finalRank).toBe('Geselle');
     expect(preRed.rankDemotionSteps).toBe(0);
+    expect(typeof body.officialConferenceDate).toBe('string');
+    expect(Number.isFinite(new Date(body.officialConferenceDate).getTime())).toBe(true);
   });
 });
 
