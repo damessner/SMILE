@@ -18,6 +18,7 @@ vi.mock('../services/api', () => ({
   revokeCard: vi.fn().mockResolvedValue({ success: true }),
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
+  sendToCooldown: vi.fn().mockResolvedValue({ success: true }),
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
   deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
@@ -1066,6 +1067,124 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       await waitFor(() => {
         expect(vi.mocked(api.deleteTimeout)).toHaveBeenCalledWith('t9');
+      });
+    });
+  });
+
+  describe('Rückgängig undo for Time-Out, Cool-Down, and inline notes', () => {
+    it('calls deleteTimeout (not resolveTimeout) when undoing a live Time-Out', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.deleteTimeout).mockClear();
+      vi.mocked(api.resolveTimeout).mockClear();
+      vi.mocked(api.sendToTimeout).mockResolvedValueOnce({
+        success: true,
+        incident: { id: 'to-live-1' },
+      });
+
+      renderSchulalltag([pupil(1, 'Anna LiveUndo')]);
+
+      const row = (await screen.findByText('Anna LiveUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
+      await userEvent.type(
+        screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
+        'Seite 42 bearbeiten',
+      );
+      await userEvent.click(screen.getByRole('button', { name: /Ins Time-Out schicken/i }));
+
+      const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await userEvent.click(undoBtn);
+
+      await waitFor(() => {
+        expect(api.deleteTimeout).toHaveBeenCalledWith('to-live-1');
+      });
+      expect(api.resolveTimeout).not.toHaveBeenCalled();
+    });
+
+    it('attaches Rückgängig undo to retroactive Time-Out and calls deleteTimeout', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.deleteTimeout).mockClear();
+      vi.mocked(api.resolveTimeout).mockClear();
+      vi.mocked(api.sendToTimeout).mockResolvedValueOnce({
+        success: true,
+        incident: { id: 'to-retro-1' },
+      });
+
+      renderSchulalltag([pupil(1, 'Anna RetroUndo')]);
+
+      const row = (await screen.findByText('Anna RetroUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
+      await userEvent.click(screen.getByLabelText(/Time-Out nachträglich erfassen/));
+      await userEvent.type(
+        screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
+        'Arbeitsblatt nachholen',
+      );
+      await userEvent.selectOptions(screen.getByLabelText('Schulstunde'), '2');
+      await userEvent.click(screen.getByRole('button', { name: /Time-Out nachtragen/i }));
+
+      expect(await screen.findByText(/Time-Out nachgetragen/i)).toBeInTheDocument();
+      const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await userEvent.click(undoBtn);
+
+      await waitFor(() => {
+        expect(api.deleteTimeout).toHaveBeenCalledWith('to-retro-1');
+      });
+      expect(api.resolveTimeout).not.toHaveBeenCalled();
+    });
+
+    it('calls deleteTimeout and revokes cooldownCard when undoing a Cool-Down', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.deleteTimeout).mockClear();
+      vi.mocked(api.resolveTimeout).mockClear();
+      vi.mocked(api.revokeCard).mockClear();
+      vi.mocked(api.sendToCooldown).mockResolvedValueOnce({
+        success: true,
+        incident: { id: 'cd-1' },
+        cooldownCard: { id: 'cd-card-1' },
+      });
+
+      renderSchulalltag([pupil(1, 'Anna CooldownUndo')]);
+
+      const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(within(row).getByRole('button', { name: /^Cool-Down$/i }));
+      await userEvent.click(screen.getByRole('button', { name: /Cool-Down senden/i }));
+
+      const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await userEvent.click(undoBtn);
+
+      await waitFor(() => {
+        expect(api.deleteTimeout).toHaveBeenCalledWith('cd-1');
+        expect(api.revokeCard).toHaveBeenCalledWith('cd-card-1');
+      });
+      expect(api.resolveTimeout).not.toHaveBeenCalled();
+    });
+
+    it('attaches Rückgängig undo to inline notes and calls revokeCard', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.revokeCard).mockClear();
+      vi.mocked(api.issueCard).mockResolvedValueOnce({
+        success: true,
+        card: { id: 'note-card-42' },
+      });
+
+      renderSchulalltag([pupil(1, 'Anna NoteUndo')]);
+
+      const row = (await screen.findByText('Anna NoteUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row);
+
+      const input = await screen.findByPlaceholderText(/Kurznotiz hinzufügen/i);
+      await userEvent.type(input, 'Hat Mitschülerin geholfen');
+      await userEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+
+      await waitFor(() => {
+        expect(api.issueCard).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'Hat Mitschülerin geholfen');
+      });
+      expect(await screen.findByText('Notiz gespeichert.')).toBeInTheDocument();
+
+      const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await userEvent.click(undoBtn);
+
+      await waitFor(() => {
+        expect(api.revokeCard).toHaveBeenCalledWith('note-card-42');
       });
     });
   });

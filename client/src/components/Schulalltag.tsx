@@ -706,41 +706,41 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       setTimeoutTarget(null);
       setTimeoutTask('');
 
-      if (isRetroactive) {
-        toast.success(
-          `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`,
-        );
-        return;
-      }
+      const toastMessage = isRetroactive
+        ? `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`
+        : isCooldown
+        ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
+        : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`;
 
-      // Undo has to undo every record the action created. A Cool-Down creates no
-      // red card, so there is no rank loss to reverse there.
+      // Undo has to remove every record the action created so mistaken entries
+      // do not remain in pupil counters or escalation totals.
+      const incidentId = res?.incident?.id;
       toast.success(
-        isCooldown
-          ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
-          : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`,
-        {
-          action: {
-            label: 'Rückgängig',
-            onClick: async () => {
-              try {
-                await resolveTimeout(res.incident.id, 'Rückgängig: Lernwerkstatt-Eintrag aufgehoben');
-                if (res.redCard?.id) await revokeCard(res.redCard.id);
-                if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
-                await refreshAfterBehaviourAction(target.classId);
-                toast.success(
-                  isCooldown
-                    ? 'Cool-Down aufgehoben.'
-                    : 'Time-Out aufgehoben.',
-                );
-              } catch (e: any) {
-                toast.error(
-                  e.message || 'Rückgängig fehlgeschlagen. Bitte in der LW-Übersicht prüfen.',
-                );
-              }
-            },
-          },
-        },
+        toastMessage,
+        incidentId
+          ? {
+              action: {
+                label: 'Rückgängig',
+                onClick: async () => {
+                  try {
+                    await deleteTimeout(incidentId);
+                    if (res.redCard?.id) await revokeCard(res.redCard.id);
+                    if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
+                    await refreshAfterBehaviourAction(target.classId);
+                    toast.success(
+                      isCooldown
+                        ? 'Cool-Down aufgehoben.'
+                        : 'Time-Out aufgehoben.',
+                    );
+                  } catch (e: any) {
+                    toast.error(
+                      e.message || 'Rückgängig fehlgeschlagen. Bitte in der LW-Übersicht prüfen.',
+                    );
+                  }
+                },
+              },
+            }
+          : undefined,
       );
     } catch (e: any) {
       toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
@@ -865,12 +865,32 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const noteText = inlineNotes[pupilId]?.trim();
     if (!noteText || !currentClass) return;
     setSavingInlineNote(pupilId);
+    const classId = currentClass.id;
     try {
-      await issueCard(pupilId, currentClass.id, 'green', noteText);
-      await loadClassCards(currentClass.id);
+      const res = await issueCard(pupilId, classId, 'green', noteText);
+      await loadClassCards(classId);
       onRefreshClassData();
       setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
-      toast.success('Notiz gespeichert.');
+      const cardId = res?.card?.id;
+      toast.success(
+        'Notiz gespeichert.',
+        cardId
+          ? {
+              action: {
+                label: 'Rückgängig',
+                onClick: async () => {
+                  try {
+                    await revokeCard(cardId);
+                    await refreshAfterBehaviourAction(classId);
+                    toast.success('Notiz zurückgezogen.');
+                  } catch (e: any) {
+                    toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+                  }
+                },
+              },
+            }
+          : undefined,
+      );
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Speichern der Notiz');
     } finally {
