@@ -67,7 +67,7 @@ export function requireAuth(request: FastifyRequest): AuthUser {
 // Teacher lookup with a short-lived cache (avoids re-querying on every guard call)
 // ---------------------------------------------------------------------------
 
-interface TeacherRow {
+export interface TeacherRow {
   id: number;
   shortName: string;
   fullName: string;
@@ -262,11 +262,27 @@ export async function getGlobalAccess(user: Identity): Promise<GlobalAccess> {
   };
 }
 
+export type SchoolClassAccessRow = Pick<
+  typeof schoolClasses.$inferSelect,
+  'headTeacher1' | 'headTeacher2'
+>;
+
+export type TeachingAssignmentSubjectRow = Pick<
+  typeof teachingAssignments.$inferSelect,
+  'subjectName' | 'subjectCode'
+>;
 /**
- * Resolve everything a handler needs to make an authorization decision for one class,
- * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
+ * Pure builder for {@link ClassAccess} from preloaded rows. Shared by {@link getClassAccess}
+ * and {@link getClassAccessMap} so single-class and batched lookups cannot drift.
  */
-export async function getClassAccess(user: Identity, classId: number): Promise<ClassAccess> {
+export function buildClassAccess(
+  user: Identity,
+  classId: number,
+  cls: SchoolClassAccessRow | null | undefined,
+  teacher: TeacherRow | null,
+  assignments: readonly TeachingAssignmentSubjectRow[],
+  isLwDuty: boolean,
+): ClassAccess {
   const base: ClassAccess = {
     classId,
     exists: false,
@@ -283,7 +299,6 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
     canRunConference: false,
   };
 
-  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
   if (!cls) return base;
 
   base.exists = true;
@@ -295,10 +310,18 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   if (user.role === 'pupil') return base;
   base.isAdmin = user.role === 'admin';
   if (base.isAdmin) {
-    return { ...base, isHeadmaster: true, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canManagePupils: true, canRunConference: true };
+    return {
+      ...base,
+      isHeadmaster: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: true,
+    };
   }
 
-  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
   base.isHeadmaster = isHeadmasterUser(user, teacher);
   if (teacher) {
     base.isKv =
@@ -306,24 +329,14 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   }
 
   if (user.teacherId) {
-    const assignments = await db
-      .select({
-        subjectName: teachingAssignments.subjectName,
-        subjectCode: teachingAssignments.subjectCode,
-      })
-      .from(teachingAssignments)
-      .where(
-        and(
-          eq(teachingAssignments.teacherId, user.teacherId),
-          eq(teachingAssignments.classId, classId),
-        ),
-      );
     base.teaches = assignments.length > 0;
     base.subjects = Array.from(
-      new Map(assignments.map((a) => {
-        const n = normalizeSubject(a.subjectCode || a.subjectName);
-        return [n.code, n];
-      })).values(),
+      new Map(
+        assignments.map((a) => {
+          const n = normalizeSubject(a.subjectCode || a.subjectName);
+          return [n.code, n];
+        }),
+      ).values(),
     );
     base.isCoreTeacher = base.subjects.some((s) => s.isCoreSmile);
   }
@@ -331,12 +344,17 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   // Headmasters see and may rate every class; homeroom heads and assigned teachers
   // are scoped to the classes they are actually responsible for.
   if (base.isHeadmaster) {
-    return { ...base, isCoreTeacher: true, canRead: true, canRecord: true, canRate: true, canRunConference: true };
+    return {
+      ...base,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canRunConference: true,
+    };
   }
 
   const isResponsible = base.teaches || base.isKv;
-  const isLwDuty =
-    classId === LW_CLASS_ID && user.teacherId ? await hasLwDutySlot(user.teacherId) : false;
   return {
     ...base,
     canRead: isResponsible || isLwDuty,
@@ -353,6 +371,127 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
     */
     canRunConference: false,
   };
+}
+
+/**
+ * Resolve everything a handler needs to make an authorization decision for one class,
+ * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
+ */
+export async function getClassAccess(user: Identity, classId: number): Promise<ClassAccess> {
+  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
+  if (!cls) return buildClassAccess(user, classId, null, null, [], false);
+
+  if (user.role === 'admin') {
+    return buildClassAccess(user, classId, cls, null, [], false);
+  }
+
+  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
+  const assignments = user.teacherId
+    ? await db
+        .select({
+          subjectName: teachingAssignments.subjectName,
+          subjectCode: teachingAssignments.subjectCode,
+        })
+        .from(teachingAssignments)
+        .where(
+          and(
+            eq(teachingAssignments.teacherId, user.teacherId),
+            eq(teachingAssignments.classId, classId),
+          ),
+        )
+    : [];
+
+  const isHeadmaster = isHeadmasterUser(user, teacher);
+  const isLwDuty =
+    !isHeadmaster && user.role !== 'pupil' && classId === LW_CLASS_ID && user.teacherId
+      ? await hasLwDutySlot(user.teacherId)
+      : false;
+
+  return buildClassAccess(user, classId, cls, teacher, assignments, isLwDuty);
+}
+
+/**
+ * Batch version of {@link getClassAccess} for endpoints that resolve permissions across
+ * multiple classes (e.g. `GET /api/classes`, `GET /api/behavior/overview`).
+ *
+ * Uses at most one `school_classes` query, one `teaching_assignments` query, one cached
+ * `getTeacher` lookup, and (only when `LW_CLASS_ID` is requested by a non-leadership staff
+ * member) one `hasLwDutySlot` check — regardless of how many class IDs are passed.
+ */
+export async function getClassAccessMap(
+  user: Identity,
+  classIds: readonly number[],
+): Promise<Map<number, ClassAccess>> {
+  const uniqueClassIds = Array.from(new Set(classIds));
+  const result = new Map<number, ClassAccess>();
+  if (uniqueClassIds.length === 0) return result;
+
+  const classRows = await db
+    .select()
+    .from(schoolClasses)
+    .where(inArray(schoolClasses.id, uniqueClassIds));
+  const classById = new Map(classRows.map((row) => [row.id, row]));
+
+  if (user.role === 'admin' || classById.size === 0) {
+    for (const classId of uniqueClassIds) {
+      result.set(
+        classId,
+        buildClassAccess(user, classId, classById.get(classId) ?? null, null, [], false),
+      );
+    }
+    return result;
+  }
+
+  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
+  const assignmentsByClassId = new Map<number, TeachingAssignmentSubjectRow[]>();
+  if (user.teacherId) {
+    const assignmentRows = await db
+      .select({
+        classId: teachingAssignments.classId,
+        subjectName: teachingAssignments.subjectName,
+        subjectCode: teachingAssignments.subjectCode,
+      })
+      .from(teachingAssignments)
+      .where(
+        and(
+          eq(teachingAssignments.teacherId, user.teacherId),
+          inArray(teachingAssignments.classId, uniqueClassIds),
+        ),
+      );
+    for (const row of assignmentRows) {
+      const list = assignmentsByClassId.get(row.classId);
+      if (list) {
+        list.push(row);
+      } else {
+        assignmentsByClassId.set(row.classId, [row]);
+      }
+    }
+  }
+
+  const isHeadmaster = isHeadmasterUser(user, teacher);
+  const isLwDuty =
+    !isHeadmaster &&
+    user.role !== 'pupil' &&
+    Boolean(user.teacherId) &&
+    classById.has(LW_CLASS_ID)
+      ? await hasLwDutySlot(user.teacherId!)
+      : false;
+
+  for (const classId of uniqueClassIds) {
+    result.set(
+      classId,
+      buildClassAccess(
+        user,
+        classId,
+        classById.get(classId) ?? null,
+        teacher,
+        assignmentsByClassId.get(classId) ?? [],
+        classId === LW_CLASS_ID ? isLwDuty : false,
+      ),
+    );
+  }
+
+  return result;
 }
 
 /**
