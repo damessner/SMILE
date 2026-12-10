@@ -7,17 +7,17 @@ Usage:
   uv run --with cryptography python scripts/prepare_ios_signing.py bundle-p12 [password]
 """
 
-import os
-import sys
 import base64
 import getpass
+import os
+import sys
 from pathlib import Path
 
 try:
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.serialization import pkcs12
     from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
     from cryptography.x509.oid import NameOID
 except ImportError:
     print("Error: cryptography library not found. Run with:")
@@ -90,7 +90,7 @@ def bundle_p12(password: str):
         print("Please download 'distribution.cer' from developer.apple.com first.")
         sys.exit(1)
 
-    cer_path = sorted(cer_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    cer_path = max(cer_candidates, key=lambda p: p.stat().st_mtime)
     print(f"Using certificate: {cer_path}")
 
     with open(KEY_PATH, "rb") as f:
@@ -99,7 +99,7 @@ def bundle_p12(password: str):
     cer_data = cer_path.read_bytes()
     try:
         cert = x509.load_der_x509_certificate(cer_data)
-    except Exception:
+    except ValueError:
         cert = x509.load_pem_x509_certificate(cer_data)
 
     p12_data = pkcs12.serialize_key_and_certificates(
@@ -120,7 +120,7 @@ def bundle_p12(password: str):
     profile_candidates = list(USER_DOWNLOADS.glob("*.mobileprovision")) + list(SIGNING_DIR.glob("*.mobileprovision"))
     profile_b64 = None
     if profile_candidates:
-        profile_path = sorted(profile_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+        profile_path = max(profile_candidates, key=lambda p: p.stat().st_mtime)
         print(f"Using provisioning profile: {profile_path}")
         profile_b64 = base64.b64encode(profile_path.read_bytes()).decode("ascii")
     else:
@@ -131,7 +131,7 @@ def bundle_p12(password: str):
     p8_content = None
     key_id = None
     if p8_candidates:
-        p8_path = sorted(p8_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+        p8_path = max(p8_candidates, key=lambda p: p.stat().st_mtime)
         print(f"Using App Store Connect API Key: {p8_path.name}")
         p8_content = p8_path.read_text(encoding="utf-8")
         if "_" in p8_path.stem:

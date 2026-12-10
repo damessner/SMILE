@@ -11,14 +11,14 @@ Properties:
   - Writes a JSON verification receipt to /var/backups/smile/restore_drill_status.json.
   - Exits 0 on success, 1 on failure (systemd alert).
 """
-import os
-import sys
-import json
-import time
-import glob
-import tempfile
 import datetime
+import glob
+import json
+import os
 import subprocess
+import sys
+import tempfile
+import time
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 
@@ -33,7 +33,7 @@ def load_env():
     values = {}
     for path in ENV_FILE_CANDIDATES:
         if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
@@ -48,7 +48,7 @@ def resolve_setting(loaded, key, default=""):
     return os.environ.get(key) or loaded.get(key, default)
 
 def run_cmd(cmd, check=True, capture=True):
-    res = subprocess.run(cmd, capture_output=capture, text=True)
+    res = subprocess.run(cmd, capture_output=capture, text=True, check=False)
     if check and res.returncode != 0:
         err = res.stderr.strip() if res.stderr else res.stdout.strip()
         raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{err}")
@@ -143,7 +143,7 @@ def main():
                 "su", "-", "postgres", "-c",
                 f"pg_restore --exit-on-error -d {drill_db} --no-owner --no-acl {restore_file}",
             ]
-        pg_res = subprocess.run(pg_cmd, capture_output=True, text=True)
+        pg_res = subprocess.run(pg_cmd, capture_output=True, text=True, check=False)
         # pg_restore exit 1 means "ran with errors"; a drill that accepts it can
         # report a partial restore as a successful proof of recoverability.
         if pg_res.returncode != 0:
@@ -194,7 +194,7 @@ def main():
             with open(status_file, "w", encoding="utf-8") as f:
                 json.dump(receipt, f, indent=2)
             log(f"Receipt written to {status_file}")
-        except Exception as e:
+        except OSError as e:
             log(f"Notice: Could not write receipt file: {e}")
 
     finally:
@@ -202,7 +202,7 @@ def main():
         log(f"Cleaning up isolated drill database: {drill_db}...")
         try:
             exec_db_admin(f"DROP DATABASE IF EXISTS {drill_db};")
-        except Exception as e:
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             log(f"Warning: Failed to drop drill db on cleanup: {e}")
         if os.path.exists(temp_dir):
             import shutil

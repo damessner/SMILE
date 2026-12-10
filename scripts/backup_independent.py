@@ -12,13 +12,12 @@ Security Architecture:
      - Independent copies are saved to /var/backups/smile-independent and synced to the Proxmox host.
      - Pruning applies a 14-day retention cycle.
 """
-import os
-import sys
-import glob
-import time
-import shutil
 import datetime
+import glob
+import os
 import subprocess
+import sys
+import time
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 
@@ -33,7 +32,7 @@ def load_env():
     values = {}
     for path in ENV_FILE_CANDIDATES:
         if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
@@ -48,7 +47,7 @@ def resolve_setting(loaded, key, default=""):
     return os.environ.get(key) or loaded.get(key, default)
 
 def run_cmd(cmd, check=True):
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if check and res.returncode != 0:
         err = res.stderr.strip() if res.stderr else res.stdout.strip()
         raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{err}")
@@ -57,13 +56,12 @@ def run_cmd(cmd, check=True):
 def prune_old_backups(dest_dir, keep_days=14):
     cutoff = time.time() - (keep_days * 86400)
     for entry in os.scandir(dest_dir):
-        if entry.is_file() and entry.name.endswith(".independent.enc"):
-            if entry.stat().st_mtime < cutoff:
-                try:
-                    os.remove(entry.path)
-                    log(f"Pruned expired independent backup: {entry.name}")
-                except Exception as e:
-                    log(f"Warning: Could not remove {entry.name}: {e}")
+        if entry.is_file() and entry.name.endswith(".independent.enc") and entry.stat().st_mtime < cutoff:
+            try:
+                os.remove(entry.path)
+                log(f"Pruned expired independent backup: {entry.name}")
+            except OSError as e:
+                log(f"Warning: Could not remove {entry.name}: {e}")
 
 def main():
     log("Starting independent encrypted backup run...")

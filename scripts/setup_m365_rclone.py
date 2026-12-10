@@ -4,14 +4,14 @@ Interactive helper to authorize Microsoft 365 OneDrive via rclone,
 query the tenant's drive_id & drive_type from Graph API,
 and generate the exact /etc/smile/rclone.conf configuration.
 """
+import json
 import os
 import re
-import sys
-import json
 import shutil
-import webbrowser
 import subprocess
+import sys
 import urllib.request
+import webbrowser
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -64,7 +64,7 @@ for line in iter(proc.stdout.readline, ''):
             else:
                 webbrowser.open(url)
             url_opened = True
-        except Exception as e:
+        except (OSError, webbrowser.Error) as e:
             print(f"Could not open browser automatically: {e}", flush=True)
 
     # Detect token JSON
@@ -94,7 +94,7 @@ print("\n--- Step 1/2: OAuth authorization succeeded! ---", flush=True)
 try:
     token_data = json.loads(token_blob)
     access_token = token_data.get("access_token")
-except Exception as e:
+except (json.JSONDecodeError, ValueError, AttributeError) as e:
     print(f"Failed to parse token JSON: {e}", file=sys.stderr, flush=True)
     sys.exit(1)
 
@@ -107,7 +107,7 @@ req = urllib.request.Request(
 try:
     with urllib.request.urlopen(req, timeout=30) as resp:
         drive_info = json.loads(resp.read().decode("utf-8"))
-except Exception as e:
+except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
     print(f"Warning: Failed to query /me/drive via Graph API: {e}", file=sys.stderr, flush=True)
     drive_info = {}
 
@@ -137,6 +137,7 @@ test_res = subprocess.run(
     [rclone_bin, "lsd", "m365:", "--config", out_config_path, "--timeout", "30s"],
     capture_output=True,
     text=True,
+    check=False,
 )
 
 if test_res.returncode == 0:

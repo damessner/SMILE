@@ -10,11 +10,12 @@ Safely reset production LXC 115 database to defaults:
 Usage:
   python scripts/reset_lxc_defaults.py --yes
 """
+import base64
+import getpass
 import os
 import sys
 import time
-import base64
-import getpass
+
 import paramiko
 
 if sys.platform == "win32":
@@ -60,7 +61,7 @@ except (paramiko.AuthenticationException, paramiko.SSHException):
     ssh.connect(HOST, username=USER, password=PASSWORD, timeout=20)
 
 def run(cmd, timeout=60):
-    stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
+    _stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
     rc = stdout.channel.recv_exit_status()
     out = stdout.read().decode('utf-8', errors='replace').strip()
     err = stderr.read().decode('utf-8', errors='replace').strip()

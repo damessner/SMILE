@@ -9,10 +9,9 @@ Key Isolation Architecture:
     (readable by smile:smile).
   - Storage: /var/backups/smile-independent/ on Proxmox host receives synced off-host encrypted archives.
 """
+import base64
 import os
 import sys
-import tempfile
-import base64
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.stdout.reconfigure(encoding='utf-8')
@@ -25,7 +24,7 @@ PASSWORD = os.environ.get('PROXMOX_PASSWORD')
 CID = os.environ.get('LXC_CONTAINER_ID', '115')
 
 def run_host(client, cmd):
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
+    _stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
     rc = stdout.channel.recv_exit_status()
     out = stdout.read().decode('utf-8', errors='replace').strip()
     err = stderr.read().decode('utf-8', errors='replace').strip()
@@ -36,7 +35,7 @@ def run_host(client, cmd):
 def run_lxc(client, script):
     b64 = base64.b64encode(script.encode()).decode()
     cmd = f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"'
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
+    _stdin, stdout, stderr = client.exec_command(cmd, timeout=30)
     rc = stdout.channel.recv_exit_status()
     out = stdout.read().decode('utf-8', errors='replace').strip()
     err = stderr.read().decode('utf-8', errors='replace').strip()

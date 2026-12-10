@@ -1,11 +1,13 @@
+#!/usr/bin/env python3
+import base64
 import os
 import sys
-import base64
-import json
+
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 from ssh_utils import create_ssh_client
+
 
 def get_real_token(username='ofj'):
     host = os.environ.get('PROXMOX_HOST', '172.16.1.54')
@@ -57,7 +59,7 @@ print(f'{{header}}.{{payload}}.{{sig}}')
 """
     b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
     cmd = f'pct exec 115 -- bash -c "echo {b64} | base64 -d | bash"'
-    stdin, stdout, stderr = ssh.exec_command(cmd)
+    _stdin, stdout, _stderr = ssh.exec_command(cmd)
     token = stdout.read().decode('utf-8').strip()
     ssh.close()
     return token

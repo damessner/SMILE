@@ -3,9 +3,9 @@
 Run docs/PREFLIGHT-admin-actor.sql against LXC 115 database.
 Read-only inspection: changes nothing.
 """
+import base64
 import os
 import sys
-import base64
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -33,7 +33,7 @@ ssh.connect(HOST, username=USER, **connect_kwargs)
 
 try:
     sql_path = os.path.join(os.path.dirname(__file__), '..', 'docs', 'PREFLIGHT-admin-actor.sql')
-    with open(sql_path, 'r', encoding='utf-8') as f:
+    with open(sql_path, encoding='utf-8') as f:
         sql_content = f.read()
 
     script = f"""set -e

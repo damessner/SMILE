@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Determine precisely whether migrations have been applied, and whether
 re-running the migration would be a no-op or would fail."""
-import os, sys, paramiko
+import os
+import sys
+
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -38,7 +40,7 @@ export LC_ALL=C
 """
     b64 = __import__('base64').b64encode(script.encode()).decode()
     cmd = f"pct exec {CID} -- bash -c \"echo {b64} | base64 -d | bash\""
-    stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
+    _stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
     rc = stdout.channel.recv_exit_status()
     out = stdout.read().decode('utf-8', errors='replace')
     err = stderr.read().decode('utf-8', errors='replace')

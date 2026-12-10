@@ -1,0 +1,15 @@
+target-version = "py311"
+
+[lint]
+select = [
+    "F",
+    "I",
+    "BLE",
+    "PLW1510",
+    "S110",
+    "EXE",
+    "UP",
+    "SIM",
+    "FURB",
+    "RUF",
+]

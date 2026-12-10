@@ -117,7 +117,7 @@ def forbidden_reason(name):
 
 def git(*args):
     proc = subprocess.run(['git', '-C', BASE, *args], capture_output=True,
-                          text=True, encoding='utf-8', errors='replace')
+                          text=True, encoding='utf-8', errors='replace', check=False)
     if proc.returncode != 0:
         raise DeployError(f'git {args[0]} failed: {proc.stderr.strip()}')
     return proc.stdout
@@ -159,7 +159,7 @@ def collect_bundle():
 
 
 def version_text(sha, branch, stamp, dirty):
-    built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    built = dt.datetime.now(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     flag = 'true' if dirty else 'false'
     return f'sha={sha}\nbranch={branch}\nbuilt_utc={built}\nstamp={stamp}\ndirty={flag}\n'
 
@@ -480,10 +480,11 @@ class Remote:
             self._keepalive()
 
     def _exec(self, cmd, timeout):
+        import paramiko
         self._ensure()
         try:
             _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
-        except Exception:
+        except (paramiko.SSHException, OSError):
             self._ensure()
             _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
         out = stdout.read().decode('utf-8', errors='replace')
@@ -544,6 +545,7 @@ def rollback(remote, prev):
 
 
 def deploy(bundle_path, stamp, sha, branch, dirty):
+    import paramiko
     remote = Remote()
     tmp_host = f'/tmp/smile_update-{stamp}.tar.gz'
     lock = f'{RELEASES}/.deploy.lock'
@@ -596,7 +598,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty):
             print('\n=== 5. health check (/health) ===')
             if not wait_healthy(remote):
                 raise DeployError('smile.service did not pass /health')
-        except Exception as exc:
+        except (DeployError, paramiko.SSHException, OSError) as exc:
             # Includes DeployError and transport failures (dropped SSH session, socket
             # timeout) raised while switching or health-checking.
             print(f'\n!! {exc} - rolling back to {prev}')
@@ -644,13 +646,13 @@ def deploy(bundle_path, stamp, sha, branch, dirty):
                         f'rm -rf {RELEASES}/.incoming-{stamp}'):
                 try:
                     remote.host(cmd, check=False)
-                except Exception:
-                    pass
+                except (DeployError, paramiko.SSHException, OSError) as exc:
+                    print(f'!! cleanup warning ({cmd}): {exc}')
             if lock_held:
                 try:
                     remote.host(f'rmdir {lock}', check=False)
-                except Exception:
-                    pass
+                except (DeployError, paramiko.SSHException, OSError) as exc:
+                    print(f'!! cleanup warning (rmdir {lock}): {exc}')
             remote.close()
 
 
@@ -669,7 +671,7 @@ def main(argv):
         print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be all digits - it is interpolated into '
               'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur Ziffern enthalten).')
         return 1
-    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')
+    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%d-%H%M%S')
 
     print('--- SMILE deploy ---')
     print(f'target : Proxmox {HOST} / LXC {CID} / {LIVE} (releases: {RELEASES})')

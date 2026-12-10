@@ -12,14 +12,13 @@
 set -euo pipefail
 
 # --- Colors & formatting ---
-YW=$(echo "\033[33m")
-BL=$(echo "\033[36m")
-RD=$(echo "\033[01;31m")
-GN=$(echo "\033[1;92m")
-CM=$(echo "\033[1;95m")
-DGN=$(echo "\033[32m")
-BOLD=$(echo "\033[1m")
-CL=$(echo "\033[m")
+YW="\033[33m"
+BL="\033[36m"
+RD="\033[01;31m"
+GN="\033[1;92m"
+CM="\033[1;95m"
+BOLD="\033[1m"
+CL="\033[m"
 
 info()  { echo -e "${BL}[INFO]${CL} $*"; }
 ok()    { echo -e "${GN}[OK]${CL} $*"; }
@@ -94,7 +93,7 @@ TEMPLATE_PATH=""
 CACHE_DIR="/var/lib/vz/template/cache"
 
 if [ -d "$CACHE_DIR" ]; then
-  TEMPLATE_FILE=$(ls -1 "$CACHE_DIR"/debian-12-standard*.tar.* 2>/dev/null | tail -n 1 || true)
+  TEMPLATE_FILE=$(find "$CACHE_DIR" -maxdepth 1 -type f -name 'debian-12-standard*.tar.*' 2>/dev/null | sort | tail -n 1 || true)
   if [ -n "$TEMPLATE_FILE" ] && [ -f "$TEMPLATE_FILE" ]; then
     TEMPLATE_PATH="$TEMPLATE_FILE"
   fi
@@ -133,7 +132,7 @@ pct start "$CTID"
 
 # Wait for container to get an IP / network connectivity
 info "Waiting for network connectivity inside container..."
-for i in {1..30}; do
+for _ in {1..30}; do
   if pct exec "$CTID" -- ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
     break
   fi
@@ -159,7 +158,7 @@ fi
 # 7. Provision software inside container
 info "Installing prerequisites inside container (Debian packages, PostgreSQL 17, Node.js 22 LTS)..."
 
-pct exec "$CTID" -- bash -c '
+pct exec "$CTID" -- bash -s <<'CONTAINER_EOF'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -196,7 +195,7 @@ if ! id -u smile >/dev/null 2>&1; then
   # -M: /opt/smile becomes a symlink to the live release (created in step 11)
   useradd -r -M -s /bin/bash -d /opt/smile smile
 fi
-'
+CONTAINER_EOF
 
 ok "Prerequisites installed inside container."
 
@@ -246,7 +245,7 @@ ok "Codebase deployed to /opt/smile-releases/$REL (live link set in step 11)."
 # 9. Configure PostgreSQL & generate secure secrets
 info "Configuring PostgreSQL and application environment..."
 
-pct exec "$CTID" -- bash -c '
+pct exec "$CTID" -- bash -s <<'CONTAINER_EOF'
 set -euo pipefail
 
 DB_PASS=$(openssl rand -hex 20)
@@ -256,7 +255,7 @@ INITIAL_PW=$(openssl rand -hex 12)
 # Create Postgres database & role
 sudo -u postgres psql -c "DROP DATABASE IF EXISTS smile_db;" >/dev/null 2>&1 || true
 sudo -u postgres psql -c "DROP USER IF EXISTS smile_user;" >/dev/null 2>&1 || true
-sudo -u postgres psql -c "CREATE USER smile_user WITH ENCRYPTED PASSWORD '"$DB_PASS"';"
+sudo -u postgres psql -c "CREATE USER smile_user WITH ENCRYPTED PASSWORD '${DB_PASS}';"
 sudo -u postgres psql -c "CREATE DATABASE smile_db OWNER smile_user;"
 sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE smile_db TO smile_user;"
 
@@ -274,7 +273,7 @@ EOF
 
 chmod 600 /opt/smile-shared/.env
 chown smile:smile /opt/smile-shared/.env
-'
+CONTAINER_EOF
 
 # 10. If importing database from CT 115, restore now
 if [ -n "$IMPORT_CT" ] && [ -s "${DUMP_HOST_PATH:-}" ]; then
@@ -298,7 +297,7 @@ fi
 # 11. Build application and run migrations
 info "Building application bundles (Client & Server)..."
 
-pct exec "$CTID" -- env REL="$REL" bash -c '
+pct exec "$CTID" -- env REL="$REL" bash -s <<'CONTAINER_EOF'
 set -euo pipefail
 RELDIR="/opt/smile-releases/$REL"
 cd "$RELDIR"
@@ -324,14 +323,14 @@ ln -sfn "$RELDIR" /opt/.smile-next
 mv -T /opt/.smile-next /opt/smile
 
 chown -R smile:smile "$RELDIR"
-'
+CONTAINER_EOF
 
 ok "Application built successfully."
 
 # 12. Create systemd service
 info "Configuring systemd service..."
 
-pct exec "$CTID" -- bash -c '
+pct exec "$CTID" -- bash -s <<'CONTAINER_EOF'
 cat > /etc/systemd/system/smile.service << "EOF"
 [Unit]
 Description=SMILE Collaborative Assessment Platform
@@ -369,7 +368,7 @@ if [ -f "/opt/smile/scripts/systemd/smile-m365-backup.service" ]; then
   systemctl daemon-reload
   systemctl enable smile-m365-backup.timer
 fi
-'
+CONTAINER_EOF
 
 # Arm the M365 backup timer only if the job can actually run (host-side check).
 if pct exec "$CTID" -- sudo -u smile python3 /opt/smile/scripts/backup_m365.py --check; then
@@ -385,7 +384,7 @@ fi
 # 13. Verify health
 info "Verifying service health on port 3000..."
 SERVICE_HEALTHY=false
-for i in {1..30}; do
+for _ in {1..30}; do
   if pct exec "$CTID" -- curl -sf http://127.0.0.1:3000/health >/dev/null 2>&1; then
     SERVICE_HEALTHY=true
     break
@@ -398,9 +397,11 @@ done
 # Internal HTTPS via Caddy (https://172.16.1.11, later smile.schule.intern).
 # A failure here must not invalidate the working HTTP install.
 if pct exec "$CTID" -- test -f /opt/smile/scripts/https/setup-https.sh; then
-  pct exec "$CTID" -- bash /opt/smile/scripts/https/setup-https.sh \
-    && info "Internal HTTPS enabled via Caddy." \
-    || warn "Caddy HTTPS setup failed; HTTP on port 3000 remains available."
+  if pct exec "$CTID" -- bash /opt/smile/scripts/https/setup-https.sh; then
+    info "Internal HTTPS enabled via Caddy."
+  else
+    warn "Caddy HTTPS setup failed; HTTP on port 3000 remains available."
+  fi
 fi
 
 # Retrieve Container IP

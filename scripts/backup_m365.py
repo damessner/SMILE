@@ -31,19 +31,19 @@ Hardening rules enforced here:
    - A run either fully succeeds or reports failure. Upload errors are counted
      and propagated, so systemd marks the unit failed and an operator sees it.
 """
+import datetime
+import importlib.util
+import json
 import os
 import re
-import sys
-import json
-import time
 import shutil
-import urllib.parse
-import urllib.error
-import urllib.request
-import datetime
 import subprocess
-import importlib.util
+import sys
 import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 # ---------------------------------------------------------------------------
 # Configuration resolution
@@ -74,7 +74,7 @@ def load_env():
     for path in ENV_FILE_CANDIDATES:
         if os.path.exists(path):
             values = {}
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
@@ -115,6 +115,7 @@ def encrypt_file(source_path, dest_path, passphrase):
         cmd,
         capture_output=True,
         text=True,
+        check=False,
         env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase},
     )
     if res.returncode != 0 or not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
@@ -166,7 +167,7 @@ def prune_local_backups(backup_dir, keep_intraday_days=3, keep_daily_days=30):
             try:
                 os.remove(entry.path)
                 log(f"Pruned expired local {kind} backup: {fname}")
-            except Exception as e:
+            except OSError as e:
                 warn(f"Failed to remove {fname}: {e}")
 
 # ---------------------------------------------------------------------------
@@ -198,10 +199,10 @@ def get_m365_token(username, password, tenant_id="42864638-c600-42c0-8f6a-18beaa
             err_json = json.loads(err_body)
             desc = err_json.get("error_description", err_body)
             log(f"M365 OAuth authentication failed ({err_json.get('error', e.code)}): {desc}")
-        except Exception:
+        except (json.JSONDecodeError, ValueError, AttributeError):
             log(f"M365 OAuth HTTPError {e.code}: {err_body}")
         return None
-    except Exception as e:
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"M365 OAuth authentication failed: {e}")
         return None
 
@@ -222,7 +223,7 @@ def upload_file_to_onedrive(access_token, remote_path, local_file_path, retries=
                 with urllib.request.urlopen(req, timeout=300) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     return True, data.get("name")
-            except Exception as e:
+            except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
                 if attempt == retries:
                     return False, str(e)
                 time.sleep(2 * attempt)
@@ -262,7 +263,7 @@ def prune_cloud_backups(access_token, keep_days=7):
     problems = []
     try:
         items = graph_list_children(access_token, "SMILE-Backups")
-    except Exception as e:
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"Cloud retention scan failed: {e}")
         return [f"cloud retention scan failed: {e}"]
 
@@ -289,7 +290,7 @@ def prune_cloud_backups(access_token, keep_days=7):
                     )
                     urllib.request.urlopen(del_req, timeout=15)
                     log(f"Pruned expired cloud snapshot folder: {name}")
-            except Exception as e:
+            except (urllib.error.URLError, OSError, ValueError) as e:
                 # One folder failing must not abort the scan of the rest.
                 problems.append(f"cloud prune of {name} failed: {e}")
     return problems
@@ -425,12 +426,12 @@ def main():
         "--no-owner", "--no-acl",
         "--file", local_dump_file,
     ]
-    res_dump = subprocess.run(cmd_dump, capture_output=True, text=True)
+    res_dump = subprocess.run(cmd_dump, capture_output=True, text=True, check=False)
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
         fail(f"pg_dump failed: {res_dump.stderr.strip()}")
 
     # Validate dump table of contents with pg_restore --list
-    res_toc = subprocess.run(["pg_restore", "--list", local_dump_file], capture_output=True, text=True)
+    res_toc = subprocess.run(["pg_restore", "--list", local_dump_file], capture_output=True, text=True, check=False)
     if res_toc.returncode != 0:
         fail(f"pg_restore --list failed: Dump is corrupt! Error: {res_toc.stderr.strip()}")
     if "pupils" not in res_toc.stdout:
@@ -463,7 +464,7 @@ def main():
         if os.path.exists(gen_script):
             res = subprocess.run(
                 [sys.executable, gen_script, "--html", html_file, "--md", md_file],
-                capture_output=True, text=True,
+                capture_output=True, text=True, check=False,
             )
             # Reports are a named deliverable of this pipeline. A silent failure
             # here means teachers get nothing at class conference and only find
@@ -485,7 +486,7 @@ def main():
         if os.path.exists(excel_script):
             res = subprocess.run(
                 [sys.executable, excel_script, excel_file],
-                capture_output=True, text=True,
+                capture_output=True, text=True, check=False,
             )
             if res.returncode != 0:
                 report_errors.append(

@@ -4,14 +4,15 @@ export-live-excel.py — Generates a live formatted Excel workbook of SMILE data
 """
 import os
 import sys
+
 import psycopg2
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 DB_URI = os.environ.get("DATABASE_URL")
 if not DB_URI and os.path.exists("/opt/smile/.env"):
-    with open("/opt/smile/.env", "r") as f:
+    with open("/opt/smile/.env") as f:
         for line in f:
             if line.strip().startswith("DATABASE_URL="):
                 DB_URI = line.strip().split("=", 1)[1].strip('"').strip("'")
@@ -19,7 +20,7 @@ if not DB_URI and os.path.exists("/opt/smile/.env"):
 
 if not DB_URI and os.path.exists("/etc/smile/backup.env"):
     vals = {}
-    with open("/etc/smile/backup.env", "r") as f:
+    with open("/etc/smile/backup.env") as f:
         for line in f:
             parts = line.strip().split("=", 1)
             if len(parts) == 2:

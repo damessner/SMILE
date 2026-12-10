@@ -13,6 +13,10 @@ Run commands from the repository root:
 npm install
 npm run typecheck
 npm test
+find scripts -name '*.sh' -exec bash -n {} +
+find scripts -name '*.sh' -exec shellcheck {} +
+find scripts -name '*.py' -exec python3 -m py_compile {} +
+ruff check scripts/
 ```
 
 Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config.

@@ -12,7 +12,6 @@ Nothing is changed beyond creating backups.
 import os
 import sys
 import time
-import paramiko
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -41,7 +40,7 @@ ssh.connect(HOST, username=USER, **connect_kwargs)
 
 def run(label, cmd, timeout=180):
     print(f'\n=== {label} ===')
-    stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
+    _stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
     rc = stdout.channel.recv_exit_status()
     out = stdout.read().decode('utf-8', errors='replace').strip()
     err = stderr.read().decode('utf-8', errors='replace').strip()

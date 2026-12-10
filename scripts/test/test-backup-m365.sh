@@ -78,7 +78,6 @@ run_case() { # run_case <label> <settings...> -- sets env, prints rc
   export BACKUP_DIR="$CASE/backups"
   export SMILE_ENV_FILE="$CASE/backup.env"
   export BACKUP_ENV_FILE="$CASE/backup.env"
-  SCRIPT="$CASE/bin/backup_m365.py"
 }
 
 export SSL_CALLS="$SANDBOX/openssl.calls"
@@ -96,7 +95,7 @@ out="$(python3 "$REPO/scripts/backup_m365.py" 2>&1)"; rc=$?
 check "fails when no encryption passphrase is set" "1" "$rc"
 check "refuses a fallback key" "1" "$(echo "$out" | grep -c 'never the M365 password')"
 check "does not dump without a key" "0" "$(echo "$out" | grep -c 'Starting local database dump')"
-check "produces no dump file" "0" "$(ls -1 "$BACKUP_DIR" | wc -l | tr -d ' ')"
+check "produces no dump file" "0" "$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 
 # --- 2. --check validates the same contract ---------------------------------
 run_case \

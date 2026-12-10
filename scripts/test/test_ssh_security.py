@@ -1,6 +1,7 @@
-import unittest
 import os
 import sys
+import unittest
+
 import paramiko
 
 # Add parent directory (scripts) to sys.path

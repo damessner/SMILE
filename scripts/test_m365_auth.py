@@ -3,14 +3,13 @@
 Test direct Microsoft 365 Graph authentication (ROPC via first-party Office client ID).
 Tests login and access to /me/drive without requiring third-party admin consent.
 """
-import sys
-import json
 import getpass
-import urllib.request
-import urllib.parse
-import urllib.error
-
+import json
 import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -66,10 +65,10 @@ except urllib.error.HTTPError as e:
     try:
         err_json = json.loads(err_body)
         err_msg = err_json.get("error_description", err_body)
-    except Exception:
+    except (json.JSONDecodeError, ValueError, AttributeError):
         err_msg = err_body
     print(f"\n✗ Authentication failed (HTTP {e.code}):\n{err_msg}", file=sys.stderr)
     sys.exit(1)
-except Exception as e:
+except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
     print(f"\n✗ Connection error: {e}", file=sys.stderr)
     sys.exit(1)
