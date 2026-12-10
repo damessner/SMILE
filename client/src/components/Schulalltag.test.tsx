@@ -1,7 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schulalltag } from './Schulalltag';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
@@ -1094,5 +1094,269 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(toggleBtn).toHaveAccessibleName('Optionen und Details für Anna Multi ausblenden');
       expect(document.getElementById('pupil-drawer-1')).toBeInTheDocument();
     });
+  });
+});
+
+describe('Schulalltag timeout polling gating (connection, visibility, view, in-flight)', () => {
+  const originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+
+  function setVisibilityState(state: DocumentVisibilityState) {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    });
+  }
+
+  function buildTree(props: {
+    isLiveConnected?: boolean;
+    viewMode?: 'class' | 'lw' | 'all';
+    onActiveTimeoutCountChange?: (count: number) => void;
+  } = {}) {
+    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+    return (
+      <ToastProvider>
+        <ConfirmProvider>
+          <Schulalltag
+            currentClass={currentClass}
+            classes={[currentClass]}
+            pupils={[pupil(1, 'Anna Multi')]}
+            currentUser={currentUser}
+            criteria={CRITERIA}
+            viewMode={props.viewMode ?? 'class'}
+            isLiveConnected={props.isLiveConnected}
+            onActiveTimeoutCountChange={props.onActiveTimeoutCountChange}
+            onSelectClass={vi.fn()}
+            onRefreshClassData={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>
+    );
+  }
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    if (originalVisibilityDescriptor) {
+      Object.defineProperty(document, 'visibilityState', originalVisibilityDescriptor);
+    } else {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+    }
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+  });
+
+  it('performs zero background polls over 300s when WebSocket is connected and skips history outside LW view', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockClear().mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    render(buildTree({ isLiveConnected: true, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    // 300-second idle session while connected: zero background HTTP polls
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    // WebSocket push event still refreshes active timeouts (and skips history in class view)
+    await act(async () => {
+      window.dispatchEvent(new Event('smile:timeouts-updated'));
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+  });
+
+  it('fetches timeout history only when entering or mounting the Lernwerkstatt view', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockClear().mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    const { rerender, unmount } = render(buildTree({ isLiveConnected: true, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    // Switching into Lernwerkstatt fetches both active timeouts and 48h history
+    rerender(buildTree({ isLiveConnected: true, viewMode: 'lw' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    // Mounting directly in LW view fetches active + history once (no duplicate fetch)
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutHistory).mockClear();
+    render(buildTree({ isLiveConnected: true, viewMode: 'lw' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to 15-second polling when disconnected while visible (without fetching history in class view)', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockClear().mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    render(buildTree({ isLiveConnected: false, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    // 300s / 15s = 20 fallback poll ticks -> 21 total active calls, 0 history calls
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(21);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+  });
+
+  it('pauses fallback polling when the tab is hidden and refreshes immediately on visibility resume', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockClear().mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    render(buildTree({ isLiveConnected: false, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    setVisibilityState('hidden');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    // Returning to the tab triggers an immediate refresh
+    setVisibilityState('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+  });
+
+  it('deduplicates overlapping poll ticks and coalesces concurrent events into one follow-up fetch', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+
+    const resolvers: Array<(value: any[]) => void> = [];
+    vi.mocked(api.getActiveTimeouts)
+      .mockClear()
+      .mockImplementation(
+        () =>
+          new Promise<any[]>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      );
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    render(buildTree({ isLiveConnected: false, viewMode: 'class' }));
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    // Overlapping 15s poll ticks while request #1 is still in-flight are skipped
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    // Multiple WebSocket events during an in-flight request coalesce into a single pending follow-up
+    await act(async () => {
+      window.dispatchEvent(new Event('smile:timeouts-updated'));
+      window.dispatchEvent(new Event('smile:timeouts-updated'));
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    // Settling request #1 immediately starts the single coalesced follow-up request #2
+    await act(async () => {
+      resolvers.shift()!([]);
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+
+    // Settling request #2 completes cleanly with no extra third call
+    await act(async () => {
+      resolvers.shift()!([]);
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+  });
+
+  it('triggers one catch-up fetch on reconnect when visible and defers until focus when hidden', async () => {
+    vi.useFakeTimers();
+    setVisibilityState('visible');
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockClear().mockResolvedValue([]);
+    vi.mocked(api.getTimeoutHistory).mockClear().mockResolvedValue([]);
+
+    const { rerender } = render(buildTree({ isLiveConnected: false, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+
+    // Reconnect while visible -> one catch-up fetch and fallback interval stops
+    rerender(buildTree({ isLiveConnected: true, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+
+    // Disconnect and reconnect while tab is hidden -> no fetch until user returns
+    setVisibilityState('hidden');
+    rerender(buildTree({ isLiveConnected: false, viewMode: 'class' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+
+    rerender(buildTree({ isLiveConnected: true, viewMode: 'class' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+
+    // Tab becomes visible again -> refreshes state
+    setVisibilityState('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(3);
   });
 });

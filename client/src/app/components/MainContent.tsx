@@ -35,6 +35,7 @@ export interface MainContentProps {
   submissionDeadline: string | null;
   ratingPupilId: number | null;
   isLockedByConference: boolean;
+  isLiveConnected?: boolean;
   canRateCurrentClass: boolean;
   schulalltagView?: 'class' | 'lw' | 'all';
   onSchulalltagViewChange?: (view: 'class' | 'lw' | 'all') => void;
@@ -65,6 +66,7 @@ export function MainContent({
   submissionDeadline,
   ratingPupilId,
   isLockedByConference,
+  isLiveConnected,
   canRateCurrentClass,
   schulalltagView,
   onSchulalltagViewChange,
@@ -168,6 +170,7 @@ export function MainContent({
           viewMode={schulalltagView}
           onViewModeChange={onSchulalltagViewChange}
           onActiveTimeoutCountChange={onLwActiveCountChange}
+          isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
         />
       );
