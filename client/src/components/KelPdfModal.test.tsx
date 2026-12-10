@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { KelPdfModal } from './KelPdfModal';
 import type { Evaluation, PupilWithData, RubricCriterion } from '../types';
@@ -120,5 +121,99 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     // Status counts only real entered cells (configured length 6, not 18)
     expect(screen.getByText(/Status: 6 positiv · 6 bewertet/i)).toBeInTheDocument();
     expect(screen.queryByText(/18 bewertet/i)).toBeNull();
+
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(closeBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('exposes dialog semantics, accessible close button, Tab trapping, Escape dismissal, and focus restoration', async () => {
+    const user = userEvent.setup();
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+
+    render(<KelPdfModalHarness pupil={anna} criteria={ONE_ITEM_CRITERIA} subjects={[GERMAN]} />);
+    const trigger = screen.getByRole('button', { name: 'KEL öffnen' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', {
+      name: /KEL-Gespräch \/ Entwicklungsbericht Druckansicht/i,
+    });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'kel-pdf-modal-title');
+    expect(dialog.parentElement?.className).toContain('print:static');
+
+    const printBtn = screen.getByRole('button', { name: /Drucken \/ PDF/i });
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(printBtn).toHaveFocus();
+
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('uses the shared scrollable print shell and renders live or fallback roundName', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D')]);
+
+    const { container, rerender } = render(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN, MATHS]}
+        roundName="2. Semester 2026/27"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/2\. Semester 2026\/27/)).toBeInTheDocument();
+    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(
+      container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible'),
+    ).not.toBeNull();
+    expect(container.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
+
+    rerender(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        roundName={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
   });
 });
+
+function KelPdfModalHarness({
+  pupil: p,
+  criteria,
+  subjects,
+}: {
+  pupil: React.ComponentProps<typeof KelPdfModal>['pupil'];
+  criteria: React.ComponentProps<typeof KelPdfModal>['criteria'];
+  subjects: React.ComponentProps<typeof KelPdfModal>['subjects'];
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        KEL öffnen
+      </button>
+      {open && (
+        <KelPdfModal
+          pupil={p}
+          className="3a"
+          criteria={criteria}
+          subjects={subjects}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

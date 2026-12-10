@@ -114,23 +114,6 @@ export function currentPeriod(now: Date): CurrentPeriod {
 }
 
 /**
- * The bell end of a given period on a given day, as a Date — the moment a pupil sent to
- * Lernwerkstatt is released automatically. Returns `null` when the period is outside the
- * timetable's range, which the caller must treat as "needs manual release", never as
- * "expire immediately".
- */
-export function endOfPeriod(period: number, now: Date): Date | null {
-  const info = PERIOD_TIMES.find((p) => p.period === period);
-  if (!info) return null;
-  const end = new Date(now);
-  end.setHours(Math.floor(info.endMin / 60), info.endMin % 60, 0, 0);
-  // A break already reported the next period, so its end can be earlier today only if the
-  // caller passed a period that has already finished; pushing to tomorrow is the safe read.
-  if (end.getTime() <= now.getTime()) end.setDate(end.getDate() + 1);
-  return end;
-}
-
-/**
  * When a time-out created at `now` should expire.
  * - During a lesson -> end of the current period.
  * - During a break -> end of the next period.

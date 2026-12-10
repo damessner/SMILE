@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
+  apiFetch,
   applyClassDefault,
   batchUpdateItems,
   changePassword,
@@ -196,5 +197,77 @@ describe('API session and alert errors', () => {
       status: 423,
       code: 'CLASS_CONFERENCE_LOCKED',
     });
+  });
+
+  it('wraps non-timeout fetch network rejections into a German ApiError with NETWORK_ERROR', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(getClasses()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: 'Server nicht erreichbar. Bitte später erneut versuchen.',
+    });
+  });
+
+  it('preserves caller-triggered abort signals without wrapping them as NETWORK_ERROR or TIMEOUT', async () => {
+    const callerController = new AbortController();
+    const abortErr = new DOMException('The operation was aborted.', 'AbortError');
+    callerController.abort();
+    fetchMock.mockRejectedValue(abortErr);
+
+    await expect(apiFetch('/classes', { signal: callerController.signal })).rejects.toBe(abortErr);
+  });
+
+  it('retries idempotent GET requests up to two times with exponential backoff on network errors', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(response(200, [{ id: 1, name: '3a' }]));
+
+      const promise = getClasses();
+      await vi.advanceTimersByTimeAsync(200);
+      await vi.advanceTimersByTimeAsync(400);
+
+      await expect(promise).resolves.toEqual([{ id: 1, name: '3a' }]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not auto-retry authentication mutations on network errors', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(login('teacher', 'secret')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      code: 'NETWORK_ERROR',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails fast with OFFLINE when navigator.onLine is false', async () => {
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      await expect(getClasses()).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 0,
+        code: 'OFFLINE',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });

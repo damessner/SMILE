@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
 import type { User } from '../../types';
 import { updateCardNote } from '../../services/api';
+import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
+import { offlineOutbox } from '../../services/offlineOutbox';
 import { useToast } from '../Toast';
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
@@ -23,6 +25,7 @@ interface CardNoteEditorProps {
   cardId: string;
   cardType: EditableCardType;
   note?: string | null;
+  hasTag?: boolean;
   canEdit: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
@@ -38,6 +41,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   cardId,
   cardType,
   note,
+  hasTag = false,
   canEdit,
   isEditing,
   onStartEdit,
@@ -55,9 +59,48 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
     }
   }, [isEditing, note]);
 
+  const persistNote = async (nextNote: string | null) => {
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'note',
+        label: 'Kartennotiz aktualisieren',
+        path: `/cards/${cardId}/note`,
+        execute: () => updateCardNote(cardId, nextNote),
+        onSuccess: async () => {
+          await onSaved(nextNote);
+        },
+      });
+      onCancelEdit();
+      toast.info('Notiz in Warteschlange gespeichert.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await updateCardNote(cardId, nextNote);
+      await onSaved(nextNote);
+      toast.success('Notiz gespeichert.');
+    } catch (e: any) {
+      const msg = e?.message || 'Notiz konnte nicht gespeichert werden.';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => persistNote(nextNote),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     const trimmed = draft.trim();
-    if (cardType === 'red' && !trimmed) {
+    if (cardType === 'red' && !trimmed && !hasTag) {
       toast.error(
         'Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
       );
@@ -65,27 +108,18 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
     }
 
     const nextNote = trimmed || null;
-    setSaving(true);
-    try {
-      await updateCardNote(cardId, nextNote);
-      await onSaved(nextNote);
-      toast.success('Notiz gespeichert.');
-    } catch (e: any) {
-      toast.error(e.message || 'Notiz konnte nicht gespeichert werden.');
-    } finally {
-      setSaving(false);
-    }
+    await persistNote(nextNote);
   };
 
   if (isEditing) {
     return (
-      // biome-ignore lint/a11y/noStaticElementInteractions: Wrapper only stops click propagation to parent row.
-      // biome-ignore lint/a11y/useKeyWithClickEvents: Wrapper only stops click propagation to parent row.
+      // biome-ignore lint/a11y/noStaticElementInteractions: Stops click bubbling from inline note editor to parent pupil card.
+      // biome-ignore lint/a11y/useKeyWithClickEvents: Stops click bubbling only; keyboard interactions are handled by inner controls.
       <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
         <textarea
           rows={2}
           maxLength={2000}
-          // biome-ignore lint/a11y/noAutofocus: Inline editor focuses textarea immediately when user activates Edit.
+          // biome-ignore lint/a11y/noAutofocus: Moves focus into the inline editor when the user explicitly activates edit mode.
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={
@@ -105,14 +139,14 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             }
           }}
           disabled={saving}
-          className="w-full rounded-xl border border-amber-500/40 bg-slate-900/90 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+          className="w-full rounded-xl border border-amber-500/40 bg-surface-1/90 px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
         />
         <div className="flex items-center justify-end gap-1.5">
           <button
             type="button"
             onClick={onCancelEdit}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-2xs font-bold text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg bg-surface-2 px-2.5 py-1 text-2xs font-bold text-on-surface-variant transition hover:bg-surface-3 disabled:opacity-50"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Abbrechen</span>
@@ -121,7 +155,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             type="button"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-2xs font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-2xs font-bold text-on-accent transition hover:bg-amber-400 disabled:opacity-50"
           >
             <Check className="h-3 w-3" aria-hidden="true" />
             <span>{saving ? 'Speichere...' : 'Speichern'}</span>
@@ -134,9 +168,9 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
       {note ? (
-        <p className="text-slate-300 text-sm italic break-words">&bdquo;{note}&ldquo;</p>
+        <p className="text-on-surface-variant text-sm italic break-words">&bdquo;{note}&ldquo;</p>
       ) : (
-        <p className="text-slate-500 text-2xs italic">{emptyLabel}</p>
+        <p className="text-on-surface-muted text-2xs italic">{emptyLabel}</p>
       )}
       {canEdit && (
         <button
@@ -145,7 +179,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             e.stopPropagation();
             onStartEdit();
           }}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/70 px-2 py-0.5 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-slate-800 hover:text-amber-200"
+          className="inline-flex items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-0.5 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-amber-200"
           title={note ? 'Notiz bearbeiten' : 'Notiz nachträglich hinzufügen'}
         >
           {note ? (

@@ -22,6 +22,8 @@ export interface DialogA11yOptions {
   labelledBy: string;
   /** Optional element to focus instead of the first focusable child. */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Controls when focus capture, initial focus, and restoration run (default: true). */
+  open?: boolean;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -33,27 +35,70 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-export function useDialogA11y({ onClose, labelledBy, initialFocusRef }: DialogA11yOptions) {
+function getVisibleFocusable(root: HTMLElement): HTMLElement[] {
+  const hasLayout = root.getClientRects().length > 0;
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => {
+    if (element.closest('[hidden]')) return false;
+    if (hasLayout) return element.getClientRects().length > 0;
+    const style = window.getComputedStyle(element);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+}
+
+export function useDialogA11y({
+  onClose,
+  labelledBy,
+  initialFocusRef,
+  open = true,
+}: DialogA11yOptions) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const fallbackFocusRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is captured once per mount; re-running would steal focus on every render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is captured once per open transition; re-running on every render would steal focus.
   useEffect(() => {
+    if (!open) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Prefer the caller's explicit target, then the nested ref it attached, then the
     // first focusable element, and finally the dialog container itself so focus never
     // stays on the page behind an overlay.
+    const root = dialogRef.current;
     const explicit = initialFocusRef?.current ?? fallbackFocusRef.current;
-    const firstFocusable =
-      dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? null;
-    (explicit ?? firstFocusable ?? dialogRef.current)?.focus();
+    const firstFocusable = root ? (getVisibleFocusable(root)[0] ?? null) : null;
+    (explicit ?? firstFocusable ?? root)?.focus();
+
+    let observer: MutationObserver | null = null;
+    if (root && typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver(() => {
+        if (!document.contains(root)) return;
+        const active = document.activeElement;
+        const focusLostToDocument =
+          active === null || active === document.body || active === document.documentElement;
+        const focusOnDisabledChild =
+          active instanceof HTMLElement &&
+          root.contains(active) &&
+          active !== root &&
+          active.matches(':disabled');
+        if (focusLostToDocument || focusOnDisabledChild) {
+          root.focus();
+        }
+      });
+      observer.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['disabled', 'hidden'],
+      });
+    }
+
     return () => {
+      observer?.disconnect();
       const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
       if (previous && document.contains(previous)) previous.focus();
     };
-  }, []);
+  }, [open]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -65,12 +110,19 @@ export function useDialogA11y({ onClose, labelledBy, initialFocusRef }: DialogA1
       if (event.key !== 'Tab') return;
       const root = dialogRef.current;
       if (!root) return;
-      const focusable = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (element) => element.getClientRects().length > 0,
-      );
-      if (focusable.length === 0) return;
+      const focusable = getVisibleFocusable(root);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        root.focus();
+        return;
+      }
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
+      if (!root.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
       if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
         event.preventDefault();
         last.focus();

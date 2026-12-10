@@ -52,6 +52,11 @@ const NotificationSettingsModal = lazy(() =>
     default: m.NotificationSettingsModal,
   })),
 );
+const BehaviorTagManagerModal = lazy(() =>
+  import('../../components/BehaviorTagManagerModal').then((m) => ({
+    default: m.BehaviorTagManagerModal,
+  })),
+);
 
 export interface AppModalsProps {
   modals: AppModalsState;
@@ -61,10 +66,16 @@ export interface AppModalsProps {
   selectedClassId: number | null;
   pupils: PupilWithData[];
   criteria: RubricCriterion[];
+  roundName?: string | null;
+  submissionDeadline?: string | null;
+  officialConferenceDate?: string | null;
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
+  canAccessConference: boolean;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  schulalltagView: 'class' | 'lw' | 'all';
+  setSchulalltagView: (view: 'class' | 'lw' | 'all') => void;
   loadClassData: (classId: number) => Promise<void>;
   refreshPendingTimeoutCount: () => void;
   onReloadSelectedClass: () => void;
@@ -79,10 +90,16 @@ export function AppModals({
   selectedClassId,
   pupils,
   criteria,
+  roundName = null,
+  submissionDeadline = null,
+  officialConferenceDate = null,
   isAccountAdministrator,
   isSystemAdministrator,
+  canAccessConference,
   activeTab,
   setActiveTab,
+  schulalltagView,
+  setSchulalltagView,
   loadClassData,
   refreshPendingTimeoutCount,
   onReloadSelectedClass,
@@ -114,6 +131,8 @@ export function AppModals({
     setReleaseHistoryOpen,
     notificationSettingsOpen,
     setNotificationSettingsOpen,
+    behaviorTagManagerOpen,
+    setBehaviorTagManagerOpen,
   } = modals;
 
   return (
@@ -132,7 +151,6 @@ export function AppModals({
       {allClassesExportOpen && currentUser && (
         <AllClassesConferenceExportModal
           classes={classes}
-          currentUser={currentUser}
           onClose={() => setAllClassesExportOpen(false)}
         />
       )}
@@ -143,6 +161,9 @@ export function AppModals({
           pupils={pupils}
           criteria={criteria}
           currentUser={currentUser}
+          roundName={roundName}
+          submissionDeadline={submissionDeadline}
+          officialConferenceDate={officialConferenceDate}
           onClose={() => setTeacherReportModalOpen(false)}
         />
       )}
@@ -160,6 +181,12 @@ export function AppModals({
           pupilId={activeCardDrawer.pupilId}
           pupilName={activeCardDrawer.name}
           classId={selectedClassId}
+          canManageTags={
+            isAccountAdministrator ||
+            currentUser.role === 'admin' ||
+            currentUser.role === 'head_teacher'
+          }
+          onManageTags={() => setBehaviorTagManagerOpen(true)}
           onCardUpdated={() => loadClassData(selectedClassId)}
           onClose={() => setActiveCardDrawer(null)}
         />
@@ -171,6 +198,7 @@ export function AppModals({
           className={currentClass.name}
           criteria={criteria}
           subjects={currentClass.mySubjects}
+          roundName={roundName}
           onClose={() => setActiveKelPupil(null)}
         />
       )}
@@ -199,6 +227,10 @@ export function AppModals({
         <NotificationSettingsModal onClose={() => setNotificationSettingsOpen(false)} />
       )}
 
+      {behaviorTagManagerOpen && (
+        <BehaviorTagManagerModal onClose={() => setBehaviorTagManagerOpen(false)} />
+      )}
+
       {/* One-time "Was ist neu?" notice for the current release */}
       {whatsNewOpen && (
         <WhatsNewDialog
@@ -223,13 +255,18 @@ export function AppModals({
       )}
 
       {/* Interactive Spotlight Onboarding Tour */}
-      <OnboardingTour
-        isOpen={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        currentUser={currentUser}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-      />
+      {onboardingOpen && (
+        <OnboardingTour
+          isOpen={onboardingOpen}
+          onClose={() => setOnboardingOpen(false)}
+          currentUser={currentUser}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          schulalltagView={schulalltagView}
+          setSchulalltagView={setSchulalltagView}
+          canAccessConference={canAccessConference}
+        />
+      )}
     </Suspense>
   );
 }

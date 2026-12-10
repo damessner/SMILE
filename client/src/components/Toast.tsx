@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AlertTriangle, CheckCircle2, Info, X, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, X, Undo2 } from 'lucide-react';
 
 /**
  * Toast system.
@@ -24,6 +24,8 @@ export type ToastVariant = 'success' | 'error' | 'info';
 export interface ToastAction {
   label: string;
   onClick: () => void | Promise<void>;
+  /** Optional icon hint; defaults to 'retry' for error toasts and 'undo' otherwise. */
+  icon?: 'undo' | 'retry';
 }
 
 export interface Toast {
@@ -38,7 +40,7 @@ export interface Toast {
 
 interface ToastApi {
   success: (message: string, opts?: { action?: ToastAction }) => number;
-  error: (message: string) => number;
+  error: (message: string, opts?: { action?: ToastAction }) => number;
   info: (message: string, opts?: { action?: ToastAction }) => number;
   /** Show a toast with an explicit action button, e.g. a 5-second undo window. */
   withAction: (message: string, action: ToastAction, variant?: ToastVariant) => number;
@@ -73,7 +75,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         variant,
         message,
         action,
-        durationMs: action ? ACTION_DURATION : DEFAULT_DURATION,
+        durationMs: variant === 'error' ? 0 : action ? ACTION_DURATION : DEFAULT_DURATION,
         onDismiss,
       };
       // Keep the stack short so toasts never cover the pupil list.
@@ -86,7 +88,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo<ToastApi>(
     () => ({
       success: (message, opts) => push('success', message, opts?.action),
-      error: (message) => push('error', message),
+      error: (message, opts) => push('error', message, opts?.action),
       info: (message, opts) => push('info', message, opts?.action),
       withAction: (message, action, variant = 'info') => push(variant, message, action),
       dismiss,
@@ -116,16 +118,16 @@ export function useToast(): ToastApi {
 */
 const VARIANT_STYLE: Record<ToastVariant, { wrap: string; icon: React.ReactNode }> = {
   success: {
-    wrap: 'bg-slate-900/95 border-emerald-500/50 text-slate-100',
+    wrap: 'bg-surface-1/95 border-emerald-500/50 text-on-surface',
     icon: <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />,
   },
   error: {
-    wrap: 'bg-slate-900/95 border-rose-500/50 text-slate-100',
+    wrap: 'bg-surface-1/95 border-rose-500/50 text-on-surface',
     icon: <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" aria-hidden="true" />,
   },
   info: {
-    wrap: 'bg-slate-900/95 border-slate-600/60 text-slate-100',
-    icon: <Info className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />,
+    wrap: 'bg-surface-1/95 border-hairline-strong/60 text-on-surface',
+    icon: <Info className="w-5 h-5 text-on-surface-muted shrink-0" aria-hidden="true" />,
   },
 };
 
@@ -138,10 +140,10 @@ function ToastViewport({
 }) {
   return (
     <section
-      // Bottom-centre: reachable with a thumb on a held iPad, and clear of the
-      // pupil rows in the middle of the screen.
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
-                 items-center w-[min(28rem,calc(100vw-2rem))] pointer-events-none"
+      // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
+      // so toasts are reachable with a thumb and never overlap bottom navigation.
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
+                 items-center w-[min(36rem,calc(100vw-2rem))] pointer-events-none"
       aria-label="Benachrichtigungen"
       aria-live="off"
     >
@@ -153,6 +155,7 @@ function ToastViewport({
 }
 
 function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+  const isPersistent = toast.variant === 'error' || toast.durationMs <= 0;
   const [remaining, setRemaining] = useState(toast.durationMs);
   const [paused, setPaused] = useState(false);
   const startedAt = useRef(Date.now());
@@ -164,7 +167,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
   }, [toast.durationMs]);
 
   useEffect(() => {
-    if (paused) return;
+    if (isPersistent || paused) return;
     const interval = setInterval(() => {
       setRemaining((r) => {
         if (r <= 250) {
@@ -175,23 +178,23 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       });
     }, 250);
     return () => clearInterval(interval);
-  }, [paused]);
+  }, [isPersistent, paused]);
 
   useEffect(() => {
-    if (remaining <= 0) onDismiss(toast.id);
-  }, [remaining, toast.id, onDismiss]);
+    if (!isPersistent && remaining <= 0) onDismiss(toast.id);
+  }, [isPersistent, remaining, toast.id, onDismiss]);
 
   const handleAction = async () => {
     await toast.action?.onClick();
     onDismiss(toast.id);
   };
 
-  const seconds = Math.ceil(remaining / 1000);
+  const seconds = isPersistent ? 0 : Math.ceil(remaining / 1000);
 
   return (
     <div
-      className={`pointer-events-auto w-full rounded-2xl border px-4 py-3 shadow-lg
-                  backdrop-blur-md flex items-start gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
+      className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
+                  backdrop-blur-md flex items-center gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
       role="status"
       aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
       onMouseEnter={() => setPaused(true)}
@@ -201,32 +204,34 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
     >
       {style.icon}
 
-      <p className="flex-1 text-sm font-semibold leading-snug pt-0.5">{toast.message}</p>
+      <p className="flex-1 text-sm font-semibold leading-snug">{toast.message}</p>
 
       {toast.action && (
         <button
           type="button"
           onClick={handleAction}
-          className="pressable focus-ring shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl
-                     bg-slate-800/10 hover:bg-slate-800/20 text-sm font-bold transition"
+          className="pressable focus-ring shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-xl
+                     bg-surface-3 hover:bg-surface-bright border border-hairline-strong text-on-surface text-sm font-bold transition"
         >
-          <Undo2 className="w-4 h-4" aria-hidden="true" />
-          {toast.action.label}
+          {(toast.action.icon ?? (toast.variant === 'error' ? 'retry' : 'undo')) === 'retry' ? (
+            <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{toast.action.label}</span>
         </button>
       )}
 
-      {seconds > 0 && (
-        <span className="shrink-0 text-2xs tabular-nums opacity-60 pt-1 w-6 text-right">
-          {seconds}
-        </span>
+      {!isPersistent && seconds > 0 && (
+        <span className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">{seconds}</span>
       )}
 
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
-        className="pressable focus-ring shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg
-                   hover:bg-slate-800/10 transition"
+        className="pressable focus-ring shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg
+                   hover:bg-surface-2/10 transition"
       >
         <X className="w-4 h-4 opacity-70" aria-hidden="true" />
       </button>

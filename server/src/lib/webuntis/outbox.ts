@@ -131,7 +131,7 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
  * workers cannot both write the same entry. A lost race simply skips the row.
  */
 export async function processWebUntisOutbox(
-  options: { limit?: number; now?: Date } = {},
+  options: { limit?: number; now?: Date; userId?: string } = {},
 ): Promise<OutboxProcessResult> {
   const now = options.now ?? new Date();
   const limit = Math.min(Math.max(options.limit ?? 10, 1), 100);
@@ -154,7 +154,14 @@ export async function processWebUntisOutbox(
     .select()
     .from(webuntisSyncOutbox)
     .where(
-      and(eq(webuntisSyncOutbox.status, 'pending'), lte(webuntisSyncOutbox.nextAttemptAt, now)),
+      and(
+        eq(webuntisSyncOutbox.status, 'pending'),
+        lte(webuntisSyncOutbox.nextAttemptAt, now),
+        // The caller-scoped retry path passes its user id so a user's manual
+        // retry can never write to WebUntis under other users' accounts. The
+        // background worker omits it and intentionally processes the whole queue.
+        ...(options.userId ? [eq(webuntisSyncOutbox.userId, options.userId)] : []),
+      ),
     )
     .orderBy(asc(webuntisSyncOutbox.createdAt))
     .limit(limit);

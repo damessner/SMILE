@@ -91,6 +91,15 @@ export const START_PASSWORD_EXPIRED_MESSAGE =
 
 /** Failed logins per username before further attempts are refused. */
 export const LOGIN_MAX_FAILURES = 5;
+/**
+ * Failed logins per source IP (across all usernames) before further wrong
+ * passwords from that IP are refused. The per-username lock alone does not
+ * bound password spraying (one guess against many usernames); this aggregate
+ * does. It follows the same correct-password-bypass rule as the username lock,
+ * and any successful login from the IP clears the counter, so a shared school
+ * NAT address — where successes are frequent — is not punished for mistypes.
+ */
+export const LOGIN_IP_MAX_FAILURES = 50;
 /** Window in which failures are counted; the lock lasts until it closes. */
 export const LOGIN_LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 export const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';
@@ -106,6 +115,7 @@ export const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 
  * lockout cannot bar a known account (admin included) from the app.
  */
 const loginFailures = new Map<string, { count: number; windowStart: number }>();
+const loginIpFailures = new Map<string, { count: number; windowStart: number }>();
 const LOGIN_FAILURE_MAP_SOFT_LIMIT = 10_000;
 
 function loginLockActive(username: string, now: number): boolean {
@@ -116,6 +126,16 @@ function loginLockActive(username: string, now: number): boolean {
     return false;
   }
   return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function loginIpLockActive(ip: string, now: number): boolean {
+  const entry = loginIpFailures.get(ip);
+  if (!entry) return false;
+  if (now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    loginIpFailures.delete(ip);
+    return false;
+  }
+  return entry.count >= LOGIN_IP_MAX_FAILURES;
 }
 
 function recordLoginFailure(username: string, now: number): void {
@@ -132,9 +152,24 @@ function recordLoginFailure(username: string, now: number): void {
   }
 }
 
+function recordLoginIpFailure(ip: string, now: number): void {
+  const entry = loginIpFailures.get(ip);
+  if (!entry || now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    loginIpFailures.set(ip, { count: 1, windowStart: now });
+  } else {
+    entry.count += 1;
+  }
+  if (loginIpFailures.size > LOGIN_FAILURE_MAP_SOFT_LIMIT) {
+    for (const [key, value] of loginIpFailures) {
+      if (now - value.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) loginIpFailures.delete(key);
+    }
+  }
+}
+
 /** Test helper: forget every recorded failure. */
 export function resetLoginFailures(): void {
   loginFailures.clear();
+  loginIpFailures.clear();
 }
 
 /** True when a still-flagged start password is older than the 14-day limit. */
@@ -218,6 +253,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
       const now = Date.now();
       const locked = loginLockActive(username, now);
+      const ipLocked = loginIpLockActive(request.ip, now);
 
       const [user] = await db.select().from(users).where(eq(users.username, username)).limit(1);
 
@@ -229,13 +265,14 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // The lock refuses only further *wrong* passwords; a correct credential always gets
       // in. Otherwise anyone could lock a known account (admin included) out of the app by
       // failing the login five times.
-      if (locked && !validPassword) {
+      if ((locked || ipLocked) && !validPassword) {
         request.log.info({ username }, 'Login refused: too many failed attempts');
         return reply.status(429).send({ error: LOGIN_LOCKED_MESSAGE });
       }
 
       if (!user || !validPassword) {
         recordLoginFailure(username, now);
+        recordLoginIpFailure(request.ip, now);
         request.log.info({ username }, 'Failed login');
         return reply.status(401).send({ error: 'Ungültige Anmeldedaten' });
       }
@@ -266,6 +303,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       loginFailures.delete(username);
+      loginIpFailures.delete(request.ip);
 
       const token = issueSessionToken((payload, opts) => fastify.jwt.sign(payload, opts), {
         id: user.id,
@@ -553,6 +591,16 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           requestedBy: requester.teacherId,
           note: note?.trim() ?? 'Zugangsdaten vom Administrator übergeben',
         });
+
+        // Credential issuance is an official-record event: audit it in the same
+        // transaction (never the password itself).
+        await tx.insert(auditLogs).values({
+          actorId: requester.teacherId,
+          action: 'TEMPORARY_PASSWORD_ISSUED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: { username: user.username },
+        });
       });
 
       markUserMustChangePassword(user.id);
@@ -680,7 +728,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return forbid(reply, 'Nur ein Administratorkonto darf die Administration zurücksetzen.');
       }
 
-      // Atomically update user to require password change and record reset row
+      // Atomically update user to require password change, record reset row and audit row
       const [row] = await db.transaction(async (tx) => {
         await tx
           .update(users)
@@ -693,7 +741,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           })
           .where(eq(users.id, user.id));
 
-        return await tx
+        const inserted = await tx
           .insert(passwordResets)
           .values({
             userId: user.id,
@@ -701,6 +749,16 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
             note: note?.trim(),
           })
           .returning();
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(requester.teacherId),
+          action: 'PASSWORD_RESET_REQUESTED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: { username: user.username },
+        });
+
+        return inserted;
       });
 
       markUserMustChangePassword(user.id);
@@ -842,45 +900,5 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 };
-
-/**
- * Verify a bearer token for callers outside the HTTP preHandler chain.
- * Throws on missing, malformed or expired tokens; the caller decides the response.
- */
-export interface JwtPayload {
-  id: string;
-  username: string;
-  role: string;
-  teacherId?: number;
-  pupilId?: number;
-  mustChangePassword?: boolean;
-  sessionVersion?: number;
-  viewAs?: boolean;
-  act?: string;
-  actUsername?: string;
-  actSessionVersion?: number;
-}
-
-export function verifyToken(
-  fastify: { jwt: { verify: (t: string) => Record<string, unknown> } },
-  token: string | null,
-): JwtPayload {
-  if (!token) throw new Error('missing token');
-  const payload = fastify.jwt.verify(token) as {
-    id?: string;
-    username?: string;
-    role?: string;
-    teacherId?: number;
-    pupilId?: number;
-    mustChangePassword?: boolean;
-    sessionVersion?: number;
-    viewAs?: boolean;
-    act?: string;
-    actUsername?: string;
-    actSessionVersion?: number;
-  };
-  if (!payload.id || !payload.role) throw new Error('malformed token');
-  return payload as JwtPayload;
-}
 
 export { SESSION_COOKIE, extractToken, assertPasswordCurrent };

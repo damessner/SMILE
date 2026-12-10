@@ -39,7 +39,6 @@ export interface BeobachtungsGridProps {
     items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>,
     subjectCode?: string,
   ) => Promise<void>;
-  onOpenReportModal?: () => void;
   currentTeacherId?: number;
 }
 

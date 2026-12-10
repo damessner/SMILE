@@ -1,0 +1,75 @@
+name: Setup XcodeGen
+description: Install and cache a pinned, SHA256-verified XcodeGen release binary.
+
+inputs:
+  version:
+    description: XcodeGen release version tag to install.
+    required: false
+    default: '2.49.0'
+  sha256:
+    description: Expected SHA256 checksum of xcodegen.zip for the requested version.
+    required: false
+    default: 'ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache XcodeGen binary
+      id: xcodegen-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.tool_cache }}/xcodegen/${{ inputs.version }}
+        key: ${{ runner.os }}-${{ runner.arch }}-xcodegen-${{ inputs.version }}-${{ inputs.sha256 }}
+
+    - name: Download and verify XcodeGen
+      if: steps.xcodegen-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        XCODEGEN_VERSION: ${{ inputs.version }}
+        XCODEGEN_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+
+        INSTALL_DIR="${RUNNER_TOOL_CACHE}/xcodegen/${XCODEGEN_VERSION}"
+        WORK_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/xcodegen-XXXXXX")"
+        trap 'rm -rf "$WORK_DIR"' EXIT
+
+        ARCHIVE="${WORK_DIR}/xcodegen.zip"
+        URL="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+
+        echo "Downloading XcodeGen ${XCODEGEN_VERSION} from ${URL}..."
+        curl -fsSL --retry 3 --retry-delay 2 "$URL" -o "$ARCHIVE"
+
+        if command -v shasum >/dev/null 2>&1; then
+          ACTUAL_SHA256="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+        else
+          ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+        fi
+
+        if [ "$ACTUAL_SHA256" != "$XCODEGEN_SHA256" ]; then
+          echo "::error::XcodeGen SHA256 mismatch! Expected ${XCODEGEN_SHA256}, got ${ACTUAL_SHA256}"
+          exit 1
+        fi
+        echo "Verified XcodeGen ${XCODEGEN_VERSION} SHA256: ${ACTUAL_SHA256}"
+
+        unzip -q "$ARCHIVE" -d "${WORK_DIR}/extracted"
+        rm -rf "$INSTALL_DIR"
+        mkdir -p "$INSTALL_DIR"
+        cp -R "${WORK_DIR}/extracted/xcodegen/bin" "$INSTALL_DIR/"
+        cp -R "${WORK_DIR}/extracted/xcodegen/share" "$INSTALL_DIR/"
+        chmod +x "${INSTALL_DIR}/bin/xcodegen"
+
+    - name: Add XcodeGen to PATH
+      shell: bash
+      env:
+        XCODEGEN_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        BIN_DIR="${RUNNER_TOOL_CACHE}/xcodegen/${XCODEGEN_VERSION}/bin"
+        if [ ! -x "${BIN_DIR}/xcodegen" ]; then
+          echo "::error::Expected xcodegen binary not found at ${BIN_DIR}/xcodegen"
+          exit 1
+        fi
+        echo "$BIN_DIR" >> "$GITHUB_PATH"
+        "${BIN_DIR}/xcodegen" --version

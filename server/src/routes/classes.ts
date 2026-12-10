@@ -20,6 +20,7 @@ import {
   badRequest,
   forbid,
   getClassAccess,
+  getClassAccessMap,
   getGlobalAccess,
   isSchoolLeader,
   LW_CLASS_ID,
@@ -164,11 +165,14 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
     );
 
     // Resolve permissions for exactly the classes being listed.
-    const resolved = await Promise.all(classes.map((c) => getClassAccess(user, c.id)));
+    const accessByClass = await getClassAccessMap(
+      user,
+      classes.map((c) => c.id),
+    );
 
     return reply.send(
-      classes.map((cls, i) => {
-        const access = resolved[i]!;
+      classes.map((cls) => {
+        const access = accessByClass.get(cls.id)!;
         return {
           ...cls,
           mySubjects: attachHours(cls.id, access.subjects),
@@ -267,6 +271,7 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({
           class: cls ?? { id: cid, name: 'LW', grade: 0 },
           submissionDeadline: config.submissionDeadline.toISOString(),
+          officialConferenceDate: config.officialConferenceDate.toISOString(),
           rubricConfig,
           pupils: [],
           canAccessRaster: false,
@@ -356,9 +361,12 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
             .where(inArray(evaluationItems.evaluationId, evalIds));
 
           for (const item of allItems) {
-            const list = itemsByEvaluationId[item.evaluationId] ?? [];
+            let list = itemsByEvaluationId[item.evaluationId];
+            if (!list) {
+              list = [];
+              itemsByEvaluationId[item.evaluationId] = list;
+            }
             list.push(item);
-            itemsByEvaluationId[item.evaluationId] = list;
           }
         }
       } else if (round) {
@@ -451,6 +459,7 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
         canRate: access.canRate,
         isKv: access.isKv,
         submissionDeadline: config.submissionDeadline.toISOString(),
+        officialConferenceDate: config.officialConferenceDate.toISOString(),
         rubricConfig,
         mySubjects: mySubjectsWithHours,
         pupils: pupilsWithData,

@@ -1,17 +1,128 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getTableName, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+const dbState = vi.hoisted(() => ({
+  teachers: [] as Array<{ id: number; shortName: string; fullName: string; active: boolean }>,
+  schoolClasses: [] as Array<{
+    id: number;
+    name: string;
+    grade: number;
+    headTeacher1: string | null;
+    headTeacher2: string | null;
+  }>,
+  teachingAssignments: [] as Array<{
+    id: number;
+    teacherId: number;
+    classId: number;
+    subjectCode: string;
+    subjectName: string;
+  }>,
+  timetableLessons: [] as Array<{
+    classId: number;
+    dayOfWeek: number;
+    period: number;
+    teacherId: number;
+  }>,
+  selectTables: [] as string[],
+}));
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  const dialect = new PgDialect();
+
+  function makeSelectBuilder() {
+    let source: unknown = null;
+    let whereExpr: SQL | undefined;
+
+    const evaluate = (): unknown[] => {
+      const name: string | null = (() => {
+        try {
+          return getTableName(source as never) as string;
+        } catch {
+          return null;
+        }
+      })();
+      const params = whereExpr ? dialect.sqlToQuery(whereExpr).params : [];
+
+      switch (name) {
+        case 'teachers':
+          return params.length > 0
+            ? dbState.teachers.filter((t) => t.id === params[0])
+            : dbState.teachers;
+        case 'school_classes':
+          return params.length > 0
+            ? dbState.schoolClasses.filter((c) => params.includes(c.id))
+            : dbState.schoolClasses;
+        case 'teaching_assignments':
+          if (params.length === 0) return dbState.teachingAssignments;
+          if (params.length === 1) {
+            return dbState.teachingAssignments.filter((a) => a.teacherId === params[0]);
+          }
+          return dbState.teachingAssignments.filter(
+            (a) => a.teacherId === params[0] && params.slice(1).includes(a.classId),
+          );
+        case 'timetable_lessons':
+          if (params.length >= 3) {
+            return dbState.timetableLessons.filter(
+              (l) => l.classId === params[0] && l.dayOfWeek === params[1] && l.period === params[2],
+            );
+          }
+          return dbState.timetableLessons;
+        default:
+          return [];
+      }
+    };
+
+    const query = {
+      from: (table: unknown) => {
+        source = table;
+        try {
+          dbState.selectTables.push(getTableName(table as never));
+        } catch {
+          dbState.selectTables.push('unknown');
+        }
+        return query;
+      },
+      where: (expr: SQL | undefined) => {
+        whereExpr = expr;
+        return query;
+      },
+      limit: async (n: number) => evaluate().slice(0, n),
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
+      then: <T>(onFulfilled: (value: unknown[]) => T) =>
+        Promise.resolve(evaluate()).then(onFulfilled),
+    };
+    return query;
+  }
+
+  return {
+    ...actual,
+    db: {
+      select: () => makeSelectBuilder(),
+    },
+  };
+});
+
 import {
   buildSessionGuard,
   canRateSubject,
+  getClassAccess,
+  getClassAccessMap,
   getGlobalAccess,
   hasPersistedTeacherActor,
+  invalidateTeacherCache,
   isHeadmasterUser,
   kvFieldMatches,
+  LW_CLASS_ID,
   mayRecordBehaviourSchoolWide,
   parseIdParam,
   parsePositiveInt,
   parseUuidParam,
   safeTeacherId,
   type ClassAccess,
+  type Identity,
 } from './guards.js';
 
 /**
@@ -306,7 +417,7 @@ describe('isHeadmasterUser fails closed on role', () => {
 
 describe('buildSessionGuard durable identity', () => {
   function fakeReply() {
-    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const calls: Array<{ status?: number; body?: unknown; clearedCookie?: boolean }> = [];
     const reply = {
       status(code: number) {
         calls.push({ status: code });
@@ -317,6 +428,7 @@ describe('buildSessionGuard durable identity', () => {
         return reply;
       },
       clearCookie() {
+        calls.push({ clearedCookie: true });
         return reply;
       },
     };
@@ -381,5 +493,441 @@ describe('buildSessionGuard durable identity', () => {
     await runGuard(guard, request, reply);
 
     expect(calls).toEqual([]);
+  });
+
+  describe('viewAs actor leadership privileges', () => {
+    const targetState = {
+      sessionVersion: 2,
+      mustChangePassword: false,
+      teacherActive: true,
+      role: 'teacher',
+      teacherId: 10,
+      teacherShortName: 'LOM',
+    };
+
+    function viewAsRequest(act = 'actor-1') {
+      return {
+        authUser: {
+          id: 'target-1',
+          username: 'target_teacher',
+          role: 'teacher',
+          teacherId: 10,
+          sessionVersion: 2,
+          viewAs: true,
+          act,
+          actSessionVersion: 1,
+        },
+        method: 'GET',
+        url: '/api/auth/session',
+      };
+    }
+
+    it('allows an active admin actor even when teacherActive is false', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: false,
+              role: 'admin',
+              teacherId: 1,
+              teacherShortName: 'ADM',
+            }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toEqual([]);
+    });
+
+    it('allows a headmaster actor via teacherShortName (SLC/MED)', async () => {
+      for (const shortName of ['SLC', 'MED', ' slc ', 'med']) {
+        const guard = buildSessionGuard(async (userId) =>
+          userId === 'actor-1'
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'head_teacher',
+                teacherId: 183,
+                teacherShortName: shortName,
+              }
+            : targetState,
+        );
+        const { reply, calls } = fakeReply();
+        await runGuard(guard, viewAsRequest(), reply);
+        expect(calls).toEqual([]);
+      }
+    });
+
+    it('falls back to lookupTeacher when teacherShortName is omitted on actorState', async () => {
+      const guard = buildSessionGuard(
+        async (userId) =>
+          userId === 'actor-1'
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'teacher',
+                teacherId: 183,
+              }
+            : targetState,
+        async (teacherId) =>
+          teacherId === 183
+            ? { id: 183, shortName: 'MED', fullName: 'Maria Meier', active: true }
+            : null,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toEqual([]);
+    });
+
+    it('ends the session with 401 when the actor is demoted from admin to a regular teacher', async () => {
+      const guard = buildSessionGuard(
+        async (userId) =>
+          userId === 'actor-1'
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'teacher',
+                teacherId: 42,
+              }
+            : targetState,
+        async () => ({ id: 42, shortName: 'ZIA', fullName: 'Alfred Zimmermann', active: true }),
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+      expect(calls).toContainEqual({ body: { error: 'Nicht authentifiziert' } });
+    });
+
+    it('ends the session with 401 when the actor is re-linked away from SLC/MED', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              role: 'head_teacher',
+              teacherId: 42,
+              teacherShortName: 'ZIA',
+            }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
+
+    it('ends the session with 401 when the actor role is pupil even if linked to SLC', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              role: 'pupil',
+              teacherId: 183,
+              teacherShortName: 'SLC',
+            }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
+
+    it('fails closed with 401 when the actor role is missing', async () => {
+      const guard = buildSessionGuard(async (userId) =>
+        userId === 'actor-1'
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              teacherShortName: 'SLC',
+            }
+          : targetState,
+      );
+      const { reply, calls } = fakeReply();
+      await runGuard(guard, viewAsRequest(), reply);
+      expect(calls).toContainEqual({ clearedCookie: true });
+      expect(calls).toContainEqual({ status: 401 });
+    });
+  });
+});
+
+/**
+ * Structural pins for the two fail-closed rules in guards.ts that cannot be
+ * driven end-to-end here (both need PostgreSQL):
+ *  - getClassAccess must refuse pupil-role accounts BEFORE deriving KV /
+ *    teaches privileges from a linked teacher row.
+ *  - findPupilInClass must reject archived pupils unless the caller opts in.
+ */
+describe('guards.ts fail-closed structure', () => {
+  const source = readFileSync(new URL('./guards.ts', import.meta.url), 'utf8');
+
+  it('getClassAccess returns the zeroed base for pupils before any KV derivation', () => {
+    const pupilGuard = source.indexOf("if (user.role === 'pupil') return base;");
+    const kvDerivation = source.indexOf('base.isKv =');
+    expect(pupilGuard).toBeGreaterThan(-1);
+    expect(kvDerivation).toBeGreaterThan(-1);
+    expect(pupilGuard).toBeLessThan(kvDerivation);
+  });
+
+  it('findPupilInClass rejects archived pupils by default', () => {
+    expect(source).toContain('if (row.isArchived && !opts?.allowArchived) return undefined;');
+  });
+});
+
+describe('getClassAccessMap authorization parity with getClassAccess', () => {
+  const ALL_CLASS_IDS = [1, 2, 3, LW_CLASS_ID, 888] as const;
+
+  beforeEach(() => {
+    invalidateTeacherCache();
+    dbState.selectTables = [];
+    dbState.teachers = [
+      { id: 10, shortName: 'SLC', fullName: 'Schulleitung Chef', active: true },
+      { id: 20, shortName: 'KVA', fullName: 'Karin KV', active: true },
+      { id: 30, shortName: 'COR', fullName: 'Clara Core', active: true },
+      { id: 40, shortName: 'NON', fullName: 'Nora NonCore', active: true },
+    ];
+    dbState.schoolClasses = [
+      { id: 1, name: '1A', grade: 1, headTeacher1: 'Karin KV (KVA)', headTeacher2: null },
+      {
+        id: 2,
+        name: '2B',
+        grade: 2,
+        headTeacher1: 'Schulleitung Chef (SLC)',
+        headTeacher2: 'Karin KV (KVA)',
+      },
+      { id: 3, name: '3C', grade: 3, headTeacher1: 'Someone Else (OTH)', headTeacher2: null },
+      { id: LW_CLASS_ID, name: 'LW', grade: 0, headTeacher1: null, headTeacher2: null },
+    ];
+    dbState.teachingAssignments = [
+      // Headmaster teaches M in class 2
+      { id: 1, teacherId: 10, classId: 2, subjectCode: 'M', subjectName: 'Mathematik' },
+      // KV teaches D (via alias SD and canonical D to test dedup) in class 2, but NOT in class 1
+      { id: 2, teacherId: 20, classId: 2, subjectCode: 'SD', subjectName: 'Deutsch' },
+      { id: 3, teacherId: 20, classId: 2, subjectCode: 'D', subjectName: 'Deutsch' },
+      // Core teacher teaches E in class 2
+      { id: 4, teacherId: 30, classId: 2, subjectCode: 'E', subjectName: 'Englisch' },
+      // Non-core teacher teaches MUS and BSP in class 2
+      { id: 5, teacherId: 40, classId: 2, subjectCode: 'MUS', subjectName: 'Musik' },
+      { id: 6, teacherId: 40, classId: 2, subjectCode: 'BSP', subjectName: 'Bewegung und Sport' },
+    ];
+    // Monday period 2 (09:00 local): teacher 30 is on Lernwerkstatt duty.
+    dbState.timetableLessons = [{ classId: LW_CLASS_ID, dayOfWeek: 1, period: 2, teacherId: 30 }];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function assertParity(user: Identity, classIds: readonly number[] = ALL_CLASS_IDS) {
+    const batched = await getClassAccessMap(user, classIds);
+    const uniqueIds = Array.from(new Set(classIds));
+    expect(batched.size).toBe(uniqueIds.length);
+    for (const cid of uniqueIds) {
+      const single = await getClassAccess(user, cid);
+      expect(batched.get(cid)).toEqual(single);
+    }
+    return batched;
+  }
+
+  it('returns an empty map with zero queries when classIds is empty', async () => {
+    const map = await getClassAccessMap({ role: 'teacher', teacherId: 30 }, []);
+    expect(map.size).toBe(0);
+    expect(dbState.selectTables).toEqual([]);
+  });
+
+  it('deduplicates classIds and matches getClassAccess', async () => {
+    const map = await assertParity({ role: 'teacher', teacherId: 30 }, [2, 2, 3, 2, 888, 888]);
+    expect(Array.from(map.keys())).toEqual([2, 3, 888]);
+  });
+
+  it('matches getClassAccess for admin and short-circuits before querying teaching_assignments', async () => {
+    const admin: Identity = { role: 'admin' };
+    dbState.selectTables = [];
+    const map = await getClassAccessMap(admin, ALL_CLASS_IDS);
+    expect(dbState.selectTables).toEqual(['school_classes']);
+
+    for (const cid of ALL_CLASS_IDS) {
+      expect(map.get(cid)).toEqual(await getClassAccess(admin, cid));
+    }
+    expect(map.get(1)).toMatchObject({
+      exists: true,
+      isAdmin: true,
+      isHeadmaster: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: true,
+      subjects: [],
+    });
+    expect(map.get(888)).toMatchObject({ exists: false, canRead: false, canRecord: false });
+  });
+
+  it('matches getClassAccess for headmaster (SLC) without querying timetable_lessons', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 16, 9, 0)); // Monday 09:00 (period 2)
+
+    const headmaster: Identity = { role: 'head_teacher', teacherId: 10 };
+    dbState.selectTables = [];
+    const map = await getClassAccessMap(headmaster, ALL_CLASS_IDS);
+    expect(dbState.selectTables).not.toContain('timetable_lessons');
+
+    for (const cid of ALL_CLASS_IDS) {
+      expect(map.get(cid)).toEqual(await getClassAccess(headmaster, cid));
+    }
+    expect(map.get(2)).toMatchObject({
+      exists: true,
+      isHeadmaster: true,
+      isKv: true,
+      teaches: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: false,
+      canRunConference: true,
+    });
+  });
+
+  it('matches getClassAccess for KV without assignment and KV with assignment', async () => {
+    const kv: Identity = { role: 'head_teacher', teacherId: 20 };
+    const map = await assertParity(kv);
+
+    // Class 1: KV without teaching_assignments row
+    expect(map.get(1)).toMatchObject({
+      exists: true,
+      isKv: true,
+      teaches: false,
+      isCoreTeacher: false,
+      subjects: [],
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: false,
+    });
+    // Class 2: KV with teaching_assignments (SD + D deduplicated to D)
+    expect(map.get(2)).toMatchObject({
+      exists: true,
+      isKv: true,
+      teaches: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: true,
+      canRunConference: false,
+    });
+    expect(map.get(2)?.subjects).toHaveLength(1);
+    expect(map.get(2)?.subjects[0]?.code).toBe('D');
+  });
+
+  it('matches getClassAccess for core teacher, non-core teacher, unlinked teacher, and pupil', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 16, 22, 0)); // Outside school hours
+
+    const coreMap = await assertParity({ role: 'teacher', teacherId: 30 });
+    expect(coreMap.get(2)).toMatchObject({
+      teaches: true,
+      isCoreTeacher: true,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: false,
+      canRunConference: false,
+    });
+
+    const nonCoreMap = await assertParity({ role: 'teacher', teacherId: 40 });
+    expect(nonCoreMap.get(2)).toMatchObject({
+      teaches: true,
+      isCoreTeacher: false,
+      canRead: true,
+      canRecord: true,
+      canRate: true,
+      canManagePupils: false,
+      canRunConference: false,
+    });
+
+    const unlinkedMap = await assertParity({ role: 'teacher', teacherId: undefined });
+    expect(unlinkedMap.get(2)).toMatchObject({
+      exists: true,
+      canRead: false,
+      canRecord: false,
+      canRate: false,
+      canManagePupils: false,
+      canRunConference: false,
+    });
+
+    const pupilMap = await assertParity({ role: 'pupil' });
+    expect(pupilMap.get(2)).toMatchObject({
+      exists: true,
+      canRead: false,
+      canRecord: false,
+      canRate: false,
+      canManagePupils: false,
+      canRunConference: false,
+    });
+
+    // Pupil linked to headmaster teacherId still fails closed
+    const linkedPupilMap = await assertParity({ role: 'pupil', teacherId: 10 });
+    expect(linkedPupilMap.get(2)).toMatchObject({
+      exists: true,
+      isHeadmaster: false,
+      canRead: false,
+      canRecord: false,
+      canRate: false,
+      canManagePupils: false,
+      canRunConference: false,
+    });
+  });
+
+  it('matches getClassAccess for LW_CLASS_ID during and outside a duty slot and checks duty at most once', async () => {
+    const dutyTeacher: Identity = { role: 'teacher', teacherId: 30 };
+    const offDutyTeacher: Identity = { role: 'teacher', teacherId: 40 };
+
+    // During Monday period 2 (teacher 30 on duty)
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 16, 9, 0));
+
+    dbState.selectTables = [];
+    const dutyMap = await getClassAccessMap(dutyTeacher, [1, 2, 3, LW_CLASS_ID, LW_CLASS_ID]);
+    expect(dbState.selectTables.filter((t) => t === 'timetable_lessons')).toHaveLength(1);
+    for (const cid of [1, 2, 3, LW_CLASS_ID]) {
+      expect(dutyMap.get(cid)).toEqual(await getClassAccess(dutyTeacher, cid));
+    }
+    expect(dutyMap.get(LW_CLASS_ID)).toMatchObject({
+      exists: true,
+      canRead: true,
+      canRecord: false,
+      canRate: false,
+    });
+    // Duty slot must NOT leak read access to unrelated classes in the same batch
+    expect(dutyMap.get(3)?.canRead).toBe(false);
+
+    const offDutyMap = await assertParity(offDutyTeacher);
+    expect(offDutyMap.get(LW_CLASS_ID)).toMatchObject({
+      exists: true,
+      canRead: false,
+      canRecord: false,
+      canRate: false,
+    });
+
+    // Outside school hours (Monday 22:00): duty teacher loses LW read access and timetable_lessons is not queried
+    vi.setSystemTime(new Date(2026, 10, 16, 22, 0));
+    dbState.selectTables = [];
+    const afterHoursMap = await getClassAccessMap(dutyTeacher, [2, LW_CLASS_ID]);
+    expect(dbState.selectTables).not.toContain('timetable_lessons');
+    expect(afterHoursMap.get(LW_CLASS_ID)).toEqual(await getClassAccess(dutyTeacher, LW_CLASS_ID));
+    expect(afterHoursMap.get(LW_CLASS_ID)?.canRead).toBe(false);
   });
 });

@@ -1,3 +1,6 @@
+import { WifiOff, RefreshCw } from 'lucide-react';
+import { StatusBanner } from '../../components/ui/StatusBanner';
+
 export interface YellowCardAlert {
   pupil_id: number;
   pupil_name: string;
@@ -10,39 +13,103 @@ export interface AppBannersProps {
   yellowAlerts: YellowCardAlert[];
   onRetryAlerts: () => void;
   isLockedByConference: boolean;
+  isOnline?: boolean;
+  connectionError?: string | null;
+  queuedCount?: number;
+  isFlushingOutbox?: boolean;
+  onReconnect?: () => void;
 }
 
-/** Alert-load failure and conference-lock notices shown above the main content. */
+/** Alert-load failure, offline/reconnect outbox, and conference-lock notices shown above the main content. */
 export function AppBanners({
   yellowAlertError,
   onRetryAlerts,
   isLockedByConference,
+  isOnline = true,
+  connectionError = null,
+  queuedCount = 0,
+  isFlushingOutbox = false,
+  onReconnect,
 }: AppBannersProps) {
+  const showReconnectBanner = !isOnline || Boolean(connectionError) || queuedCount > 0;
+  const queueSummary =
+    queuedCount === 1
+      ? '1 Eintrag in Warteschlange gespeichert (wird automatisch gesendet)'
+      : `${queuedCount} Einträge in Warteschlange gespeichert (werden automatisch gesendet)`;
+
+  const reconnectMessage = !isOnline
+    ? queuedCount > 0
+      ? `Verbindung unterbrochen · ${queueSummary}`
+      : 'Verbindung unterbrochen · Einträge werden zwischengespeichert und automatisch gesendet'
+    : connectionError
+      ? queuedCount > 0
+        ? `Verbindung unterbrochen · ${queueSummary}`
+        : connectionError
+      : isFlushingOutbox
+        ? `Sende ${queuedCount === 1 ? '1 gespeicherten Eintrag' : `${queuedCount} gespeicherte Einträge`}…`
+        : `${queueSummary}`;
+
   return (
     <>
+      {/* Offline / Reconnect & Outbox Banner */}
+      {showReconnectBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-accent-dim/15 border-b border-accent/40 px-3 sm:px-6 py-2.5 text-sm text-accent"
+        >
+          <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 font-medium min-w-0">
+              {isFlushingOutbox ? (
+                <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{reconnectMessage}</span>
+            </div>
+            {onReconnect && (
+              <button
+                type="button"
+                onClick={onReconnect}
+                disabled={isFlushingOutbox}
+                className="pressable focus-ring min-h-[36px] px-3.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm transition shrink-0 disabled:opacity-60"
+              >
+                Jetzt verbinden
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Alert Load Error Banner */}
       {yellowAlertError && (
-        <div
-          role="alert"
-          className="bg-rose-500/15 border-b border-rose-500/30 px-6 py-2 text-sm text-rose-200 flex items-center justify-between gap-3"
+        <StatusBanner
+          tone="error"
+          action={
+            <button
+              type="button"
+              onClick={onRetryAlerts}
+              className="focus-ring underline underline-offset-2 font-bold shrink-0"
+            >
+              Erneut versuchen
+            </button>
+          }
+          className="rounded-none border-x-0 border-t-0 border-b border-rose-500/30 bg-rose-500/15 px-6 py-2 text-rose-200"
         >
-          <span>Gelbe-Karten-Alarm konnte nicht geladen werden: {yellowAlertError}</span>
-          <button
-            type="button"
-            onClick={onRetryAlerts}
-            className="underline underline-offset-2 font-bold shrink-0"
-          >
-            Erneut versuchen
-          </button>
-        </div>
+          Gelbe-Karten-Alarm konnte nicht geladen werden: {yellowAlertError}
+        </StatusBanner>
       )}
 
       {/* Conference Locked Banner */}
       {isLockedByConference && (
-        <div className="bg-red-500/20 border-b border-red-500/40 px-6 py-2 text-sm text-red-300 text-center font-bold">
+        <StatusBanner
+          tone="error"
+          liveMode="polite"
+          className="rounded-none border-x-0 border-t-0 border-b border-red-500/40 bg-red-500/20 px-6 py-2 text-red-300 text-center font-bold"
+        >
           🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt.
           Änderungen sind deaktiviert.
-        </div>
+        </StatusBanner>
       )}
     </>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import {
   getClasses,
@@ -9,6 +9,11 @@ import {
 import { setActiveRubricConfig } from '../../lib/rubricConfig';
 import type { ClassSyncState } from '../../hooks/useLiveSync';
 import { isOpenableClass, pickTimetableClassId, type TimetableSnapshot } from '../helpers';
+import {
+  createRefreshCoordinator,
+  type RefreshCoordinator,
+  type RunRefreshOptions,
+} from '../refreshCoordinator';
 
 function readClassIdFromUrl(): number | null {
   if (typeof window === 'undefined') return null;
@@ -37,18 +42,29 @@ export interface UseClassDataOptions {
   refreshYellowCardAlerts: () => Promise<void>;
   /** Seeds the live-sync lock/permission state for a class from the roster. */
   seedClassSyncState: (classId: number, patch: Partial<ClassSyncState>) => void;
+  coordinator?: RefreshCoordinator;
 }
 
 /**
  * Class list, selected class and the class roster (pupils, criteria, deadline).
  */
-export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: UseClassDataOptions) {
+export function useClassData({
+  refreshYellowCardAlerts,
+  seedClassSyncState,
+  coordinator: providedCoordinator,
+}: UseClassDataOptions) {
+  const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
+  const coordinator = providedCoordinator ?? fallbackCoordinator;
+
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [loadingClasses, setLoadingClasses] = useState(false);
   const [classListError, setClassListError] = useState<string | null>(null);
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
   const [pupils, setPupils] = useState<PupilWithData[]>([]);
   const [criteria, setCriteria] = useState<RubricCriterion[]>([]);
   const [submissionDeadline, setSubmissionDeadline] = useState<string | null>(null);
+  const [officialConferenceDate, setOfficialConferenceDate] = useState<string | null>(null);
+  const [roundName, setRoundName] = useState<string | null>(null);
   const [loadingClass, setLoadingClass] = useState(false);
   const [classLoadError, setClassLoadError] = useState<string | null>(null);
   const [timetableSnapshot, setTimetableSnapshot] = useState<TimetableSnapshot | null>(null);
@@ -56,9 +72,12 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
   const seedClassSyncStateRef = useRef(seedClassSyncState);
   seedClassSyncStateRef.current = seedClassSyncState;
   const userSelectedClassRef = useRef(false);
+  const manualSelectionRef = useRef(false);
+  const classesLoadGenerationRef = useRef(0);
 
   const selectClass = useCallback((next: SetStateAction<number | null>) => {
     userSelectedClassRef.current = true;
+    manualSelectionRef.current = true;
     setSelectedClassId(next);
   }, []);
 
@@ -73,116 +92,179 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
   // allowed to replace stale local state.
   const classLoadGenerationRef = useRef(0);
 
-  const loadClassData = useCallback(async (cid: number) => {
-    const generation = ++classLoadGenerationRef.current;
-    const isCurrent = () => classLoadGenerationRef.current === generation;
+  const loadClassData = useCallback(
+    async (cid: number, options?: RunRefreshOptions) => {
+      // Never render class A's roster under class B's header while B is loading.
+      // A live-sync refresh of the same class keeps the grid visible; a switch to a
+      // different class clears it immediately.
+      if (loadedClassIdRef.current !== cid) {
+        setPupils([]);
+        setCriteria([]);
+        setSubmissionDeadline(null);
+        setOfficialConferenceDate(null);
+        setRoundName(null);
+        setClassLoadError(null);
+      }
 
-    // Never render class A's roster under class B's header while B is loading.
-    // A live-sync refresh of the same class keeps the grid visible; a switch to a
-    // different class clears it immediately.
-    if (loadedClassIdRef.current !== cid) {
-      setPupils([]);
-      setCriteria([]);
-      setSubmissionDeadline(null);
-      setClassLoadError(null);
-    }
+      return coordinator.run(
+        `classData:${cid}`,
+        async () => {
+          const generation = ++classLoadGenerationRef.current;
+          const isCurrent = () => classLoadGenerationRef.current === generation;
 
-    setLoadingClass(true);
-    try {
-      const [pupilData, rubricData] = await Promise.all([getClassPupils(cid), getClassRubric(cid)]);
-      if (!isCurrent()) return;
-      loadedClassIdRef.current = cid;
-      setClassLoadError(null);
-      setPupils(pupilData.pupils);
-      setCriteria(rubricData.criteria);
-      setSubmissionDeadline(
-        typeof pupilData.submissionDeadline === 'string' ? pupilData.submissionDeadline : null,
+          setLoadingClass(true);
+          try {
+            const [pupilData, rubricData] = await Promise.all([
+              getClassPupils(cid),
+              getClassRubric(cid),
+            ]);
+            if (!isCurrent()) return;
+            loadedClassIdRef.current = cid;
+            setClassLoadError(null);
+            setPupils(pupilData.pupils);
+            setCriteria(rubricData.criteria);
+            setSubmissionDeadline(
+              typeof pupilData.submissionDeadline === 'string'
+                ? pupilData.submissionDeadline
+                : null,
+            );
+            setOfficialConferenceDate(
+              typeof pupilData.officialConferenceDate === 'string'
+                ? pupilData.officialConferenceDate
+                : null,
+            );
+            setRoundName(
+              typeof pupilData.round?.name === 'string' && pupilData.round.name.trim() !== ''
+                ? pupilData.round.name
+                : null,
+            );
+            // The roster also carries the rubric thresholds and item count the server
+            // ranked with. Installing them here means every raster computation below
+            // agrees with `lib/ranking.ts` instead of with a second, copied constant.
+            setActiveRubricConfig(pupilData.rubricConfig);
+            // Seed the sync state from the roster so a locked (or non-ratable) class
+            // never shows a writable grid during the round trip until the first SYNCED.
+            seedClassSyncStateRef.current(cid, {
+              isLocked: Boolean(pupilData.isLockedByConference),
+              canRate: typeof pupilData.canRate === 'boolean' ? pupilData.canRate : null,
+            });
+          } catch (e) {
+            // A superseded load must not surface an error or clear the visible class.
+            if (!isCurrent()) return;
+            console.error(e);
+            setClassLoadError(
+              'Die Klassendaten konnten nicht geladen werden. Bitte die Verbindung prüfen und erneut versuchen.',
+            );
+          } finally {
+            if (isCurrent()) setLoadingClass(false);
+          }
+        },
+        options,
       );
-      // The roster also carries the rubric thresholds and item count the server
-      // ranked with. Installing them here means every raster computation below
-      // agrees with `lib/ranking.ts` instead of with a second, copied constant.
-      setActiveRubricConfig(pupilData.rubricConfig);
-      // Seed the sync state from the roster so a locked (or non-ratable) class
-      // never shows a writable grid during the round trip until the first SYNCED.
-      seedClassSyncStateRef.current(cid, {
-        isLocked: Boolean(pupilData.isLockedByConference),
-        canRate: typeof pupilData.canRate === 'boolean' ? pupilData.canRate : null,
-      });
-    } catch (e) {
-      // A superseded load must not surface an error or clear the visible class.
-      if (!isCurrent()) return;
-      console.error(e);
-      setClassLoadError(
-        'Die Klassendaten konnten nicht geladen werden. Bitte die Verbindung prüfen und erneut versuchen.',
-      );
-    } finally {
-      if (isCurrent()) setLoadingClass(false);
-    }
-  }, []);
+    },
+    [coordinator],
+  );
 
   useEffect(() => {
     if (selectedClassId) {
-      loadClassData(selectedClassId);
+      void loadClassData(selectedClassId);
       writeClassIdToUrl(selectedClassId);
     }
   }, [selectedClassId, loadClassData]);
 
-  const loadClasses = async (user: User) => {
+  const loadClasses = async (_user: User) => {
+    const generation = ++classesLoadGenerationRef.current;
+    const isCurrentLoad = () => classesLoadGenerationRef.current === generation;
+
+    setClassListError(null);
+    setLoadingClasses(true);
+
+    // If the URL already names a class (?class=), select it immediately so roster
+    // and behavior fetches start in parallel with getClasses() (2 hops total).
+    // Once getClasses() resolves we verify membership and fall back if invalid.
+    const urlClassId = readClassIdFromUrl();
+    if (urlClassId !== null && !manualSelectionRef.current) {
+      userSelectedClassRef.current = true;
+      setSelectedClassId(urlClassId);
+    }
+
+    // Start independent startup requests concurrently.
+    const classesPromise = getClasses();
+    const timetablePromise = getCurrentTimetable().catch((ttErr) => {
+      console.error('Timetable auto-detect error:', ttErr);
+      return null;
+    });
+    // Alert failures are tracked separately from the class-list request so an
+    // unavailable alert endpoint is never presented as an empty alert list.
+    const alertsPromise = coordinator.run('yellowCardAlerts', () => refreshYellowCardAlerts());
+
+    let validClasses: SchoolClass[];
+    let targetClassId: number | null;
     try {
-      setClassListError(null);
-      const cls = await getClasses();
-      const validClasses = cls.filter((c: any) => isOpenableClass(c));
+      const cls = await classesPromise;
+      if (!isCurrentLoad()) return;
+      validClasses = cls.filter((c: any) => isOpenableClass(c));
       setClasses(validClasses);
 
-      const urlClassId = readClassIdFromUrl();
       const hasUrlClass = urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
-      let targetClassId = hasUrlClass ? urlClassId : validClasses[0]?.id || null;
-      userSelectedClassRef.current = hasUrlClass;
-
-      // Select the fallback class first: a slow or hung timetable endpoint must
-      // not leave the user with a class header and no roster request.
-      if (validClasses.length > 0 && targetClassId) {
-        setSelectedClassId(targetClassId);
-      }
-
-      // Auto-detect class based on current timetable. If it names another class,
-      // move there once the answer arrives (unless the user already picked one).
-      try {
-        const tt = await getCurrentTimetable();
-        setTimetableSnapshot(tt);
-        const detected = pickTimetableClassId(validClasses, tt, targetClassId);
-        if (!userSelectedClassRef.current && detected && detected !== targetClassId) {
-          targetClassId = detected;
-          setSelectedClassId(detected);
+      targetClassId = hasUrlClass ? urlClassId : validClasses[0]?.id || null;
+      if (!manualSelectionRef.current) {
+        userSelectedClassRef.current = hasUrlClass;
+        // Select the URL or fallback class as soon as getClasses() resolves so a
+        // slow or hung timetable endpoint never blocks roster loading.
+        if (validClasses.length > 0 && targetClassId) {
+          setSelectedClassId(targetClassId);
+        } else if (urlClassId !== null) {
+          setSelectedClassId(null);
         }
-      } catch (ttErr) {
-        console.error('Timetable auto-detect error:', ttErr);
       }
-
-      // Alert failures are tracked separately from the class-list request so an
-      // unavailable alert endpoint is never presented as an empty alert list.
-      void refreshYellowCardAlerts();
     } catch (e) {
+      if (!isCurrentLoad()) return;
       // Do not present a failed class-list load as an empty school. `refreshYellowCardAlerts`
       // already models this explicitly; the class list has to as well.
       console.error(e);
       setClassListError(
         'Die Klassenliste konnte nicht geladen werden. Bitte die Verbindung prüfen und neu laden.',
       );
+      setLoadingClasses(false);
+      await Promise.allSettled([timetablePromise, alertsPromise]);
+      return;
+    } finally {
+      if (isCurrentLoad()) setLoadingClasses(false);
     }
+
+    // Auto-detect class based on current timetable. If it names another class,
+    // move there once the answer arrives (unless the user already picked one).
+    const tt = await timetablePromise;
+    if (!isCurrentLoad()) return;
+    if (tt) {
+      setTimetableSnapshot(tt);
+      const detected = pickTimetableClassId(validClasses, tt, targetClassId);
+      if (!userSelectedClassRef.current && detected && detected !== targetClassId) {
+        targetClassId = detected;
+        setSelectedClassId(detected);
+      }
+    }
+
+    await alertsPromise;
   };
 
   /** Empties the class context. Shared by logout and session expiry. */
   const clearClassState = useCallback(() => {
+    classesLoadGenerationRef.current += 1;
     classLoadGenerationRef.current += 1;
     loadedClassIdRef.current = null;
     userSelectedClassRef.current = false;
+    manualSelectionRef.current = false;
     setClasses([]);
+    setLoadingClasses(false);
     setSelectedClassId(null);
     writeClassIdToUrl(null);
     setPupils([]);
     setCriteria([]);
     setSubmissionDeadline(null);
+    setOfficialConferenceDate(null);
+    setRoundName(null);
     setClassLoadError(null);
     setLoadingClass(false);
     setTimetableSnapshot(null);
@@ -190,6 +272,7 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
 
   return {
     classes,
+    loadingClasses,
     classListError,
     selectedClassId,
     setSelectedClassId: selectClass,
@@ -198,6 +281,8 @@ export function useClassData({ refreshYellowCardAlerts, seedClassSyncState }: Us
     setPupils,
     criteria,
     submissionDeadline,
+    officialConferenceDate,
+    roundName,
     loadingClass,
     classLoadError,
     setLoadingClass,

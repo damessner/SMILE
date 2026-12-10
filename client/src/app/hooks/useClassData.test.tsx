@@ -119,4 +119,38 @@ describe('useClassData', () => {
 
     expect(window.location.search).toBe('');
   });
+
+  it('captures round.name and officialConferenceDate from getClassPupils and resets them on clearClassState', async () => {
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      round: { id: 'r1', name: '1. Semester 2026/27', isLocked: false },
+      submissionDeadline: '2026-10-30T21:59:59.000Z',
+      officialConferenceDate: '2026-11-03T21:59:00.000Z',
+      isLockedByConference: false,
+      canRate: true,
+    });
+
+    const { result } = renderHook(() =>
+      useClassData({
+        refreshYellowCardAlerts: vi.fn().mockResolvedValue(undefined),
+        seedClassSyncState: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.loadClassData(1);
+    });
+
+    expect(result.current.roundName).toBe('1. Semester 2026/27');
+    expect(result.current.submissionDeadline).toBe('2026-10-30T21:59:59.000Z');
+    expect(result.current.officialConferenceDate).toBe('2026-11-03T21:59:00.000Z');
+
+    act(() => {
+      result.current.clearClassState();
+    });
+
+    expect(result.current.roundName).toBeNull();
+    expect(result.current.submissionDeadline).toBeNull();
+    expect(result.current.officialConferenceDate).toBeNull();
+  });
 });

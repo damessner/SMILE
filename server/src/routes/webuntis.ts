@@ -387,10 +387,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({ absences: await resolved.client.getAbsences(targetDate) });
       }
 
-      const lists = await Promise.all(
-        classIds.map((classId) => resolved.client.getAbsences(targetDate, classId)),
-      );
-      return reply.send({ absences: dedupeById(lists.flat()) });
+      const absences = await resolved.client.getAbsences(targetDate, classIds);
+      return reply.send({ absences: dedupeById(absences) });
     }),
   );
 
@@ -422,6 +420,14 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
       const end = query.endDate || query.date ? parseDateOnly(query.endDate ?? query.date!) : start;
       if (!start || !end) return badRequest(reply, 'Ungültiges Datum.');
+      // A reversed or multi-year range would be forwarded verbatim to WebUntis;
+      // bound it to a sane timetable window (31 days).
+      if (end.getTime() < start.getTime()) {
+        return badRequest(reply, 'Das Enddatum liegt vor dem Startdatum.');
+      }
+      if (end.getTime() - start.getTime() > 31 * 24 * 60 * 60 * 1000) {
+        return badRequest(reply, 'Der Zeitraum darf höchstens 31 Tage umfassen.');
+      }
 
       if (requestedClassId !== undefined) {
         const access = await getClassAccess(user, requestedClassId);
@@ -578,10 +584,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           });
         }
 
-        const lists = await Promise.all(
-          classIds.map((classId) => resolved.client.getRecentEvents(classId, categoryId)),
-        );
-        return reply.send({ events: dedupeById(lists.flat()) });
+        const events = await resolved.client.getRecentEvents(classIds, categoryId);
+        return reply.send({ events: dedupeById(events) });
       } catch (err) {
         if (isWebUntisError(err) && err.code === 'WEBUNTIS_PERMISSION_DENIED') {
           // Standard teacher accounts in WebUntis do not have permission to read getClassregEvents JSON-RPC.
@@ -792,8 +796,21 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
 
       const result =
         updated.length > 0
-          ? await processWebUntisOutbox({ limit: 50, now })
+          ? await processWebUntisOutbox({ limit: 50, now, userId: user.id })
           : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_OUTBOX_RETRY',
+        entity: 'user',
+        entityId: user.id,
+        payload: {
+          requeued: updated.length,
+          processed: result.processed,
+          succeeded: result.succeeded,
+          failed: result.failed,
+        },
+      });
 
       return reply.send({
         success: true,

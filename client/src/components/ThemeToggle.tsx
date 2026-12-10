@@ -69,7 +69,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   /*
     Projection context (conference modal): force the dark palette on the root.
     The enlarged projector type scale (data-mode='beamer', see index.css) is
-    scoped to the actual presentation surfaces (walkthrough view & BeamerMode)
+    scoped to the actual presentation surface (the conference walkthrough view)
     so the interactive conference table retains its working density.
   */
   const forceDark = useCallback((enabled: boolean) => {

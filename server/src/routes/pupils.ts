@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, pupils, pupilBehaviorActions, schoolClasses } from '../db/schema.js';
+import { validateBehaviorTag } from '../lib/behavior-tags.js';
 import {
   assertPasswordCurrent,
   badRequest,
@@ -294,6 +295,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
 
       const pupil = await getPupil(pid);
       if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+      if (pupil.isArchived) {
+        return badRequest(
+          reply,
+          'Dieser Schüler ist archiviert. Es können keine neuen Verhaltensmaßnahmen angelegt werden.',
+        );
+      }
 
       const access = await getClassAccess(user, pupil.classId);
       if (!access.canRead) {
@@ -309,10 +316,11 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
         getLatestRound(),
         // Exclude consequence-free cooldown cards so only real red/yellow/green cards count.
         getPool().query(
-          `SELECT bc.id, bc.card_type, bc.note, bc.created_at, bc.teacher_id,
+          `SELECT bc.id, bc.card_type, bc.tag_id, bt.label AS tag_label, bc.note, bc.created_at, bc.teacher_id,
                 t.short_name AS teacher_short, COALESCE(t.full_name, 'Lehrkraft') AS teacher_name
            FROM behavior_cards bc
            LEFT JOIN teachers t ON t.id = bc.teacher_id
+           LEFT JOIN behavior_tags bt ON bt.id = bc.tag_id
           WHERE bc.pupil_id = $1
             AND bc.revoked_at IS NULL
             AND bc.card_type IN ('green', 'yellow', 'red')
@@ -320,20 +328,22 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
           [pid],
         ),
         getPool().query(
-          `SELECT ti.id, ti.sent_at, ti.recorded_at, ti.retroactive, ti.task_assignment, ti.kind, ti.status, ti.resolved_at, ti.resolution_note,
+          `SELECT ti.id, ti.sent_at, ti.recorded_at, ti.retroactive, ti.task_assignment, ti.tag_id, bt.label AS tag_label, ti.kind, ti.status, ti.resolved_at, ti.resolution_note,
                 t.short_name AS sent_by_short
            FROM timeout_incidents ti
            LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
+           LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
           WHERE ti.pupil_id = $1
           ORDER BY ti.sent_at DESC`,
           [pid],
         ),
         getPool().query(
           `SELECT pba.id, pba.pupil_id, pba.stage_level, pba.stage_title, pba.status,
-                pba.action_date, pba.teacher_id, pba.notes, pba.created_at,
+                pba.action_date, pba.teacher_id, pba.tag_id, bt.label AS tag_label, pba.notes, pba.created_at,
                 t.short_name AS teacher_short, COALESCE(t.full_name, 'Lehrkraft') AS teacher_name
            FROM pupil_behavior_actions pba
            LEFT JOIN teachers t ON t.id = pba.teacher_id
+           LEFT JOIN behavior_tags bt ON bt.id = pba.tag_id
           WHERE pba.pupil_id = $1
           ORDER BY pba.action_date DESC, pba.created_at DESC`,
           [pid],
@@ -430,6 +440,7 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
             stageLevel: { type: 'integer', minimum: -10, maximum: 10 },
             stageTitle: { type: 'string', minLength: 1, maxLength: 100 },
             notes: { type: 'string', nullable: true, maxLength: 1000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
             status: { enum: ['pending', 'completed', 'acknowledged'] },
           },
         },
@@ -454,10 +465,11 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
         );
       }
 
-      const { stageLevel, stageTitle, notes, status } = (request.body ?? {}) as {
+      const { stageLevel, stageTitle, notes, tagId, status } = (request.body ?? {}) as {
         stageLevel?: number;
         stageTitle?: string;
         notes?: string;
+        tagId?: string | null;
         status?: 'pending' | 'completed' | 'acknowledged';
       };
 
@@ -472,6 +484,15 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
           reply,
           'Gültige Stufe (-10 bis +10) und Titel der Maßnahme sind erforderlich.',
         );
+      }
+
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, 'stage_action');
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
       }
 
       // Bound to a const so the `is number` narrowing survives into the transaction
@@ -495,6 +516,7 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
             stageTitle: stageTitle.trim(),
             status: status || 'completed',
             teacherId: actorId,
+            tagId: selectedTag?.id ?? null,
             notes: notes?.trim() || null,
           })
           .returning();
@@ -508,6 +530,8 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
             actionId: recorded.id,
             stageLevel,
             stageTitle,
+            tagId: selectedTag?.id ?? null,
+            tagLabel: selectedTag?.label ?? null,
             notes: notes?.trim(),
           },
         });
@@ -521,7 +545,7 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
         pupilId: pid,
       });
 
-      return reply.status(201).send(action);
+      return reply.status(201).send({ ...action, tagLabel: selectedTag?.label ?? null });
     },
   );
 

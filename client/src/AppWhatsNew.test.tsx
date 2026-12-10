@@ -1,12 +1,12 @@
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from './App';
 import * as api from './services/api';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ThemeProvider } from './components/ThemeToggle';
 import { ToastProvider } from './components/Toast';
 import { LATEST_RELEASE, whatsNewStorageKey } from './lib/releases';
+import { onboardingTourStorageKey } from './lib/onboarding';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
@@ -45,11 +45,22 @@ vi.mock('./components/LoginModal', () => ({
   LoginModal: () => <div role="dialog">Login</div>,
 }));
 
-vi.mock('./components/OnboardingTour', () => ({
-  OnboardingTour: () => null,
+vi.mock('./components/ForcePasswordChange', () => ({
+  ForcePasswordChange: () => <div data-testid="force-password-change" />,
 }));
 
-// The real dialogs have their own suite; here only "did the notice open?" matters.
+vi.mock('./components/OnboardingTour', () => ({
+  OnboardingTour: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? (
+      <div data-testid="onboarding-tour-stub">
+        <button type="button" onClick={onClose}>
+          Close tour stub
+        </button>
+      </div>
+    ) : null,
+}));
+
+// The real dialogs have their own suite; here only startup coordination matters.
 vi.mock('./components/ReleaseNotes', () => ({
   WhatsNewDialog: () => <div data-testid="whats-new-stub" />,
   ReleaseHistoryModal: () => null,
@@ -74,7 +85,7 @@ function renderApp() {
   );
 }
 
-describe('one-time "Was ist neu?" notice', () => {
+describe('startup onboarding tour & "Was ist neu?" coordination', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.mocked(api.getMe).mockResolvedValue(user as any);
@@ -89,21 +100,69 @@ describe('one-time "Was ist neu?" notice', () => {
     window.localStorage.clear();
   });
 
-  it('opens on the first login and records the release as seen', async () => {
+  it('auto-opens the onboarding tour for a fresh teacher without opening WhatsNewDialog', async () => {
     renderApp();
 
-    expect(await screen.findByTestId('whats-new-stub')).toBeInTheDocument();
+    expect(await screen.findByTestId('onboarding-tour-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('whats-new-stub')).toBeNull();
+    expect(window.localStorage.getItem(onboardingTourStorageKey('teacher'))).toBe('true');
     expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBe('true');
     expect(whatsNewStorageKey('teacher')).toContain(LATEST_RELEASE.version);
   });
 
-  it('stays closed for a teacher who has already seen this release', async () => {
+  it('opens WhatsNewDialog for a returning teacher who has already seen the tour', async () => {
+    window.localStorage.setItem(onboardingTourStorageKey('teacher'), 'true');
+
+    renderApp();
+
+    expect(await screen.findByTestId('whats-new-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
+    expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBe('true');
+  });
+
+  it('stays closed for a teacher who has already seen both the tour and this release', async () => {
+    window.localStorage.setItem(onboardingTourStorageKey('teacher'), 'true');
     window.localStorage.setItem(whatsNewStorageKey('teacher'), 'true');
 
     renderApp();
 
-    // The banner only renders after auth; the notice effect has run by then.
     await screen.findByRole('banner');
+    expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
     expect(screen.queryByTestId('whats-new-stub')).toBeNull();
+  });
+
+  it('never auto-opens the tour or overwrites flags in a read-only viewAs session', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...user, viewAs: true } as any);
+
+    renderApp();
+
+    await screen.findByRole('banner');
+    expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
+    expect(screen.queryByTestId('whats-new-stub')).toBeNull();
+    expect(window.localStorage.getItem(onboardingTourStorageKey('teacher'))).toBeNull();
+    expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBeNull();
+  });
+
+  it('waits until after mustChangePassword before auto-opening the tour', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...user, mustChangePassword: true } as any);
+
+    renderApp();
+
+    expect(await screen.findByTestId('force-password-change')).toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
+    expect(window.localStorage.getItem(onboardingTourStorageKey('teacher'))).toBeNull();
+  });
+
+  it('allows replaying the tour directly from the account menu', async () => {
+    window.localStorage.setItem(onboardingTourStorageKey('teacher'), 'true');
+    window.localStorage.setItem(whatsNewStorageKey('teacher'), 'true');
+
+    renderApp();
+
+    const accountBtn = await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+    fireEvent.click(accountBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Einführungstour starten/i }));
+
+    expect(await screen.findByTestId('onboarding-tour-stub')).toBeInTheDocument();
   });
 });

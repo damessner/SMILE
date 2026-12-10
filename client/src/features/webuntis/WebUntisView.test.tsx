@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WebUntisView } from './WebUntisView';
@@ -18,13 +17,6 @@ vi.mock('../../services/api', () => ({
   getWebUntisOutbox: vi.fn(),
   retryWebUntisOutbox: vi.fn(),
 }));
-
-const mockUser = {
-  id: 'u1',
-  username: 'testteacher',
-  role: 'teacher' as const,
-  teacherId: 10,
-};
 
 const mockClass = {
   id: 430,
@@ -126,14 +118,7 @@ describe('WebUntisView', () => {
   });
 
   it('renders WebUntis integration header and lessons tab', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText('WebUntis-Integration')).toBeInTheDocument();
     expect(screen.getByText('Stundenplan & Lehrstoff')).toBeInTheDocument();
@@ -145,14 +130,7 @@ describe('WebUntisView', () => {
   });
 
   it('renders connect wizard button and banner when account is not connected', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText('Eigenes WebUntis-Konto verknüpfen')).toBeInTheDocument();
     expect(screen.getByText('Eigenes WebUntis-Konto noch nicht verknüpft')).toBeInTheDocument();
@@ -178,14 +156,7 @@ describe('WebUntisView', () => {
       },
     });
 
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText('WebUntis: OFJ')).toBeInTheDocument();
     // Banner should not be shown when connected
@@ -216,14 +187,7 @@ describe('WebUntisView', () => {
       ],
     });
 
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     // Summary chips
     expect(await screen.findByText('1x Lehrstoff fehlt')).toBeInTheDocument();
@@ -242,14 +206,7 @@ describe('WebUntisView', () => {
   });
 
   it('switches to absences tab and displays absent pupils', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     const absencesTab = screen.getByText('Abwesenheiten');
     fireEvent.click(absencesTab);
@@ -260,14 +217,7 @@ describe('WebUntisView', () => {
   });
 
   it('switches to events tab and displays auto-synced card entries', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     const eventsTab = screen.getByText('Klassenbuch & Disziplinar');
     fireEvent.click(eventsTab);
@@ -277,14 +227,7 @@ describe('WebUntisView', () => {
   });
 
   it('renders 5-day school week calendar and allows shifting weeks', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText('Wochen-Kalender')).toBeInTheDocument();
     expect(screen.getByText('Tages-Liste')).toBeInTheDocument();
@@ -308,14 +251,7 @@ describe('WebUntisView', () => {
   it('sends the lesson class and date when saving Lehrstoff', async () => {
     vi.mocked(api.saveWebUntisTeachingContent).mockResolvedValue({ success: true });
 
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     const input = await screen.findByDisplayValue('Grammatik Grundlagen');
     expect(input).toBeInTheDocument();
@@ -333,14 +269,7 @@ describe('WebUntisView', () => {
   });
 
   it('does not write to WebUntis while Lehrstoff is only being typed', async () => {
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     const input = await screen.findByDisplayValue('Grammatik Grundlagen');
     fireEvent.change(input, { target: { value: 'Noch nicht gespeichert' } });
@@ -355,14 +284,7 @@ describe('WebUntisView', () => {
       new Error('WebUntis ist nicht erreichbar.'),
     );
 
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText('WebUntis ist nicht erreichbar.')).toBeInTheDocument();
     expect(
@@ -410,7 +332,7 @@ describe('WebUntisView', () => {
       ],
     });
 
-    render(<WebUntisView currentClass={null} classes={[]} currentUser={mockUser} pupils={[]} />);
+    render(<WebUntisView currentClass={null} classes={[]} pupils={[]} />);
 
     // Shows duty badge
     expect(await screen.findByText('Sprechstunde')).toBeInTheDocument();
@@ -439,7 +361,7 @@ describe('WebUntisView', () => {
       ],
     });
 
-    render(<WebUntisView currentClass={null} classes={[]} currentUser={mockUser} pupils={[]} />);
+    render(<WebUntisView currentClass={null} classes={[]} pupils={[]} />);
 
     // MM is not displayed anywhere in the timetable
     expect(screen.queryByText('MM')).not.toBeInTheDocument();
@@ -464,7 +386,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass, class2A]}
-        currentUser={mockUser}
         pupils={[
           {
             id: 77,
@@ -535,21 +456,296 @@ describe('WebUntisView', () => {
       result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
     });
 
-    render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={mockUser}
-        pupils={[]}
-      />,
-    );
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
 
     expect(await screen.findByText(/1 fehlgeschlagen/)).toBeInTheDocument();
     expect(screen.getByText(/WebUntis timeout/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 fehlgeschlagen/);
 
     fireEvent.click(screen.getByRole('button', { name: /Erneut senden/ }));
     await waitFor(() => {
       expect(api.retryWebUntisOutbox).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('keeps absencesError isolated when loadLessons succeeds and loadAbsences fails', async () => {
+    vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+      new Error('Abwesenheitsdienst nicht erreichbar.'),
+    );
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    // Lessons loaded fine and no error banner leaks onto the timetable tab
+    expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+    expect(screen.queryByText('Abwesenheitsdienst nicht erreichbar.')).not.toBeInTheDocument();
+
+    // Switching to Absences shows the isolated absencesError and retry button
+    fireEvent.click(screen.getByText('Abwesenheiten'));
+    expect(await screen.findByText('Abwesenheitsdienst nicht erreichbar.')).toBeInTheDocument();
+    expect(screen.getByText('Abwesenheiten konnten nicht geladen werden.')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Abwesenheiten verzeichnet.')).not.toBeInTheDocument();
+
+    // Retrying loads absences cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+  });
+
+  it('shows an error card with retry on events failure instead of claiming no incidents', async () => {
+    vi.mocked(api.getWebUntisEvents).mockRejectedValueOnce(
+      new Error('Server nicht erreichbar. Bitte später erneut versuchen.'),
+    );
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+
+    expect(
+      await screen.findByText('Klassenbucheinträge konnten nicht geladen werden.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Server nicht erreichbar. Bitte später erneut versuchen.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Keine Vorfälle im Klassenbuch verzeichnet.'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Erneut versuchen/ }));
+    expect(await screen.findByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+  });
+
+  it('distinguishes 403 event permission errors from outages without affecting timetable or absences', async () => {
+    vi.mocked(api.getWebUntisEvents).mockRejectedValueOnce(
+      Object.assign(new Error('Keine Leseberechtigung im Klassenbuch.'), { status: 403 }),
+    );
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    // Timetable and absences tabs must not show any error banner for a 403 on events
+    expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Leseberechtigung im Klassenbuch.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Abwesenheiten'));
+    expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Leseberechtigung im Klassenbuch.')).not.toBeInTheDocument();
+
+    // Events tab shows permission notice instead of outage or empty state
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    expect(
+      await screen.findByText('Keine Berechtigung für Klassenbucheinträge'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Keine Leseberechtigung im Klassenbuch.')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Keine Vorfälle im Klassenbuch verzeichnet.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps previously loaded events visible when a subsequent refresh fails transiently', async () => {
+    vi.mocked(api.getWebUntisEvents)
+      .mockResolvedValueOnce({
+        events: [
+          {
+            id: 701,
+            studentId: 77,
+            studentName: 'Max Mustermann',
+            className: '1B',
+            categoryId: 2,
+            categoryName: 'Verhalten',
+            date: 20261108,
+            time: 815,
+            text: '[Gelbe Karte] Unterricht gestört',
+            syncedFromSmile: true,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('WebUntis vorübergehend nicht erreichbar.'));
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    expect(await screen.findByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+
+    // Trigger refresh which fails transiently
+    fireEvent.click(screen.getByTitle('Daten aus WebUntis neu laden'));
+    expect(await screen.findByText('WebUntis vorübergehend nicht erreichbar.')).toBeInTheDocument();
+    // Previous event remains visible
+    expect(screen.getByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+  });
+
+  it('syncs local class filter when classSelectVersion increases, including repeated clicks after selecting all', async () => {
+    const class2A = { id: 440, name: '2A', grade: 2 };
+    const { rerender } = render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass, class2A]}
+        selectedClassId={430}
+        classSelectVersion={0}
+        currentUser={undefined}
+        pupils={[]}
+      />,
+    );
+
+    const filterSelect = (await screen.findByDisplayValue(
+      'Alle meine Klassen & Stunden',
+    )) as HTMLSelectElement;
+    expect(filterSelect.value).toBe('all');
+
+    // Clicking class 440 pill in ClassNavBar increments classSelectVersion -> syncs to 440
+    rerender(
+      <WebUntisView
+        currentClass={class2A}
+        classes={[mockClass, class2A]}
+        selectedClassId={440}
+        classSelectVersion={1}
+        currentUser={undefined}
+        pupils={[]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('440');
+    });
+
+    // User switches back to 'all'
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(filterSelect.value).toBe('all');
+
+    // Repeated click on already-selected class 440 pill increments classSelectVersion -> switches back to 440
+    rerender(
+      <WebUntisView
+        currentClass={class2A}
+        classes={[mockClass, class2A]}
+        selectedClassId={440}
+        classSelectVersion={2}
+        currentUser={undefined}
+        pupils={[]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('440');
+    });
+  });
+
+  it('calls onSelectClass when picking a specific class and ignores selecting all', async () => {
+    const class2A = { id: 440, name: '2A', grade: 2 };
+    const onSelectClass = vi.fn();
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass, class2A]}
+        selectedClassId={430}
+        classSelectVersion={0}
+        onSelectClass={onSelectClass}
+        currentUser={undefined}
+        pupils={[]}
+      />,
+    );
+
+    const filterSelect = await screen.findByDisplayValue('Alle meine Klassen & Stunden');
+    fireEvent.change(filterSelect, { target: { value: '440' } });
+    expect(onSelectClass).toHaveBeenCalledTimes(1);
+    expect(onSelectClass).toHaveBeenCalledWith(440);
+
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(onSelectClass).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes accessible tablist/tabpanel semantics, arrow-key tab navigation, and aria-pressed mode toggles', async () => {
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    expect(await screen.findByText('WebUntis-Integration')).toBeInTheDocument();
+
+    const tablist = screen.getByRole('tablist', { name: 'WebUntis-Bereiche' });
+    expect(tablist).toBeInTheDocument();
+
+    const timetableTab = screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/ });
+    const absencesTab = screen.getByRole('tab', { name: /Abwesenheiten/ });
+    const eventsTab = screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/ });
+
+    expect(timetableTab).toHaveAttribute('aria-selected', 'true');
+    expect(timetableTab).toHaveAttribute('aria-controls', 'webuntis-panel-timetable');
+    expect(timetableTab).toHaveAttribute('tabindex', '0');
+    expect(absencesTab).toHaveAttribute('aria-selected', 'false');
+    expect(absencesTab).toHaveAttribute('tabindex', '-1');
+
+    const initialPanel = screen.getByRole('tabpanel');
+    expect(initialPanel).toHaveAttribute('id', 'webuntis-panel-timetable');
+    expect(initialPanel).toHaveAttribute('aria-labelledby', 'webuntis-tab-timetable');
+
+    // Mode toggle group exposes aria-pressed
+    const calendarBtn = screen.getByRole('button', { name: 'Wochen-Kalender' });
+    const listBtn = screen.getByRole('button', { name: 'Tages-Liste' });
+    expect(calendarBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(listBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(listBtn);
+    expect(calendarBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Keyboard navigation across tabs updates selection, active panel, and DOM focus
+    timetableTab.focus();
+    fireEvent.keyDown(timetableTab, { key: 'ArrowRight' });
+    expect(absencesTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(absencesTab);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'webuntis-panel-absences');
+
+    fireEvent.keyDown(absencesTab, { key: 'ArrowRight' });
+    expect(eventsTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(eventsTab);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'webuntis-panel-events');
+
+    fireEvent.keyDown(eventsTab, { key: 'ArrowLeft' });
+    expect(absencesTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(absencesTab);
+  });
+
+  it('uses role="status" when outbox has only pending items', async () => {
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'ob-2',
+          kind: 'classreg_event',
+          status: 'pending',
+          attempts: 1,
+          maxAttempts: 5,
+          lastError: null,
+          nextAttemptAt: '2026-11-14T00:00:00Z',
+          createdAt: '2026-11-14T00:00:00Z',
+          date: '2026-11-14',
+          time: '08:15',
+          eventKind: 'yellow',
+          text: '[Gelbe Karte]',
+        },
+      ],
+      pendingCount: 2,
+      failedCount: 0,
+    });
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    const pendingBanner = await screen.findByText(/2 ausstehend/);
+    expect(pendingBanner.closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders Lehrstoff saved status outside the label element with role="status"', async () => {
+    vi.mocked(api.saveWebUntisTeachingContent).mockResolvedValueOnce({ success: true } as any);
+
+    render(<WebUntisView currentClass={mockClass} classes={[mockClass]} pupils={[]} />);
+
+    const listModeButton = await screen.findByRole('button', { name: /Tages-Liste/i });
+    fireEvent.click(listModeButton);
+
+    const input = await screen.findByLabelText('Lehrstoff (Was wurde gemacht?):');
+    expect(input).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+
+    await waitFor(() => {
+      const savedStatus = screen.getByText('In WebUntis gespeichert');
+      expect(savedStatus.closest('[role="status"]')).toBeInTheDocument();
+      expect(savedStatus.closest('label')).toBeNull();
+    });
+    expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
 });

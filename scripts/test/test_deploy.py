@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/deploy.py hardening (SHA-256 verification and npm ci)."""
+import hashlib
+import io
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import deploy
+
+
+class TestDeployHardening(unittest.TestCase):
+    def test_sha256_file_streams_and_matches_hashlib(self):
+        # Larger than the default 64 KiB chunk size to exercise streaming reads.
+        payload = (b'smile-release-archive-chunk-' * 5000) + b'tail'
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp.write(payload)
+            tmp_path = tmp.name
+        try:
+            digest = deploy.sha256_file(tmp_path)
+            self.assertEqual(digest, expected)
+            self.assertRegex(digest, r'^[0-9a-f]{64}$')
+            self.assertEqual(deploy.sha256_file(tmp_path, chunk_size=1024), expected)
+        finally:
+            os.remove(tmp_path)
+
+    def test_sha256_file_detects_tampered_archive(self):
+        with tempfile.NamedTemporaryFile(suffix='.tar.gz', delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            with tarfile.open(tmp_path, 'w:gz') as tar:
+                data = b'original-content'
+                info = tarfile.TarInfo('VERSION')
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            original_digest = deploy.sha256_file(tmp_path)
+
+            with open(tmp_path, 'ab') as f:
+                f.write(b'\x00')
+            tampered_digest = deploy.sha256_file(tmp_path)
+            self.assertNotEqual(tampered_digest, original_digest)
+        finally:
+            os.remove(tmp_path)
+
+    def test_npm_sh_uses_npm_ci_omit_dev(self):
+        rendered = deploy.render(deploy.NPM_SH, STAMP='20261209-120000')
+        self.assertIn('npm ci --omit=dev --ignore-scripts --no-fund --no-audit', rendered)
+        self.assertNotIn('npm install', rendered)
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_extract_sh_verifies_sha256_before_tar(self):
+        fake_sha = 'a' * 64
+        rendered = deploy.render(deploy.EXTRACT_SH, STAMP='20261209-120000', SHA256=fake_sha)
+        self.assertIn(fake_sha, rendered)
+        self.assertIn('sha256sum -c', rendered)
+        sha_idx = rendered.index('sha256sum -c')
+        tar_idx = rendered.index('tar -xzf "$TARBALL"')
+        self.assertLess(sha_idx, tar_idx, 'sha256sum check must run before tar -xzf')
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_extract_sh_rejects_tampered_tarball_and_cleans_up(self):
+        stamp = '20261209-120001'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            releases_dir = os.path.join(tmpdir, 'releases')
+            shared_dir = os.path.join(tmpdir, 'shared')
+            os.makedirs(releases_dir)
+            os.makedirs(shared_dir)
+            tarball = os.path.join(tmpdir, f'smile_update-{stamp}.tar.gz')
+
+            with tarfile.open(tarball, 'w:gz') as tar:
+                data = b'version=1\n'
+                info = tarfile.TarInfo('VERSION')
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+
+            expected_sha = deploy.sha256_file(tarball)
+            # Tamper with the tarball after computing its expected checksum.
+            with open(tarball, 'ab') as f:
+                f.write(b'corrupted')
+
+            script = deploy.render(deploy.EXTRACT_SH, STAMP=stamp, SHA256=expected_sha)
+            script = script.replace('/opt/smile-releases', releases_dir)
+            script = script.replace('/opt/smile-shared', shared_dir)
+            script = script.replace(f'/tmp/smile_update-$STAMP.tar.gz', tarball)
+
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(os.path.exists(tarball), 'corrupted tarball must be removed')
+            self.assertFalse(
+                os.path.exists(os.path.join(releases_dir, f'.incoming-{stamp}')),
+                'incoming extraction directory must be removed on checksum failure',
+            )
+            self.assertFalse(
+                os.path.exists(os.path.join(releases_dir, stamp)),
+                'release directory must not be created on checksum failure',
+            )
+
+    def test_host_checksum_mismatch_aborts_before_pct_push(self):
+        stamp = '20261209-120002'
+        fake_sha = 'b' * 64
+        host_commands = []
+        ex_commands = []
+
+        mock_remote = MagicMock()
+        mock_remote.ssh = MagicMock()
+        mock_sftp = MagicMock()
+        mock_remote.ssh.open_sftp.return_value = mock_sftp
+
+        def fake_host(cmd, timeout=300, label=None, check=True):
+            host_commands.append((cmd, label))
+            if 'sha256sum -c' in cmd:
+                raise deploy.DeployError('2a. verify bundle sha256 on Proxmox host failed (exit 1)')
+            return 0, '', ''
+
+        def fake_ex(script, timeout=300, label=None, check=True):
+            ex_commands.append((script, label))
+            return 0, '0\n', ''
+
+        mock_remote.host.side_effect = fake_host
+        mock_remote.ex.side_effect = fake_ex
+
+        with patch.object(deploy, 'Remote', return_value=mock_remote):
+            with self.assertRaises(deploy.DeployError) as cm:
+                deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
+
+        self.assertIn('verify bundle sha256 on Proxmox host', str(cm.exception))
+        mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', f'/tmp/smile_update-{stamp}.tar.gz')
+        self.assertTrue(any('sha256sum -c' in cmd for cmd, _ in host_commands))
+        self.assertFalse(any(cmd.startswith('pct push ') for cmd, _ in host_commands))
+        self.assertFalse(any(label and 'extract' in label for _, label in ex_commands))
+        self.assertFalse(any(label and 'switch' in label for _, label in ex_commands))
+        # Cleanup still removes the temporary host tarball and releases the lock.
+        self.assertTrue(any(cmd == f'rm -f /tmp/smile_update-{stamp}.tar.gz' for cmd, _ in host_commands))
+        self.assertTrue(any(cmd == f'rmdir {deploy.RELEASES}/.deploy.lock' for cmd, _ in host_commands))
+
+    def test_package_lock_in_tracked_and_required_bundle(self):
+        self.assertIn('package-lock.json', deploy.BUNDLE_TRACKED)
+        self.assertIn('package-lock.json', deploy.REQUIRED_IN_BUNDLE)
+
+
+if __name__ == '__main__':
+    unittest.main()

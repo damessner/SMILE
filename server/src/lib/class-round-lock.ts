@@ -51,3 +51,21 @@ export async function acquireClassRoundLock(
   if (typeof tx.execute !== 'function') return;
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${roundId}), ${classId})`);
 }
+
+/**
+ * Acquire a shared transaction-scoped advisory lock for the class and round.
+ *
+ * Multiple WebSocket rating writers in the same class can hold this shared lock
+ * concurrently, while exclusive callers (conference freeze, ballot submit/reopen)
+ * using `acquireClassRoundLock` still wait for in-flight writers to commit and
+ * block subsequent shared lock callers via PostgreSQL's lock queue.
+ */
+export async function acquireClassRoundSharedLock(
+  tx: LockExecutor,
+  roundId: string,
+  classId: number,
+): Promise<void> {
+  // Transaction doubles in unit tests may only expose the query builder.
+  if (typeof tx.execute !== 'function') return;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${roundId}), ${classId})`);
+}

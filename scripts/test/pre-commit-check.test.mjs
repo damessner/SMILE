@@ -1,0 +1,391 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  isSecretScanAllowlisted,
+  matchForbiddenPath,
+  parseUnifiedDiffAddedLines,
+  runGuard,
+  scanAddedLineForSecrets,
+} from '../pre-commit-check.mjs';
+import { installHooks, shouldSkipHookInstall } from '../install-hooks.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const CHECK_SCRIPT = join(REPO_ROOT, 'scripts', 'pre-commit-check.mjs');
+const HOOK_SCRIPT = join(REPO_ROOT, '.githooks', 'pre-commit');
+
+function makeTempGitRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'smile-hook-test-'));
+  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'pipe' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'pipe' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'pipe' });
+
+  // Copy hook and guard script into the temp repo so native hook execution works end-to-end.
+  mkdirSync(join(dir, '.githooks'), { recursive: true });
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  copyFileSync(HOOK_SCRIPT, join(dir, '.githooks', 'pre-commit'));
+  chmodSync(join(dir, '.githooks', 'pre-commit'), 0o755);
+  copyFileSync(CHECK_SCRIPT, join(dir, 'scripts', 'pre-commit-check.mjs'));
+
+  writeFileSync(join(dir, 'README.md'), '# Temp Repo\n');
+  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'pipe' });
+  execFileSync('git', ['commit', '-m', 'init', '--no-verify'], { cwd: dir, stdio: 'pipe' });
+  execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: dir, stdio: 'pipe' });
+
+  return dir;
+}
+
+describe('forbidden path matching', () => {
+  const blockedPaths = [
+    '.env',
+    '.env.local',
+    '.env.production',
+    'server/.env',
+    'server/.env.staging',
+    'data/pupils.csv',
+    'server/data/export.json',
+    'reports/2026-10.pdf',
+    'nested/reports/summary.html',
+    'antigravity-report/index.html',
+    'pupil_group_mappings.json',
+    'nested/pupil_group_mappings.json',
+    'smile.dump',
+    'backups/smile.dump.enc',
+    'export.sql.gz',
+    'backup.zip',
+    'backup_2026-10-01_17-39-50.zip',
+    'local.db',
+    'cache/app.sqlite',
+    'cache/app.sqlite3',
+    'cache/app.sqlite-wal',
+    'certs/server.pem',
+    'certs/private.key',
+    'certs/keystore.p12',
+    '.github-token',
+    'ios_signing/dist.mobileprovision',
+  ];
+
+  for (const p of blockedPaths) {
+    it(`blocks forbidden path: ${p}`, () => {
+      const match = matchForbiddenPath(p);
+      assert.ok(match, `Expected ${p} to be blocked`);
+      assert.ok(match.rule);
+      assert.ok(match.reason);
+    });
+  }
+
+  const allowedPaths = [
+    '.env.example',
+    'scripts/backup.env.example',
+    'docs/SECURITY.md',
+    'server/src/config.ts',
+    'client/src/App.tsx',
+    'scripts/pre-commit-check.mjs',
+    'README.md',
+  ];
+
+  for (const p of allowedPaths) {
+    it(`allows safe path: ${p}`, () => {
+      assert.equal(matchForbiddenPath(p), null);
+    });
+  }
+});
+
+describe('secret pattern detection and allowlists', () => {
+  it('detects historical leaked secrets without returning the secret value', () => {
+    const leakedJwt = ['smile_super_secret_', 'jwt_key_2026_telfs_weissenbach!'].join('');
+    const leakedDbPass = ['smile_secure_', 'pass_2026!'].join('');
+
+    const findings1 = scanAddedLineForSecrets(`const k = "${leakedJwt}";`, 'server/src/foo.ts');
+    assert.equal(findings1.length, 1);
+    assert.equal(findings1[0].rule, 'secret-historical-leak');
+    assert.ok(!findings1[0].message.includes(leakedJwt));
+
+    const findings2 = scanAddedLineForSecrets(`DB_PASS=${leakedDbPass}`, 'scripts/foo.sh');
+    assert.equal(findings2.length, 1);
+    assert.equal(findings2[0].rule, 'secret-historical-leak');
+    assert.ok(!findings2[0].message.includes(leakedDbPass));
+  });
+
+  it('detects PEM private key headers', () => {
+    const pemHeader = ['-----BEGIN ', 'RSA PRIVATE KEY-----'].join('');
+    const findings = scanAddedLineForSecrets(pemHeader, 'server/src/key.ts');
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].rule, 'secret-private-key');
+    assert.ok(!findings[0].message.includes(pemHeader));
+  });
+
+  it('detects bcrypt password hashes', () => {
+    const hash = ['$2b$10$', 'N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy'].join('');
+    const findings = scanAddedLineForSecrets(`hash = "${hash}"`, 'server/src/seed.ts');
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].rule, 'secret-bcrypt-hash');
+    assert.ok(!findings[0].message.includes(hash));
+  });
+
+  it('detects GitHub tokens', () => {
+    const token = ['ghp_', 'A'.repeat(36)].join('');
+    const findings = scanAddedLineForSecrets(`TOKEN="${token}"`, 'scripts/release.sh');
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].rule, 'secret-github-token');
+    assert.ok(!findings[0].message.includes(token));
+  });
+
+  it('detects hardcoded JWT_SECRET and DATABASE_URL credentials while allowing placeholders', () => {
+    const realJwt = ['JWT_SECRET=', '"', 'prod_signing_key_', '9x8y7z6w5v4u3t2s1r', '"'].join('');
+    const jwtFindings = scanAddedLineForSecrets(realJwt, 'server/src/foo.ts');
+    assert.equal(jwtFindings.length, 1);
+    assert.equal(jwtFindings[0].rule, 'secret-hardcoded-jwt');
+
+    const realDb = [
+      'DATABASE_URL="postgres://smile_user:',
+      'Pr0dP4ss!',
+      '99@10.0.0.5:5432/smile_db"',
+    ].join('');
+    const dbFindings = scanAddedLineForSecrets(realDb, 'server/src/foo.ts');
+    assert.equal(dbFindings.length, 1);
+    assert.equal(dbFindings[0].rule, 'secret-hardcoded-database-url');
+
+    // Safe placeholders and CI test defaults are allowed
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        'JWT_SECRET="CHANGE_ME_TO_A_RANDOM_VALUE_AT_LEAST_32_CHARS"',
+        'docs/guide.md',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        'JWT_SECRET: ci-only-secret-that-is-long-enough-to-pass-123456',
+        '.github/workflows/ci.yml',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        'DATABASE_URL: postgres://smile_test:password@127.0.0.1:5432/smile_db_test',
+        '.github/workflows/ci.yml',
+      ),
+      [],
+    );
+  });
+
+  it('allows explicit allowlisted files (.env.example and docs/SECURITY.md)', () => {
+    assert.equal(isSecretScanAllowlisted('.env.example'), true);
+    assert.equal(isSecretScanAllowlisted('docs/SECURITY.md'), true);
+    assert.equal(isSecretScanAllowlisted('server/src/config.ts'), false);
+
+    const leakedJwt = ['smile_super_secret_', 'jwt_key_2026_telfs_weissenbach!'].join('');
+    assert.deepEqual(scanAddedLineForSecrets(leakedJwt, 'docs/SECURITY.md'), []);
+    assert.deepEqual(scanAddedLineForSecrets(`JWT_SECRET="${leakedJwt}"`, '.env.example'), []);
+  });
+
+  it('parses unified diff added lines accurately', () => {
+    const diff = [
+      'diff --git a/foo.txt b/foo.txt',
+      '--- a/foo.txt',
+      '+++ b/foo.txt',
+      '@@ -1,0 +2,2 @@',
+      '+first added line',
+      '+second added line',
+      'diff --git a/removed.txt b/removed.txt',
+      '--- a/removed.txt',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-removed line',
+    ].join('\n');
+
+    const added = parseUnifiedDiffAddedLines(diff);
+    assert.deepEqual(added, [
+      { filePath: 'foo.txt', lineNumber: 2, content: 'first added line' },
+      { filePath: 'foo.txt', lineNumber: 3, content: 'second added line' },
+    ]);
+  });
+});
+
+describe('hook installer skip logic (production / CI / non-git)', () => {
+  it('skips when NODE_ENV === production', () => {
+    const res = shouldSkipHookInstall('/tmp/app', { NODE_ENV: 'production' }, () => true);
+    assert.equal(res.skip, true);
+    assert.match(res.reason, /production/i);
+  });
+
+  it('skips when CI === true', () => {
+    const res = shouldSkipHookInstall('/tmp/app', { CI: 'true' }, () => true);
+    assert.equal(res.skip, true);
+    assert.match(res.reason, /CI=true/);
+  });
+
+  it('skips when /opt/smile exists', () => {
+    const res = shouldSkipHookInstall(
+      '/tmp/app',
+      {},
+      (p) => p === '/opt/smile' || p.endsWith('.git'),
+    );
+    assert.equal(res.skip, true);
+    assert.match(res.reason, /\/opt\/smile/);
+  });
+
+  it('skips when directory is not a git repository', () => {
+    const res = shouldSkipHookInstall('/tmp/release', {}, () => false);
+    assert.equal(res.skip, true);
+    assert.match(res.reason, /not a git repository/);
+  });
+
+  it('installs hooks in a normal developer git clone without side effects when skipped', () => {
+    let gitCalled = false;
+    const skippedRes = installHooks({
+      rootDir: '/tmp/prod',
+      env: { NODE_ENV: 'production' },
+      existsFn: () => true,
+      execFn: () => {
+        gitCalled = true;
+      },
+    });
+    assert.equal(skippedRes.skipped, true);
+    assert.equal(gitCalled, false);
+
+    let capturedArgs = null;
+    const installedRes = installHooks({
+      rootDir: '/tmp/dev',
+      env: {},
+      existsFn: (p) => p !== '/opt/smile',
+      execFn: (cmd, args) => {
+        capturedArgs = [cmd, ...args];
+      },
+      chmodFn: () => {},
+    });
+    assert.equal(installedRes.installed, true);
+    assert.deepEqual(capturedArgs, ['git', 'config', 'core.hooksPath', '.githooks']);
+  });
+});
+
+describe('end-to-end git hook and CI guard behavior', () => {
+  it('blocks staged .env, pupil_group_mappings.json, *.dump, private keys, and bcrypt hashes without leaking values', () => {
+    const dir = makeTempGitRepo();
+    try {
+      const pem = ['-----BEGIN ', 'PRIVATE KEY-----'].join('');
+      const hash = ['$2a$12$', 'R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW'].join('');
+
+      writeFileSync(join(dir, '.env'), 'FOO=bar\n');
+      writeFileSync(join(dir, 'pupil_group_mappings.json'), '{}');
+      writeFileSync(join(dir, 'school.dump'), 'dump');
+      writeFileSync(join(dir, 'notes.txt'), `${pem}\n${hash}\n`);
+
+      execFileSync(
+        'git',
+        ['add', '-f', '.env', 'pupil_group_mappings.json', 'school.dump', 'notes.txt'],
+        {
+          cwd: dir,
+          stdio: 'pipe',
+        },
+      );
+
+      const commit = spawnSync('git', ['commit', '-m', 'should fail'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      assert.notEqual(commit.status, 0);
+      const output = `${commit.stdout}\n${commit.stderr}`;
+      assert.match(output, /FORBIDDEN PATH.*\.env/);
+      assert.match(output, /FORBIDDEN PATH.*pupil_group_mappings\.json/);
+      assert.match(output, /FORBIDDEN PATH.*school\.dump/);
+      assert.match(output, /secret-private-key/);
+      assert.match(output, /secret-bcrypt-hash/);
+      assert.match(output, /docs\/SECURITY\.md/);
+      // Secret values must NEVER appear in output
+      assert.ok(!output.includes(pem), 'PEM header must not be printed');
+      assert.ok(!output.includes(hash), 'bcrypt hash must not be printed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks staged shell and Python files with syntax errors', () => {
+    const dir = makeTempGitRepo();
+    try {
+      writeFileSync(
+        join(dir, 'broken.sh'),
+        '#!/usr/bin/env bash\nif true; then\n  echo "missing fi"\n',
+      );
+      execFileSync('git', ['add', 'broken.sh'], { cwd: dir, stdio: 'pipe' });
+
+      const shCommit = spawnSync('git', ['commit', '-m', 'broken sh'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      assert.notEqual(shCommit.status, 0);
+      assert.match(`${shCommit.stdout}\n${shCommit.stderr}`, /QUALITY:bash-syntax/);
+
+      execFileSync('git', ['reset', '--hard', 'HEAD'], { cwd: dir, stdio: 'pipe' });
+
+      writeFileSync(join(dir, 'broken.py'), 'def broken(:\n    pass\n');
+      execFileSync('git', ['add', 'broken.py'], { cwd: dir, stdio: 'pipe' });
+
+      const pyCommit = spawnSync('git', ['commit', '-m', 'broken py'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      assert.notEqual(pyCommit.status, 0);
+      assert.match(`${pyCommit.stdout}\n${pyCommit.stderr}`, /QUALITY:python-syntax/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('CI mode catches secret and forbidden-file commits bypassed with --no-verify', () => {
+    const dir = makeTempGitRepo();
+    try {
+      const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: dir,
+        encoding: 'utf8',
+      }).trim();
+
+      const token = ['ghp_', 'Z'.repeat(36)].join('');
+      writeFileSync(join(dir, 'leaked.txt'), `token=${token}\n`);
+      writeFileSync(join(dir, 'backup_2026.zip'), 'zipdata');
+      execFileSync('git', ['add', '-f', 'leaked.txt', 'backup_2026.zip'], {
+        cwd: dir,
+        stdio: 'pipe',
+      });
+      execFileSync('git', ['commit', '-m', 'bypassed hook', '--no-verify'], {
+        cwd: dir,
+        stdio: 'pipe',
+      });
+
+      const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: dir,
+        encoding: 'utf8',
+      }).trim();
+
+      const ciResult = runGuard({ cwd: dir, ci: true, base: baseSha, head: headSha });
+      assert.equal(ciResult.ok, false);
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'backup_2026.zip'));
+      assert.ok(ciResult.secretViolations.some((v) => v.rule === 'secret-github-token'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('allows clean commits through the pre-commit hook', () => {
+    const dir = makeTempGitRepo();
+    try {
+      writeFileSync(join(dir, 'clean.sh'), '#!/usr/bin/env bash\necho "hello"\n');
+      writeFileSync(join(dir, 'clean.py'), 'def ok():\n    return 42\n');
+      execFileSync('git', ['add', 'clean.sh', 'clean.py'], { cwd: dir, stdio: 'pipe' });
+
+      const commit = spawnSync('git', ['commit', '-m', 'clean commit'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      assert.equal(commit.status, 0, commit.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -15,6 +15,7 @@
     "build": "npm run build --workspaces",
     "start": "npm run start --workspace=server",
     "test": "npm run test --workspaces",
+    "test:scripts": "vitest run --config scripts/vitest.config.ts",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "biome lint .",
     "lint:fix": "biome lint --write .",
@@ -25,6 +26,9 @@
     "db:generate": "npm run db:generate --workspace=server",
     "db:migrate": "npm run db:migrate --workspace=server",
     "db:studio": "npm run db:studio --workspace=server",
+    "prepare": "node scripts/install-hooks.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "check:commit": "node scripts/pre-commit-check.mjs",
     "postinstall": "node scripts/verify-env.mjs"
   },
   "keywords": [

@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne, or } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import {
@@ -208,6 +208,7 @@ export function queueClassEventNotification(event: ClassEvent): void {
         email: notificationPreferences.email,
         userRole: users.role,
         teacherShortName: teachers.shortName,
+        teacherActive: teachers.active,
       })
       .from(notificationSubscriptions)
       .innerJoin(
@@ -220,6 +221,8 @@ export function queueClassEventNotification(event: ClassEvent): void {
         and(
           eq(notificationSubscriptions.classId, event.classId),
           eq(EVENT_COLUMN[event.type], true),
+          ne(users.role, 'pupil'),
+          or(eq(users.role, 'admin'), eq(teachers.active, true)),
         ),
       );
 
@@ -228,6 +231,10 @@ export function queueClassEventNotification(event: ClassEvent): void {
     );
     const recipientsByAddress = new Map<string, { email: string; isLeadership: boolean }>();
     for (const row of rows) {
+      if (row.userRole === 'pupil') continue;
+      if (row.userRole !== 'admin' && (row.teacherActive === false || row.teacherActive === null)) {
+        continue;
+      }
       const email = row.email.trim();
       if (!email) continue;
       const key = email.toLowerCase();

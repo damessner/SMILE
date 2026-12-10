@@ -42,7 +42,9 @@ describe('NotificationSettingsModal', () => {
     );
 
     await screen.findByText('1A');
-    await userEvent.type(screen.getByPlaceholderText('lehrkraft@schule.at'), 'lehrer@example.at');
+    const emailInput = screen.getByLabelText('Empfängeradresse');
+    expect(emailInput).toHaveAccessibleDescription(/Nur für Schulpersonal bestimmt/i);
+    await userEvent.type(emailInput, 'lehrer@example.at');
     await userEvent.click(screen.getByLabelText('1A: Time-Outs'));
     await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
 
@@ -96,4 +98,77 @@ describe('NotificationSettingsModal', () => {
     expect(screen.getByLabelText('1A: Time-Outs')).toBeChecked();
     expect(screen.getByLabelText('1B: Time-Outs')).toBeChecked();
   });
+
+  it('disables Speichern, hides the empty table, and retries cleanly on load failure', async () => {
+    vi.mocked(api.getNotificationPreferences)
+      .mockRejectedValueOnce(new Error('Server nicht erreichbar. Bitte später erneut versuchen.'))
+      .mockResolvedValueOnce({
+        email: 'lehrkraft@schule.at',
+        classes: [{ ...baseClass, classId: 1, className: '1A', yellow: true }],
+      });
+
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+
+    expect(
+      await screen.findByText('Benachrichtigungen konnten nicht geladen werden'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Server nicht erreichbar\. Bitte später erneut versuchen\. Ihre gespeicherten Einstellungen bleiben unverändert\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('lehrkraft@schule.at')).toBeDisabled();
+
+    const saveBtn = screen.getByRole('button', { name: /Speichern/i });
+    expect(saveBtn).toBeDisabled();
+    expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Erneut laden/i }));
+
+    expect(await screen.findByText('1A')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('lehrkraft@schule.at')).toHaveValue('lehrkraft@schule.at');
+    expect(screen.getByPlaceholderText('lehrkraft@schule.at')).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /Speichern/i })).not.toBeDisabled();
+  });
+
+  it('exposes dialog semantics, traps Tab, closes on Escape, and restores focus', async () => {
+    const user = userEvent.setup();
+
+    render(<NotificationSettingsHarness />);
+    const trigger = screen.getByRole('button', { name: 'Benachrichtigungen öffnen' });
+    await user.click(trigger);
+
+    await screen.findByText('1A');
+    const dialog = screen.getByRole('dialog', { name: 'E-Mail-Benachrichtigungen' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'notification-settings-title');
+
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    const saveBtn = screen.getByRole('button', { name: /Speichern/i });
+    saveBtn.focus();
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });
+
+function NotificationSettingsHarness() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <ToastProvider>
+      <button type="button" onClick={() => setOpen(true)}>
+        Benachrichtigungen öffnen
+      </button>
+      {open && <NotificationSettingsModal onClose={() => setOpen(false)} />}
+    </ToastProvider>
+  );
+}

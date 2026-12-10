@@ -1,12 +1,17 @@
 import type {
+  ConferenceSummaryResponse,
+  BehaviorTag,
+  BehaviorTagTargetType,
   PupilBehaviorProfile,
   PupilBehaviorAction,
   NotificationPreferences,
   NotificationClassSubscription,
 } from '../types';
 
+import { SESSION_EXPIRED_EVENT } from './networkErrors';
+
 const API_BASE = '/api';
-export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
+export { SESSION_EXPIRED_EVENT };
 
 /**
  * The session token lives in an httpOnly, SameSite=Strict cookie set by the server.
@@ -20,33 +25,79 @@ export const SESSION_EXPIRED_EVENT = 'smile-session-expired';
  * access logs and browser history.
  */
 const API_TIMEOUT_MS = 30_000;
+const GET_MAX_RETRIES = 2;
+const GET_RETRY_BASE_DELAY_MS = 200;
 
-async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      credentials: 'include',
-      signal: options.signal ?? controller.signal,
-      headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers ?? {}),
-      },
-    });
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new ApiError(
-        'Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.',
-        0,
-        'TIMEOUT',
-      );
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
+function isIdempotentGet(options: RequestInit): boolean {
+  const method = (options.method ?? 'GET').toUpperCase();
+  return method === 'GET';
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError('Keine Internetverbindung. Bitte prüfen Sie Ihre Verbindung.', 0, 'OFFLINE');
   }
+
+  const maxAttempts = isIdempotentGet(options) ? GET_MAX_RETRIES + 1 : 1;
+  let response: Response | undefined;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    try {
+      response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        credentials: 'include',
+        signal: options.signal ?? controller.signal,
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers ?? {}),
+        },
+      });
+      break;
+    } catch (error) {
+      const callerAborted = Boolean(options.signal?.aborted);
+      const timedOut = controller.signal.aborted && !callerAborted;
+      const errToThrow = callerAborted
+        ? error
+        : timedOut
+          ? new ApiError(
+              'Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.',
+              0,
+              'TIMEOUT',
+            )
+          : error instanceof ApiError
+            ? error
+            : new ApiError(
+                'Server nicht erreichbar. Bitte später erneut versuchen.',
+                0,
+                'NETWORK_ERROR',
+              );
+
+      const canRetry =
+        attempt + 1 < maxAttempts &&
+        !callerAborted &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
+
+      if (!canRetry) {
+        throw errToThrow;
+      }
+
+      const backoffMs = GET_RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
+      await sleep(backoffMs);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (!response) {
+    throw new ApiError('Anfrage fehlgeschlagen.', 0, 'NETWORK_ERROR');
+  }
+
   if (
     typeof window !== 'undefined' &&
     ((response.status === 401 && path !== '/auth/login') || response.status === 403)
@@ -260,12 +311,51 @@ export async function issueCard(
   classId: number,
   cardType: 'green' | 'yellow' | 'red',
   note?: string,
+  tagId?: string | null,
 ) {
   const res = await apiFetch('/cards', {
     method: 'POST',
-    body: JSON.stringify({ pupilId, classId, cardType, note }),
+    body: JSON.stringify({
+      pupilId,
+      classId,
+      cardType,
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap(res);
+}
+
+export interface BulkCardTarget {
+  pupilId: number;
+  classId: number;
+}
+
+export interface BulkIssueCardsResponse {
+  cards: Array<{
+    id: string;
+    pupilId: number;
+    classId: number;
+    teacherId: number;
+    cardType: 'green' | 'yellow';
+    note: string | null;
+    createdAt: string;
+    revokedAt: string | null;
+  }>;
+  alertTriggered: boolean;
+  alertPupilIds?: number[];
+}
+
+export async function issueBulkCards(
+  items: BulkCardTarget[],
+  cardType: 'green' | 'yellow',
+  note?: string,
+): Promise<BulkIssueCardsResponse> {
+  const res = await apiFetch('/cards/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ items, cardType, note }),
+  });
+  return unwrap<BulkIssueCardsResponse>(res);
 }
 
 export async function revokeCard(cardId: string) {
@@ -273,10 +363,76 @@ export async function revokeCard(cardId: string) {
   return unwrap(res);
 }
 
-export async function updateCardNote(cardId: string, note: string | null) {
+export async function revokeBulkCards(cardIds: string[]) {
+  const res = await apiFetch('/cards/bulk-revoke', {
+    method: 'POST',
+    body: JSON.stringify({ cardIds }),
+  });
+  return unwrap<{ success: boolean; cards: any[]; revokedCount: number }>(res);
+}
+
+export async function updateCardNote(cardId: string, note: string | null, tagId?: string | null) {
   const res = await apiFetch(`/cards/${cardId}/note`, {
     method: 'PUT',
-    body: JSON.stringify({ note }),
+    body: JSON.stringify({
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
+  });
+  return unwrap(res);
+}
+
+// --- Behaviour tags catalog -------------------------------------------------
+
+export async function getBehaviorTags(params?: {
+  targetType?: BehaviorTagTargetType;
+  includeInactive?: boolean;
+}): Promise<{ tags: BehaviorTag[] }> {
+  const qs = new URLSearchParams();
+  if (params?.targetType) qs.append('targetType', params.targetType);
+  if (params?.includeInactive) qs.append('includeInactive', 'true');
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await apiFetch(`/behavior-tags${suffix}`);
+  return unwrap(res);
+}
+
+export async function createBehaviorTag(data: {
+  targetType: BehaviorTagTargetType;
+  label: string;
+  sortOrder?: number;
+}): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch('/behavior-tags', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return unwrap(res);
+}
+
+export async function updateBehaviorTag(
+  id: string,
+  data: { label?: string; isActive?: boolean; sortOrder?: number },
+): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch(`/behavior-tags/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return unwrap(res);
+}
+
+export async function reorderBehaviorTags(
+  targetType: BehaviorTagTargetType,
+  orderedIds: string[],
+): Promise<{ success: boolean }> {
+  const res = await apiFetch('/behavior-tags/reorder', {
+    method: 'POST',
+    body: JSON.stringify({ targetType, orderedIds }),
+  });
+  return unwrap(res);
+}
+
+export async function archiveBehaviorTag(id: string): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch(`/behavior-tags/${id}`, {
+    method: 'DELETE',
   });
   return unwrap(res);
 }
@@ -306,9 +462,9 @@ export async function lockVoting(classId: number, isLocked: boolean) {
   return unwrap(res);
 }
 
-export async function getConferenceSummary(classId: number) {
+export async function getConferenceSummary(classId: number): Promise<ConferenceSummaryResponse> {
   const res = await apiFetch(`/conferences/${classId}/summary`);
-  return unwrap(res);
+  return unwrap<ConferenceSummaryResponse>(res);
 }
 
 /**
@@ -468,9 +624,21 @@ export async function applyClassDefault(classId: number, subjectCode: string, de
 
 // --- Statistics & timetable -------------------------------------------------
 
-export async function getStatistics(classId?: string | number) {
-  const query = classId !== undefined ? `?classId=${classId}` : '';
-  const res = await apiFetch(`/statistics/overview${query}`);
+export interface StatisticsDateRangeParams {
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+export async function getStatistics(
+  classId?: string | number,
+  dateRange?: StatisticsDateRangeParams,
+) {
+  const params = new URLSearchParams();
+  if (classId !== undefined) params.set('classId', String(classId));
+  if (dateRange?.startDate) params.set('startDate', dateRange.startDate);
+  if (dateRange?.endDate) params.set('endDate', dateRange.endDate);
+  const qs = params.toString();
+  const res = await apiFetch(`/statistics/overview${qs ? `?${qs}` : ''}`);
   return unwrap(res);
 }
 
@@ -535,6 +703,7 @@ export async function sendToTimeout(
   classId: number,
   taskAssignment: string,
   retroactive?: { date: string; period: number },
+  tagId?: string | null,
 ) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
@@ -543,6 +712,7 @@ export async function sendToTimeout(
       classId,
       kind: 'timeout',
       taskAssignment,
+      ...(tagId !== undefined ? { tagId } : {}),
       ...(retroactive
         ? {
             retroactive: true,
@@ -559,10 +729,21 @@ export async function sendToTimeout(
  * Consequence-free Lernwerkstatt referral. It records a note-only Cool-Down card
  * and an active LW incident, but no red card and no rank/behaviour consequence.
  */
-export async function sendToCooldown(pupilId: number, classId: number, note?: string) {
+export async function sendToCooldown(
+  pupilId: number,
+  classId: number,
+  note?: string,
+  tagId?: string | null,
+) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
-    body: JSON.stringify({ pupilId, classId, kind: 'cooldown', taskAssignment: note }),
+    body: JSON.stringify({
+      pupilId,
+      classId,
+      kind: 'cooldown',
+      taskAssignment: note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap(res);
 }
@@ -669,7 +850,13 @@ export async function getPupilBehaviorProfile(pupilId: number): Promise<PupilBeh
 
 export async function savePupilBehaviorAction(
   pupilId: number,
-  data: { stageLevel: number; stageTitle: string; notes?: string; status?: string },
+  data: {
+    stageLevel: number;
+    stageTitle: string;
+    notes?: string;
+    status?: string;
+    tagId?: string | null;
+  },
 ): Promise<PupilBehaviorAction> {
   const res = await apiFetch(`/pupils/${pupilId}/behavior-actions`, {
     method: 'POST',

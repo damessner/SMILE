@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { config } from '../../config.js';
 import {
   WebUntisClient,
@@ -212,5 +212,282 @@ describe('WebUntis class-register mirror', () => {
     const payload = enqueued[0]!.payload as { text: string };
     expect(payload.text).toContain('[Korrektur]');
     expect(payload.text).toContain('[Rote Karte - Rangverlust]');
+  });
+});
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function createMockClientFetch(handlers: {
+  absencesRest?: () => Response;
+  absencesRpc?: () => Response;
+  classregEventsRpc?: () => Response;
+}) {
+  const counts = {
+    authenticate: 0,
+    absencesRest: 0,
+    absencesRpc: 0,
+    classregEventsRpc: 0,
+  };
+
+  const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (url.includes('/api/token/new')) {
+      return new Response('bearer-tok', { status: 200 });
+    }
+
+    if (url.includes('/api/rest/view/v1/fls/attendance/students/absences')) {
+      counts.absencesRest += 1;
+      return handlers.absencesRest ? handlers.absencesRest() : jsonResponse({ data: [] });
+    }
+
+    if (url.includes('/jsonrpc.do')) {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { method?: string };
+      if (payload.method === 'authenticate') {
+        counts.authenticate += 1;
+        return jsonResponse(
+          { result: { sessionId: 'sess-unit', personType: 2, personId: 242 } },
+          200,
+          { 'set-cookie': 'JSESSIONID=sess-unit; Path=/' },
+        );
+      }
+      if (payload.method === 'getTimetableWithAbsences') {
+        counts.absencesRpc += 1;
+        return handlers.absencesRpc
+          ? handlers.absencesRpc()
+          : jsonResponse({ result: { periodsWithAbsences: [] } });
+      }
+      if (payload.method === 'getClassregEvents') {
+        counts.classregEventsRpc += 1;
+        return handlers.classregEventsRpc
+          ? handlers.classregEventsRpc()
+          : jsonResponse({ result: [] });
+      }
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  });
+
+  return { fetchMock, counts };
+}
+
+describe('WebUntisClient multi-class filtering (absences & events)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('filters REST absences with a Set<number>, dropping other classes and missing classId in 1 request', async () => {
+    const { fetchMock, counts } = createMockClientFetch({
+      absencesRest: () =>
+        jsonResponse({
+          data: [
+            {
+              id: 1,
+              studentId: 10,
+              classId: 101,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Krank',
+            },
+            {
+              id: 2,
+              studentId: 11,
+              classId: 102,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Arzt',
+            },
+            {
+              id: 3,
+              studentId: 12,
+              classId: 103,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Unassigned',
+            },
+            { id: 4, studentId: 13, startTime: '0800', endTime: '0850', reason: 'No classId' },
+          ],
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getAbsences('2026-11-05', [101, 102]);
+    expect(result.map((a) => a.id)).toEqual([1, 2]);
+    expect(counts.absencesRest).toBe(1);
+    expect(counts.absencesRpc).toBe(0);
+  });
+
+  it('returns [] immediately without network I/O when getAbsences receives an empty classId array', async () => {
+    const { fetchMock } = createMockClientFetch({});
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getAbsences('2026-11-05', []);
+    expect(result).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back from REST to JSON-RPC for getAbsences and strictly filters by Set<number> dropping missing classId', async () => {
+    const { fetchMock, counts } = createMockClientFetch({
+      absencesRest: () => new Response('Not Found', { status: 404 }),
+      absencesRpc: () =>
+        jsonResponse({
+          result: {
+            periodsWithAbsences: [
+              {
+                id: 21,
+                studentId: 10,
+                date: 20261105,
+                classId: 201,
+                startTime: 800,
+                endTime: 850,
+                isExcused: true,
+              },
+              { id: 22, studentId: 11, date: 20261105, classId: 202, startTime: 900, endTime: 950 },
+              { id: 23, studentId: 12, date: 20261105, classId: 999, startTime: 900, endTime: 950 },
+              { id: 24, studentId: 13, date: 20261105, startTime: 900, endTime: 950 },
+            ],
+          },
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getAbsences('2026-11-05', [201, 202]);
+    expect(result.map((a) => a.id)).toEqual([21, 22]);
+    expect(result[0]!.startTime).toBe('0800');
+    expect(counts.absencesRest).toBe(1);
+    expect(counts.absencesRpc).toBe(1);
+  });
+
+  it('keeps records without classId when getAbsences is called unrestricted (classId undefined)', async () => {
+    const { fetchMock } = createMockClientFetch({
+      absencesRest: () =>
+        jsonResponse({
+          data: [
+            { id: 1, studentId: 10, classId: 101, startTime: '0800', endTime: '0850' },
+            { id: 2, studentId: 11, startTime: '0800', endTime: '0850' },
+          ],
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getAbsences('2026-11-05');
+    expect(result.map((a) => a.id)).toEqual([1, 2]);
+  });
+
+  it('filters getRecentEvents by Set<number> and categoryId in 1 RPC call and drops missing classId', async () => {
+    const { fetchMock, counts } = createMockClientFetch({
+      classregEventsRpc: () =>
+        jsonResponse({
+          result: [
+            {
+              id: 1,
+              date: 20261105,
+              time: 900,
+              studentId: 10,
+              classId: 301,
+              categoryId: 2,
+              text: '[Gelbe Karte] Test',
+            },
+            {
+              id: 2,
+              date: 20261105,
+              time: 910,
+              studentId: 11,
+              classId: 302,
+              categoryId: 2,
+              text: 'Hinweis',
+            },
+            {
+              id: 3,
+              date: 20261105,
+              time: 920,
+              studentId: 12,
+              classId: 302,
+              categoryId: 5,
+              text: 'Other cat',
+            },
+            {
+              id: 4,
+              date: 20261105,
+              time: 930,
+              studentId: 13,
+              classId: 999,
+              categoryId: 2,
+              text: 'Other class',
+            },
+            {
+              id: 5,
+              date: 20261105,
+              time: 940,
+              studentId: 14,
+              categoryId: 2,
+              text: 'Missing classId',
+            },
+          ],
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getRecentEvents([301, 302], 2);
+    expect(result.map((e) => e.id)).toEqual([1, 2]);
+    expect(result[0]!.syncedFromSmile).toBe(true);
+    expect(counts.classregEventsRpc).toBe(1);
+  });
+
+  it('returns [] immediately without network I/O when getRecentEvents receives an empty classId array', async () => {
+    const { fetchMock } = createMockClientFetch({});
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const result = await client.getRecentEvents([]);
+    expect(result).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

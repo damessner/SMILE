@@ -11,21 +11,7 @@
  * chase before a decision is recorded.
  */
 
-export interface VoteStatLike {
-  hoursLehrling?: number;
-  hoursGeselle?: number;
-  hoursMeister?: number;
-  totalVotedHours?: number;
-  pctLehrling?: number;
-  pctGeselle?: number;
-  pctMeister?: number;
-}
-
-export interface ParticipationLike {
-  submittedTeachers: number;
-  eligibleTeachers: number;
-  teachersMissing: number;
-}
+import type { ConferenceParticipation, ConferenceVoteStats } from '../types';
 
 export interface ParticipationSummary {
   /** e.g. "6 von 9 Lehrkräften haben abgegeben", or the empty-state label. */
@@ -41,8 +27,8 @@ export interface ParticipationSummary {
 }
 
 export function describeParticipation(
-  participation: ParticipationLike | undefined,
-  voteStats: VoteStatLike | undefined,
+  participation: ConferenceParticipation | undefined,
+  voteStats: Partial<ConferenceVoteStats> | undefined,
 ): ParticipationSummary {
   const submitted = participation?.submittedTeachers ?? 0;
   const eligible = participation?.eligibleTeachers ?? 0;

@@ -228,9 +228,13 @@ export async function sendDueWeeklyDigests(now = new Date()): Promise<number> {
     `SELECT ns.user_id, ns.class_id, np.email, sc.name AS class_name
        FROM notification_subscriptions ns
        JOIN notification_preferences np ON np.user_id = ns.user_id
+       JOIN users u ON u.id = ns.user_id
+       LEFT JOIN teachers t ON t.id = u.teacher_id
        JOIN school_classes sc ON sc.id = ns.class_id
       WHERE ns.weekly_digest = true
         AND ns.created_at < $2
+        AND u.role <> 'pupil'
+        AND (u.role = 'admin' OR t.active = true)
         AND NOT EXISTS (
           SELECT 1 FROM notification_digest_log l
            WHERE l.user_id = ns.user_id

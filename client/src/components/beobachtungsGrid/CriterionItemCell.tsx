@@ -12,35 +12,35 @@ const RATING_BUTTONS = [
       </div>
     ),
     activeBg:
-      'bg-amber-400 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
+      'bg-amber-400 text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
     title: 'Hervorragend (Krone)',
   },
   {
     val: 'smile',
     label: <span className="text-lg leading-none">😊</span>,
     activeBg:
-      'bg-emerald-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
+      'bg-emerald-500 text-on-accent font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
     title: 'Gut (😊)',
   },
   {
     val: 'struggle',
     label: <span className="text-lg leading-none">😖</span>,
     activeBg:
-      'bg-amber-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
+      'bg-amber-500 text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
     title: 'Mit Mühe (😖)',
   },
   {
     val: 'sad',
     label: <span className="text-lg leading-none">😢</span>,
     activeBg:
-      'bg-rose-500 text-slate-50 font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
+      'bg-rose-500 text-white font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
     title: 'Traurig (😢)',
   },
   {
     val: 'newstart',
     label: <span className="text-lg leading-none">🔄</span>,
     activeBg:
-      'bg-sky-500 text-slate-950 font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
+      'bg-sky-500 text-on-accent font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
     title: 'Neustart (🔄)',
   },
 ];
@@ -99,19 +99,19 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Focusable grid cell supports keyboard rating shortcuts alongside inner rating buttons.
+    // biome-ignore lint/a11y/noStaticElementInteractions: Focusable criterion cell captures 1-4 keyboard rating shortcuts for its child rating buttons.
     <div
       tabIndex={isLocked ? -1 : 0}
       onKeyDown={handleKeyDown}
-      className={`crit-cell bg-slate-900 border rounded-xl p-2.5 @md:p-3 flex flex-col justify-between transition focus-ring ${
+      className={`crit-cell bg-surface-1 border rounded-xl p-2.5 @md:p-3 flex flex-col justify-between transition focus-ring ${
         softLock
           ? 'border-amber-400/50 bg-amber-500/5'
-          : 'border-slate-800/80 hover:border-slate-700'
+          : 'border-hairline/80 hover:border-hairline-strong'
       }`}
     >
       <div>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-2xs font-bold text-slate-500 uppercase tracking-wider">
+          <span className="text-2xs font-bold text-on-surface-muted/80 uppercase tracking-wider">
             {itemKey}
           </span>
           {softLock && (
@@ -122,7 +122,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
           )}
         </div>
         <p
-          className="crit-desc text-2xs @sm:text-sm text-slate-300 font-medium leading-snug mb-2 line-clamp-2 hover:line-clamp-none transition-all cursor-default"
+          className="crit-desc text-2xs @sm:text-sm text-on-surface-variant font-medium leading-snug mb-2 line-clamp-2 hover:line-clamp-none transition-all cursor-default"
           title={description}
         >
           {description}
@@ -130,7 +130,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
       </div>
 
       {/* Smileys Row */}
-      <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-slate-800/60">
+      <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-hairline/60">
         {RATING_BUTTONS.map((btn) => {
           const isActive = isRatingActive(btn.val, currentRating);
 
@@ -152,7 +152,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
               className={`flex-1 min-w-0 max-w-[40px] pointer-coarse:max-w-[44px] h-8 sm:h-8.5 pointer-coarse:h-11 rounded-lg flex items-center justify-center transition active:scale-90 disabled:opacity-40 ${
                 isActive
                   ? btn.activeBg
-                  : 'bg-slate-800/80 hover:bg-slate-700/80 hover:scale-105 border border-slate-700/60 text-slate-300'
+                  : 'bg-surface-2/80 hover:bg-surface-3/80 hover:scale-105 border border-hairline-strong/60 text-on-surface-variant'
               }`}
             >
               {btn.label}
@@ -168,7 +168,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
             title="Bewertung löschen (Leer)"
             aria-label="Bewertung löschen"
             onClick={() => onSelectRating('')}
-            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-slate-800/40 hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 border border-slate-700/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
+            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-surface-2/40 hover:bg-rose-500/20 text-on-surface-muted/80 hover:text-rose-300 border border-hairline-strong/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
           >
             ✕
           </button>

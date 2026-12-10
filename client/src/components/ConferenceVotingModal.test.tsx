@@ -1,4 +1,3 @@
-import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -504,6 +503,287 @@ describe('conference mode dialog semantics', () => {
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks stacked vote meters decorative and exposes a named img summary on the compact bar', async () => {
+    mockSummary([pupil()]);
+    const { container } = render(
+      <ConfirmProvider>
+        <ConferenceVotingModal
+          classes={CLASSES}
+          initialClassId={1}
+          initialViewMode="walkthrough"
+          currentUser={{ id: 't-1', role: 'teacher', teacherId: 1 } as User}
+          onClose={vi.fn()}
+        />
+      </ConfirmProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Anna Muster')).toBeInTheDocument());
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    const walkthroughFills = container.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(walkthroughFills.length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTitle('Liste zum Bearbeiten: Vorschläge vorausgewählt'));
+    const summaryBar = await screen.findByRole('img', {
+      name: 'Stimmenverteilung: Meister 67 %, Geselle 0 %, Lehrling 33 %',
+    });
+    expect(summaryBar).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+});
+
+describe('ConferenceVotingModal hardening regressions', () => {
+  it('renders undecided pupils with neutral slate Offen badge, neutral carousel dot, and (Offen) tooltip', async () => {
+    mockSummary(
+      [
+        pupil({
+          id: 10,
+          fullName: 'Anna Muster',
+          suggestedRank: null,
+          finalRank: null,
+        }),
+      ],
+      { isAuthorized: false },
+    );
+
+    renderModal({ initialViewMode: 'walkthrough' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    // Walkthrough rank badges render neutral slate with 'Offen', never rose/red or empty.
+    const offenBadges = screen.getAllByText('Offen');
+    expect(offenBadges.length).toBeGreaterThanOrEqual(2);
+    for (const labelEl of offenBadges) {
+      const pill = labelEl.parentElement;
+      expect(pill?.className).toContain('bg-surface-2/50');
+      expect(pill?.className).not.toContain('bg-rose-500');
+    }
+
+    // Carousel button tooltip reads '1. Anna Muster (Offen)' and uses neutral slate dot.
+    const carouselBtn = screen.getByTitle('1. Anna Muster (Offen)');
+    expect(carouselBtn).toBeInTheDocument();
+    const dot = carouselBtn.querySelector('span.rounded-full');
+    expect(dot?.className).toContain('bg-surface-highest');
+    expect(dot?.className).not.toContain('bg-rose-500');
+    expect(screen.queryByTitle(/\(null\)/)).toBeNull();
+  });
+
+  it('renders submitted teacher votes without proposedStatus in neutral slate rather than rose', async () => {
+    mockSummary([
+      pupil({
+        teacherVotes: [
+          {
+            teacherId: 3,
+            teacherShort: 'KLA',
+            teacherName: 'Klara Klein',
+            subjectCode: 'E',
+            proposedStatus: null,
+            isSubmitted: true,
+            positiveCount: 8,
+            totalRated: 18,
+            hours: 3,
+          },
+        ],
+      }),
+    ]);
+
+    renderModal({ initialViewMode: 'walkthrough' });
+
+    await waitFor(() => {
+      expect(screen.getByText('E · KLA')).toBeInTheDocument();
+    });
+
+    const card = screen.getByRole('article', { name: 'E · KLA' });
+    const pill = within(card).getByText('Ausstehend');
+    expect(pill.className).toContain('bg-surface-2/50');
+    expect(pill.className).not.toContain('bg-rose-500');
+  });
+
+  it('displays dynamic Schulleitung role without MED & SLC initials and round metadata without 03.11.2026', async () => {
+    mockSummary([pupil()], {
+      round: {
+        id: 'r-1',
+        name: 'Herbstkonferenz 2026',
+        startsOn: '2026-10-01T00:00:00.000Z',
+        endsOn: '2026-11-15T00:00:00.000Z',
+      },
+    });
+
+    renderModal({
+      currentUser: {
+        id: 'admin-1',
+        username: 'admin',
+        role: 'admin',
+      } as User,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Herbstkonferenz 2026')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Schulleitung')).toBeInTheDocument();
+    expect(screen.queryByText(/MED & SLC/)).toBeNull();
+    expect(screen.queryByText('03.11.2026')).toBeNull();
+  });
+
+  it('hides both batch confirmation buttons for unauthorized viewers', async () => {
+    mockSummary([pupil()], { isAuthorized: false });
+
+    renderModal({ initialViewMode: 'table' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /Alle annehmen/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Klasse bestätigen/i })).toBeNull();
+  });
+
+  it('disables both batch confirmation buttons when any pupil lacks a rank and never opens confirm dialog', async () => {
+    mockSummary([
+      pupil({ id: 10, fullName: 'Anna Muster', suggestedRank: 'Meister' }),
+      pupil({ id: 11, fullName: 'Bernd Berger', suggestedRank: null, finalRank: null }),
+    ]);
+
+    renderModal({ initialViewMode: 'table' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Bernd Berger')).toBeInTheDocument();
+    });
+
+    const headerBtn = screen.getByRole('button', { name: /Alle annehmen/i });
+    const tableBtn = screen.getByRole('button', { name: /Klasse bestätigen/i });
+    expect(headerBtn).toBeDisabled();
+    expect(tableBtn).toBeDisabled();
+
+    fireEvent.click(headerBtn);
+    fireEvent.click(tableBtn);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(voteAllConference).not.toHaveBeenCalled();
+  });
+
+  it('renders behavioral cards without max-h-36 clipping and wraps teacher nextStep and dissent comments', async () => {
+    mockSummary([
+      pupil({
+        isConfirmed: true,
+        finalRank: 'Meister',
+        teacherVotes: [
+          {
+            teacherId: 1,
+            teacherShort: 'MUE',
+            teacherName: 'Maria Müller',
+            subjectCode: 'D',
+            proposedStatus: 'Meister',
+            nextStep:
+              'Vertiefungsprojekt für das kommende Halbjahr anbieten und regelmäßig reflektieren.',
+            isSubmitted: true,
+            positiveCount: 15,
+            totalRated: 18,
+            hours: 4,
+          },
+          {
+            teacherId: 2,
+            teacherShort: 'SCH',
+            teacherName: 'Stefan Schmidt',
+            subjectCode: 'M',
+            proposedStatus: 'Lehrling',
+            comment:
+              'Hausaufgaben in Mathematik wurden mehrfach unvollständig abgegeben und müssen nachgeholt werden.',
+            isSubmitted: true,
+            positiveCount: 3,
+            totalRated: 18,
+            hours: 2,
+          },
+        ],
+        cards: {
+          green: [
+            {
+              id: 'g1',
+              teacherShort: 'MUE',
+              teacherName: 'Müller',
+              note: 'Grüne Karte 1',
+              createdAt: '2026-10-14T10:00:00Z',
+            },
+            {
+              id: 'g2',
+              teacherShort: 'WEI',
+              teacherName: 'Weiß',
+              note: 'Grüne Karte 2',
+              createdAt: '2026-11-02T10:00:00Z',
+            },
+          ],
+          yellow: [
+            {
+              id: 'y1',
+              teacherShort: 'SCH',
+              teacherName: 'Schmidt',
+              note: 'Gelbe Karte 1',
+              createdAt: '2026-10-21T10:00:00Z',
+            },
+          ],
+          red: [
+            {
+              id: 'r1',
+              teacherShort: 'SCH',
+              teacherName: 'Schmidt',
+              note: 'Rote Karte 1',
+              createdAt: '2026-11-11T10:00:00Z',
+            },
+          ],
+        },
+      }),
+    ]);
+
+    renderModal({ initialViewMode: 'walkthrough' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Grüne Karte 2')).toBeInTheDocument();
+    });
+
+    const beamerContainer = document.querySelector('[data-mode="beamer"]');
+    expect(beamerContainer).not.toBeNull();
+    expect(beamerContainer?.querySelector('.max-h-36')).toBeNull();
+
+    const nextStepEl = screen.getByText(/Vertiefungsprojekt für das kommende Halbjahr/);
+    expect(nextStepEl.closest('div')?.className).not.toContain('truncate');
+
+    const dissentCommentEls = screen.getAllByText(
+      /Hausaufgaben in Mathematik wurden mehrfach unvollständig/,
+    );
+    expect(dissentCommentEls.length).toBeGreaterThanOrEqual(2);
+    for (const el of dissentCommentEls) {
+      expect(el.className).not.toContain('truncate');
+    }
+  });
+
+  it('offers an inline retry button when loading fails while keeping Escape close active', async () => {
+    vi.mocked(getConferenceSummary)
+      .mockRejectedValueOnce(new Error('Netzwerkfehler beim Laden'))
+      .mockResolvedValueOnce({
+        totalClassTeachers: 2,
+        isAuthorized: true,
+        summary: [pupil()],
+      } as never);
+
+    const { onClose } = renderModal();
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Netzwerkfehler beim Laden');
+    });
+
+    const retryBtn = screen.getByRole('button', { name: /Erneut laden/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+    expect(getConferenceSummary).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

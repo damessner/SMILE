@@ -25,6 +25,12 @@ export interface PersistedUserSessionState {
   role?: string;
   teacherId?: number | null;
   pupilId?: number | null;
+  /**
+   * Short name of the linked teacher row (e.g. `SLC`/`MED` for school leadership).
+   * Populated from the existing `teachers` left join so session guards can verify
+   * headmaster authority without an extra database query.
+   */
+  teacherShortName?: string | null;
 }
 
 /**
@@ -71,6 +77,7 @@ export async function getPersistedUserSessionState(
       role: users.role,
       teacherId: users.teacherId,
       pupilId: users.pupilId,
+      teacherShortName: teachers.shortName,
     })
     .from(users)
     .leftJoin(teachers, eq(users.teacherId, teachers.id))

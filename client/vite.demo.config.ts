@@ -25,7 +25,9 @@ export default defineConfig({
   server: {
     port: 5199,
     proxy: {
-      '/ws': { target: 'ws://127.0.0.1:3000', ws: true },
+      // Dedicated demo stub port (client/src/demo/ws-stub.mjs) — never the real
+      // server's 3000, so demo frames cannot reach a running dev server.
+      '/ws': { target: 'ws://127.0.0.1:3100', ws: true },
     },
   },
   build: {

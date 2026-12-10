@@ -7,29 +7,24 @@ import {
   Snowflake,
   X,
 } from 'lucide-react';
-import { Dialog } from '../ui/Dialog';
+import { Dialog, FormField } from '../ui';
+import { BehaviorTagPicker } from '../BehaviorTagPicker';
+import type { BehaviorTag } from '../../types';
 
-export const RETROACTIVE_TIMEOUT_DAYS = 7;
+import { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey } from './dateHelpers';
 
-export function localDateKey(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+export { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey };
 
-export function earliestRetroactiveDateKey(): string {
-  const date = new Date();
-  date.setDate(date.getDate() - (RETROACTIVE_TIMEOUT_DAYS - 1));
-  return localDateKey(date);
+export interface CardModalRecipient {
+  pupilId: number;
+  pupilName: string;
+  classId: number;
+  className: string;
 }
 
 export interface ActiveCardModalState {
-  pupilId: number;
-  pupilName: string;
   cardType: 'green' | 'yellow';
-  classId: number;
-  className: string;
+  targets: CardModalRecipient[];
 }
 
 export interface RedCardTargetState {
@@ -54,10 +49,15 @@ export interface TimeoutTargetState {
 }
 
 interface SchulalltagActionSheetsProps {
+  behaviorTags?: BehaviorTag[];
+  canManageTags?: boolean;
+  onManageTags?: () => void;
   activeCardModal: ActiveCardModalState | null;
   onCloseCardModal: () => void;
   cardNote: string;
   onCardNoteChange: (value: string) => void;
+  cardTagId?: string | null;
+  onCardTagIdChange?: (tagId: string | null) => void;
   submittingCard: boolean;
   onConfirmCard: () => void;
   redCardTarget: RedCardTargetState | null;
@@ -66,12 +66,16 @@ interface SchulalltagActionSheetsProps {
   onRedCardStepChange: (step: 1 | 2) => void;
   redCardNote: string;
   onRedCardNoteChange: (value: string) => void;
+  redCardTagId?: string | null;
+  onRedCardTagIdChange?: (tagId: string | null) => void;
   submittingRedCard: boolean;
   onConfirmRedCard: () => void;
   timeoutTarget: TimeoutTargetState | null;
   onCloseTimeout: () => void;
   timeoutTask: string;
   onTimeoutTaskChange: (value: string) => void;
+  timeoutTagId?: string | null;
+  onTimeoutTagIdChange?: (tagId: string | null) => void;
   timeoutRetroactive: boolean;
   onTimeoutRetroactiveChange: (value: boolean) => void;
   timeoutRetroDate: string;
@@ -87,10 +91,15 @@ interface SchulalltagActionSheetsProps {
  * and Lernwerkstatt time-out / cool-down entries in the Schulalltag view.
  */
 export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = ({
+  behaviorTags = [],
+  canManageTags = false,
+  onManageTags,
   activeCardModal,
   onCloseCardModal,
   cardNote,
   onCardNoteChange,
+  cardTagId = null,
+  onCardTagIdChange,
   submittingCard,
   onConfirmCard,
   redCardTarget,
@@ -99,12 +108,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   onRedCardStepChange,
   redCardNote,
   onRedCardNoteChange,
+  redCardTagId = null,
+  onRedCardTagIdChange,
   submittingRedCard,
   onConfirmRedCard,
   timeoutTarget,
   onCloseTimeout,
   timeoutTask,
   onTimeoutTaskChange,
+  timeoutTagId = null,
+  onTimeoutTagIdChange,
   timeoutRetroactive,
   onTimeoutRetroactiveChange,
   timeoutRetroDate,
@@ -122,41 +135,90 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseCardModal}
           labelledBy="schulalltag-card-modal-title"
           align="sheet"
-          panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 shadow-lg"
+          panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
         >
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
+          <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
             <h3
               id="schulalltag-card-modal-title"
-              className="font-bold text-slate-50 text-base flex items-center gap-2"
+              className="font-bold text-on-surface text-base flex items-center gap-2"
             >
               <span>
-                {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'} vergeben
+                {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'}{' '}
+                {activeCardModal.targets.length > 1
+                  ? `an ${activeCardModal.targets.length} Schüler*innen vergeben`
+                  : 'vergeben'}
               </span>
             </h3>
             <button
               type="button"
               aria-label="Schließen"
               onClick={onCloseCardModal}
-              className="p-1.5 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 transition"
+              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <p className="text-sm text-slate-300 mb-3">
-            Für Schüler*in: <strong className="text-slate-50">{activeCardModal.pupilName}</strong>{' '}
-            (Klasse {activeCardModal.className})
-          </p>
+          {activeCardModal.targets.length === 1 ? (
+            <p className="text-sm text-on-surface-variant mb-3">
+              Für Schüler*in:{' '}
+              <strong className="text-on-surface">{activeCardModal.targets[0]!.pupilName}</strong>{' '}
+              (Klasse {activeCardModal.targets[0]!.className})
+            </p>
+          ) : (
+            <div className="mb-3 rounded-2xl bg-surface-0/70 border border-hairline p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
+                <span>Empfänger*innen ({activeCardModal.targets.length})</span>
+                <span>
+                  {Array.from(new Set(activeCardModal.targets.map((t) => t.className)))
+                    .map((name) => `Klasse ${name}`)
+                    .join(', ')}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {activeCardModal.targets.slice(0, 8).map((recipient) => (
+                  <span
+                    key={recipient.pupilId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface-2 border border-hairline-strong text-2xs font-semibold text-on-surface"
+                  >
+                    <span>{recipient.pupilName}</span>
+                    {new Set(activeCardModal.targets.map((t) => t.classId)).size > 1 && (
+                      <span className="text-on-surface-muted">({recipient.className})</span>
+                    )}
+                  </span>
+                ))}
+                {activeCardModal.targets.length > 8 && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-surface-2/70 border border-hairline-strong text-2xs font-bold text-on-surface-variant">
+                    +{activeCardModal.targets.length - 8} weitere
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
-          <div className="mb-4">
-            <label
-              htmlFor="sheet-card-note"
-              className="text-2xs font-bold text-slate-400 uppercase block mb-1"
-            >
-              Begründung / Notiz (optional)
-            </label>
+          {onCardTagIdChange && (
+            <div className="mb-4">
+              <BehaviorTagPicker
+                targetType={activeCardModal.cardType}
+                tags={behaviorTags}
+                selectedTagId={cardTagId}
+                onSelectTag={onCardTagIdChange}
+                canManage={canManageTags}
+                onManageTags={onManageTags}
+              />
+            </div>
+          )}
+
+          <FormField
+            label={
+              activeCardModal.targets.length > 1
+                ? 'Gemeinsame Begründung / Notiz (optional)'
+                : 'Begründung / Notiz (optional)'
+            }
+            labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
+            className="mb-4"
+          >
             <textarea
-              id="sheet-card-note"
               rows={3}
               value={cardNote}
               onChange={(e) => onCardNoteChange(e.target.value)}
@@ -165,15 +227,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   ? 'z.B. Vorbildliches Engagement, herausragende Mitarbeit...'
                   : 'z.B. Wiederholte Störung, Hausübung unvollständig...'
               }
-              className="w-full p-3 rounded-2xl bg-slate-950 border border-slate-800 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+              className="w-full p-3 rounded-2xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
             />
-          </div>
+          </FormField>
 
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onCloseCardModal}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition"
+              className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
             >
               Abbrechen
             </button>
@@ -181,13 +243,17 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               type="button"
               onClick={onConfirmCard}
               disabled={submittingCard}
-              className={`px-4 py-2 rounded-xl text-slate-950 font-bold text-sm transition shadow-md ${
+              className={`px-4 py-2 rounded-xl text-on-accent font-bold text-sm transition shadow-md ${
                 activeCardModal.cardType === 'green'
                   ? 'bg-emerald-500 hover:bg-emerald-400 shadow-sm'
                   : 'bg-amber-500 hover:bg-amber-400 shadow-sm'
               }`}
             >
-              {submittingCard ? 'Speichere...' : 'Karte jetzt vergeben'}
+              {submittingCard
+                ? 'Speichere...'
+                : activeCardModal.targets.length > 1
+                  ? `${activeCardModal.targets.length} Karten vergeben`
+                  : 'Karte jetzt vergeben'}
             </button>
           </div>
         </Dialog>
@@ -199,7 +265,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseRedCard}
           labelledBy="schulalltag-redcard-modal-title"
           align="sheet"
-          panelClassName="bg-slate-900 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-6 shadow-lg"
         >
           {/* Modal Header */}
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
@@ -207,10 +273,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               <ShieldAlert className="w-5 h-5 flex-shrink-0 animate-bounce" />
               <h3
                 id="schulalltag-redcard-modal-title"
-                className="font-bold text-slate-50 text-base"
+                className="font-bold text-on-surface text-base"
               >
                 {redCardStep === 1
-                  ? 'Sicherheitswarnung: Rote Karte (Instant Rank Loss)'
+                  ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
                   : 'Schritt 2: Vorfallsbeschreibung erfassen'}
               </h3>
             </div>
@@ -218,7 +284,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               type="button"
               aria-label="Schließen"
               onClick={onCloseRedCard}
-              className="p-1.5 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 transition"
+              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -231,15 +297,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 <p className="text-sm font-bold text-rose-300">
                   Möchten Sie dem Schüler {redCardTarget.pupilName} wirklich eine Rote Karte geben?
                 </p>
-                <p className="text-slate-300 leading-relaxed">
+                <p className="text-on-surface-variant leading-relaxed">
                   Eine <strong className="text-rose-400">Rote Karte</strong> führt zu einem{' '}
-                  <strong>sofortigen Rangverlust (Instant Rank Loss)</strong>. Der Schüler wird je
-                  Fach um eine Rangstufe degradiert:
+                  <strong>sofortigen Rangverlust</strong>. Der Schüler wird je Fach um eine
+                  Rangstufe degradiert:
                 </p>
                 <div className="flex flex-col gap-2 pt-2 font-bold text-sm">
                   {redCardTarget.deductions.map((d) => (
                     <span key={d.label} className="flex items-center gap-1.5">
-                      <span className="px-3 py-1 rounded-xl bg-slate-800 border border-slate-700 text-slate-300">
+                      <span className="px-3 py-1 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface-variant">
                         {d.label}: {d.currentRank}
                       </span>
                       <span className="text-rose-400">➔</span>
@@ -250,17 +316,17 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   ))}
                 </div>
                 {redCardTarget.deductions.length === 0 && !redCardTarget.pendingNote && (
-                  <p className="text-slate-400 text-sm">
+                  <p className="text-on-surface-muted text-sm">
                     Die Rote Karte zählt als Rangverlust. Die betroffenen Fächer werden beim Laden
                     der Klasse berechnet.
                   </p>
                 )}
                 {redCardTarget.pendingNote && (
-                  <p className="text-slate-400 text-sm pt-1">{redCardTarget.pendingNote}</p>
+                  <p className="text-on-surface-muted text-sm pt-1">{redCardTarget.pendingNote}</p>
                 )}
               </div>
 
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-on-surface-muted">
                 Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist,
                 bevor die Rote Karte im System gespeichert wird.
               </p>
@@ -269,14 +335,14 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 <button
                   type="button"
                   onClick={onCloseRedCard}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition"
+                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                 >
                   Abbrechen
                 </button>
                 <button
                   type="button"
                   onClick={() => onRedCardStepChange(2)}
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-slate-50 font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5"
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-on-surface font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5"
                 >
                   <span>Ja, weiter zur Vorfallsbeschreibung</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -288,15 +354,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           {/* Step 2: Mandatory Incident Description */}
           {redCardStep === 2 && (
             <div className="space-y-4">
-              <div className="text-sm text-slate-300 space-y-1.5">
-                Schüler*in: <strong className="text-slate-50">{redCardTarget.pupilName}</strong>{' '}
+              <div className="text-sm text-on-surface-variant space-y-1.5">
+                Schüler*in: <strong className="text-on-surface">{redCardTarget.pupilName}</strong>{' '}
                 (Klasse {redCardTarget.className})
                 {redCardTarget.deductions.length > 0 && (
                   <>
                     <span className="block text-rose-400 font-bold">Degradierung:</span>
                     <span className="flex flex-col gap-1.5 font-bold">
                       {redCardTarget.deductions.map((d) => (
-                        <span key={d.label} className="text-slate-200">
+                        <span key={d.label} className="text-on-surface">
                           {d.label}: {d.currentRank} ➔ {d.demotedRank}
                         </span>
                       ))}
@@ -304,34 +370,42 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </>
                 )}
                 {redCardTarget.pendingNote && (
-                  <span className="block text-slate-400 font-normal">
+                  <span className="block text-on-surface-muted font-normal">
                     {redCardTarget.pendingNote}
                   </span>
                 )}
               </div>
 
-              <div>
-                <label
-                  htmlFor="sheet-red-card-note"
-                  className="text-2xs font-bold uppercase text-rose-300 block mb-1.5"
-                >
-                  Was ist passiert? Vorfallsbeschreibung (zwingend erforderlich):
-                </label>
+              {onRedCardTagIdChange && (
+                <BehaviorTagPicker
+                  targetType="red"
+                  tags={behaviorTags}
+                  selectedTagId={redCardTagId}
+                  onSelectTag={onRedCardTagIdChange}
+                  canManage={canManageTags}
+                  onManageTags={onManageTags}
+                />
+              )}
+
+              <FormField
+                label={`Was ist passiert? Vorfallsbeschreibung ${redCardTagId ? '(optional bei gewähltem Tag)' : '(zwingend erforderlich)'}:`}
+                labelClassName="text-2xs font-bold uppercase text-rose-300 block mb-1.5"
+                className=""
+              >
                 <textarea
-                  id="sheet-red-card-note"
                   rows={4}
                   value={redCardNote}
                   onChange={(e) => onRedCardNoteChange(e.target.value)}
                   placeholder="Beschreiben Sie präzise und sachlich den Vorfall..."
-                  className="w-full p-3.5 rounded-2xl bg-slate-950 border border-rose-500/40 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-rose-400 focus-ring"
+                  className="w-full p-3.5 rounded-2xl bg-surface-0 border border-rose-500/40 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-rose-400 focus-ring"
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center justify-between pt-2">
                 <button
                   type="button"
                   onClick={() => onRedCardStepChange(1)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition"
+                  className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                 >
                   Zurück
                 </button>
@@ -340,15 +414,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   <button
                     type="button"
                     onClick={onCloseRedCard}
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 text-sm font-bold transition"
+                    className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition"
                   >
                     Abbrechen
                   </button>
                   <button
                     type="button"
                     onClick={onConfirmRedCard}
-                    disabled={submittingRedCard || !redCardNote.trim()}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-slate-50 font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40"
+                    disabled={submittingRedCard || (!redCardNote.trim() && !redCardTagId)}
+                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-on-surface font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />
                     <span>
@@ -371,7 +445,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               onClose={onCloseTimeout}
               labelledBy="schulalltag-timeout-modal-title"
               align="sheet"
-              panelClassName={`bg-slate-900 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
+              panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
             >
               <div
                 className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}
@@ -386,7 +460,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   )}
                   <h3
                     id="schulalltag-timeout-modal-title"
-                    className="font-bold text-slate-50 text-base"
+                    className="font-bold text-on-surface text-base"
                   >
                     {isCooldown
                       ? 'Cool-Down (Lernwerkstatt) – kein Rangverlust'
@@ -397,7 +471,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   type="button"
                   aria-label="Schließen"
                   onClick={onCloseTimeout}
-                  className="p-1.5 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 transition"
+                  className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -419,7 +493,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     {isCooldown ? 'Cool-Down für' : 'Disziplinäres Time-Out für'}{' '}
                     {timeoutTarget.pupilName} (Klasse {timeoutTarget.className})
                   </p>
-                  <p className="text-slate-300 leading-relaxed">
+                  <p className="text-on-surface-variant leading-relaxed">
                     {isCooldown
                       ? 'Der Schüler wird zur Beruhigung in die Lernwerkstatt geschickt. Es gibt keine Rote Karte, keinen Rangverlust und keine Eskalationsstufe. Eine Notiz ist optional.'
                       : timeoutRetroactive
@@ -429,8 +503,8 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
 
                 {!isCooldown && (
-                  <div className="rounded-2xl border border-slate-700 bg-slate-950/40 p-3.5 space-y-3">
-                    <label className="flex items-center gap-2 text-sm font-bold text-slate-200">
+                  <div className="rounded-2xl border border-hairline-strong bg-surface-0/40 p-3.5 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-bold text-on-surface">
                       <input
                         type="checkbox"
                         checked={timeoutRetroactive}
@@ -442,39 +516,31 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     {timeoutRetroactive && (
                       <>
                         <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label
-                              htmlFor="sheet-timeout-retro-date"
-                              className="mb-1 block text-2xs font-bold uppercase text-slate-400"
-                            >
-                              Datum
-                            </label>
+                          <FormField
+                            label="Datum"
+                            labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
+                            className=""
+                          >
                             <input
-                              id="sheet-timeout-retro-date"
                               type="date"
-                              aria-label="Datum"
                               value={timeoutRetroDate}
                               min={earliestRetroactiveDateKey()}
                               max={localDateKey()}
                               onChange={(event) => onTimeoutRetroDateChange(event.target.value)}
-                              className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400 focus:outline-none"
+                              className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
                             />
-                          </div>
-                          <div>
-                            <label
-                              htmlFor="sheet-timeout-retro-period"
-                              className="mb-1 block text-2xs font-bold uppercase text-slate-400"
-                            >
-                              Schulstunde
-                            </label>
+                          </FormField>
+                          <FormField
+                            label="Schulstunde"
+                            labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
+                            className=""
+                          >
                             <select
-                              id="sheet-timeout-retro-period"
-                              aria-label="Schulstunde"
                               value={timeoutRetroPeriod}
                               onChange={(event) =>
                                 onTimeoutRetroPeriodChange(Number(event.target.value))
                               }
-                              className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-sm text-slate-50 focus:border-amber-400 focus:outline-none"
+                              className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
                             >
                               {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
                                 <option key={period} value={period}>
@@ -482,9 +548,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                                 </option>
                               ))}
                             </select>
-                          </div>
+                          </FormField>
                         </div>
-                        <p className="text-2xs leading-relaxed text-slate-400">
+                        <p className="text-2xs leading-relaxed text-on-surface-muted">
                           Nur die letzten {RETROACTIVE_TIMEOUT_DAYS} Tage. Der Eintrag wird als
                           bereits beendet gespeichert und erscheint nicht als aktiver
                           Lernwerkstatt-Aufenthalt.
@@ -494,17 +560,35 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </div>
                 )}
 
-                <div>
-                  <label
-                    htmlFor="sheet-timeout-task"
-                    className={`text-2xs font-bold uppercase ${isCooldown ? 'text-sky-300' : 'text-amber-300'} block mb-1.5`}
-                  >
-                    {isCooldown
+                {onTimeoutTagIdChange && (
+                  <BehaviorTagPicker
+                    targetType={isCooldown ? 'cooldown' : 'timeout'}
+                    tags={behaviorTags}
+                    selectedTagId={timeoutTagId}
+                    onSelectTag={onTimeoutTagIdChange}
+                    canManage={canManageTags}
+                    onManageTags={onManageTags}
+                  />
+                )}
+
+                <FormField
+                  label={
+                    isCooldown
                       ? 'Notiz / Beobachtung (optional):'
-                      : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'}
-                  </label>
+                      : timeoutTagId
+                        ? 'Arbeitsauftrag / Zusatznotiz (optional bei gewähltem Tag):'
+                        : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'
+                  }
+                  labelClassName={`text-2xs font-bold uppercase ${isCooldown ? 'text-sky-300' : 'text-amber-300'} block mb-1.5`}
+                  hint={
+                    !isCooldown && timeoutTask.trim().length === 0 && !timeoutTagId
+                      ? '* Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag an.'
+                      : undefined
+                  }
+                  hintClassName="text-2xs text-amber-400 mt-1 block"
+                  className=""
+                >
                   <textarea
-                    id="sheet-timeout-task"
                     rows={4}
                     value={timeoutTask}
                     onChange={(e) => onTimeoutTaskChange(e.target.value)}
@@ -513,20 +597,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                         ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
                         : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
                     }
-                    className={`w-full p-3.5 rounded-2xl bg-slate-950 border ${isCooldown ? 'border-sky-500/40 focus:border-sky-400 ' : 'border-amber-500/40 focus:border-amber-400 '} text-sm text-slate-50 placeholder-slate-500 focus-ring`}
+                    className={`w-full p-3.5 rounded-2xl bg-surface-0 border ${isCooldown ? 'border-sky-500/40 focus:border-sky-400 ' : 'border-amber-500/40 focus:border-amber-400 '} text-sm text-on-surface placeholder:text-on-surface-muted focus-ring`}
                   />
-                  {!isCooldown && timeoutTask.trim().length === 0 && (
-                    <span className="text-2xs text-amber-400 mt-1 block">
-                      * Ein konkreter Arbeitsauftrag ist zwingend erforderlich.
-                    </span>
-                  )}
-                </div>
+                </FormField>
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={onCloseTimeout}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition"
+                    className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                   >
                     Abbrechen
                   </button>
@@ -535,12 +614,12 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     onClick={onConfirmTimeout}
                     disabled={
                       submittingTimeout ||
-                      (!isCooldown && !timeoutTask.trim()) ||
+                      (!isCooldown && !timeoutTask.trim() && !timeoutTagId) ||
                       (!isCooldown &&
                         timeoutRetroactive &&
                         (!timeoutRetroDate || !timeoutRetroPeriod))
                     }
-                    className={`px-5 py-2.5 rounded-xl ${isCooldown ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-slate-950'} font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40`}
+                    className={`px-5 py-2.5 rounded-xl ${isCooldown ? 'bg-sky-500 hover:bg-sky-400 text-on-accent' : 'bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-on-accent'} font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40`}
                   >
                     {isCooldown ? (
                       <Snowflake className="w-3.5 h-3.5" />
