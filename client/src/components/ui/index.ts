@@ -5,3 +5,12 @@ export { Skeleton, SkeletonText } from './Skeleton';
 export { EmptyState } from './EmptyState';
 export { Dialog } from './Dialog';
 export { useDialogA11y, type DialogA11yOptions } from './useDialogA11y';
+export { SortableHeader, type SortableHeaderProps, type SortDirection } from './SortableHeader';
+export { Listbox, ListboxOption, type ListboxProps, type ListboxOptionProps } from './Listbox';
+export {
+  SegmentedTabs,
+  type SegmentedTabsProps,
+  type SegmentedTabItem,
+  type SegmentedTabsMode,
+  type SegmentedTabsVariant,
+} from './SegmentedTabs';

@@ -9,9 +9,6 @@ import {
   Layers,
   ExternalLink,
   ChevronRight,
-  ChevronsUpDown,
-  ArrowUp,
-  ArrowDown,
   AlertTriangle,
   Download,
   Flame,
@@ -22,7 +19,7 @@ import {
 } from 'lucide-react';
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
-import { Button, Chip, EmptyState, Meter, Skeleton, type ChipTone } from './ui';
+import { Button, Chip, EmptyState, Meter, Skeleton, SortableHeader, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
 import type { User } from '../types';
@@ -372,33 +369,6 @@ const HotspotsPanel: React.FC<{
 };
 
 type PupilSortKey = 'className' | 'fullName' | 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'total';
-
-/* Sortable column header for the pupil table. Stays a <th> (not a button) so
-   the card-type filter buttons keep their unique accessible names. */
-const SortTh: React.FC<{
-  label: string;
-  sortKey: PupilSortKey;
-  currentKey: PupilSortKey;
-  dir: 'asc' | 'desc';
-  onSort: (key: PupilSortKey) => void;
-  className?: string;
-}> = ({ label, sortKey, currentKey, dir, onSort, className = '' }) => (
-  <th
-    aria-sort={currentKey === sortKey ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-    onClick={() => onSort(sortKey)}
-    className={`py-2.5 px-3 cursor-pointer select-none hover:text-slate-200 transition ${className}`}
-    title={`Nach ${label} sortieren`}
-  >
-    <span className="inline-flex items-center gap-1">
-      {label}
-      {currentKey === sortKey ? (
-        dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
-      ) : (
-        <ChevronsUpDown className="w-3 h-3 opacity-40" />
-      )}
-    </span>
-  </th>
-);
 
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
@@ -1158,16 +1128,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-slate-400">
-                  <SortTh label="Klasse" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
-                  <SortTh label="Schüler" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
+                  <SortableHeader label="Klasse" sortLabel="Nach Klasse sortieren" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
+                  <SortableHeader label="Schüler" sortLabel="Nach Schüler sortieren" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <th className="py-2.5 px-3 text-center" title="Bestätigter SMILE-Rang">Rang</th>
                   <th className="py-2.5 px-3 text-center" title="Aktuelle Stufe aus Karten & Time-Outs">Mahnstufe</th>
-                  <SortTh label="🟢 Grün" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
-                  <SortTh label="🟡 Gelb" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
-                  <SortTh label="🔴 Rot" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
-                  <SortTh label="⏱️ Time-Out" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
-                  <SortTh label="❄️ Cool-Down" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
-                  <SortTh label="Gesamt" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
+                  <SortableHeader label="🟢 Grün" sortLabel="Nach Grün sortieren" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
+                  <SortableHeader label="🟡 Gelb" sortLabel="Nach Gelb sortieren" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
+                  <SortableHeader label="🔴 Rot" sortLabel="Nach Rot sortieren" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
+                  <SortableHeader label="⏱️ Time-Out" sortLabel="Nach Time-Out sortieren" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
+                  <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
+                  <SortableHeader label="Gesamt" sortLabel="Nach Gesamt sortieren" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
                   <th className="py-2.5 px-3 text-center" title="Trend der letzten 14 Tage vs. die 14 davor">Trend 14T</th>
                   <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
                   <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>

@@ -1,5 +1,5 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
-import { Dialog } from '../../components/ui/Dialog';
+import { Dialog, SegmentedTabs } from '../../components/ui';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -929,103 +929,107 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
       {/* Main Feature Navigation Sub-Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-2">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveSubTab('timetable')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
-              activeSubTab === 'timetable'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Stundenplan & Lehrstoff</span>
-            {filteredLessons.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'timetable' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {filteredLessons.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('absences')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
-              activeSubTab === 'absences'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <UserX className="w-4 h-4" />
-            <span>Abwesenheiten</span>
-            {absences.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'absences' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {absences.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('events')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition ${
-              activeSubTab === 'events'
-                ? 'bg-sky-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4" />
-            <span>Klassenbuch & Disziplinar</span>
-            {events.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-2xs ${
-                  activeSubTab === 'events' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {events.length}
-              </span>
-            )}
-          </button>
-        </div>
+        <SegmentedTabs<'timetable' | 'absences' | 'events'>
+          mode="tabs"
+          variant="custom"
+          aria-label="WebUntis-Bereiche"
+          value={activeSubTab}
+          onChange={setActiveSubTab}
+          className="flex flex-wrap items-center gap-2"
+          itemClassName="min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition"
+          activeItemClassName="bg-sky-500 text-slate-950 shadow-md"
+          inactiveItemClassName="text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+          items={[
+            {
+              value: 'timetable',
+              id: 'webuntis-tab-timetable',
+              controls: 'webuntis-panel-timetable',
+              label: 'Stundenplan & Lehrstoff',
+              icon: <Calendar className="w-4 h-4" aria-hidden="true" />,
+              badge:
+                filteredLessons.length > 0 ? (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-2xs ${
+                      activeSubTab === 'timetable' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {filteredLessons.length}
+                  </span>
+                ) : undefined,
+            },
+            {
+              value: 'absences',
+              id: 'webuntis-tab-absences',
+              controls: 'webuntis-panel-absences',
+              label: 'Abwesenheiten',
+              icon: <UserX className="w-4 h-4" aria-hidden="true" />,
+              badge:
+                absences.length > 0 ? (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-2xs ${
+                      activeSubTab === 'absences' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {absences.length}
+                  </span>
+                ) : undefined,
+            },
+            {
+              value: 'events',
+              id: 'webuntis-tab-events',
+              controls: 'webuntis-panel-events',
+              label: 'Klassenbuch & Disziplinar',
+              icon: <ShieldAlert className="w-4 h-4" aria-hidden="true" />,
+              badge:
+                events.length > 0 ? (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-2xs ${
+                      activeSubTab === 'events' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {events.length}
+                  </span>
+                ) : undefined,
+            },
+          ]}
+        />
 
         {/* View Mode Switcher (Calendar vs List) when on timetable tab */}
         {activeSubTab === 'timetable' && (
-          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-            <button
-              onClick={() => setTimetableMode('calendar')}
-              className={`px-2.5 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 transition ${
-                timetableMode === 'calendar'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Wochen-Kalender</span>
-            </button>
-            <button
-              onClick={() => setTimetableMode('list')}
-              className={`px-2.5 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 transition ${
-                timetableMode === 'list'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Tages-Liste</span>
-            </button>
-          </div>
+          <SegmentedTabs<'calendar' | 'list'>
+            mode="toggle"
+            variant="custom"
+            aria-label="Stundenplan-Ansicht"
+            value={timetableMode}
+            onChange={setTimetableMode}
+            className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800"
+            itemClassName="min-h-[40px] px-2.5 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 transition"
+            activeItemClassName="bg-sky-500/20 text-sky-300 border border-sky-500/40"
+            inactiveItemClassName="text-slate-400 hover:text-slate-200 border border-transparent"
+            items={[
+              {
+                value: 'calendar',
+                label: 'Wochen-Kalender',
+                icon: <Calendar className="w-3.5 h-3.5" aria-hidden="true" />,
+              },
+              {
+                value: 'list',
+                label: 'Tages-Liste',
+                icon: <Layers className="w-3.5 h-3.5" aria-hidden="true" />,
+              },
+            ]}
+          />
         )}
       </div>
 
       {/* SUB-TAB 1: Stundenplan & Lehrstoff */}
       {activeSubTab === 'timetable' && (
-        <div className="space-y-4">
+        <div
+          role="tabpanel"
+          id="webuntis-panel-timetable"
+          aria-labelledby="webuntis-tab-timetable"
+          className="space-y-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-200 flex items-center gap-2">
@@ -1442,7 +1446,12 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
       {/* SUB-TAB 2: Abwesenheiten */}
       {activeSubTab === 'absences' && (
-        <div className="space-y-4">
+        <div
+          role="tabpanel"
+          id="webuntis-panel-absences"
+          aria-labelledby="webuntis-tab-absences"
+          className="space-y-4"
+        >
           {/* Explanation banner for Attendance Check & WebUntis direct jump */}
           <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             <div className="space-y-1">
@@ -1547,7 +1556,12 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
       {/* SUB-TAB 3: Klassenbuch & Disziplinar */}
       {activeSubTab === 'events' && (
-        <div className="space-y-4">
+        <div
+          role="tabpanel"
+          id="webuntis-panel-events"
+          aria-labelledby="webuntis-tab-events"
+          className="space-y-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-200 flex items-center gap-2">

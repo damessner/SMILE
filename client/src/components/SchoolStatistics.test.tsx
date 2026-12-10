@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { SchoolStatistics } from './SchoolStatistics';
 import * as api from '../services/api';
@@ -317,5 +318,51 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(container.textContent).not.toMatch(/handlungsbedarf/i);
     expect(container.textContent).not.toMatch(/klimastatus/i);
     expect(container.textContent).not.toMatch(/förder.*radar/i);
+  });
+
+  it('renders all eight sortable pupil columns as keyboard-accessible buttons inside <th aria-sort>', async () => {
+    const user = userEvent.setup();
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+    });
+
+    const expectedLabels = [
+      'Nach Klasse sortieren',
+      'Nach Schüler sortieren',
+      'Nach Grün sortieren',
+      'Nach Gelb sortieren',
+      'Nach Rot sortieren',
+      'Nach Time-Out sortieren',
+      'Nach Cool-Down sortieren',
+      'Nach Gesamt sortieren',
+    ];
+
+    for (const label of expectedLabels) {
+      const btn = screen.getByRole('button', { name: label });
+      expect(btn).toHaveAttribute('type', 'button');
+      expect(btn.closest('th')).toHaveAttribute('aria-sort');
+    }
+
+    // Default sort is green descending
+    const greenTh = screen.getByRole('button', { name: 'Nach Grün sortieren' }).closest('th');
+    expect(greenTh).toHaveAttribute('aria-sort', 'descending');
+
+    // Keyboard activation with Enter and Space toggles sort order on yellow column
+    const yellowBtn = screen.getByRole('button', { name: 'Nach Gelb sortieren' });
+    const yellowTh = yellowBtn.closest('th');
+    expect(yellowTh).toHaveAttribute('aria-sort', 'none');
+
+    yellowBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(yellowTh).toHaveAttribute('aria-sort', 'descending');
+    expect(greenTh).toHaveAttribute('aria-sort', 'none');
+
+    await user.keyboard(' ');
+    expect(yellowTh).toHaveAttribute('aria-sort', 'ascending');
+
+    // Filter button accessible name remains unique
+    expect(screen.getByRole('button', { name: /🟡 Gelb/i })).toBeInTheDocument();
   });
 });
