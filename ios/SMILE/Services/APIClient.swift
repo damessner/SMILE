@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Security
 
@@ -115,42 +116,62 @@ final class APIClient: ObservableObject {
     @Published var currentUser: User?
     @Published var isAuthenticated = false
     @Published private(set) var isDemoMode = false
+    /// Non-nil when a previously persisted server URL (e.g. http:// DDNS) was rejected on startup.
+    @Published private(set) var migratedInsecureServerURL: String?
 
     private let demoService = DemoReviewService()
     private let session: URLSession
     private let trustDelegate: InternalCATrustDelegate
 
-    /// DDNS providers for which plain `http://` is allowed when the user types the scheme
-    /// explicitly. Must stay in sync with the `NSExceptionDomains` ATS exceptions in
-    /// `Info.plist` — without the matching plist entry iOS blocks the insecure load even
-    /// though the app accepts the address.
-    nonisolated static let insecureHTTPDomainSuffixes = [
-        "ddns.net", "dpdns.org", "duckdns.org", "dynu.net",
-        "myfritz.net", "no-ip.com", "no-ip.org", "spdyn.de",
-    ]
+    private nonisolated static func stripBrackets(_ host: String) -> String {
+        if host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2 {
+            return String(host.dropFirst().dropLast())
+        }
+        return host
+    }
 
-    /// True for loopback, `.local`, private/ULA IP ranges and the whitelisted DDNS domains.
+    /// True for loopback, `.local`, and strictly parsed private/link-local/ULA IP literals.
     nonisolated static func isPrivateOrLocalHost(_ host: String) -> Bool {
-        let h = host.lowercased()
-        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h.hasSuffix(".local") {
+        let h = stripBrackets(host.lowercased())
+        guard !h.isEmpty, !h.contains("\0") else { return false }
+        if h == "localhost" || (h.count > ".local".count && h.hasSuffix(".local")) {
             return true
         }
-        // IPv6 link-local / unique-local
-        if h.hasPrefix("fe80") || h.hasPrefix("fc") || h.hasPrefix("fd") {
-            return true
+
+        var addr4 = in_addr()
+        if h.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
+            return withUnsafeBytes(of: &addr4) { bytes in
+                guard bytes.count == 4 else { return false }
+                let a = bytes[0]
+                let b = bytes[1]
+                return a == 10
+                    || (a == 172 && b >= 16 && b <= 31)
+                    || (a == 192 && b == 168)
+                    || (a == 169 && b == 254)
+                    || a == 127
+            }
         }
-        for suffix in insecureHTTPDomainSuffixes where h == suffix || h.hasSuffix("." + suffix) {
-            return true
+
+        var addr6 = in6_addr()
+        if h.withCString({ inet_pton(AF_INET6, $0, &addr6) }) == 1 {
+            return withUnsafeBytes(of: &addr6) { bytes in
+                guard bytes.count == 16 else { return false }
+                let b0 = bytes[0]
+                let b1 = bytes[1]
+                let isLoopback = bytes.prefix(15).allSatisfy { $0 == 0 } && bytes[15] == 1
+                // Unique-local fc00::/7
+                let isUniqueLocal = (b0 & 0xFE) == 0xFC
+                // Link-local fe80::/10
+                let isLinkLocal = b0 == 0xFE && (b1 & 0xC0) == 0x80
+                return isLoopback || isUniqueLocal || isLinkLocal
+            }
         }
-        // IPv4 private ranges (10/8, 172.16/12, 192.168/16, 169.254/16)
-        let parts = h.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4 else { return false }
-        let a = parts[0], b = parts[1]
-        return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+
+        return false
     }
 
     nonisolated static func isLoopbackHost(_ host: String) -> Bool {
-        let h = host.lowercased()
+        let h = stripBrackets(host.lowercased())
         return h == "localhost" || h == "127.0.0.1" || h == "::1"
     }
 
@@ -158,10 +179,9 @@ final class APIClient: ObservableObject {
     ///
     /// Accepts a bare domain or IP (`smile.schule.intern`, `172.16.1.11`, `172.16.1.11:3000`)
     /// by assuming `https://`. Plain `http` requires the scheme to be typed explicitly
-    /// (`http://smiletelfs.dpdns.org:3000`) and is only accepted for private/local hosts
-    /// and the whitelisted DDNS domains — the login password must not travel in cleartext
-    /// to an arbitrary internet host. Any path, query or userinfo in the input is dropped:
-    /// the field is a server *address*, not a URL path.
+    /// and is only accepted for verified loopback, `.local`, or strict private IP literals —
+    /// the login password must not travel in cleartext to any public internet host. Any path,
+    /// query or userinfo in the input is dropped: the field is a server *address*, not a URL path.
     nonisolated static func normalizeServerURL(_ raw: String) -> String? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -170,10 +190,12 @@ final class APIClient: ObservableObject {
         }
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
-              let host = url.host, !host.isEmpty,
+              let rawHost = url.host, !rawHost.isEmpty,
               url.user == nil, url.password == nil else {
             return nil
         }
+        let host = stripBrackets(rawHost)
+        guard !host.isEmpty else { return nil }
         guard scheme == "https" || (scheme == "http" && isPrivateOrLocalHost(host)) else {
             return nil
         }
@@ -190,13 +212,24 @@ final class APIClient: ObservableObject {
         normalizeServerURL(raw) != nil
     }
 
+    /// Resolves a persisted server URL on startup. If a previously stored URL is no longer
+    /// permitted (for example an old `http://` public DDNS URL), falls back to
+    /// `defaultServerURL` and returns `rejectedURL` so the UI can fail closed and prompt
+    /// the user to switch to `https://`.
+    nonisolated static func resolvePersistedServerURL(_ saved: String?) -> (url: String, rejectedURL: String?) {
+        let trimmed = saved?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else {
+            return (defaultServerURL, nil)
+        }
+        if let normalized = normalizeServerURL(trimmed) {
+            return (normalized, nil)
+        }
+        return (defaultServerURL, trimmed)
+    }
+
     /// The persisted server address, or the default when nothing valid is stored.
     private nonisolated static func persistedBaseURL() -> String {
-        if let saved = UserDefaults.standard.string(forKey: serverURLKey),
-           let normalized = normalizeServerURL(saved) {
-            return normalized
-        }
-        return defaultServerURL
+        resolvePersistedServerURL(UserDefaults.standard.string(forKey: serverURLKey)).url
     }
 
     private nonisolated static func persistedBaseURLHost() -> String? {
@@ -204,7 +237,9 @@ final class APIClient: ObservableObject {
     }
 
     private init() {
-        self.baseURL = Self.persistedBaseURL()
+        let resolution = Self.resolvePersistedServerURL(UserDefaults.standard.string(forKey: Self.serverURLKey))
+        self.baseURL = resolution.url
+        self.migratedInsecureServerURL = resolution.rejectedURL
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
@@ -214,6 +249,11 @@ final class APIClient: ObservableObject {
         config.httpCookieStorage = HTTPCookieStorage.shared
         self.trustDelegate = InternalCATrustDelegate(trustedHostProvider: { Self.persistedBaseURLHost() })
         self.session = URLSession(configuration: config, delegate: trustDelegate, delegateQueue: nil)
+
+        if resolution.rejectedURL != nil {
+            UserDefaults.standard.set(resolution.url, forKey: Self.serverURLKey)
+            clearCookies()
+        }
     }
 
     /// Sets and persists a new server address. Changing the server invalidates the current
@@ -224,6 +264,7 @@ final class APIClient: ObservableObject {
         }
         let changed = normalized != baseURL
         baseURL = normalized // didSet persists to UserDefaults
+        migratedInsecureServerURL = nil
         if changed {
             currentUser = nil
             isAuthenticated = false
@@ -344,6 +385,9 @@ final class APIClient: ObservableObject {
     }
 
     func checkSession() async {
+        if migratedInsecureServerURL != nil {
+            return
+        }
         if isDemoMode {
             self.currentUser = demoService.demoUser
             self.isAuthenticated = true

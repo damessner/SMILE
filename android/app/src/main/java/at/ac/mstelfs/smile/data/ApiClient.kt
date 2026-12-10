@@ -203,6 +203,7 @@ class ApiClient(private val appContext: Context) {
     }
 
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val initialServerResolution = ServerAddress.resolvePersistedServerURL(prefs.getString(KEY_SERVER_URL, null))
 
     var baseURL: String
         get() = _baseURL.value
@@ -210,7 +211,10 @@ class ApiClient(private val appContext: Context) {
             _baseURL.value = value
             prefs.edit().putString(KEY_SERVER_URL, value).apply()
         }
-    private val _baseURL = MutableStateFlow(persistedBaseURL())
+    private val _baseURL = MutableStateFlow(initialServerResolution.url)
+
+    /** Non-null when a previously persisted server URL (e.g. http:// DDNS) was rejected on startup. */
+    val migratedInsecureServerURL = MutableStateFlow(initialServerResolution.rejectedURL)
 
     /** Last successfully used login name, prefilled on the login form. Not secret. */
     var lastUsername: String?
@@ -226,6 +230,10 @@ class ApiClient(private val appContext: Context) {
     private val client: OkHttpClient
 
     init {
+        if (initialServerResolution.rejectedURL != null) {
+            prefs.edit().putString(KEY_SERVER_URL, initialServerResolution.url).apply()
+            cookieJar.clearAll()
+        }
         val trustManager = buildTrustManager()
         val sslContext = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf(trustManager), null)
@@ -273,13 +281,8 @@ class ApiClient(private val appContext: Context) {
 
     // MARK: - Server address
 
-    private fun persistedBaseURL(): String {
-        val saved = prefs.getString(KEY_SERVER_URL, null)
-        if (saved != null) {
-            ServerAddress.normalizeServerURL(saved)?.let { return it }
-        }
-        return ServerAddress.DEFAULT_SERVER_URL
-    }
+    private fun persistedBaseURL(): String =
+        ServerAddress.resolvePersistedServerURL(prefs.getString(KEY_SERVER_URL, null)).url
 
     /**
      * Sets and persists a new server address. Changing the server invalidates the
@@ -290,6 +293,7 @@ class ApiClient(private val appContext: Context) {
         val normalized = ServerAddress.normalizeServerURL(raw) ?: throw ApiException.InvalidURL
         val changed = normalized != baseURL
         baseURL = normalized
+        migratedInsecureServerURL.value = null
         if (changed) {
             currentUser.value = null
             isAuthenticated.value = false
@@ -369,7 +373,7 @@ class ApiClient(private val appContext: Context) {
                 val msg = e.message ?: ""
                 if (msg.contains("CLEARTEXT", ignoreCase = true) || e.javaClass.simpleName.contains("CleartextNotPermitted")) {
                     ApiException.NetworkError(
-                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden oder einen der unterstützten DDNS-Namen (z. B. smiletelfs.dpdns.org) nutzen."
+                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden."
                     )
                 } else {
                     ApiException.NetworkError("Netzwerkfehler: ${e.localizedMessage ?: msg}")
@@ -423,6 +427,9 @@ class ApiClient(private val appContext: Context) {
     }
 
     suspend fun checkSession() {
+        if (migratedInsecureServerURL.value != null) {
+            return
+        }
         if (isDemoMode.value) {
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
