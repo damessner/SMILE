@@ -1,5 +1,7 @@
 import type {
   ConferenceSummaryResponse,
+  BehaviorTag,
+  BehaviorTagTargetType,
   PupilBehaviorProfile,
   PupilBehaviorAction,
   NotificationPreferences,
@@ -290,11 +292,18 @@ export async function issueCard(
   pupilId: number,
   classId: number,
   cardType: 'green' | 'yellow' | 'red',
-  note?: string
+  note?: string,
+  tagId?: string | null
 ) {
   const res = await apiFetch('/cards', {
     method: 'POST',
-    body: JSON.stringify({ pupilId, classId, cardType, note }),
+    body: JSON.stringify({
+      pupilId,
+      classId,
+      cardType,
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap(res);
 }
@@ -344,10 +353,72 @@ export async function revokeBulkCards(cardIds: string[]) {
   return unwrap<{ success: boolean; cards: any[]; revokedCount: number }>(res);
 }
 
-export async function updateCardNote(cardId: string, note: string | null) {
+export async function updateCardNote(
+  cardId: string,
+  note: string | null,
+  tagId?: string | null
+) {
   const res = await apiFetch(`/cards/${cardId}/note`, {
     method: 'PUT',
-    body: JSON.stringify({ note }),
+    body: JSON.stringify({
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
+  });
+  return unwrap(res);
+}
+
+// --- Behaviour tags catalog -------------------------------------------------
+
+export async function getBehaviorTags(params?: {
+  targetType?: BehaviorTagTargetType;
+  includeInactive?: boolean;
+}): Promise<{ tags: BehaviorTag[] }> {
+  const qs = new URLSearchParams();
+  if (params?.targetType) qs.append('targetType', params.targetType);
+  if (params?.includeInactive) qs.append('includeInactive', 'true');
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await apiFetch(`/behavior-tags${suffix}`);
+  return unwrap(res);
+}
+
+export async function createBehaviorTag(data: {
+  targetType: BehaviorTagTargetType;
+  label: string;
+  sortOrder?: number;
+}): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch('/behavior-tags', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return unwrap(res);
+}
+
+export async function updateBehaviorTag(
+  id: string,
+  data: { label?: string; isActive?: boolean; sortOrder?: number }
+): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch(`/behavior-tags/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return unwrap(res);
+}
+
+export async function reorderBehaviorTags(
+  targetType: BehaviorTagTargetType,
+  orderedIds: string[]
+): Promise<{ success: boolean }> {
+  const res = await apiFetch('/behavior-tags/reorder', {
+    method: 'POST',
+    body: JSON.stringify({ targetType, orderedIds }),
+  });
+  return unwrap(res);
+}
+
+export async function archiveBehaviorTag(id: string): Promise<{ tag: BehaviorTag }> {
+  const res = await apiFetch(`/behavior-tags/${id}`, {
+    method: 'DELETE',
   });
   return unwrap(res);
 }
@@ -615,6 +686,7 @@ export async function sendToTimeout(
   classId: number,
   taskAssignment: string,
   retroactive?: { date: string; period: number },
+  tagId?: string | null,
 ) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
@@ -623,6 +695,7 @@ export async function sendToTimeout(
       classId,
       kind: 'timeout',
       taskAssignment,
+      ...(tagId !== undefined ? { tagId } : {}),
       ...(retroactive ? { retroactive: true, retroactiveDate: retroactive.date, retroactivePeriod: retroactive.period } : {}),
     }),
   });
@@ -633,10 +706,21 @@ export async function sendToTimeout(
  * Consequence-free Lernwerkstatt referral. It records a note-only Cool-Down card
  * and an active LW incident, but no red card and no rank/behaviour consequence.
  */
-export async function sendToCooldown(pupilId: number, classId: number, note?: string) {
+export async function sendToCooldown(
+  pupilId: number,
+  classId: number,
+  note?: string,
+  tagId?: string | null,
+) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
-    body: JSON.stringify({ pupilId, classId, kind: 'cooldown', taskAssignment: note }),
+    body: JSON.stringify({
+      pupilId,
+      classId,
+      kind: 'cooldown',
+      taskAssignment: note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap(res);
 }
@@ -743,7 +827,7 @@ export async function getPupilBehaviorProfile(pupilId: number): Promise<PupilBeh
 
 export async function savePupilBehaviorAction(
   pupilId: number,
-  data: { stageLevel: number; stageTitle: string; notes?: string; status?: string }
+  data: { stageLevel: number; stageTitle: string; notes?: string; status?: string; tagId?: string | null }
 ): Promise<PupilBehaviorAction> {
   const res = await apiFetch(`/pupils/${pupilId}/behavior-actions`, {
     method: 'POST',

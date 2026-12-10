@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
+import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { config } from '../config.js';
 import {
 assertPasswordCurrent,
@@ -73,6 +74,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
             classId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
             kind: { enum: ['timeout', 'cooldown'] },
             taskAssignment: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
             retroactive: { type: 'boolean' },
             retroactiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
             retroactivePeriod: { type: 'integer', minimum: 1, maximum: 10 },
@@ -89,6 +91,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       classId,
       kind: rawKind,
       taskAssignment,
+      tagId,
       retroactive,
       retroactiveDate,
       retroactivePeriod,
@@ -97,6 +100,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       classId?: number;
       kind?: 'timeout' | 'cooldown';
       taskAssignment?: string | null;
+      tagId?: string | null;
       retroactive?: boolean;
       retroactiveDate?: string;
       retroactivePeriod?: number;
@@ -126,10 +130,22 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       occurrence = resolved.occurrence;
     }
     const cleanTask = taskAssignment?.trim() ?? '';
-    if (!isCooldown && !cleanTask) {
-      return badRequest(reply, 'Für ein Time-Out ist ein konkreter Arbeitsauftrag erforderlich.');
+    let selectedTag: { id: string; label: string } | null = null;
+    if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+      const validation = await validateBehaviorTag(tagId, kind);
+      if (!validation.ok) {
+        return badRequest(reply, validation.error);
+      }
+      selectedTag = { id: validation.tag.id, label: validation.tag.label };
     }
-    const storedTask = cleanTask || 'Cool-Down';
+    if (!isCooldown && !cleanTask && !selectedTag) {
+      return badRequest(
+        reply,
+        'Für ein Time-Out ist ein Verhaltenstag oder ein konkreter Arbeitsauftrag erforderlich.',
+      );
+    }
+    const storedTask = cleanTask || selectedTag?.label || 'Cool-Down';
+    const combinedNote = combineTagAndNote(selectedTag?.label, cleanTask) ?? storedTask;
     if (storedTask.length > 2000) return badRequest(reply, 'Der Arbeitsauftrag ist zu lang.');
 
     const access = await getClassAccess(user, classId);
@@ -203,6 +219,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
             classId,
             teacherId: actorId,
             cardType: 'cooldown',
+            tagId: selectedTag?.id ?? null,
             note: cleanTask ? `[COOL-DOWN LW] ${cleanTask}` : '[COOL-DOWN LW]',
           })
           .returning();
@@ -216,6 +233,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
           classId,
           sentByTeacherId: actorId,
           taskAssignment: storedTask,
+          tagId: selectedTag?.id ?? null,
           kind,
           status: isRetroactive ? 'resolved' : 'active',
           redCardId: null,
@@ -261,6 +279,8 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
           classId,
           kind,
           taskAssignment: storedTask,
+          tagId: selectedTag?.id ?? null,
+          tagLabel: selectedTag?.label ?? null,
           redCardId: null,
           cooldownCardId: cooldownCard?.id ?? null,
           totalTimeouts,
@@ -299,7 +319,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         pupilId,
         pupilName: pupil.fullName,
         teacherId: actorId,
-        note: storedTask,
+        note: combinedNote,
         occurredAt: occurrence?.occurredAt,
         retroactive: isRetroactive,
       });
@@ -308,7 +328,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         pupilId,
         classId,
         type: 'timeout',
-        note: storedTask,
+        note: combinedNote,
         occurredAt: occurrence?.occurredAt,
         teacherUserId: user.id,
         sourceId: result.incident?.id,
@@ -317,7 +337,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
     if (result.cooldownCard) {
       broadcastToClass(classId, {
         type: 'CARD_ISSUED',
-        card: result.cooldownCard,
+        card: { ...result.cooldownCard, tagLabel: selectedTag?.label ?? null },
         alertTriggered: false,
       });
       queueClassEventNotification({
@@ -326,7 +346,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         pupilId,
         pupilName: pupil.fullName,
         teacherId: actorId,
-        note: cleanTask || null,
+        note: combineTagAndNote(selectedTag?.label, cleanTask),
       });
     }
     if (result.isEscalationTriggered) {
@@ -405,6 +425,8 @@ ti.sent_by_teacher_id,
 ti.sent_at,
 ti.expires_at,
 ti.task_assignment,
+ti.tag_id,
+bt.label AS tag_label,
 ti.kind,
 ti.status,
 ti.red_card_id,
@@ -416,6 +438,7 @@ FROM timeout_incidents ti
 JOIN pupils p         ON p.id  = ti.pupil_id
 JOIN school_classes sc ON sc.id = ti.class_id
 LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
+LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
  WHERE ti.status = 'active'
  -- A bell release is bounded by expires_at. A Time-Out recorded outside the bell schedule
  -- has no expiry (manual release), and that state used to be unbounded: the pupil stayed
@@ -622,6 +645,8 @@ error:
               ti.recorded_at,
               ti.retroactive,
               ti.task_assignment,
+              ti.tag_id,
+              bt.label AS tag_label,
               ti.kind,
               ti.status,
               ti.resolved_at,
@@ -636,6 +661,7 @@ error:
          JOIN school_classes sc ON sc.id = ti.class_id
          LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
          LEFT JOIN teachers rt ON rt.id = ti.resolved_by
+         LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE (ti.sent_at >= NOW() - INTERVAL '48 hours'
                OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))
           AND ($1::int[] IS NULL OR sc.id = ANY($1::int[]))
@@ -670,6 +696,8 @@ error:
               ti.recorded_at,
               ti.retroactive,
               ti.task_assignment,
+              ti.tag_id,
+              bt.label AS tag_label,
               ti.kind,
               ti.status,
               ti.resolved_at,
@@ -678,6 +706,7 @@ error:
               t.short_name AS sent_by_short
          FROM timeout_incidents ti
          LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
+         LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE ti.class_id = $1
         ORDER BY ti.sent_at DESC
         LIMIT 1000`,

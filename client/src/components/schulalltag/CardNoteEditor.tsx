@@ -25,6 +25,7 @@ interface CardNoteEditorProps {
   cardId: string;
   cardType: EditableCardType;
   note?: string | null;
+  hasTag?: boolean;
   canEdit: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
@@ -40,6 +41,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   cardId,
   cardType,
   note,
+  hasTag = false,
   canEdit,
   isEditing,
   onStartEdit,
@@ -98,7 +100,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    if (cardType === 'red' && !trimmed) {
+    if (cardType === 'red' && !trimmed && !hasTag) {
       toast.error('Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
       return;
     }

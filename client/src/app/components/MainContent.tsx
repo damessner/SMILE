@@ -202,6 +202,7 @@ export function MainContent({
           onActiveTimeoutCountChange={onLwActiveCountChange}
           isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
+          onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
         />
       );
     }

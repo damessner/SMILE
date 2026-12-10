@@ -175,7 +175,26 @@ export const evaluationItems = pgTable('evaluation_items', {
   uniqueIndex('evaluation_items_evaluation_item_uidx').on(t.evaluationId, t.itemKey),
 ]);
 
-// 10. Behavioral Cards
+// 10. School-wide Behavior Tag Catalog
+export const behaviorTags = pgTable('behavior_tags', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  targetType: text('target_type', {
+    enum: ['green', 'yellow', 'red', 'timeout', 'cooldown', 'stage_action'],
+  }).notNull(),
+  label: text('label').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  index('behavior_tags_target_active_sort_idx').on(
+    t.targetType,
+    t.isActive,
+    t.sortOrder,
+  ),
+]);
+
+// 10b. Behavioral Cards
 export const behaviorCards = pgTable('behavior_cards', {
   id: uuid('id').defaultRandom().primaryKey(),
   pupilId: integer('pupil_id').references(() => pupils.id).notNull(),
@@ -185,6 +204,7 @@ export const behaviorCards = pgTable('behavior_cards', {
   // pupil's history but carries no rank/card consequence and is excluded from
   // behaviour-stage and timeout-escalation counts.
   cardType: text('card_type', { enum: ['green', 'yellow', 'red', 'cooldown'] }).notNull(),
+  tagId: uuid('tag_id').references(() => behaviorTags.id),
   note: text('note'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   revokedAt: timestamp('revoked_at'),
@@ -195,6 +215,7 @@ export const behaviorCards = pgTable('behavior_cards', {
   index('behavior_cards_class_active_idx').on(t.classId, t.revokedAt),
   // Accelerates date-range filtered statistics queries per class.
   index('behavior_cards_class_created_idx').on(t.classId, t.createdAt),
+  index('behavior_cards_tag_idx').on(t.tagId),
 ]);
 
 // 11. Final Confirmed Ranks & Overrides
@@ -312,6 +333,7 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   /** True when a teacher recorded a past lesson after the fact. */
   retroactive: boolean('retroactive').default(false).notNull(),
   taskAssignment: text('task_assignment').notNull(), // Arbeitsauftrag / Cool-Down-Notiz
+  tagId: uuid('tag_id').references(() => behaviorTags.id),
   /** 'timeout' is the disciplinary red-card path; 'cooldown' has no consequence. */
   kind: text('kind', { enum: ['timeout', 'cooldown'] }).default('timeout').notNull(),
   status: text('status', { enum: ['active', 'resolved'] }).default('active').notNull(),
@@ -359,6 +381,7 @@ export const pupilBehaviorActions = pgTable('pupil_behavior_actions', {
   status: text('status', { enum: ['pending', 'completed', 'acknowledged'] }).default('completed').notNull(),
   actionDate: timestamp('action_date').defaultNow().notNull(),
   teacherId: integer('teacher_id').references(() => teachers.id).notNull(),
+  tagId: uuid('tag_id').references(() => behaviorTags.id),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [

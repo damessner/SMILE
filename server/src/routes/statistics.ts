@@ -4,6 +4,7 @@ import { db } from '../db/index.js';
 import {
   assessmentRubrics,
   behaviorCards,
+  behaviorTags,
   evaluationItems,
   evaluations,
   finalRanks,
@@ -232,6 +233,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats: [],
         cardsSummary: emptyCardsSummary(),
+        tagBreakdown: [],
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
@@ -273,6 +275,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats: [],
         cardsSummary: emptyCardsSummary(),
+        tagBreakdown: [],
         classBreakdown: [],
         gradeProgression: [],
         scope: buildScope(),
@@ -292,7 +295,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     if (startBound) timeoutPredicates.push(gte(timeoutIncidents.sentAt, startBound));
     if (endBound) timeoutPredicates.push(lte(timeoutIncidents.sentAt, endBound));
 
-    const [classPupils, rawActiveCards, rawClassTimeouts, classAssignments, allTeachers] = await Promise.all([
+    const [classPupils, rawActiveCards, rawClassTimeouts, classAssignments, allTeachers, allBehaviorTags] = await Promise.all([
       db
         .select({
           id: pupils.id,
@@ -312,6 +315,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
           pupilId: behaviorCards.pupilId,
           classId: behaviorCards.classId,
           cardType: behaviorCards.cardType,
+          tagId: behaviorCards.tagId,
           createdAt: behaviorCards.createdAt,
           note: behaviorCards.note,
         })
@@ -323,6 +327,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
           pupilId: timeoutIncidents.pupilId,
           classId: timeoutIncidents.classId,
           kind: timeoutIncidents.kind,
+          tagId: timeoutIncidents.tagId,
           sentAt: timeoutIncidents.sentAt,
           recordedAt: timeoutIncidents.recordedAt,
           status: timeoutIncidents.status,
@@ -340,6 +345,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
             .where(inArray(teachingAssignments.classId, targetClassIds))
         : Promise.resolve([]),
       round ? db.select().from(teachers) : Promise.resolve([]),
+      db
+        .select({
+          id: behaviorTags.id,
+          targetType: behaviorTags.targetType,
+          label: behaviorTags.label,
+          isActive: behaviorTags.isActive,
+          sortOrder: behaviorTags.sortOrder,
+        })
+        .from(behaviorTags),
     ]);
 
     const targetClassSet = new Set(targetClassIds);
@@ -380,6 +394,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
               stageTitle: pupilBehaviorActions.stageTitle,
               status: pupilBehaviorActions.status,
               actionDate: pupilBehaviorActions.actionDate,
+              tagId: pupilBehaviorActions.tagId,
               notes: pupilBehaviorActions.notes,
               createdAt: pupilBehaviorActions.createdAt,
             })
@@ -421,6 +436,8 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
             : Promise.resolve([] as ItemRow[]),
         ])
       : [[], [], [], [] as ItemRow[]];
+
+    const tagById = new Map(allBehaviorTags.map((t) => [t.id, t]));
 
     const lastActionByPupil = new Map<number, (typeof behaviorActions)[number]>();
     for (const action of behaviorActions) {
@@ -476,6 +493,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
               stageLevel: lastAction.stageLevel,
               stageTitle: lastAction.stageTitle,
               status: lastAction.status,
+              tagLabel: lastAction.tagId ? (tagById.get(lastAction.tagId)?.label ?? null) : null,
               notes: lastAction.notes ?? null,
             }
           : null,
@@ -483,6 +501,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     });
 
     const cardsSummary = computeCardsSummary(activeCards, classTimeouts);
+    const tagBreakdown = computeTagBreakdown(activeCards, classTimeouts, behaviorActions, tagById);
     const classBreakdown = computeClassBreakdown(
       allClasses.filter((c) => targetClassIds.includes(c.id)),
       classPupils,
@@ -502,6 +521,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupils: [],
         pupilCardStats,
         cardsSummary,
+        tagBreakdown,
         classBreakdown,
         gradeProgression,
         scope: buildScope(),
@@ -553,6 +573,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       pupils: pupilsSummary,
       pupilCardStats,
       cardsSummary,
+      tagBreakdown,
       classBreakdown,
       gradeProgression,
       scope: buildScope(),
@@ -796,6 +817,43 @@ function computeClassBreakdown(
       percentMeister: pct(meister),
     };
   });
+}
+
+function computeTagBreakdown(
+  activeCards: Array<{ cardType: string; tagId?: string | null }>,
+  classTimeouts: Array<{ kind: string; tagId?: string | null }>,
+  behaviorActions: Array<{ tagId?: string | null }>,
+  tagById: Map<string, { id: string; targetType: string; label: string; isActive: boolean; sortOrder: number }>,
+) {
+  const counts = new Map<string, number>();
+  for (const card of activeCards) {
+    // Cooldowns are also stored in timeout_incidents; count them once from classTimeouts.
+    if (card.cardType === 'cooldown' || !card.tagId) continue;
+    counts.set(card.tagId, (counts.get(card.tagId) ?? 0) + 1);
+  }
+  for (const incident of classTimeouts) {
+    if (!incident.tagId) continue;
+    counts.set(incident.tagId, (counts.get(incident.tagId) ?? 0) + 1);
+  }
+  for (const action of behaviorActions) {
+    if (!action.tagId) continue;
+    counts.set(action.tagId, (counts.get(action.tagId) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .map(([tagId, count]) => {
+      const tag = tagById.get(tagId);
+      if (!tag) return null;
+      return {
+        tagId: tag.id,
+        label: tag.label,
+        targetType: tag.targetType,
+        isActive: tag.isActive,
+        count,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'de'));
 }
 
 function computeGradeProgression(classBreakdown: ReturnType<typeof computeClassBreakdown>) {

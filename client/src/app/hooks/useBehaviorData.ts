@@ -20,6 +20,8 @@ export interface BehaviorCardItem {
   teacher_name: string;
   card_type: 'green' | 'yellow' | 'red' | 'cooldown';
   note?: string | null;
+  tag_id?: string | null;
+  tag_label?: string | null;
   created_at: string;
 }
 
@@ -42,6 +44,8 @@ export interface TimeoutItem {
   resolved_at?: string;
   resolved_by?: number;
   resolution_note?: string;
+  tag_id?: string | null;
+  tag_label?: string | null;
 }
 
 export interface UseBehaviorDataOptions {

@@ -46,6 +46,11 @@ const NotificationSettingsModal = lazy(() =>
     default: m.NotificationSettingsModal,
   })),
 );
+const BehaviorTagManagerModal = lazy(() =>
+  import('../../components/BehaviorTagManagerModal').then((m) => ({
+    default: m.BehaviorTagManagerModal,
+  })),
+);
 
 export interface AppModalsProps {
   modals: AppModals;
@@ -120,6 +125,8 @@ export function AppModals({
     setReleaseHistoryOpen,
     notificationSettingsOpen,
     setNotificationSettingsOpen,
+    behaviorTagManagerOpen,
+    setBehaviorTagManagerOpen,
   } = modals;
 
   return (
@@ -169,6 +176,8 @@ export function AppModals({
           pupilId={activeCardDrawer.pupilId}
           pupilName={activeCardDrawer.name}
           classId={selectedClassId}
+          canManageTags={isAccountAdministrator || currentUser.role === 'admin' || currentUser.role === 'head_teacher'}
+          onManageTags={() => setBehaviorTagManagerOpen(true)}
           onCardUpdated={() => loadClassData(selectedClassId)}
           onClose={() => setActiveCardDrawer(null)}
         />
@@ -207,6 +216,10 @@ export function AppModals({
 
       {notificationSettingsOpen && (
         <NotificationSettingsModal onClose={() => setNotificationSettingsOpen(false)} />
+      )}
+
+      {behaviorTagManagerOpen && (
+        <BehaviorTagManagerModal onClose={() => setBehaviorTagManagerOpen(false)} />
       )}
 
       {/* One-time "Was ist neu?" notice for the current release */}

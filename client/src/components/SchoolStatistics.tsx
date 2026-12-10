@@ -17,14 +17,16 @@ import {
   TrendingDown,
   Minus,
   ChevronDown,
+  Tag,
 } from 'lucide-react';
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
+import { BEHAVIOR_TAG_TARGET_LABELS } from './BehaviorTagPicker';
 import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, SortableHeader, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
 import { escapeCsvCell } from '../lib/csvExport';
-import type { SchoolClass, User } from '../types';
+import type { BehaviorTagTargetType, SchoolClass, User } from '../types';
 
 export interface CardsSummaryTotals {
   green: number;
@@ -85,7 +87,16 @@ export interface PupilCardStat {
     stageTitle: string;
     status: string;
     notes: string | null;
+    tagLabel?: string | null;
   } | null;
+}
+
+export interface TagBreakdownItem {
+  tagId: string;
+  targetType: BehaviorTagTargetType;
+  label: string;
+  isActive: boolean;
+  count: number;
 }
 
 export interface StatData {
@@ -104,6 +115,7 @@ export interface StatData {
   };
   classBreakdown?: ClassBreakdownItem[];
   pupilCardStats?: PupilCardStat[];
+  tagBreakdown?: TagBreakdownItem[];
   /** Confirmed ranks per pupil — feeds the Rang column (display only, no decision text). */
   pupils?: Array<{ id: number; fullName: string; conferenceDecision?: { rank: string } | null }>;
 }
@@ -382,6 +394,69 @@ const HotspotsPanel: React.FC<{
             <p className="text-sm text-slate-500">Keine Vorfälle vorhanden.</p>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+const TAG_TONE_MAP: Record<BehaviorTagTargetType, { chip: ChipTone; bar: string }> = {
+  green: { chip: 'green', bar: 'bg-emerald-500' },
+  yellow: { chip: 'amber', bar: 'bg-amber-400' },
+  red: { chip: 'rose', bar: 'bg-rose-500' },
+  timeout: { chip: 'orange', bar: 'bg-orange-500' },
+  cooldown: { chip: 'sky', bar: 'bg-sky-400' },
+  stage_action: { chip: 'amber', bar: 'bg-amber-400' },
+};
+
+const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) => {
+  if (items.length === 0) return null;
+  const maxCount = Math.max(1, ...items.map((item) => item.count));
+
+  return (
+    <div className="surface-1 rounded-2xl p-4 shadow-lg">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Tag className="w-4 h-4 text-accent" />
+          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+            Häufigste Verhaltenstags
+          </h3>
+        </div>
+        <span className="text-2xs text-slate-500">
+          {items.reduce((sum, item) => sum + item.count, 0)} getaggte Einträge
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {items.slice(0, 12).map((item) => {
+          const tone = TAG_TONE_MAP[item.targetType] ?? { chip: 'amber' as ChipTone, bar: 'bg-amber-400' };
+          const pct = Math.max(8, Math.round((item.count / maxCount) * 100));
+          return (
+            <div
+              key={item.tagId}
+              className="rounded-xl bg-surface-0/60 border border-hairline px-3 py-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Chip tone={tone.chip}>
+                    {BEHAVIOR_TAG_TARGET_LABELS[item.targetType]}
+                  </Chip>
+                  <span className="text-sm font-bold text-slate-100 truncate">
+                    {item.label}
+                    {!item.isActive && (
+                      <span className="ml-1 text-2xs font-normal text-slate-500">(archiviert)</span>
+                    )}
+                  </span>
+                </div>
+                <span className="text-sm font-black text-slate-200 tabular shrink-0">
+                  {item.count}
+                </span>
+              </div>
+              <div className="h-1.5">
+                <Meter track value={pct} className={tone.bar} />
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -1145,6 +1220,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           classBreakdown={data?.classBreakdown ?? []}
           pupilCardStats={data?.pupilCardStats ?? []}
         />
+
+        {/* School-wide behavior tag breakdown */}
+        <TagBreakdownPanel items={data?.tagBreakdown ?? []} />
 
         {/* Class Overview Table with distribution bars; row click filters */}
         <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
