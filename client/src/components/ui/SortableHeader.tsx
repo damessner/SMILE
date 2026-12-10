@@ -59,7 +59,7 @@ export function SortableHeader<K extends string = string>({
         onClick={() => onSort(sortKey)}
         aria-label={sortLabel}
         title={title ?? sortLabel}
-        className={`focus-ring inline-flex items-center gap-1 cursor-pointer hover:text-slate-200 transition rounded px-1 -mx-1 py-0.5 -my-0.5 ${buttonClassName}`}
+        className={`focus-ring inline-flex items-center gap-1 cursor-pointer hover:text-on-surface transition rounded px-1 -mx-1 py-0.5 -my-0.5 ${buttonClassName}`}
       >
         <span aria-hidden="true">{label}</span>
         {isActive ? (

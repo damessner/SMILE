@@ -43,14 +43,14 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
         <button
           type="button"
           onClick={onIssueGreen}
-          className="pressable focus-ring px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
+          className="pressable focus-ring px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
         >
           Grüne Karte ({selectedCount})
         </button>
         <button
           type="button"
           onClick={onIssueYellow}
-          className="pressable focus-ring px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
+          className="pressable focus-ring px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
         >
           Gelbe Karte ({selectedCount})
         </button>

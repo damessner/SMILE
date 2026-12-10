@@ -236,7 +236,7 @@ describe('Migrated components expose expected WCAG 2.2 live-region semantics', (
       isAllSubjectsMode: false,
       rubricItemKeys: [],
       rank: null,
-      rankColor: 'text-slate-400',
+      rankColor: 'text-on-surface-muted',
       isSubmitted: false,
       showReopen: false,
       canWrite: true,

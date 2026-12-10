@@ -86,7 +86,7 @@ function rankClass(rank: BehaviorOverviewPupil['rank']): string {
 function stageClass(level: number): string {
   if (level > 0) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
   if (level < 0) return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-  return 'bg-slate-800 text-slate-300 border-slate-700';
+  return 'bg-surface-2 text-on-surface-variant border-hairline-strong';
 }
 
 interface SummaryTile {
@@ -98,7 +98,7 @@ interface SummaryTile {
 }
 
 const TILE_TONE: Record<SummaryTile['tone'], { ring: string; value: string; dot: string }> = {
-  neutral: { ring: 'border-slate-700', value: 'text-slate-100', dot: 'bg-slate-400' },
+  neutral: { ring: 'border-hairline-strong', value: 'text-on-surface', dot: 'bg-surface-highest' },
   green: { ring: 'border-emerald-500/30', value: 'text-emerald-300', dot: 'bg-emerald-400' },
   amber: { ring: 'border-amber-500/30', value: 'text-amber-300', dot: 'bg-amber-400' },
   rose: { ring: 'border-rose-500/30', value: 'text-rose-300', dot: 'bg-rose-400' },
@@ -273,7 +273,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
           <h1 className="sr-only">Schülerstatus der Klassen</h1>
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 mb-2 text-slate-400">
+              <div className="flex items-center gap-2 mb-2 text-on-surface-muted">
                 <Users className="w-4 h-4" aria-hidden="true" />
                 <span className="text-2xs font-bold uppercase tracking-wider">Klasse auswählen</span>
               </div>
@@ -288,13 +288,13 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                   aria-pressed={classFilter === 'all'}
                   className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
                     classFilter === 'all'
-                      ? 'bg-sky-500 text-slate-950 shadow-md'
-                      : 'bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 hover:text-slate-50'
+                      ? 'bg-sky-500 text-on-accent shadow-md'
+                      : 'bg-surface-2/80 text-on-surface-variant border border-hairline-strong hover:bg-surface-3 hover:text-on-surface'
                   }`}
                 >
                   <span>Alle</span>
                   <span
-                    className={`text-2xs tabular ${classFilter === 'all' ? 'text-slate-900/70' : 'text-slate-500'}`}
+                    className={`text-2xs tabular ${classFilter === 'all' ? 'text-on-surface/70' : 'text-on-surface-muted'}`}
                   >
                     {data?.pupils.length ?? 0}
                   </span>
@@ -311,13 +311,13 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                       title={`Klasse ${cls.name}: ${classCounts.get(cls.id) ?? 0} Schüler*innen`}
                       className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
                         active
-                          ? 'bg-sky-500 text-slate-950 shadow-md'
-                          : 'bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 hover:text-slate-50'
+                          ? 'bg-sky-500 text-on-accent shadow-md'
+                          : 'bg-surface-2/80 text-on-surface-variant border border-hairline-strong hover:bg-surface-3 hover:text-on-surface'
                       }`}
                     >
                       <span>{cls.name}</span>
                       <span
-                        className={`text-2xs tabular ${active ? 'text-slate-900/70' : 'text-slate-500'}`}
+                        className={`text-2xs tabular ${active ? 'text-on-surface/70' : 'text-on-surface-muted'}`}
                       >
                         {classCounts.get(cls.id) ?? 0}
                       </span>
@@ -325,10 +325,10 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                   );
                 })}
               </div>
-              <p className="mt-2 text-2xs text-slate-400 truncate">
+              <p className="mt-2 text-2xs text-on-surface-muted truncate">
                 {statusText}
                 {updatedAt && !loading && (
-                  <span className="text-slate-500">
+                  <span className="text-on-surface-muted">
                     {' '}
                     · Stand{' '}
                     {updatedAt.toLocaleTimeString('de-AT', {
@@ -343,14 +343,14 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
 
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
               <div className="relative w-full sm:w-56">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <Search className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="text"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Schüler suchen…"
                   aria-label="Schüler suchen"
-                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-slate-50 placeholder-slate-500 focus:border-sky-400"
+                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-surface-2 border border-hairline-strong text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-400"
                 />
               </div>
               {onBulkAction && (
@@ -362,7 +362,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                     className={`pressable focus-ring min-h-[44px] px-3 rounded-xl border text-sm font-bold transition inline-flex items-center gap-1.5 shrink-0 ${
                       multiSelectMode
                         ? 'bg-amber-500/15 border-amber-500 text-amber-300'
-                        : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                        : 'bg-surface-2/80 border-hairline-strong text-on-surface hover:bg-surface-3'
                     }`}
                   >
                     <CheckSquare className="w-4 h-4" aria-hidden="true" />
@@ -372,7 +372,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                     type="button"
                     disabled={visibleRecordablePupils.length === 0}
                     onClick={() => selectGroupPupils(visibleRecordablePupils)}
-                    className="pressable focus-ring min-h-[44px] px-3 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="pressable focus-ring min-h-[44px] px-3 rounded-xl bg-surface-2/80 hover:bg-surface-3 border border-hairline-strong text-on-surface text-sm font-bold transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Ganze Klasse
                   </button>
@@ -402,16 +402,16 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                 return (
                   <div
                     key={tile.key}
-                    className={`rounded-xl border bg-slate-900/50 px-3 py-2.5 ${tone.ring}`}
+                    className={`rounded-xl border bg-surface-1/50 px-3 py-2.5 ${tone.ring}`}
                   >
-                    <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-slate-400">
+                    <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
                       <span className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
                       <span className="truncate">{tile.label}</span>
                     </div>
                     <div className={`mt-0.5 text-2xl font-black tabular leading-none ${tone.value}`}>
                       {tile.value}
                     </div>
-                    <div className="mt-1 h-3 text-2xs font-semibold text-slate-500 truncate">
+                    <div className="mt-1 h-3 text-2xs font-semibold text-on-surface-muted truncate">
                       {tile.hint ?? ''}
                     </div>
                   </div>
@@ -464,10 +464,10 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
         const recordableInGroup = group.pupils.filter((p) => p.canRecord);
         return (
           <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
-            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-950/60 border-b border-hairline">
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-surface-0/60 border-b border-hairline">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm font-extrabold text-slate-50">Klasse {group.name}</span>
-                <span className="text-2xs font-bold text-slate-400">
+                <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
+                <span className="text-2xs font-bold text-on-surface-muted">
                   {group.pupils.length} Schüler*innen
                 </span>
               </div>
@@ -477,12 +477,12 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                     type="button"
                     onClick={() => selectGroupPupils(recordableInGroup)}
                     aria-label={`Ganze Klasse ${group.name} auswählen`}
-                    className="pressable focus-ring px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-2xs font-bold text-slate-200 transition"
+                    className="pressable focus-ring px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline-strong text-2xs font-bold text-on-surface transition"
                   >
                     Ganze Klasse
                   </button>
                 )}
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
+                <span className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
                   Status · Aktionen
                 </span>
               </div>
@@ -502,7 +502,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                     className={`px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors border-l-2 ${
                       isSelected
                         ? 'bg-emerald-500/10 border-l-emerald-400 hover:bg-emerald-500/15'
-                        : 'border-l-transparent hover:bg-slate-900/40'
+                        : 'border-l-transparent hover:bg-surface-1/40'
                     } ${multiSelectMode && pupil.canRecord ? 'cursor-pointer' : ''}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -519,8 +519,8 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                           }}
                           className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                             isSelected
-                              ? 'bg-emerald-400 border-emerald-400 text-slate-950'
-                              : 'bg-slate-950 border-slate-600 text-transparent hover:border-slate-400'
+                              ? 'bg-emerald-400 border-emerald-400 text-on-accent'
+                              : 'bg-surface-0 border-hairline-strong text-transparent hover:border-hairline-strong'
                           }`}
                         >
                           <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
@@ -560,7 +560,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                             </span>
                           )}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-slate-400">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-on-surface-muted">
                           <span className="inline-flex items-center gap-1" title="Grüne Karten">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />{pupil.counts.green} Grün
                           </span>

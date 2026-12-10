@@ -135,17 +135,17 @@ describe('getRankVisuals', () => {
 
   it('stays neutral for an undecided pupil so a pending subject never borrows the lowest rank red', () => {
     const visuals = getRankVisuals(null);
-    expect(visuals.badgeBg).toBe('bg-slate-800/50 text-slate-400 border-slate-700');
-    expect(visuals.barColor).toBe('bg-slate-600');
-    expect(visuals.textColor).toBe('text-slate-400');
+    expect(visuals.badgeBg).toBe('bg-surface-2/50 text-on-surface-muted border-hairline-strong');
+    expect(visuals.barColor).toBe('bg-surface-highest');
+    expect(visuals.textColor).toBe('text-on-surface-muted');
     expect(visuals.label).toBe('Offen');
     expect(visuals.neutral).toBe(true);
   });
 
   it('treats undefined rank identically to null with neutral Offen visuals', () => {
     const visuals = getRankVisuals(undefined);
-    expect(visuals.badgeBg).toBe('bg-slate-800/50 text-slate-400 border-slate-700');
-    expect(visuals.barColor).toBe('bg-slate-600');
+    expect(visuals.badgeBg).toBe('bg-surface-2/50 text-on-surface-muted border-hairline-strong');
+    expect(visuals.barColor).toBe('bg-surface-highest');
     expect(visuals.label).toBe('Offen');
     expect(visuals.neutral).toBe(true);
   });
@@ -229,6 +229,6 @@ describe('Conference evidence bars carry their own subject colour', () => {
     // for the rank badge.
     const [bar] = computeSubjectEvidenceBars([subject('M', 0, 0)]);
 
-    expect(bar.fillColor).toBe('bg-slate-600');
+    expect(bar.fillColor).toBe('bg-surface-highest');
   });
 });

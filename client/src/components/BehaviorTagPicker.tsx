@@ -75,14 +75,14 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
   return (
     <div className={compact ? 'space-y-2' : 'space-y-2.5'}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs font-bold uppercase tracking-wider text-slate-400">
+        <span className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
           {label}
         </span>
         {canManage && onManageTags && (
           <button
             type="button"
             onClick={onManageTags}
-            className="focus-ring inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-2xs font-semibold text-slate-400 transition hover:text-slate-100"
+            className="focus-ring inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-2xs font-semibold text-on-surface-muted transition hover:text-on-surface"
           >
             <Settings2 className="h-3 w-3" aria-hidden="true" />
             <span>Verwalten</span>
@@ -109,7 +109,7 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
                 } ${
                   isSelected
                     ? ACTIVE_CHIP_STYLES[targetType]
-                    : 'bg-slate-800/70 border-slate-700/80 text-slate-200 hover:bg-slate-800 hover:border-slate-600'
+                    : 'bg-surface-2/70 border-hairline-strong/80 text-on-surface hover:bg-surface-2 hover:border-hairline-strong'
                 }`}
               >
                 <span>{tag.label}</span>
@@ -124,7 +124,7 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
           })}
         </div>
       ) : (
-        <p className="text-2xs text-slate-500 italic">
+        <p className="text-2xs text-on-surface-muted italic">
           Noch keine aktiven Tags für diese Kategorie hinterlegt.
         </p>
       )}

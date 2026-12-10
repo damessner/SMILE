@@ -132,17 +132,17 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       onClose={onClose}
       align="sheet"
       labelledBy="card-drawer-title"
-      panelClassName="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg relative animate-modal-in"
+      panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg relative animate-modal-in"
     >
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 id="card-drawer-title" className="text-lg font-bold text-slate-50">Karte vergeben</h3>
+            <h3 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h3>
             <p className="text-sm text-amber-400 font-medium">{pupilName}</p>
           </div>
           <IconButton
             label="Schließen"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-50 hover:bg-slate-800"
+            className="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
           >
             <X className="w-5 h-5" />
           </IconButton>
@@ -167,7 +167,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             <button
               type="button"
               onClick={handleUndo}
-              className="focus-ring px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
+              className="focus-ring px-3 py-1.5 rounded-xl bg-amber-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rückgängig</span>
@@ -188,7 +188,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
               className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
                 tagTab === 'green'
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-slate-800/70 text-slate-400 border border-slate-700/60 hover:text-slate-200'
+                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
               }`}
             >
               Grüne Tags
@@ -203,7 +203,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
               className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
                 tagTab === 'yellow'
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'bg-slate-800/70 text-slate-400 border border-slate-700/60 hover:text-slate-200'
+                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
               }`}
             >
               Gelbe Tags
@@ -221,7 +221,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
 
         <FormField
           label="Notiz (optional)"
-          labelClassName="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2"
+          labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
           className="mb-4"
         >
           <input
@@ -229,7 +229,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:border-amber-400 text-sm"
+            className="w-full px-4 py-3 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 text-sm"
           />
         </FormField>
 

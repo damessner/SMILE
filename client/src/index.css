@@ -69,7 +69,7 @@
 
   --color-on-surface: #dae2fd;
   --color-on-surface-variant: #b8c2db;
-  --color-slate-500: #8a9bb5; /* muted text & placeholder — >= 5.07:1 on surface-0..3 (WCAG AA) */
+  --color-on-surface-muted: #94a3b8; /* muted text & placeholder — >= 5.7:1 on surface-0..3 (WCAG AA) */
 
   /* Brand: warm amber, matching the school identity. */
   --color-accent: #ffc174;
@@ -93,7 +93,7 @@
   --btn-primary-fg: var(--color-on-accent);
   --btn-secondary-bg: var(--color-surface-2);
   --btn-secondary-bg-hover: var(--color-surface-3);
-  --btn-secondary-fg: var(--color-slate-200);
+  --btn-secondary-fg: var(--color-on-surface);
   --btn-secondary-border: var(--color-hairline-strong);
   --btn-ghost-bg-hover: var(--color-surface-2);
   --btn-danger-bg: #be123c;
@@ -111,10 +111,10 @@
      translucent mixes so the pill works on any surface. */
   --chip-neutral-bg: var(--color-surface-2);
   --chip-neutral-border: var(--color-hairline-strong);
-  --chip-neutral-fg: var(--color-slate-300);
+  --chip-neutral-fg: var(--color-on-surface-variant);
   --chip-muted-bg: var(--color-surface-1);
   --chip-muted-border: var(--color-hairline);
-  --chip-muted-fg: var(--color-slate-400);
+  --chip-muted-fg: var(--color-on-surface-muted);
   --chip-green-bg: color-mix(in srgb, var(--color-positive) 15%, transparent);
   --chip-green-border: color-mix(in srgb, var(--color-positive) 35%, transparent);
   --chip-green-fg: var(--color-positive);
@@ -135,8 +135,8 @@
   --field-bg: var(--color-surface-2);
   --field-border: #64748b;
   --field-border-focus: var(--color-accent);
-  --field-fg: var(--color-slate-100);
-  --field-placeholder: var(--color-slate-500);
+  --field-fg: var(--color-on-surface);
+  --field-placeholder: var(--color-on-surface-muted);
   --ring: 2px solid var(--color-accent);
 
   /* --- Motion ----------------------------------------------------------
@@ -206,7 +206,7 @@
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
     background-color: var(--color-surface-0);
-    color: var(--color-slate-200);
+    color: var(--color-on-surface);
     font-family: var(--font-sans);
     /* iPadOS: prevent accidental text selection when tapping controls, but
        keep it selectable in content areas where a teacher may want to copy. */
@@ -264,19 +264,13 @@
     ==========================================================================
     LIGHT THEME
 
-    Tailwind v4 resolves every colour utility through a CSS variable
-    (`.bg-slate-900 { background-color: var(--color-slate-900) }`). That means the
-    entire palette can be remapped under one attribute selector and all colour
-    declarations in the UI follow, with no component changes.
+    All neutral surfaces, hairlines, and foreground colours are driven through
+    semantic tokens (--color-surface-*, --color-hairline*, --color-on-surface*).
+    Remapping those tokens under one attribute selector re-themes the entire UI
+    without component changes.
 
-    The remapping is semantic rather than a mechanical inversion: in the dark
-    theme a high slate number means "darker, closer to the background", so in the
-    light theme a high number must mean "lighter, closer to the background".
-
-    Muted text is the constraint that matters. text-slate-400 is the most-used
-    colour in the app, so it maps to #64748b, which is 4.76:1 on white
-    and clears WCAG AA for normal text. The dimmer shades deliberately fall below
-    that and are used only for decorative counts and separators.
+    Muted text (--color-on-surface-muted) maps to #64748b, which is 4.76:1 on
+    white and clears WCAG AA for normal text.
     ==========================================================================
   */
 }
@@ -286,19 +280,6 @@
   [data-theme='light']:not([data-force-dark]):not([data-mode='beamer']) {
 
     color-scheme: light;
-
-    /* --- Neutral ramp -------------------------------------------------- */
-    --color-slate-50: #0f172a;
-    --color-slate-100: #1e293b;
-    --color-slate-200: #334155;
-    --color-slate-300: #475569;
-    --color-slate-400: #64748b; /* muted text — 4.76:1 on white (WCAG AA) */
-    --color-slate-500: #5e6e84; /* muted text & placeholder — >= 4.62:1 on surface-0..3 (WCAG AA) */
-    --color-slate-600: #cbd5e1;
-    --color-slate-700: #dde3ec; /* border strong / hover */
-    --color-slate-800: #eef2f7; /* border + button surface */
-    --color-slate-900: #ffffff; /* card — raised above the page */
-    --color-slate-950: #f4f7fb; /* page background */
 
     /* --- Surfaces ------------------------------------------------------ */
     --color-surface-lowest: #eef2f7;
@@ -313,6 +294,7 @@
 
     --color-on-surface: #0f172a;
     --color-on-surface-variant: #475569;
+    --color-on-surface-muted: #5e6e84; /* muted text & placeholder — >= 4.62:1 on surface-0..3 (WCAG AA) */
 
     /* --- Brand --------------------------------------------------------- */
     --color-accent: #b45309;
@@ -363,18 +345,6 @@
 
     color-scheme: dark;
 
-    --color-slate-50: #f8fafc;
-    --color-slate-100: #f1f5f9;
-    --color-slate-200: #e2e8f0;
-    --color-slate-300: #cbd5e1;
-    --color-slate-400: #94a3b8;
-    --color-slate-500: #8a9bb5;
-    --color-slate-600: #475569;
-    --color-slate-700: #334155;
-    --color-slate-800: #1e293b;
-    --color-slate-900: #0f172a;
-    --color-slate-950: #020617;
-
     --color-surface-lowest: #060e20;
     --color-surface-0: #0b1326;
     --color-surface-1: #131b2e;
@@ -386,6 +356,7 @@
     --color-hairline-strong: #313d57;
     --color-on-surface: #dae2fd;
     --color-on-surface-variant: #b8c2db;
+    --color-on-surface-muted: #94a3b8;
     --color-accent: #ffc174;
     --color-accent-dim: #f59e0b;
     --color-on-accent: #472a00;
@@ -571,12 +542,12 @@
     font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
-    color: var(--color-slate-400);
+    color: var(--color-on-surface-muted);
     transition:
       background-color 140ms var(--ease-out-quint),
       color 140ms var(--ease-out-quint);
   }
-  .segmented-item:hover { color: var(--color-slate-100); }
+  .segmented-item:hover { color: var(--color-on-surface); }
   .segmented-item[aria-current='true'],
   .segmented-item[aria-pressed='true'],
   .segmented-item[aria-selected='true'] {
@@ -610,7 +581,7 @@
   .icon-button:hover {
 
     background-color: var(--btn-secondary-bg-hover);
-    color: var(--color-slate-50);
+    color: var(--color-on-surface);
   }
 
   /* One row of a dropdown menu (AppHeader user menu). */
@@ -622,7 +593,7 @@
     text-align: left;
     font-size: var(--text-sm);
     font-weight: 600;
-    color: var(--color-slate-200);
+    color: var(--color-on-surface);
     display: flex;
     align-items: center;
     gap: 0.625rem;
@@ -713,7 +684,7 @@
     border-radius: var(--radius-sm);
     border: 1px solid var(--color-hairline);
     background: color-mix(in srgb, var(--color-critical) calc(var(--heat) * 100%), var(--color-surface-0));
-    color: var(--color-slate-300);
+    color: var(--color-on-surface-variant);
     font-size: var(--text-2xs);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -803,6 +774,29 @@
   }
   .rank-tint-lehrling {
     background-color: color-mix(in srgb, var(--color-rose-500) 7%, var(--color-surface-2));
+  }
+
+  /* --- Printable white-paper surface scope -------------------------------
+     Printable report previews always render dark ink on white paper,
+     regardless of whether the app is in dark, light, force-dark, or beamer
+     mode. Re-binding the semantic surface/hairline/foreground tokens here
+     keeps every report table, badge, and divider legible on paper. */
+  .print-paper {
+    color-scheme: light;
+    --color-surface-lowest: #e2e8f0;
+    --color-surface-0: #ffffff;
+    --color-surface-1: #f8fafc;
+    --color-surface-2: #f1f5f9;
+    --color-surface-3: #e2e8f0;
+    --color-surface-highest: #cbd5e1;
+    --color-surface-bright: #e2e8f0;
+    --color-hairline: #e2e8f0;
+    --color-hairline-strong: #cbd5e1;
+    --color-on-surface: #0f172a;
+    --color-on-surface-variant: #475569;
+    --color-on-surface-muted: #64748b;
+    background-color: var(--color-surface-0);
+    color: var(--color-on-surface);
   }
 }
 

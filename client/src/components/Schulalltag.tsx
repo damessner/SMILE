@@ -2387,7 +2387,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           )}
         </div>
       ) : isAllClassesView ? (
-        <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Übersicht wird geladen...</div>}>
+        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
           <AllClassesBehaviorPanel
             data={allClassesData}
             loading={allClassesLoading}
@@ -2554,7 +2554,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             }}
                             className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                               isSelected
-                                ? 'bg-emerald-400 border-emerald-400 text-slate-950'
+                                ? 'bg-emerald-400 border-emerald-400 text-on-accent'
                                 : 'bg-surface-lowest border-hairline-strong text-transparent hover:border-on-surface-variant'
                             }`}
                           >

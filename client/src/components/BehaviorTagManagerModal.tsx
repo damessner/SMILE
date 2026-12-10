@@ -28,7 +28,7 @@ const TARGET_TABS: Array<{ type: BehaviorTagTargetType; label: string; dotClass:
   { type: 'red', label: 'Rot', dotClass: 'bg-rose-400' },
   { type: 'timeout', label: 'Time-Out', dotClass: 'bg-orange-400' },
   { type: 'cooldown', label: 'Cool-Down', dotClass: 'bg-sky-400' },
-  { type: 'stage_action', label: 'Stufenmaßnahme', dotClass: 'bg-slate-300' },
+  { type: 'stage_action', label: 'Stufenmaßnahme', dotClass: 'bg-surface-3' },
 ];
 
 export interface BehaviorTagManagerModalProps {
@@ -192,19 +192,19 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
     <Dialog
       onClose={onClose}
       labelledBy="behavior-tag-manager-title"
-      panelClassName="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl"
+      panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl"
     >
       {/* Header */}
-      <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-800">
+      <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-b border-hairline">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center">
             <Tag className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="behavior-tag-manager-title" className="text-base font-bold text-slate-50">
+            <h2 id="behavior-tag-manager-title" className="text-base font-bold text-on-surface">
               Schulweite Verhaltenstags verwalten
             </h2>
-            <p className="text-2xs text-slate-400">
+            <p className="text-2xs text-on-surface-muted">
               Vorlagen für Karten, Time-Outs, Cool-Downs und Stufenmaßnahmen festlegen.
             </p>
           </div>
@@ -213,14 +213,14 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
           type="button"
           onClick={onClose}
           aria-label="Schließen"
-          className="focus-ring p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-slate-50 transition"
+          className="focus-ring p-2 rounded-xl bg-surface-2 text-on-surface-muted hover:text-on-surface transition"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Category Tabs */}
-      <div className="shrink-0 px-6 py-3 border-b border-slate-800 bg-slate-950/40">
+      <div className="shrink-0 px-6 py-3 border-b border-hairline bg-surface-0/40">
         <div role="tablist" aria-label="Tag-Kategorien" className="flex flex-wrap items-center gap-1.5">
           {TARGET_TABS.map((tab) => {
             const count = tags.filter((t) => t.targetType === tab.type && t.isActive).length;
@@ -237,13 +237,13 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                 }}
                 className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
                   selected
-                    ? 'bg-slate-800 text-slate-50 border border-slate-600 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent'
+                    ? 'bg-surface-2 text-on-surface border border-hairline-strong shadow-sm'
+                    : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2/50 border border-transparent'
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full ${tab.dotClass}`} aria-hidden="true" />
                 <span>{tab.label}</span>
-                <span className="px-1.5 py-0.5 rounded-full bg-slate-900 text-2xs text-slate-400 tabular">
+                <span className="px-1.5 py-0.5 rounded-full bg-surface-1 text-2xs text-on-surface-muted tabular">
                   {count}
                 </span>
               </button>
@@ -263,12 +263,12 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             maxLength={80}
             placeholder="Neuen Tag anlegen (z.B. Konstruktive Gruppenarbeit)..."
             aria-label="Neuen Verhaltenstag anlegen"
-            className="focus-ring flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400"
+            className="focus-ring flex-1 rounded-xl border border-hairline-strong bg-surface-0 px-3.5 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
           />
           <button
             type="submit"
             disabled={creating || !newLabel.trim()}
-            className="pressable focus-ring inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950 transition disabled:opacity-40"
+            className="pressable focus-ring inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-sm font-bold text-on-accent transition disabled:opacity-40"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Hinzufügen</span>
@@ -277,14 +277,14 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
 
         {/* Active tags list */}
         <div className="space-y-2">
-          <h3 className="text-2xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
             Aktive Tags ({activeTagsForType.length})
           </h3>
 
           {loading ? (
-            <p className="text-sm text-slate-400 py-4 text-center">Lade Verhaltenstags...</p>
+            <p className="text-sm text-on-surface-muted py-4 text-center">Lade Verhaltenstags...</p>
           ) : activeTagsForType.length === 0 ? (
-            <p className="text-sm text-slate-500 italic py-4 text-center rounded-2xl border border-slate-800 bg-slate-950/40">
+            <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
               Keine aktiven Tags in dieser Kategorie.
             </p>
           ) : (
@@ -295,7 +295,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                 return (
                   <li
                     key={tag.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5"
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface-0/60 px-3.5 py-2.5"
                   >
                     {isEditing ? (
                       <div className="flex-1 flex items-center gap-2">
@@ -314,7 +314,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                               setEditingId(null);
                             }
                           }}
-                          className="focus-ring flex-1 rounded-lg border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-sm text-slate-100"
+                          className="focus-ring flex-1 rounded-lg border border-amber-500/40 bg-surface-1 px-2.5 py-1 text-sm text-on-surface"
                         />
                         <button
                           type="button"
@@ -329,14 +329,14 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                           type="button"
                           onClick={() => setEditingId(null)}
                           aria-label="Abbrechen"
-                          className="focus-ring p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-100 transition"
+                          className="focus-ring p-1.5 rounded-lg bg-surface-2 text-on-surface-muted hover:text-on-surface transition"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (
                       <>
-                        <span className="text-sm font-semibold text-slate-100 truncate">
+                        <span className="text-sm font-semibold text-on-surface truncate">
                           {tag.label}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
@@ -346,7 +346,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={index === 0 || isBusy}
                             aria-label={`${tag.label} nach oben verschieben`}
                             title="Nach oben"
-                            className="focus-ring p-1.5 rounded-lg bg-slate-800/80 text-slate-400 hover:text-slate-100 disabled:opacity-30 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-on-surface disabled:opacity-30 transition"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -356,7 +356,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={index === activeTagsForType.length - 1 || isBusy}
                             aria-label={`${tag.label} nach unten verschieben`}
                             title="Nach unten"
-                            className="focus-ring p-1.5 rounded-lg bg-slate-800/80 text-slate-400 hover:text-slate-100 disabled:opacity-30 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-on-surface disabled:opacity-30 transition"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -369,7 +369,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} umbenennen`}
                             title="Umbenennen"
-                            className="focus-ring p-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-amber-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-variant hover:text-amber-300 transition"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -379,7 +379,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} archivieren`}
                             title="Archivieren (bestehende Einträge bleiben erhalten)"
-                            className="focus-ring p-1.5 rounded-lg bg-slate-800/80 text-slate-400 hover:text-rose-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-rose-300 transition"
                           >
                             <Archive className="w-3.5 h-3.5" />
                           </button>
@@ -395,25 +395,25 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
 
         {/* Archived tags list */}
         {archivedTagsForType.length > 0 && (
-          <div className="space-y-2 pt-3 border-t border-slate-800">
-            <h3 className="text-2xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="space-y-2 pt-3 border-t border-hairline">
+            <h3 className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
               Archivierte Tags ({archivedTagsForType.length})
             </h3>
-            <p className="text-2xs text-slate-500">
+            <p className="text-2xs text-on-surface-muted">
               Archivierte Tags bleiben an historischen Einträgen sichtbar, können aber nicht neu ausgewählt werden.
             </p>
             <ul className="space-y-1.5">
               {archivedTagsForType.map((tag) => (
                 <li
                   key={tag.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/30 px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-surface-0/30 px-3 py-2"
                 >
-                  <span className="text-sm text-slate-400 line-through truncate">{tag.label}</span>
+                  <span className="text-sm text-on-surface-muted line-through truncate">{tag.label}</span>
                   <button
                     type="button"
                     onClick={() => void handleReactivate(tag)}
                     disabled={savingId === tag.id}
-                    className="focus-ring inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-2xs font-bold text-slate-200 transition disabled:opacity-40"
+                    className="focus-ring inline-flex items-center gap-1 rounded-lg bg-surface-2 hover:bg-surface-3 px-2.5 py-1 text-2xs font-bold text-on-surface transition disabled:opacity-40"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     <span>Aktivieren</span>
@@ -426,11 +426,11 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
       </div>
 
       {/* Footer */}
-      <div className="shrink-0 flex items-center justify-end px-6 py-3 border-t border-slate-800 bg-slate-950/40">
+      <div className="shrink-0 flex items-center justify-end px-6 py-3 border-t border-hairline bg-surface-0/40">
         <button
           type="button"
           onClick={onClose}
-          className="focus-ring px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition"
+          className="focus-ring px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface text-sm font-bold transition"
         >
           Fertig
         </button>

@@ -549,7 +549,7 @@ describe('ConferenceVotingModal hardening regressions', () => {
     expect(offenBadges.length).toBeGreaterThanOrEqual(2);
     for (const labelEl of offenBadges) {
       const pill = labelEl.parentElement;
-      expect(pill?.className).toContain('bg-slate-800/50');
+      expect(pill?.className).toContain('bg-surface-2/50');
       expect(pill?.className).not.toContain('bg-rose-500');
     }
 
@@ -557,7 +557,7 @@ describe('ConferenceVotingModal hardening regressions', () => {
     const carouselBtn = screen.getByTitle('1. Anna Muster (Offen)');
     expect(carouselBtn).toBeInTheDocument();
     const dot = carouselBtn.querySelector('span.rounded-full');
-    expect(dot?.className).toContain('bg-slate-600');
+    expect(dot?.className).toContain('bg-surface-highest');
     expect(dot?.className).not.toContain('bg-rose-500');
     expect(screen.queryByTitle(/\(null\)/)).toBeNull();
   });
@@ -589,7 +589,7 @@ describe('ConferenceVotingModal hardening regressions', () => {
 
     const card = screen.getByRole('article', { name: 'E · KLA' });
     const pill = within(card).getByText('Ausstehend');
-    expect(pill.className).toContain('bg-slate-800/50');
+    expect(pill.className).toContain('bg-surface-2/50');
     expect(pill.className).not.toContain('bg-rose-500');
   });
 

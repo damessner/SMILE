@@ -263,7 +263,7 @@ export function App() {
 
   if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
         <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
@@ -306,7 +306,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-slate-200">
+    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-on-surface">
       <a
         href="#main-content"
         onClick={(event) => {
@@ -420,7 +420,7 @@ export function App() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom focus:outline-none"
+        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom"
       >
         <MainContent
           activeTab={activeTab}
