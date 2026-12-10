@@ -1,14 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   X,
-  ShieldAlert,
-  Clock,
   PhoneCall,
-  Calendar,
   CheckCircle2,
   AlertTriangle,
   FileText,
-  UserCheck,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';

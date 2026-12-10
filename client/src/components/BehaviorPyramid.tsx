@@ -1,18 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Trophy,
-  Award,
   Crown,
   Star,
-  Sparkles,
   CheckCircle2,
   AlertTriangle,
   ShieldAlert,
-  Clock,
-  FileText,
-  UserCheck,
-  ChevronRight,
-  Info,
 } from 'lucide-react';
 import { BehaviorStage, PupilStageResult } from '../types';
 
@@ -29,8 +22,6 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
   onSelectStage,
   selectedStageLevel,
 }) => {
-  const [hoveredLevel, setHoveredLevel] = useState<number | null>(null);
-
   // Group stages
   const greenStages = stages.filter((s) => s.type === 'green').sort((a, b) => b.level - a.level); // +10 to +1
   const neutralStage = stages.find((s) => s.type === 'neutral') || {
@@ -262,8 +253,6 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               <button
                 key={stage.level}
                 onClick={() => onSelectStage?.(stage)}
-                onMouseEnter={() => setHoveredLevel(stage.level)}
-                onMouseLeave={() => setHoveredLevel(null)}
                 style={{ '--meter-value': `${width}%` } as React.CSSProperties}
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
               >
@@ -297,8 +286,6 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
           {/* Neutral Baseline (0) */}
           <button
             onClick={() => onSelectStage?.(neutralStage)}
-            onMouseEnter={() => setHoveredLevel(0)}
-            onMouseLeave={() => setHoveredLevel(null)}
             style={{ '--meter-value': '100%' } as React.CSSProperties}
             className={`bar-w h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${
               selectedStageLevel === 0
@@ -336,8 +323,6 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               <button
                 key={stage.level}
                 onClick={() => onSelectStage?.(stage)}
-                onMouseEnter={() => setHoveredLevel(stage.level)}
-                onMouseLeave={() => setHoveredLevel(null)}
                 style={{ '--meter-value': `${width}%` } as React.CSSProperties}
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
               >

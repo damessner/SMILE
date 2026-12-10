@@ -145,7 +145,6 @@ export function AppModals({
       {allClassesExportOpen && currentUser && (
         <AllClassesConferenceExportModal
           classes={classes}
-          currentUser={currentUser}
           onClose={() => setAllClassesExportOpen(false)}
         />
       )}

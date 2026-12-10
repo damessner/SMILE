@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UserPlus, Edit2, Archive, X, Check, AlertCircle } from 'lucide-react';
+import { UserPlus, Edit2, Archive, X, Check } from 'lucide-react';
 import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';

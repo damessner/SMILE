@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
-  Award,
   CheckCircle2,
   AlertCircle,
   Users,
@@ -13,11 +12,9 @@ import {
   ChevronRight,
   Clock,
   ShieldAlert,
-  Flame,
   LayoutGrid,
   Maximize2,
   FileText,
-  UserCheck,
 } from 'lucide-react';
 import {
   type ConferencePupilSummary,

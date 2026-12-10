@@ -9,7 +9,6 @@ import {
   RefreshCw,
   X,
   Database,
-  ArrowRight,
   Zap,
 } from 'lucide-react';
 import { listBackups, restoreBackup, type BackupFileItem } from '../services/api';

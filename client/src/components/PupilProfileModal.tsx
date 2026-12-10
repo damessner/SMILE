@@ -3,18 +3,11 @@ import {
   X,
   Printer,
   Sparkles,
-  Award,
   Crown,
-  Star,
-  AlertTriangle,
-  ShieldAlert,
   Clock,
-  CheckCircle2,
   FileText,
-  Calendar,
   Send,
   Trash2,
-  ChevronRight,
   Info,
 } from 'lucide-react';
 import { BehaviorStage, PupilBehaviorProfile, PupilBehaviorAction, User } from '../types';

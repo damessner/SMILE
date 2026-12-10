@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WebUntisView } from './WebUntisView';
@@ -18,13 +17,6 @@ vi.mock('../../services/api', () => ({
   getWebUntisOutbox: vi.fn(),
   retryWebUntisOutbox: vi.fn(),
 }));
-
-const mockUser = {
-  id: 'u1',
-  username: 'testteacher',
-  role: 'teacher' as const,
-  teacherId: 10,
-};
 
 const mockClass = {
   id: 430,
@@ -130,7 +122,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -149,7 +140,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -182,7 +172,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -218,7 +207,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -242,7 +230,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -260,7 +247,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -277,7 +263,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -308,7 +293,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -333,7 +317,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -355,7 +338,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -408,7 +390,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={null}
         classes={[]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -444,7 +425,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={null}
         classes={[]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
@@ -472,7 +452,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass, class2A]}
-        currentUser={mockUser}
         pupils={[{ id: 77, classId: 430, fullName: 'Max Mustermann', isSubmitted: false, ratings: {} } as any]}
       />,
     );
@@ -539,7 +518,6 @@ describe('WebUntisView', () => {
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
-        currentUser={mockUser}
         pupils={[]}
       />,
     );
