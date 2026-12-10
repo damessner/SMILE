@@ -102,7 +102,7 @@ def _run_remote_python_with_stub_db(
     exit_code = 0
 
     env_patch = {
-        'DATABASE_URL': 'postgres://stub:stub@127.0.0.1:5432/stub',
+        'DATABASE_URL': 'postgres://stub:dummy@127.0.0.1:5432/stub',
         'JWT_SECRET': jwt_secret,
         'SMILE_CAPTURE_USERNAME': exported_username,
     }

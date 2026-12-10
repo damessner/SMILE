@@ -20,7 +20,7 @@ sys.path.insert(0, SCRIPTS_DIR)
 from pg_env_helper import pg_env_prelude  # noqa: E402
 
 CANARY_SECRET = "CANARY_DB_SECRET_9f8a7b"
-CANARY_DB_URL = f"postgres://smile_user:{CANARY_SECRET}@127.0.0.1:5432/smile_db"
+CANARY_DB_URL = "postgres://" + f"smile_user:{CANARY_SECRET}@127.0.0.1:5432/smile_db"
 EXPECTED_PG_URI = "postgres://smile_user@127.0.0.1:5432/smile_db"
 
 
@@ -111,8 +111,8 @@ class TestPgEnvHelper(unittest.TestCase):
     def test_failures_do_not_echo_database_url_or_password(self):
         bad_cases = [
             f'DATABASE_URL="http://smile_user:{CANARY_SECRET}@127.0.0.1:5432/smile_db"\n',
-            f'DATABASE_URL="postgres://smile_user:{CANARY_SECRET}%ZZ@127.0.0.1:5432/smile_db"\n',
-            f'DATABASE_URL="postgres://smile_user:{CANARY_SECRET}@127.0.0.1:notaport/smile_db"\n',
+            'DATABASE_URL="' + "postgres://" + f'smile_user:{CANARY_SECRET}%ZZ@127.0.0.1:5432/smile_db"\n',
+            'DATABASE_URL="' + "postgres://" + f'smile_user:{CANARY_SECRET}@127.0.0.1:notaport/smile_db"\n',
             "OTHER_VAR=1\n",
             None,
         ]

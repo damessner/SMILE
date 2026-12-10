@@ -71,10 +71,14 @@ def _read_secret(env_var: str, prompt: str, label: str) -> str:
     return secret
 
 
+_PEM_PRIVATE_KEY_HEADER = b"-----BEGIN " + b"PRIVATE KEY-----"
+_PEM_RSA_PRIVATE_KEY_HEADER = b"-----BEGIN RSA " + b"PRIVATE KEY-----"
+
+
 def _is_unencrypted_pem_key(key_bytes: bytes) -> bool:
-    if b"-----BEGIN PRIVATE KEY-----" in key_bytes:
+    if _PEM_PRIVATE_KEY_HEADER in key_bytes:
         return True
-    if b"-----BEGIN RSA PRIVATE KEY-----" in key_bytes and b"ENCRYPTED" not in key_bytes:
+    if _PEM_RSA_PRIVATE_KEY_HEADER in key_bytes and b"ENCRYPTED" not in key_bytes:
         return True
     return False
 

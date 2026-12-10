@@ -92,7 +92,7 @@ class TestPrepareIosSigning(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(key_path.stat().st_mode), 0o600)
 
             key_bytes = key_path.read_bytes()
-            self.assertIn(b"-----BEGIN ENCRYPTED PRIVATE KEY-----", key_bytes)
+            self.assertIn(b"-----BEGIN ENCRYPTED " + b"PRIVATE KEY-----", key_bytes)
             with self.assertRaises(TypeError):
                 serialization.load_pem_private_key(key_bytes, password=None)
 

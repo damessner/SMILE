@@ -303,6 +303,25 @@ export function resolveCiDiffRange({ cwd = defaultRoot, base, head = 'HEAD' } = 
   return { base: EMPTY_TREE_SHA, head: resolvedHead };
 }
 
+function resolveBashBinary() {
+  if (process.platform !== 'win32') return 'bash';
+  try {
+    let dir = execFileSync('git', ['--exec-path'], { encoding: 'utf8', stdio: 'pipe' }).trim();
+    for (let i = 0; i < 4 && dir; i++) {
+      for (const rel of ['bin/bash.exe', 'usr/bin/bash.exe', 'usr/bin/sh.exe']) {
+        const candidate = join(dir, rel);
+        if (existsSync(candidate)) return candidate;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  } catch {
+    // Fall through to default 'bash'
+  }
+  return 'bash';
+}
+
 /**
  * Run targeted quality checks on staged files.
  */
@@ -311,9 +330,10 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
   const existingFiles = stagedFiles.filter((f) => existsSync(join(cwd, f)));
 
   const shFiles = existingFiles.filter((f) => f.endsWith('.sh'));
+  const bashBin = shFiles.length > 0 ? resolveBashBinary() : 'bash';
   for (const file of shFiles) {
     try {
-      execFileSync('bash', ['-n', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
+      execFileSync(bashBin, ['-n', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
     } catch (err) {
       const stderr = err?.stderr ? String(err.stderr).trim() : String(err?.message || err);
       failures.push({

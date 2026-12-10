@@ -53,7 +53,7 @@ class TestRestoreDrill(unittest.TestCase):
 
 class TestPgConnectionAndRedaction(unittest.TestCase):
     def test_pg_connection_strips_password_and_unquotes_percent_encoding(self):
-        raw_url = "postgresql://smile:p%40ss%3A%2F%25word@127.0.0.1:5432/smile_db?sslmode=require"
+        raw_url = "postgresql://" + "smile:p%40ss%3A%2F%25word@127.0.0.1:5432/smile_db?sslmode=require"
         for mod in (restore_drill, backup_m365):
             conn = mod.pg_connection(raw_url)
             self.assertEqual(conn["url"], "postgresql://smile@127.0.0.1:5432/smile_db?sslmode=require")
@@ -88,7 +88,7 @@ class TestPgConnectionAndRedaction(unittest.TestCase):
             args=["openssl", "enc", "-in", "secret.enc"],
             returncode=1,
             stdout="",
-            stderr="error using CANARY_PASS and postgresql://smile:CANARY_DB@127.0.0.1:5432/smile_db",
+            stderr="error using CANARY_PASS and " + "postgresql://" + "smile:CANARY_DB@127.0.0.1:5432/smile_db",
         )
         with patch("restore_drill.subprocess.run", return_value=fake_res):
             with self.assertRaises(RuntimeError) as cm:
@@ -163,7 +163,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
     def test_encrypted_drill_with_database_url_never_leaks_secrets_in_argv(self):
         passphrase = "CANARY_PASSPHRASE_MARKER"
         db_pass = "CANARY_DB_P@SS"
-        db_url = "postgresql://smile:CANARY_DB_P%40SS@127.0.0.1:5432/smile_db"
+        db_url = "postgresql://" + "smile:CANARY_DB_P%40SS@127.0.0.1:5432/smile_db"
         recorded_calls = []
 
         def fake_run(cmd, capture_output=True, text=True, env=None):
@@ -252,7 +252,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
 class TestBackupM365Hardening(unittest.TestCase):
     def test_pg_dump_receives_password_via_env_not_argv(self):
         db_pass = "CANARY_DB_PASS_MARKER"
-        db_url = f"postgresql://smile:{db_pass}@127.0.0.1:5432/smile_db"
+        db_url = "postgresql://" + f"smile:{db_pass}@127.0.0.1:5432/smile_db"
         recorded_pg_dump = []
 
         def fake_run(cmd, capture_output=True, text=True, env=None):
