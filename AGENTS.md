@@ -13,6 +13,8 @@ Run commands from the repository root:
 npm install
 npm run typecheck
 npm test
+npm run build
+python3 scripts/deploy.py --dry-run
 ```
 
 Run `npm test`, not a bare `npx vitest` from the repository root: there is no root vitest config, so a root-level invocation collects both workspaces under the wrong environment. Each workspace has its own config.

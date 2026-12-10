@@ -58,3 +58,7 @@ jobs:
         run: python3 -m py_compile scripts/*.py scripts/test/*.py
       - run: npm test
       - run: npm run build
+      - name: Deploy bundle dry-run
+        run: python3 scripts/deploy.py --dry-run
+      - name: Deploy script unit tests
+        run: python3 -m unittest scripts/test/test_deploy.py
