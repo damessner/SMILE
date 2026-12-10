@@ -47,6 +47,31 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
   and typecheck checks on staged files. CI enforces the same secret and
   forbidden-file guard on every pull request and push to `main`.
 
+### Native mobile clients
+
+**Android** (requires JDK 17 and Android SDK 35; without `android/keystore.properties`, `assembleRelease` produces an unsigned APK):
+
+```bash
+cd android
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
+
+**iOS** (requires macOS, Xcode, and XcodeGen):
+
+```bash
+cd ios
+xcodegen generate
+xcodebuild build \
+  -project SMILE.xcodeproj \
+  -scheme SMILE \
+  -destination 'generic/platform=iOS Simulator' \
+  -configuration Release \
+  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY=""
+```
+
 ## Non-negotiables
 
 - Never trust a role, teacher id, or pupil id from a request body; derive identity
