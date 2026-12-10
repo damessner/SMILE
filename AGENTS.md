@@ -33,6 +33,20 @@ PostgreSQL integration tests require `TEST_DATABASE_URL` (a throwaway loopback
 database named `smile_db_test`). If none is available, set
 `SKIP_POSTGRES_INTEGRATION=true` explicitly; a silent skip is not evidence.
 
+## Git hooks and pre-commit guard
+
+Running `npm install` on a developer workstation automatically installs the
+native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setting
+`git config core.hooksPath .githooks`) and runs `scripts/verify-env.mjs` on
+`postinstall`. Both guards skip cleanly in production/LXC environments.
+
+- Re-enable hooks after a git config reset: `npm run hooks:install`
+- Run the staged pre-commit guard manually: `npm run check:commit`
+- The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
+  without printing matched secret values) and runs targeted syntax, design lint,
+  and typecheck checks on staged files. CI enforces the same secret and
+  forbidden-file guard on every pull request and push to `main`.
+
 ## Non-negotiables
 
 - Never trust a role, teacher id, or pupil id from a request body; derive identity

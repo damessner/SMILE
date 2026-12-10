@@ -38,6 +38,8 @@ jobs:
       SMILE_ENV_FILE: no-such-env-file-for-ci
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -50,6 +52,15 @@ jobs:
           GRANT USAGE, CREATE ON SCHEMA public TO smile_test;
           SQL
       - run: npm ci
+      - name: Secret and forbidden-file guard
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npm run check:commit -- --ci --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+          else
+            npm run check:commit -- --ci --base "${{ github.event.before }}" --head "${{ github.sha }}"
+          fi
+      - name: Guard script unit tests
+        run: node --test scripts/test/pre-commit-check.test.mjs
       - run: npm run typecheck
       - name: Shell syntax
         run: |

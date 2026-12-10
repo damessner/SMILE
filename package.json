@@ -21,6 +21,9 @@
     "db:generate": "npm run db:generate --workspace=server",
     "db:migrate": "npm run db:migrate --workspace=server",
     "db:studio": "npm run db:studio --workspace=server",
+    "prepare": "node scripts/install-hooks.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "check:commit": "node scripts/pre-commit-check.mjs",
     "postinstall": "node scripts/verify-env.mjs"
   },
   "keywords": [
