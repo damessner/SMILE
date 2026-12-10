@@ -185,7 +185,7 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(response.json().cardsSummary).toBeDefined();
     expect(response.json().cardsSummary.totals.green).toBe(0);
     expect(response.json().classBreakdown).toBeDefined();
-    expect(response.json().meta).toEqual({ lastUntisSyncAt: null });
+    expect(response.json().meta).toEqual({ lastUntisSyncAt: null, dateRange: null });
   });
 
   it('includes factual behavioral aggregates and pupilCardStats in a populated response', async () => {
@@ -548,5 +548,138 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       (config as { statisticsSchoolWide: boolean }).statisticsSchoolWide = prevSchoolWide;
       invalidateTeacherCache();
     }
+  });
+
+  it('filters cardsSummary, classBreakdown, and pupilCardStats by inclusive startDate and endDate', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+      { id: 102, fullName: 'Ben Problem', classId: 10, className: '3a', grade: 3 },
+    ];
+    database.rowsByTable.behavior_cards = [
+      // Before range (Sept 30) -> excluded
+      { id: 'c-before', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 8, 30, 23, 59, 59, 999), revokedAt: null },
+      // Start boundary (Oct 1 00:00) -> included
+      { id: 'c-start', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 1, 0, 0, 0, 0), revokedAt: null },
+      // Inside range (Oct 15 09:50) -> included
+      { id: 'c-mid', pupilId: 102, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 9, 15, 9, 50, 0, 0), revokedAt: null },
+      // End boundary (Oct 31 23:59:59.999) -> included
+      { id: 'c-end', pupilId: 102, classId: 10, cardType: 'red', createdAt: new Date(2026, 9, 31, 23, 59, 59, 999), revokedAt: null },
+      // After range (Nov 1 00:00) -> excluded
+      { id: 'c-after', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 10, 1, 0, 0, 0, 0), revokedAt: null },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      // Before range -> excluded
+      { id: 't-before', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 8, 25, 10, 0, 0, 0), status: 'resolved' },
+      // Inside range (Oct 20 10:00) -> included
+      { id: 't-mid', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 9, 20, 10, 0, 0, 0), status: 'resolved' },
+      // After range -> excluded
+      { id: 't-after', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 10, 2, 10, 0, 0, 0), status: 'resolved' },
+    ];
+
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?classId=10&startDate=2026-10-01&endDate=2026-10-31',
+    });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(data.meta.dateRange).toEqual({ startDate: '2026-10-01', endDate: '2026-10-31' });
+    expect(data.cardsSummary.totals).toEqual({
+      green: 1,
+      yellow: 1,
+      red: 1,
+      cooldown: 0,
+      timeout: 1,
+      total: 4,
+    });
+    expect(data.classBreakdown[0]).toMatchObject({
+      classId: 10,
+      green: 1,
+      yellow: 1,
+      red: 1,
+      timeout: 1,
+      totalCards: 4,
+    });
+    const anna = data.pupilCardStats.find((p: { id: number }) => p.id === 101);
+    const ben = data.pupilCardStats.find((p: { id: number }) => p.id === 102);
+    expect(anna).toMatchObject({ green: 1, yellow: 0, red: 0, timeout: 0, total: 1 });
+    expect(ben).toMatchObject({ green: 0, yellow: 1, red: 1, timeout: 1, total: 3 });
+
+    // Trend14d is anchored to endDate (2026-10-31 23:59:59.999):
+    // Ben has c-end (Oct 31) and t-mid (Oct 20) in last 14d -> curr = 2; c-mid (Oct 15) in prev 14d -> prev = 1.
+    expect(ben.trend14d).toEqual({ prev: 1, curr: 2, delta: 1 });
+  });
+
+  it('returns zero totals cleanly when no records fall in the selected date range', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+    ];
+    database.rowsByTable.behavior_cards = [
+      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 10, 9, 0, 0), revokedAt: null },
+    ];
+
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=2026-12-24&endDate=2026-12-31',
+    });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(data.meta.dateRange).toEqual({ startDate: '2026-12-24', endDate: '2026-12-31' });
+    expect(data.cardsSummary.totals.total).toBe(0);
+    expect(data.cardsSummary.incidentsByDayPeriod.flat().every((n: number) => n === 0)).toBe(true);
+    expect(data.pupilCardStats[0].total).toBe(0);
+  });
+
+  it('supports one-sided date bounds (startDate only or endDate only)', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+    ];
+    database.rowsByTable.behavior_cards = [
+      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 5, 9, 0, 0), revokedAt: null },
+      { id: 'c2', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 9, 25, 9, 0, 0), revokedAt: null },
+    ];
+
+    const startOnly = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=2026-10-15',
+    });
+    expect(startOnly.statusCode).toBe(200);
+    expect(startOnly.json().meta.dateRange).toEqual({ startDate: '2026-10-15', endDate: null });
+    expect(startOnly.json().cardsSummary.totals).toMatchObject({ green: 0, yellow: 1, total: 1 });
+
+    const endOnly = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?endDate=2026-10-15',
+    });
+    expect(endOnly.statusCode).toBe(200);
+    expect(endOnly.json().meta.dateRange).toEqual({ startDate: null, endDate: '2026-10-15' });
+    expect(endOnly.json().cardsSummary.totals).toMatchObject({ green: 1, yellow: 0, total: 1 });
+  });
+
+  it('rejects invalid date strings or inverted ranges with HTTP 400 and a German message', async () => {
+    const inverted = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=2026-11-10&endDate=2026-11-01',
+    });
+    expect(inverted.statusCode).toBe(400);
+    expect(inverted.json().error).toMatch(/Startdatum.*Enddatum/i);
+
+    const badFormat = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=10.11.2026',
+    });
+    expect(badFormat.statusCode).toBe(400);
+    expect(badFormat.json().error).toMatch(/Ungültiges Startdatum/i);
+
+    const badCalendar = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?endDate=2026-02-30',
+    });
+    expect(badCalendar.statusCode).toBe(400);
+    expect(badCalendar.json().error).toMatch(/Ungültiges Enddatum/i);
   });
 });

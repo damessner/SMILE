@@ -13,6 +13,7 @@ import {
   Download,
   Flame,
   CalendarClock,
+  Calendar,
   TrendingDown,
   Minus,
   ChevronDown,
@@ -89,8 +90,11 @@ export interface PupilCardStat {
 
 export interface StatData {
   classes: Array<{ id: number; name: string; grade: number }>;
-  /** Dashboard metadata, e.g. the last successful WebUntis sync. */
-  meta?: { lastUntisSyncAt: string | null };
+  /** Dashboard metadata, e.g. the last successful WebUntis sync and active date range. */
+  meta?: {
+    lastUntisSyncAt: string | null;
+    dateRange?: { startDate: string | null; endDate: string | null } | null;
+  };
   cardsSummary?: {
     totals: CardsSummaryTotals;
     incidentsByDayOfWeek: IncidentByDayOfWeek[];
@@ -396,6 +400,60 @@ type PupilSortKey =
   | 'total'
   | 'trend14d';
 
+type PeriodPreset = 'all' | 'week' | 'last30' | 'schoolYear' | 'custom';
+
+const PERIOD_PRESETS: Array<{ key: PeriodPreset; label: string }> = [
+  { key: 'all', label: 'Gesamt' },
+  { key: 'week', label: 'Diese Woche' },
+  { key: 'last30', label: 'Letzte 30 Tage' },
+  { key: 'schoolYear', label: 'Schuljahr' },
+  { key: 'custom', label: 'Benutzerdefiniert' },
+];
+
+function formatIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDisplayDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  return `${match[3]}.${match[2]}.${match[1]}`;
+}
+
+/**
+ * Computes inclusive local YYYY-MM-DD bounds for the quick period presets.
+ * Austrian school years start on September 1.
+ */
+function computePresetDateRange(
+  preset: Exclude<PeriodPreset, 'custom'>,
+  now = new Date(),
+): { startDate: string | null; endDate: string | null } {
+  if (preset === 'all') {
+    return { startDate: null, endDate: null };
+  }
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endDate = formatIsoDate(today);
+
+  if (preset === 'week') {
+    const dayOfWeek = today.getDay(); // 0=Sun, 1=Mon, ...
+    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - diffToMonday);
+    return { startDate: formatIsoDate(monday), endDate };
+  }
+
+  if (preset === 'last30') {
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+    return { startDate: formatIsoDate(start), endDate };
+  }
+
+  // schoolYear: Sept 1 of current school year through today
+  const schoolYearStartYear = today.getMonth() >= 8 ? today.getFullYear() : today.getFullYear() - 1;
+  return { startDate: `${schoolYearStartYear}-09-01`, endDate };
+}
+
 const RANK_SORT_ORDER: Record<string, number> = {
   Lehrling: 1,
   Geselle: 2,
@@ -425,6 +483,10 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     }
     lastClassSelectVersionRef.current = classSelectVersion;
   }, [classSelectVersion, externalSelectedClassId]);
+
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('all');
+  const [customStartDate, setCustomStartDate] = useState<string>('');
+  const [customEndDate, setCustomEndDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [pupilFilter, setPupilFilter] = useState<'all' | 'has_cards' | 'green' | 'yellow' | 'red' | 'timeout'>('all');
   const [selectedPupilForModal, setSelectedPupilForModal] = useState<number | null>(null);
@@ -433,12 +495,41 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [sortKey, setSortKey] = useState<PupilSortKey>('green');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
-  const fetchData = async (cid: string) => {
+  const resolvedRange = useMemo(() => {
+    if (periodPreset === 'custom') {
+      return {
+        startDate: customStartDate || null,
+        endDate: customEndDate || null,
+      };
+    }
+    return computePresetDateRange(periodPreset);
+  }, [periodPreset, customStartDate, customEndDate]);
+
+  const customRangeError = useMemo(() => {
+    if (
+      periodPreset === 'custom' &&
+      customStartDate &&
+      customEndDate &&
+      customStartDate > customEndDate
+    ) {
+      return 'Das Startdatum darf nicht nach dem Enddatum liegen.';
+    }
+    return null;
+  }, [periodPreset, customStartDate, customEndDate]);
+
+  const fetchData = async (
+    cid: string,
+    startDate: string | null = resolvedRange.startDate,
+    endDate: string | null = resolvedRange.endDate,
+  ) => {
     const generation = ++loadGenerationRef.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await getStatistics(cid);
+      const res =
+        startDate || endDate
+          ? await getStatistics(cid, { startDate, endDate })
+          : await getStatistics(cid);
       if (generation !== loadGenerationRef.current) return;
       setData(res);
     } catch (e) {
@@ -453,8 +544,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   useEffect(() => {
-    void fetchData(selectedClassId);
-  }, [selectedClassId]);
+    if (customRangeError) return;
+    void fetchData(selectedClassId, resolvedRange.startDate, resolvedRange.endDate);
+  }, [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, customRangeError]);
 
   const handlePrint = () => {
     window.print();
@@ -473,6 +565,36 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       }
     }
   };
+
+  const selectPeriodPreset = (preset: PeriodPreset) => {
+    withViewTransition(() => {
+      if (preset === 'custom' && !customStartDate && !customEndDate) {
+        const fallback =
+          resolvedRange.startDate && resolvedRange.endDate
+            ? { startDate: resolvedRange.startDate, endDate: resolvedRange.endDate }
+            : computePresetDateRange('last30');
+        setCustomStartDate(fallback.startDate ?? '');
+        setCustomEndDate(fallback.endDate ?? '');
+      }
+      setPeriodPreset(preset);
+    });
+  };
+
+  const activePeriodLabel = useMemo(() => {
+    const { startDate, endDate } = resolvedRange;
+    if (startDate && endDate) {
+      return `${formatDisplayDate(startDate)} – ${formatDisplayDate(endDate)}`;
+    }
+    if (startDate) return `ab ${formatDisplayDate(startDate)}`;
+    if (endDate) return `bis ${formatDisplayDate(endDate)}`;
+    return 'Gesamt';
+  }, [resolvedRange]);
+
+  const activeClassLabel = useMemo(() => {
+    if (selectedClassId === 'all') return 'Alle Klassen (Schulweit)';
+    const found = data?.classes.find((c) => String(c.id) === selectedClassId);
+    return found ? `Klasse ${found.name}` : `Klasse ${selectedClassId}`;
+  }, [selectedClassId, data?.classes]);
 
   const totals = data?.cardsSummary?.totals || {
     green: 0,
@@ -683,7 +805,15 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `schulstatistik_schueler_${selectedClassId}.csv`;
+    const rangeSuffix =
+      resolvedRange.startDate && resolvedRange.endDate
+        ? `_${resolvedRange.startDate}_${resolvedRange.endDate}`
+        : resolvedRange.startDate
+          ? `_ab_${resolvedRange.startDate}`
+          : resolvedRange.endDate
+            ? `_bis_${resolvedRange.endDate}`
+            : '';
+    a.download = `schulstatistik_schueler_${selectedClassId}${rangeSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -798,7 +928,22 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         </div>
       )}
 
-      {/* Top Header with class filter */}
+      {/* Print-only header showing school, class scope, and active period */}
+      <div className="hidden print:block border-b border-hairline pb-3 mb-4">
+        <div className="flex items-baseline justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Schulstatistik — {SCHOOL_NAME}</h1>
+            <p className="text-sm text-slate-700">
+              {activeClassLabel} · Zeitraum: {activePeriodLabel}
+            </p>
+          </div>
+          <span className="text-2xs text-slate-600 tabular">
+            Stand: {new Date().toLocaleDateString('de-AT')}
+          </span>
+        </div>
+      </div>
+
+      {/* Top Header with class & period filter */}
       <div className="surface-1 rounded-2xl p-4 shadow-lg print:hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div className="flex items-center gap-3">
@@ -842,27 +987,93 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
         </div>
 
-        {/* Class Filter: segmented control, same primitive as the main nav */}
-        <div className="pt-3 overflow-x-auto no-scrollbar">
-          <div className="segmented w-max">
-            <button
-              className="segmented-item pressable focus-ring"
-              aria-current={selectedClassId === 'all' ? 'true' : undefined}
-              onClick={() => selectClass('all')}
-            >
-              Alle Klassen (Schulweit)
-            </button>
-            {data?.classes.map((c) => (
+        {/* Filter Rows: class & period segmented controls */}
+        <div className="pt-3 flex flex-col gap-2.5">
+          {/* Row 1: Class Segmented Control */}
+          <div className="overflow-x-auto no-scrollbar">
+            <div className="segmented w-max" role="group" aria-label="Klassenauswahl">
               <button
-                key={c.id}
+                type="button"
                 className="segmented-item pressable focus-ring"
-                aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
-                onClick={() => selectClass(String(c.id))}
+                aria-current={selectedClassId === 'all' ? 'true' : undefined}
+                onClick={() => selectClass('all')}
               >
-                Klasse {c.name}
+                Alle Klassen (Schulweit)
               </button>
-            ))}
+              {data?.classes.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="segmented-item pressable focus-ring"
+                  aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
+                  onClick={() => selectClass(String(c.id))}
+                >
+                  Klasse {c.name}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Row 2: Period Segmented Control + Inline Custom Date Inputs */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="segmented w-max" role="group" aria-label="Zeitraumauswahl">
+                {PERIOD_PRESETS.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className="segmented-item pressable focus-ring"
+                    aria-current={periodPreset === preset.key ? 'true' : undefined}
+                    onClick={() => selectPeriodPreset(preset.key)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {periodPreset === 'custom' && (
+                <>
+                  <label className="inline-flex items-center gap-1.5 text-2xs text-slate-400">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <span>Von:</span>
+                    <input
+                      type="date"
+                      aria-label="Von"
+                      value={customStartDate}
+                      max={customEndDate || undefined}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="field focus-ring px-2 py-1 text-2xs tabular"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-2xs text-slate-400">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <span>Bis:</span>
+                    <input
+                      type="date"
+                      aria-label="Bis"
+                      value={customEndDate}
+                      min={customStartDate || undefined}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="field focus-ring px-2 py-1 text-2xs tabular"
+                    />
+                  </label>
+                </>
+              )}
+              {(resolvedRange.startDate || resolvedRange.endDate) && !customRangeError && (
+                <span className="text-2xs text-slate-400 tabular">
+                  Zeitraum: {activePeriodLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {customRangeError && (
+            <p role="alert" className="text-2xs text-critical">
+              {customRangeError}
+            </p>
+          )}
         </div>
       </div>
 

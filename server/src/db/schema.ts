@@ -193,6 +193,8 @@ export const behaviorCards = pgTable('behavior_cards', {
   // Drives the yellow-card escalation window and the pupil card history.
   index('behavior_cards_pupil_created_idx').on(t.pupilId, t.createdAt),
   index('behavior_cards_class_active_idx').on(t.classId, t.revokedAt),
+  // Accelerates date-range filtered statistics queries per class.
+  index('behavior_cards_class_created_idx').on(t.classId, t.createdAt),
 ]);
 
 // 11. Final Confirmed Ranks & Overrides
@@ -323,6 +325,8 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   index('timeout_incidents_pupil_idx').on(t.pupilId),
   index('timeout_incidents_class_idx').on(t.classId),
   index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
+  // Accelerates date-range filtered statistics queries per class.
+  index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt),
   index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
     .where(sql`status = 'active'`),

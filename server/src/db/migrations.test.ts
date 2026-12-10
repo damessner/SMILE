@@ -104,4 +104,15 @@ describe('schema is owned by the committed migrations', () => {
     const arrayCallbacks = [...schemaSource.matchAll(/\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\[/g)];
     expect(arrayCallbacks.length).toBeGreaterThan(0);
   });
+
+  it('migration history creates composite indexes for statistics date-range queries', () => {
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?behavior_cards_class_created_idx"?\s+ON\s+"?behavior_cards"?\s*\(\s*"?class_id"?\s*,\s*"?created_at"?\s*\)/i,
+    );
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_class_sent_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?class_id"?\s*,\s*"?sent_at"?\s*\)/i,
+    );
+    expect(schemaSource).toContain("index('behavior_cards_class_created_idx').on(t.classId, t.createdAt)");
+    expect(schemaSource).toContain("index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt)");
+  });
 });

@@ -458,9 +458,21 @@ export async function applyClassDefault(classId: number, subjectCode: string, de
 
 // --- Statistics & timetable -------------------------------------------------
 
-export async function getStatistics(classId?: string | number) {
-  const query = classId !== undefined ? `?classId=${classId}` : '';
-  const res = await apiFetch(`/statistics/overview${query}`);
+export interface StatisticsDateRangeParams {
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+export async function getStatistics(
+  classId?: string | number,
+  dateRange?: StatisticsDateRangeParams,
+) {
+  const params = new URLSearchParams();
+  if (classId !== undefined) params.set('classId', String(classId));
+  if (dateRange?.startDate) params.set('startDate', dateRange.startDate);
+  if (dateRange?.endDate) params.set('endDate', dateRange.endDate);
+  const qs = params.toString();
+  const res = await apiFetch(`/statistics/overview${qs ? `?${qs}` : ''}`);
   return unwrap(res);
 }
 
