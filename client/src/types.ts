@@ -1,3 +1,5 @@
+import type { SubjectEvidenceItem } from './lib/conferenceEvidence';
+
 export interface User {
   id: string;
   username: string;
@@ -86,6 +88,24 @@ export interface Evaluation {
   items: EvaluationItem[];
 }
 
+export type BehaviorTagTargetType =
+  | 'green'
+  | 'yellow'
+  | 'red'
+  | 'timeout'
+  | 'cooldown'
+  | 'stage_action';
+
+export interface BehaviorTag {
+  id: string;
+  targetType: BehaviorTagTargetType;
+  label: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface BehaviorCard {
   id: string;
   pupilId: number;
@@ -93,6 +113,8 @@ export interface BehaviorCard {
   teacherId: number;
   cardType: 'green' | 'yellow' | 'red' | 'cooldown';
   note?: string | null;
+  tagId?: string | null;
+  tagLabel?: string | null;
   createdAt: string;
   revokedAt?: string | null;
 }
@@ -151,6 +173,8 @@ export interface PupilBehaviorAction {
   teacher_short?: string;
   teacher_name?: string;
   notes?: string | null;
+  tag_id?: string | null;
+  tag_label?: string | null;
   created_at: string;
 }
 
@@ -168,6 +192,8 @@ export interface PupilBehaviorProfile {
     id: string;
     card_type: 'green' | 'yellow' | 'red' | 'cooldown';
     note?: string | null;
+    tag_id?: string | null;
+    tag_label?: string | null;
     created_at: string;
     teacher_id?: number;
     teacher_short?: string;
@@ -183,7 +209,98 @@ export interface PupilBehaviorProfile {
     status: string;
     resolved_at?: string | null;
     resolution_note?: string | null;
+    tag_id?: string | null;
+    tag_label?: string | null;
     sent_by_short?: string;
   }>;
   actions: PupilBehaviorAction[];
+}
+
+export type ConferenceRank = 'Lehrling' | 'Geselle' | 'Meister';
+
+export interface ConferenceTeacherVote {
+  teacherId: number;
+  teacherShort: string;
+  teacherName: string;
+  subjectCode: string;
+  proposedStatus?: string | null;
+  nextStep?: string | null;
+  comment?: string | null;
+  isSubmitted: boolean;
+  submittedAt?: string | null;
+  positiveCount: number;
+  totalRated: number;
+  hours?: number;
+  weight?: number;
+  isTeamTeaching?: boolean;
+}
+
+export interface ConferenceCardItem {
+  id: string;
+  teacherShort: string;
+  teacherName: string;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface ConferenceParticipation {
+  submittedTeachers: number;
+  eligibleTeachers: number;
+  teachersMissing: number;
+}
+
+export interface ConferenceVoteStats {
+  Lehrling: number;
+  Geselle: number;
+  Meister: number;
+  hoursLehrling?: number;
+  hoursGeselle?: number;
+  hoursMeister?: number;
+  totalVotedHours?: number;
+  pctLehrling?: number;
+  pctGeselle?: number;
+  pctMeister?: number;
+  suggestedRankByHours?: ConferenceRank | null;
+  weightedRank?: ConferenceRank | null;
+}
+
+export interface ConferencePupilSummary {
+  id: number;
+  fullName: string;
+  subjectEvidence: SubjectEvidenceItem[];
+  finalRank: ConferenceRank | null;
+  suggestedRank: ConferenceRank | null;
+  hasRedCardDemotion: boolean;
+  rankDemotionSteps?: number;
+  isConfirmed: boolean;
+  confirmedAt?: string | null;
+  overrideReason?: string | null;
+  evaluationsCount: number;
+  teacherVotes: ConferenceTeacherVote[];
+  participation?: ConferenceParticipation;
+  voteStats: ConferenceVoteStats;
+  cards?: {
+    green?: ConferenceCardItem[];
+    yellow?: ConferenceCardItem[];
+    red?: ConferenceCardItem[];
+  };
+}
+
+export interface ConferenceObservationRound {
+  id: string;
+  name: string;
+  isLocked: boolean;
+  startsOn?: string | null;
+  endsOn?: string | null;
+  createdAt?: string;
+}
+
+export interface ConferenceSummaryResponse {
+  class: { id: number };
+  round: ConferenceObservationRound | null;
+  isLocked: boolean;
+  totalClassTeachers: number;
+  isAuthorized: boolean;
+  canRate: boolean;
+  summary: ConferencePupilSummary[];
 }

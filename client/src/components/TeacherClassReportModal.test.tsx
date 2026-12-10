@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TeacherClassReportModal } from './TeacherClassReportModal';
 import type { Evaluation, PupilWithData, RubricCriterion, SchoolClass, User } from '../types';
@@ -142,5 +143,133 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
 
     // Denominator is the configured rubric length (6), not the hardcoded 18
     expect(screen.getByText(/\b6 \/ 6/i)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    const fills = document.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(fills.length).toBeGreaterThan(0);
+  });
+
+  it('exposes dialog semantics, accessible close button, Tab trapping, Escape dismissal, and focus restoration', async () => {
+    const user = userEvent.setup();
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Bericht öffnen
+          </button>
+          {open && (
+            <TeacherClassReportModal
+              currentClass={currentClass}
+              pupils={[anna]}
+              criteria={SIX_CRITERIA}
+              currentUser={currentUser}
+              onClose={() => setOpen(false)}
+            />
+          )}
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Bericht öffnen' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', {
+      name: /1-Seiten Lehrer-Export \(Druckansicht Klasse 3a\)/i,
+    });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'teacher-class-report-title');
+
+    const printBtn = screen.getByRole('button', { name: /Drucken \/ Als PDF speichern/i });
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(printBtn).toHaveFocus();
+
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('renders live roundName, submissionDeadline, and officialConferenceDate in de-AT and wraps comments for print', () => {
+    const longComment =
+      'Sehr zuverlässige Mitarbeit im Unterricht, hilft Mitschülerinnen und Mitschülern aktiv und zeigt konstant hohe Eigenständigkeit.';
+    const anna = pupil(1, 'Anna Multi', [
+      { ...evaluation('D'), comment: longComment },
+    ]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    const { container, rerender } = render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        roundName="Frühjahrsrunde 2027"
+        submissionDeadline="2027-03-15T18:30:00.000Z"
+        officialConferenceDate="2027-03-22T14:00:00.000Z"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Frühjahrsrunde 2027/)).toBeInTheDocument();
+    expect(screen.getByText(/22\.03\.2027/)).toBeInTheDocument();
+    expect(screen.getByText(/15\.03\.2027/)).toBeInTheDocument();
+    expect(screen.queryByText(/03\.11\.2026/)).toBeNull();
+    expect(screen.queryByText(/30\.10\.2026/)).toBeNull();
+
+    // Shared print shell classes
+    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+
+    // Comment cell overrides truncation for print media
+    const commentCell = screen.getByText(longComment).closest('td');
+    expect(commentCell?.className).toContain('print:whitespace-normal');
+    expect(commentCell?.className).toContain('print:overflow-visible');
+    expect(commentCell?.className).toContain('print:max-w-none');
+
+    // Neutral fallbacks when round/dates are null
+    rerender(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        roundName={null}
+        submissionDeadline={null}
+        officialConferenceDate={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nicht festgelegt/).length).toBeGreaterThanOrEqual(2);
   });
 });

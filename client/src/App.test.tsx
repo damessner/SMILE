@@ -1,6 +1,6 @@
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import * as api from './services/api';
 import { ConfirmProvider } from './components/ConfirmDialog';
@@ -9,6 +9,7 @@ import { ToastProvider } from './components/Toast';
 import { resetActiveRubricConfig } from './lib/rubricConfig';
 import { scoreSubject } from './lib/pupilItems';
 import { setTabVisibilityOverrideForTests } from './app/types';
+import { offlineOutbox } from './services/offlineOutbox';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
@@ -25,13 +26,26 @@ vi.mock('./services/api', () => ({
   getTimeoutEscalations: vi.fn(),
   getNotificationPreferences: vi.fn(),
   saveNotificationPreferences: vi.fn(),
+  getClassCards: vi.fn().mockResolvedValue([]),
+  getClassTimeouts: vi.fn().mockResolvedValue([]),
+  getActiveTimeouts: vi.fn().mockResolvedValue([]),
+  getTimeoutHistory: vi.fn().mockResolvedValue([]),
+  getAllTimeouts: vi.fn().mockResolvedValue([]),
   logout: vi.fn(),
   exportBackup: vi.fn(),
+  getStatistics: vi.fn(),
+  getWebUntisStatus: vi.fn(),
+  getWebUntisAccount: vi.fn(),
+  getWebUntisTimetable: vi.fn(),
+  getWebUntisAbsences: vi.fn(),
+  getWebUntisEvents: vi.fn(),
+  getWebUntisOutbox: vi.fn(),
 }));
 
 const liveSyncMock = {
   canRate: true as boolean | null,
   setClassSyncState: vi.fn(),
+  reconnect: vi.fn(),
 };
 
 vi.mock('./hooks/useLiveSync', () => ({
@@ -45,6 +59,7 @@ vi.mock('./hooks/useLiveSync', () => ({
     classSyncState: new Map(),
     classRoundLocks: new Map(),
     isLockedByConference: false,
+    reconnect: liveSyncMock.reconnect,
     sendFocus: vi.fn(),
     sendBlur: vi.fn(),
     sendRating: vi.fn(),
@@ -338,5 +353,317 @@ describe('App session and alert recovery', () => {
     expect(alltagButton).toHaveAttribute('aria-current', 'true');
     expect(screen.queryByRole('button', { name: 'Einstufung' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WebUntis' })).toBeNull();
+  });
+
+  it('keeps the active tab open on Einstufung when clicking a class pill and loads the new roster in place', async () => {
+    const class1A = {
+      id: 1,
+      name: '1A',
+      grade: 1,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+    };
+    const class2B = {
+      id: 2,
+      name: '2B',
+      grade: 2,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [{ code: 'M', name: 'Mathematik', isCoreSmile: true }],
+    };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockImplementation(async (classId: number) => ({
+      pupils: [
+        {
+          id: classId === 1 ? 101 : 202,
+          classId,
+          fullName: classId === 1 ? 'Anna 1A' : 'Berta 2B',
+          isArchived: false,
+          evaluations: [],
+          cards: [],
+          greenCardCount: 0,
+          yellowCardCount: 0,
+          redCardCount: 0,
+        },
+      ],
+      submissionDeadline: '2099-01-01T00:00:00.000Z',
+    }) as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({
+      criteria: [{ id: 'org', name: 'Organisation', position: 1, items: [{ key: 'org_1' }] }],
+    } as any);
+
+    renderApp();
+
+    // Wait for Einstufung tab (default in this suite) and 1A roster
+    const bewertungBtn = await screen.findByRole('button', { name: 'Einstufung' });
+    expect(bewertungBtn).toHaveAttribute('aria-current', 'true');
+    expect((await screen.findAllByText('Anna 1A')).length).toBeGreaterThanOrEqual(1);
+
+    // Click 2B pill in ClassNavBar -> stays on Einstufung and loads 2B roster
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    expect((await screen.findAllByText('Berta 2B')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: 'Einstufung' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps Statistik active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getStatistics).mockResolvedValue({
+      classes: [
+        { id: 1, name: '1A', grade: 1 },
+        { id: 2, name: '2B', grade: 2 },
+      ],
+      cardsSummary: {
+        totals: { green: 1, yellow: 0, red: 0, cooldown: 0, timeout: 0, total: 1 },
+        incidentsByDayOfWeek: [],
+        incidentsByPeriod: [],
+      },
+      classBreakdown: [],
+      pupilCardStats: [],
+    } as any);
+
+    renderApp();
+
+    // Switch to Statistik tab
+    const statsTabBtn = await screen.findByRole('button', { name: 'Statistik' });
+    fireEvent.click(statsTabBtn);
+    await screen.findByText('Schulstatistik');
+    expect(statsTabBtn).toHaveAttribute('aria-current', 'true');
+
+    // Click 2B pill in ClassNavBar -> stays on Statistik and syncs to class 2
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('2');
+    });
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+
+    // Switch SchoolStatistics back to 'all', then click already-selected 2B pill again
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+    });
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps WebUntis active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getWebUntisStatus).mockResolvedValue({
+      connected: true,
+      environment: 'production',
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      account: 'service',
+    } as any);
+    vi.mocked(api.getWebUntisAccount).mockResolvedValue({ connected: false } as any);
+    vi.mocked(api.getWebUntisTimetable).mockResolvedValue({ lessons: [] } as any);
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValue({ absences: [] } as any);
+    vi.mocked(api.getWebUntisEvents).mockResolvedValue({ events: [] } as any);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({ items: [], pendingCount: 0, failedCount: 0 } as any);
+
+    renderApp();
+
+    // Switch to WebUntis tab
+    const webuntisTabBtn = await screen.findByRole('button', { name: 'WebUntis' });
+    fireEvent.click(webuntisTabBtn);
+    await screen.findByText('WebUntis-Integration');
+    expect(webuntisTabBtn).toHaveAttribute('aria-current', 'true');
+
+    const filterSelect = (await screen.findByDisplayValue(
+      'Alle meine Klassen & Stunden',
+    )) as HTMLSelectElement;
+
+    // Click 2B pill in ClassNavBar -> stays on WebUntis and syncs filter to class 2
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('2');
+    });
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
+
+    // Switch WebUntis back to 'all', then click already-selected 2B pill again
+    fireEvent.change(filterSelect, { target: { value: 'all' } });
+    expect(filterSelect.value).toBe('all');
+
+    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    await waitFor(() => {
+      expect(filterSelect.value).toBe('2');
+    });
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('reveals the skip link on first Tab and moves focus to #main-content on Enter', async () => {
+    const user = userEvent.setup();
+    renderApp();
+
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+    await user.tab();
+
+    const skipLink = screen.getByRole('link', { name: 'Zum Hauptinhalt springen' });
+    expect(document.activeElement).toBe(skipLink);
+    expect(skipLink).toHaveAttribute('href', '#main-content');
+    expect(skipLink).toHaveClass('sr-only', 'focus:not-sr-only', 'focus-ring');
+
+    await user.keyboard('{Enter}');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main-content');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(main);
+  });
+});
+
+describe('App document title updates', () => {
+  const schoolClass = {
+    id: 1,
+    name: '3a',
+    grade: 3,
+    canRate: true,
+    canAccessRaster: true,
+    mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+  };
+
+  beforeEach(() => {
+    localStorage.setItem('smile_show_all_modules_v2', 'false');
+    setTabVisibilityOverrideForTests(() => true);
+    vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      submissionDeadline: null,
+      roundId: 'round-1',
+      isLockedByConference: false,
+      canRate: true,
+    } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({} as any);
+    vi.mocked(api.getYellowCardAlerts).mockResolvedValue([] as any);
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+    setTabVisibilityOverrideForTests(null);
+  });
+
+  it('sets loading and login titles before authentication completes', async () => {
+    let resolveAuth: (value: unknown) => void = () => {};
+    vi.mocked(api.getMe).mockImplementation(
+      () => new Promise((resolve) => { resolveAuth = resolve; }) as any,
+    );
+
+    const { unmount } = renderApp();
+    expect(document.title).toBe('Laden | SMILE');
+
+    await act(async () => {
+      resolveAuth(null);
+    });
+    await waitFor(() => expect(document.title).toBe('Anmeldung | SMILE'));
+
+    unmount();
+    expect(document.title).toBe('SMILE — Bewertung & Konferenz');
+  });
+
+  it('sets the password-change title when mustChangePassword is true', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({
+      ...user,
+      mustChangePassword: true,
+    } as any);
+
+    renderApp();
+    await waitFor(() => expect(document.title).toBe('Passwort ändern | SMILE'));
+  });
+
+  it('updates document.title across Schulalltag views and top-level tabs', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({
+      ...user,
+      schoolWideBehaviour: true,
+    } as any);
+    window.history.replaceState(null, '', '/?tab=schulalltag');
+
+    renderApp();
+    await waitFor(() => expect(document.title).toBe('Schulalltag (3a) | SMILE'));
+
+    const mainNav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
+
+    fireEvent.click(mainNav.getByRole('button', { name: /Lernwerkstatt/i }));
+    await waitFor(() => expect(document.title).toBe('Lernwerkstatt | SMILE'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Alle Klassen/i }));
+    await waitFor(() => expect(document.title).toBe('Schulalltag (Alle Klassen) | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'Statistik' }));
+    await waitFor(() => expect(document.title).toBe('Statistik | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'WebUntis' }));
+    await waitFor(() => expect(document.title).toBe('WebUntis | SMILE'));
+
+    fireEvent.click(mainNav.getByRole('button', { name: 'Einstufung' }));
+    await waitFor(() => expect(document.title).toBe('Bewertung (3a) | SMILE'));
+  });
+});
+
+describe('App offline banner and reconnect outbox', () => {
+  it('shows the offline banner and clickable Störung button when browser goes offline and triggers reconnect', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+
+    try {
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+        window.dispatchEvent(new Event('offline'));
+      });
+
+      const reconnectBannerBtn = await screen.findByRole('button', { name: 'Jetzt verbinden' });
+      expect(reconnectBannerBtn).toBeInTheDocument();
+      const headerStatusBtn = screen.getByRole('button', { name: /Offline – tippen zum erneuten Verbinden/ });
+      expect(headerStatusBtn).toHaveTextContent('Störung');
+
+      const execute = vi.fn().mockResolvedValue({ ok: true });
+      act(() => {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: 'Grüne Karte für Lukas Berger',
+          classId: 1,
+          path: '/cards',
+          execute,
+        });
+      });
+
+      expect(headerStatusBtn).toHaveTextContent('Störung · 1 offen');
+      expect(screen.getByText(/1 Eintrag in Warteschlange gespeichert/)).toBeInTheDocument();
+
+      fireEvent.click(reconnectBannerBtn);
+      expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(headerStatusBtn);
+      expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(2);
+
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+        window.dispatchEvent(new Event('online'));
+      });
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+      expect(await screen.findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.')).toBeInTheDocument();
+    } finally {
+      offlineOutbox.clear();
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    }
   });
 });

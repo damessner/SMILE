@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
+import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
 import { LoginModal } from './components/LoginModal';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { useToast } from './components/Toast';
@@ -8,10 +10,14 @@ import { useTheme } from './components/ThemeToggle';
 import { useModuleVisibility } from './app/hooks/useModuleVisibility';
 import { useYellowCardAlerts } from './app/hooks/useYellowCardAlerts';
 import { useClassData } from './app/hooks/useClassData';
+import { useBehaviorData } from './app/hooks/useBehaviorData';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
+import { useDocumentTitle } from './app/hooks/useDocumentTitle';
+import { createRefreshCoordinator } from './app/refreshCoordinator';
 import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
+import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
 import { createRatingWriteHandlers, downloadBackup } from './app/actions';
@@ -26,9 +32,12 @@ import { AppModals } from './app/components/AppModals';
 export function App() {
   const toast = useToast();
   const { forceDark } = useTheme();
+  const { isOnline } = useNetworkStatus();
+  const outbox = useOfflineOutbox();
   const { activeTab, setActiveTab, showAllModules, toggleAllModules } = useModuleVisibility();
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
   const [lwActiveCount, setLwActiveCount] = useState(0);
+  const [classSelectVersion, setClassSelectVersion] = useState(0);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -50,6 +59,8 @@ export function App() {
     refreshYellowCardAlerts,
   } = useYellowCardAlerts();
 
+  const refreshCoordinator = useMemo(() => createRefreshCoordinator(), []);
+
   // useLiveSync needs the class loader's callbacks, and the class loader must seed the
   // live-sync state that useLiveSync owns. The ref breaks that cycle: it is refreshed on
   // every render, before any effect or load can call it.
@@ -57,49 +68,83 @@ export function App() {
   const classData = useClassData({
     refreshYellowCardAlerts,
     seedClassSyncState: (classId, patch) => syncSeedRef.current(classId, patch),
+    coordinator: refreshCoordinator,
   });
   const {
     classes,
+    loadingClasses,
     classListError,
     selectedClassId,
     pupils,
     criteria,
     submissionDeadline,
+    officialConferenceDate,
+    roundName,
     loadingClass,
     classLoadError,
     loadClassData,
     loadClasses,
   } = classData;
 
-  const { currentUser, loadingAuth, handleLoginSuccess, handleLogout, handlePasswordChanged } =
+  const clearBehaviorStateRef = useRef<() => void>(() => {});
+  const clearAllClassState = useCallback(() => {
+    classData.clearClassState();
+    clearBehaviorStateRef.current();
+    refreshCoordinator.reset();
+  }, [classData.clearClassState, refreshCoordinator]);
+
+  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
     useAuthSession({
       toast,
       loadClasses,
-      clearClassState: classData.clearClassState,
+      clearClassState: clearAllClassState,
       setLoadingClass: classData.setLoadingClass,
       setYellowAlerts,
       setYellowAlertError,
     });
 
-  // Modal state can hold a full pupil snapshot. Never carry it across a login,
-  // logout or session-expiry transition on a shared device.
+  // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
+  // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
+  const behaviorData = useBehaviorData({
+    enabled: activeTab === 'schulalltag' && Boolean(currentUser && !currentUser.mustChangePassword),
+    selectedClassId,
+    onActiveTimeoutCountChange: setLwActiveCount,
+    coordinator: refreshCoordinator,
+  });
+  clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
+
+  // Modal state and offline outbox can hold pupil entries. Never carry them across
+  // a login, logout or session-expiry transition on a shared device.
   const resetModals = modals.resetModals;
   useEffect(() => {
     resetModals();
+    offlineOutbox.clear();
   }, [currentUser?.id, resetModals]);
 
   /*
-    The "Was ist neu?" notice is a one-shot: it appears once per teacher and
-    release, then it is gone for good. The seen flag is written as soon as it
-    opens, so a reload while it is on screen cannot bring it back. A read-only
-    "view as" session must not consume the shown teacher's notice.
+    Coordinate one-shot startup modals after login (and after any mandatory
+    password change):
+      1. Brand-new users automatically get the spotlight onboarding tour once
+         per username; mark the latest release seen too so WhatsNewDialog does
+         not collide with or immediately follow the tour.
+      2. Returning users who have already seen the tour get the one-time
+         "Was ist neu?" notice once per release.
+      3. Read-only "view as" sessions never auto-open either dialog or consume
+         the viewed teacher's storage flags.
   */
   useEffect(() => {
-    if (!currentUser || currentUser.viewAs) return;
+    if (!currentUser || currentUser.viewAs || currentUser.mustChangePassword) return;
+    if (!hasSeenOnboardingTour(currentUser.username)) {
+      markOnboardingTourSeen(currentUser.username);
+      markLatestReleaseSeen(currentUser.username);
+      modals.setWhatsNewOpen(false);
+      modals.setOnboardingOpen(true);
+      return;
+    }
     if (hasSeenLatestRelease(currentUser.username)) return;
     markLatestReleaseSeen(currentUser.username);
     modals.setWhatsNewOpen(true);
-  }, [currentUser?.username, currentUser?.viewAs]);
+  }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
 
   const live = useAppLiveSync({
     selectedClassId,
@@ -107,8 +152,49 @@ export function App() {
     loadClassData,
     refreshYellowCardAlerts,
     setPupils: classData.setPupils,
+    coordinator: refreshCoordinator,
   });
   syncSeedRef.current = live.setClassSyncState;
+
+  const flushOutbox = useCallback(async () => {
+    if (offlineOutbox.getPendingCount() === 0) return;
+    const result = await offlineOutbox.flush({
+      isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+    });
+    if (result.lockedClassIds.length > 0) {
+      toast.error(
+        'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
+      );
+    }
+    if (result.sentCount > 0) {
+      toast.success(
+        result.sentCount === 1
+          ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
+          : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
+      );
+    }
+    if (result.failed.length > 0) {
+      const first = result.failed[0]!;
+      const msg =
+        first.error instanceof Error
+          ? first.error.message
+          : `${first.entry.label} konnte nicht gesendet werden.`;
+      toast.error(msg);
+    }
+  }, [live.classRoundLocks, toast]);
+
+  useEffect(() => {
+    if (isOnline && outbox.pendingCount > 0) {
+      void flushOutbox();
+    }
+  }, [isOnline, live.isConnected, outbox.pendingCount, flushOutbox]);
+
+  const handleManualReconnect = useCallback(() => {
+    live.reconnect();
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void flushOutbox();
+    }
+  }, [live.reconnect, flushOutbox]);
 
   // Schulleitung (SLC, MED) plus the system administrator. Conference mode and the
   // escalation dashboard use this gate; account administration uses the same one.
@@ -146,19 +232,64 @@ export function App() {
   });
 
   const reloadSelectedClass = () => {
-    if (selectedClassId) loadClassData(selectedClassId);
+    if (selectedClassId) return loadClassData(selectedClassId);
+    return Promise.resolve();
   };
+
+  let viewTitle: string;
+  if (loadingAuth) {
+    viewTitle = 'Laden';
+  } else if (!currentUser) {
+    viewTitle = 'Anmeldung';
+  } else if (currentUser.mustChangePassword) {
+    viewTitle = 'Passwort ändern';
+  } else if (activeTab === 'statistics') {
+    viewTitle = 'Statistik';
+  } else if (activeTab === 'webuntis') {
+    viewTitle = 'WebUntis';
+  } else if (activeTab === 'schulalltag') {
+    if (schulalltagView === 'lw') {
+      viewTitle = 'Lernwerkstatt';
+    } else if (schulalltagView === 'all') {
+      viewTitle = 'Schulalltag (Alle Klassen)';
+    } else {
+      viewTitle = currentClass?.name ? `Schulalltag (${currentClass.name})` : 'Schulalltag';
+    }
+  } else {
+    viewTitle = currentClass?.name ? `Bewertung (${currentClass.name})` : 'Bewertung';
+  }
+
+  useDocumentTitle(viewTitle);
 
   if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
         <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
   }
 
   if (!currentUser) {
-    return <LoginModal onSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <LoginModal onSuccess={handleLoginSuccess} />
+        {authBootError && (
+          <div
+            role="alert"
+            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-rose-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            <span>{authBootError}</span>
+            <button
+              type="button"
+              onClick={() => void retryAuthBoot()}
+              className="rounded bg-white/20 px-3 py-1 text-xs font-semibold hover:bg-white/30"
+            >
+              Erneut versuchen
+            </button>
+          </div>
+        )}
+      </>
+    );
   }
 
   // A freshly seeded account is on the shared bootstrap password. Until it is
@@ -175,7 +306,20 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-slate-200">
+    <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-on-surface">
+      <a
+        href="#main-content"
+        onClick={(event) => {
+          const main = document.getElementById('main-content');
+          if (main) {
+            event.preventDefault();
+            main.focus();
+          }
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-on-accent focus:shadow-lg focus-ring"
+      >
+        Zum Hauptinhalt springen
+      </a>
       {currentUser.viewAs && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-400 px-4 py-2 text-sm font-bold text-amber-950 shadow-sm">
           <span>
@@ -207,6 +351,10 @@ export function App() {
           toggleAllModules={toggleAllModules}
           isConnected={live.isConnected}
           connectionError={live.connectionError}
+          isOnline={isOnline}
+          queuedCount={outbox.pendingCount}
+          isFlushingOutbox={outbox.isFlushing}
+          onReconnect={handleManualReconnect}
           canAccessConference={canAccessConference}
           isSchoolLeadership={isSchoolLeadership}
           isAccountAdministrator={isAccountAdministrator}
@@ -240,11 +388,9 @@ export function App() {
               isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
               onSelectClass={(classId) => {
                 classData.setSelectedClassId(classId);
-                // Selecting a class always lands on that class's Schulalltag view —
-                // never on a stale LW/Alle view left over from earlier.
-                setSchulalltagView('class');
-                if (activeTab !== 'schulalltag') {
-                  setActiveTab('schulalltag');
+                setClassSelectVersion((v) => v + 1);
+                if (activeTab === 'schulalltag') {
+                  setSchulalltagView('class');
                 }
               }}
             />
@@ -262,25 +408,40 @@ export function App() {
         }>}
         onRetryAlerts={() => void refreshYellowCardAlerts()}
         isLockedByConference={live.isLockedByConference}
+        isOnline={isOnline}
+        connectionError={live.connectionError}
+        queuedCount={outbox.pendingCount}
+        isFlushingOutbox={outbox.isFlushing}
+        onReconnect={handleManualReconnect}
       />
 
       {/* Main Body */}
       {/* safe-bottom keeps content clear of the home indicator in a Home Screen app. */}
-      <main className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom"
+      >
         <MainContent
           activeTab={activeTab}
           loadingClass={loadingClass}
+          loadingClasses={loadingClasses}
           classes={classes}
           currentClass={currentClass}
           currentUser={currentUser}
           pupils={pupils}
           criteria={criteria}
           selectedClassId={selectedClassId}
+          classSelectVersion={classSelectVersion}
           classListError={classListError}
           classLoadError={classLoadError}
           submissionDeadline={submissionDeadline}
+          timetableSnapshot={classData.timetableSnapshot}
+          behaviorData={behaviorData}
+          refreshCoordinator={refreshCoordinator}
           ratingPupilId={null}
           isLockedByConference={live.isLockedByConference}
+          isLiveConnected={live.isConnected}
           canRateCurrentClass={canRateCurrentClass}
           schulalltagView={schulalltagView}
           onSchulalltagViewChange={setSchulalltagView}
@@ -329,10 +490,16 @@ export function App() {
         selectedClassId={selectedClassId}
         pupils={pupils}
         criteria={criteria}
+        roundName={roundName}
+        submissionDeadline={submissionDeadline}
+        officialConferenceDate={officialConferenceDate}
         isAccountAdministrator={isAccountAdministrator}
         isSystemAdministrator={isSystemAdministrator}
+        canAccessConference={canAccessConference}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        schulalltagView={schulalltagView}
+        setSchulalltagView={setSchulalltagView}
         loadClassData={loadClassData}
         refreshPendingTimeoutCount={refreshPendingTimeoutCount}
         onReloadSelectedClass={reloadSelectedClass}

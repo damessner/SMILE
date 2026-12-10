@@ -73,7 +73,7 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile Hauptnavigation"
-      data-tour="mobile-nav"
+      data-tour="mobile-nav-tabs"
       className="md:hidden fixed bottom-0 inset-x-0 z-40 material-bottom-bar safe-bottom no-print"
     >
       <div className="flex items-center justify-around h-16 px-1">
@@ -81,6 +81,7 @@ export function MobileBottomNav({
           <a
             key={key}
             href={`#${key}`}
+            data-tour={key === 'lw' ? 'mobile-nav-lw' : undefined}
             aria-current={active ? 'page' : undefined}
             onClick={(e) => {
               e.preventDefault();

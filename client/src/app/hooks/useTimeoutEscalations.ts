@@ -18,6 +18,10 @@ export function useTimeoutEscalations(currentUser: User | null, isSchoolLeadersh
   useEffect(() => {
     if (currentUser && !currentUser.mustChangePassword && isSchoolLeadership) {
       refreshPendingTimeoutCount();
+    } else {
+      // Not (or no longer) a leadership session: the badge must not keep
+      // showing the previous account's pending count.
+      setPendingTimeoutCount(0);
     }
   }, [currentUser, isSchoolLeadership, refreshPendingTimeoutCount]);
 

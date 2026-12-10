@@ -91,10 +91,12 @@ sends `version: expectedVersion` to `/batch-items`; `validateBatchItems` in
 `eq(evaluationItems.version, it.version)` when `version > 0` (`0` means create-only) and returns a
 reconcilable `CONFLICT` on mismatch.
 
-**Known exceptions.** `handleInstantRank`, `handleResetAll` and `handleQuickFillCategory` in
-`BeobachtungsGrid.tsx` pass a literal `expectedVersion: 1` to `onRate`. They run only in the branch
-taken when `onBatchUpdate` is absent. `App.tsx` always supplies `onBatchUpdate`, so that branch is
-unreachable in production. Establish that before "fixing" them; do not cite them as examples.
+**Known exceptions — resolved (verified 2026-12-09).** An earlier revision of this note claimed
+`handleInstantRank`, `handleResetAll` and `handleQuickFillCategory` in `BeobachtungsGrid.tsx`
+passed a literal `expectedVersion: 1` to `onRate` in the branch taken when `onBatchUpdate` is
+absent. A grep of the current tree proves those literals are gone:
+`beobachtungsGrid/helpers.ts` resolves the version via `itemVersionForSubject` in both branches.
+Do not cite the old branch as an exception, and do not reintroduce a literal default.
 
 ---
 

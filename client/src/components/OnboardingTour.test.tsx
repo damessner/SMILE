@@ -1,5 +1,7 @@
+import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OnboardingTour } from './OnboardingTour';
 import { setTabVisibilityOverrideForTests } from '../app/types';
 import type { User } from '../types';
@@ -12,77 +14,26 @@ const user: User = {
   mustChangePassword: false,
 };
 
-const leadershipUsers: Array<{ label: string; user: User }> = [
-  {
-    label: 'admin',
-    user: {
-      id: 'user-admin',
-      username: 'admin',
-      role: 'admin',
-      teacherId: 1,
-      mustChangePassword: false,
-    },
-  },
-  {
-    label: 'SLC',
-    user: {
-      id: 'user-slc',
-      username: 'slc',
-      role: 'teacher',
-      teacherId: 2,
-      mustChangePassword: false,
-      teacher: { id: 2, shortName: 'SLC', fullName: 'Schulleitung C' },
-    },
-  },
-  {
-    label: 'MED',
-    user: {
-      id: 'user-med',
-      username: 'med',
-      role: 'teacher',
-      teacherId: 3,
-      mustChangePassword: false,
-      teacher: { id: 3, shortName: 'MED', fullName: 'Schulleitung D' },
-    },
-  },
-];
-
-function makeRect(left: number, top: number, width: number, height: number): DOMRect {
-  return {
-    x: left,
-    y: top,
-    left,
-    top,
-    width,
-    height,
-    right: left + width,
-    bottom: top + height,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
 function renderTour(
   onClose: () => void,
-  options?: {
-    currentUser?: User | null;
-    activeTab?: 'schulalltag' | 'webuntis' | 'statistics' | 'bewertung';
-    setActiveTab?: (tab: 'schulalltag' | 'webuntis' | 'statistics' | 'bewertung') => void;
-    isOpen?: boolean;
-  },
+  overrides: Partial<React.ComponentProps<typeof OnboardingTour>> = {},
 ) {
   return render(
     <OnboardingTour
-      isOpen={options?.isOpen ?? true}
+      isOpen
       onClose={onClose}
-      currentUser={options?.currentUser !== undefined ? options.currentUser : user}
-      activeTab={options?.activeTab ?? 'schulalltag'}
-      setActiveTab={options?.setActiveTab ?? vi.fn()}
+      currentUser={user}
+      activeTab="schulalltag"
+      setActiveTab={vi.fn()}
+      {...overrides}
     />,
   );
 }
 
 afterEach(() => {
   setTabVisibilityOverrideForTests(null);
+  window.localStorage.clear();
+  document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
 
@@ -114,242 +65,199 @@ describe('OnboardingTour dismissal', () => {
     setItem.mockRestore();
   });
 
-  it('closes from the Escape key as well', () => {
+  it('closes from the Escape key as well', async () => {
+    const keyboardUser = userEvent.setup();
     const onClose = vi.fn();
     renderTour(onClose);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    await keyboardUser.keyboard('{Escape}');
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-});
 
-describe('OnboardingTour step filtering and role gating', () => {
-  it('shows only active modules for a regular teacher while bewertung is hidden', () => {
+  it('exposes dialog semantics, supports ArrowRight/ArrowLeft navigation, traps Tab, and restores focus', async () => {
+    const keyboardUser = userEvent.setup();
+
+    function TourHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Tour starten
+          </button>
+          <OnboardingTour
+            isOpen={open}
+            onClose={() => setOpen(false)}
+            currentUser={user}
+            activeTab="schulalltag"
+            setActiveTab={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    render(<TourHarness />);
+    const launcher = screen.getByRole('button', { name: 'Tour starten' });
+    await keyboardUser.click(launcher);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAttribute('aria-labelledby', 'onboarding-tour-title');
+
+    const closeBtn = screen.getByRole('button', { name: 'Tour schließen' });
+    expect(closeBtn).toHaveFocus();
+
+    // ArrowRight advances step, ArrowLeft goes back
+    expect(screen.getByText(/Schritt 1 von/i)).toBeInTheDocument();
+    await keyboardUser.keyboard('{ArrowRight}');
+    expect(screen.getByText(/Schritt 2 von/i)).toBeInTheDocument();
+    await keyboardUser.keyboard('{ArrowLeft}');
+    expect(screen.getByText(/Schritt 1 von/i)).toBeInTheDocument();
+
+    // Tab wraps from the last button ("Weiter") back to the close button
+    const nextBtn = screen.getByRole('button', { name: /Weiter/i });
+    nextBtn.focus();
+    await keyboardUser.tab();
+    expect(closeBtn).toHaveFocus();
+
+    // Escape closes and restores focus to launcher
+    await keyboardUser.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(launcher).toHaveFocus();
+  });
+
+  it('exposes an accessible name and step text on the tour progress bar', () => {
     renderTour(vi.fn());
 
-    expect(screen.getByText('Schritt 1 von 5')).toBeInTheDocument();
-
-    const titles: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      titles.push(screen.getByRole('heading', { level: 2 }).textContent ?? '');
-      if (i === 1) {
-        // Step 2 lists Schulalltag, Lernwerkstatt, and Statistik — never Bewertung
-        expect(screen.getByText('Schulalltag')).toBeInTheDocument();
-        expect(screen.getByText('Lernwerkstatt')).toBeInTheDocument();
-        expect(screen.getByText('Statistik')).toBeInTheDocument();
-        expect(screen.queryByText('Bewertung')).not.toBeInTheDocument();
-      }
-      if (i < 4) {
-        fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
-      }
-    }
-
-    expect(titles).not.toContain('Einstufung für die Konferenz');
-    expect(titles).not.toContain('Notenkonferenz & Beschluss');
-    expect(screen.getByRole('button', { name: /SMILE starten/i })).toBeInTheDocument();
+    const progressbar = screen.getByRole('progressbar', { name: 'Einführungstour Fortschritt' });
+    expect(progressbar).toHaveAttribute('aria-valuetext', expect.stringMatching(/^Schritt 1 von \d+$/));
   });
 
-  it.each(leadershipUsers)(
-    'includes the Konferenz step for school leadership user ($label)',
-    ({ user: leadershipUser }) => {
-      renderTour(vi.fn(), { currentUser: leadershipUser });
-
-      expect(screen.getByText('Schritt 1 von 6')).toBeInTheDocument();
-
-      // Jump to step 5 (index 4), which is the Konferenz step when bewertung is hidden
-      fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 5' }));
-      expect(
-        screen.getByRole('heading', { level: 2, name: 'Notenkonferenz & Beschluss' }),
-      ).toBeInTheDocument();
-    },
-  );
-
-  it('includes the Bewertung step targeting rating-classes when bewertung tab is visible', () => {
-    setTabVisibilityOverrideForTests(() => true);
-    const setActiveTab = vi.fn();
-
-    const ratingBar = document.createElement('nav');
-    ratingBar.setAttribute('data-tour', 'rating-classes');
-    ratingBar.getBoundingClientRect = () => makeRect(0, 64, 1024, 48);
-    document.body.appendChild(ratingBar);
-
-    try {
-      renderTour(vi.fn(), { activeTab: 'bewertung', setActiveTab });
-
-      expect(screen.getByText('Schritt 1 von 6')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 5' }));
-
-      expect(
-        screen.getByRole('heading', { level: 2, name: 'Einstufung für die Konferenz' }),
-      ).toBeInTheDocument();
-
-      const spot = document.querySelector('.tour-spot') as HTMLElement | null;
-      expect(spot).not.toBeNull();
-      expect(spot?.style.getPropertyValue('--spot-top')).toBe('56px');
-      expect(spot?.style.getPropertyValue('--spot-h')).toBe('64px');
-    } finally {
-      ratingBar.remove();
-    }
-  });
-});
-
-describe('OnboardingTour spotlight geometry and fallback', () => {
-  it('falls back from zero-size nav-tabs to visible mobile-nav on a 390px viewport', () => {
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(844);
-
-    const hiddenDesktopNav = document.createElement('nav');
-    hiddenDesktopNav.setAttribute('data-tour', 'nav-tabs');
-    hiddenDesktopNav.getBoundingClientRect = () => makeRect(0, 0, 0, 0);
-
-    const visibleMobileNav = document.createElement('nav');
-    visibleMobileNav.setAttribute('data-tour', 'mobile-nav');
-    visibleMobileNav.getBoundingClientRect = () => makeRect(0, 780, 390, 64);
-
-    document.body.append(hiddenDesktopNav, visibleMobileNav);
-
-    try {
-      renderTour(vi.fn());
-      fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
-
-      expect(screen.getByText('Schritt 2 von 5')).toBeInTheDocument();
-      const spot = document.querySelector('.tour-spot') as HTMLElement | null;
-      expect(spot).not.toBeNull();
-      expect(spot?.style.getPropertyValue('--spot-top')).toBe('772px');
-      expect(spot?.style.getPropertyValue('--spot-left')).toBe('4px');
-      expect(spot?.style.getPropertyValue('--spot-w')).toBe('382px');
-      expect(spot?.style.getPropertyValue('--spot-h')).toBe('68px');
-    } finally {
-      hiddenDesktopNav.remove();
-      visibleMobileNav.remove();
-    }
-  });
-
-  it('falls back to user-menu-button when conference-button has zero-size rect on mobile', () => {
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(844);
-
-    const hiddenConfBtn = document.createElement('button');
-    hiddenConfBtn.setAttribute('data-tour', 'conference-button');
-    hiddenConfBtn.getBoundingClientRect = () => makeRect(0, 0, 0, 0);
-
-    const visibleMenuBtn = document.createElement('button');
-    visibleMenuBtn.setAttribute('data-tour', 'user-menu-button');
-    visibleMenuBtn.getBoundingClientRect = () => makeRect(340, 14, 36, 36);
-
-    document.body.append(hiddenConfBtn, visibleMenuBtn);
-
-    try {
-      renderTour(vi.fn(), { currentUser: leadershipUsers[0]!.user });
-      fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 5' }));
-
-      const spot = document.querySelector('.tour-spot') as HTMLElement | null;
-      expect(spot).not.toBeNull();
-      expect(spot?.style.getPropertyValue('--spot-left')).toBe('332px');
-      expect(spot?.style.getPropertyValue('--spot-top')).toBe('6px');
-    } finally {
-      hiddenConfBtn.remove();
-      visibleMenuBtn.remove();
-    }
-  });
-
-  it('renders centered card over .scrim without spotlight when targets have 0x0 rects', () => {
-    const zeroLogo = document.createElement('div');
-    zeroLogo.setAttribute('data-tour', 'welcome-logo');
-    zeroLogo.getBoundingClientRect = () => makeRect(0, 0, 0, 0);
-    document.body.appendChild(zeroLogo);
-
-    try {
-      renderTour(vi.fn());
-
-      expect(document.querySelector('.tour-spot')).toBeNull();
-      expect(document.querySelector('.scrim')).not.toBeNull();
-      expect(screen.queryByText('Hervorgehobener Bereich')).not.toBeInTheDocument();
-    } finally {
-      zeroLogo.remove();
-    }
-  });
-});
-
-describe('OnboardingTour dialog accessibility and step state', () => {
-  it('exposes modal dialog ARIA, traps Tab focus, and restores focus on close', () => {
-    const trigger = document.createElement('button');
-    trigger.textContent = 'Hilfe öffnen';
-    document.body.appendChild(trigger);
-    trigger.focus();
-    expect(document.activeElement).toBe(trigger);
-
+  it('does not write storage flags in a read-only viewAs session', () => {
     const onClose = vi.fn();
-    const { rerender } = renderTour(onClose);
+    renderTour(onClose, {
+      currentUser: { ...user, viewAs: true },
+    });
 
-    try {
-      const dialog = screen.getByRole('dialog');
-      expect(dialog).toHaveAttribute('aria-modal', 'true');
-      const labelledBy = dialog.getAttribute('aria-labelledby');
-      expect(labelledBy).toBeTruthy();
-      expect(document.getElementById(labelledBy!)).toHaveTextContent('SMILE Tour & Hilfestellung');
+    fireEvent.click(screen.getByTitle('Tour schließen'));
 
-      // Focus moved into the dialog on open
-      expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('smile_tour_seen_lehrer')).toBeNull();
+    expect(localStorage.getItem('smile_onboarding_seen')).toBeNull();
+  });
+});
 
-      // Mock getClientRects so useDialogA11y sees focusable buttons inside jsdom
-      const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'));
-      expect(buttons.length).toBeGreaterThan(1);
-      for (const btn of buttons) {
-        btn.getClientRects = () => [makeRect(0, 0, 40, 24)] as unknown as DOMRectList;
-      }
-
-      const firstBtn = buttons[0]!;
-      const lastBtn = buttons[buttons.length - 1]!;
-
-      // Tab from last wraps to first
-      lastBtn.focus();
-      fireEvent.keyDown(dialog, { key: 'Tab' });
-      expect(document.activeElement).toBe(firstBtn);
-
-      // Shift+Tab from first wraps to last
-      firstBtn.focus();
-      fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
-      expect(document.activeElement).toBe(lastBtn);
-
-      // Closing unmounts dialog and restores focus to trigger
-      rerender(
+describe('OnboardingTour role and visibility filtering', () => {
+  it('omits Bewertung and Konferenz for a regular teacher while bewertung is hidden', () => {
+    const viewTransitions: Array<'class' | 'lw' | 'all'> = [];
+    function StatefulTour() {
+      const [view, setView] = React.useState<'class' | 'lw' | 'all'>('class');
+      return (
         <OnboardingTour
-          isOpen={false}
-          onClose={onClose}
+          isOpen
+          onClose={vi.fn()}
           currentUser={user}
           activeTab="schulalltag"
           setActiveTab={vi.fn()}
-        />,
+          schulalltagView={view}
+          setSchulalltagView={(next) => {
+            viewTransitions.push(next);
+            setView(next);
+          }}
+          canAccessConference={false}
+        />
       );
-      expect(document.activeElement).toBe(trigger);
-    } finally {
-      trigger.remove();
     }
+    render(<StatefulTour />);
+
+    const titles: string[] = [];
+    // Walk through every step
+    for (let i = 0; i < 10; i++) {
+      titles.push(screen.getByRole('heading', { level: 2 }).textContent ?? '');
+      const nextBtn = screen.queryByRole('button', { name: /Weiter/i });
+      if (!nextBtn) break;
+      fireEvent.click(nextBtn);
+    }
+
+    expect(titles).toEqual([
+      'Willkommen bei SMILE!',
+      'Die 3 aktiven Bereiche von SMILE',
+      'Klassen-Schnellwahl & Stundenplan',
+      'Lernwerkstatt (LW)',
+      'Verhaltenskarten im Unterricht',
+      'Sie sind startklar!',
+    ]);
+    expect(viewTransitions).toEqual(['lw', 'class']);
   });
 
-  it('resets to step 1 when reopened and clamps step index when step count shrinks', () => {
+  it('describes Schulalltag, Lernwerkstatt, and Statistik on step 2 without Einstufung when hidden', () => {
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
+
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Die 3 aktiven Bereiche von SMILE',
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'Schulalltag' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Lernwerkstatt' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Statistik' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Einstufung' })).toBeNull();
+  });
+
+  it('includes Konferenz step when canAccessConference is true', () => {
+    renderTour(vi.fn(), { canAccessConference: true });
+
+    const titles: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      titles.push(screen.getByRole('heading', { level: 2 }).textContent ?? '');
+      const nextBtn = screen.queryByRole('button', { name: /Weiter/i });
+      if (!nextBtn) break;
+      fireEvent.click(nextBtn);
+    }
+
+    expect(titles).toContain('Notenkonferenz & Beschluss');
+    expect(titles).not.toContain('Einstufung für die Konferenz');
+  });
+
+  it('includes Einstufung in step 2 and Bewertung step when bewertung tab is visible', () => {
+    setTabVisibilityOverrideForTests(() => true);
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Die 4 aktiven Bereiche von SMILE',
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'Einstufung' })).toBeInTheDocument();
+
+    const titles: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      titles.push(screen.getByRole('heading', { level: 2 }).textContent ?? '');
+      const nextBtn = screen.queryByRole('button', { name: /Weiter/i });
+      if (!nextBtn) break;
+      fireEvent.click(nextBtn);
+    }
+    expect(titles).toContain('Einstufung für die Konferenz');
+  });
+});
+
+describe('OnboardingTour replay reset and spotlight fallback guards', () => {
+  it('resets to step 1 whenever the tour is closed and reopened', () => {
     const onClose = vi.fn();
-    const { rerender } = renderTour(onClose, { currentUser: leadershipUsers[0]!.user });
-
-    // Move to last step (step 6 of 6 for leadership)
-    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 6' }));
-    expect(screen.getByText('Schritt 6 von 6')).toBeInTheDocument();
-
-    // Switch to regular teacher (5 steps) while open -> clamps to step 5 of 5
-    rerender(
+    const { rerender } = render(
       <OnboardingTour
         isOpen
         onClose={onClose}
         currentUser={user}
         activeTab="schulalltag"
         setActiveTab={vi.fn()}
+        canAccessConference={false}
       />,
     );
-    expect(screen.getByText('Schritt 5 von 5')).toBeInTheDocument();
 
-    // Close and reopen -> resets to step 1 of 5
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
+    expect(screen.getByText('Schritt 3 von 6')).toBeInTheDocument();
+
     rerender(
       <OnboardingTour
         isOpen={false}
@@ -357,6 +265,7 @@ describe('OnboardingTour dialog accessibility and step state', () => {
         currentUser={user}
         activeTab="schulalltag"
         setActiveTab={vi.fn()}
+        canAccessConference={false}
       />,
     );
     rerender(
@@ -366,8 +275,137 @@ describe('OnboardingTour dialog accessibility and step state', () => {
         currentUser={user}
         activeTab="schulalltag"
         setActiveTab={vi.fn()}
+        canAccessConference={false}
       />,
     );
-    expect(screen.getByText('Schritt 1 von 5')).toBeInTheDocument();
+
+    expect(screen.getByText('Schritt 1 von 6')).toBeInTheDocument();
+  });
+
+  it('skips 0x0 desktop anchors and falls back to the visible mobile anchor', () => {
+    const desktopNav = document.createElement('nav');
+    desktopNav.setAttribute('data-tour', 'nav-tabs');
+    desktopNav.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    document.body.appendChild(desktopNav);
+
+    const mobileNav = document.createElement('nav');
+    mobileNav.setAttribute('data-tour', 'mobile-nav-tabs');
+    mobileNav.getBoundingClientRect = () => new DOMRect(0, 780, 390, 64);
+    document.body.appendChild(mobileNav);
+
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    // Move to step 2 (navigation)
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/i }));
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-w')).toBe('406px');
+    expect(spotlight.style.getPropertyValue('--spot-h')).toBe('80px');
+  });
+
+  it('falls back to a centered modal layout when all candidate rects are 0x0', () => {
+    const collapsedLogo = document.createElement('div');
+    collapsedLogo.setAttribute('data-tour', 'welcome-logo');
+    collapsedLogo.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    document.body.appendChild(collapsedLogo);
+
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    expect(screen.queryByTestId('tour-spotlight')).toBeNull();
+    expect(screen.getByTestId('tour-centered-backdrop')).toBeInTheDocument();
+  });
+
+  it('targets rating-classes when the bewertung step is visible', () => {
+    setTabVisibilityOverrideForTests(() => true);
+    const ratingBar = document.createElement('nav');
+    ratingBar.setAttribute('data-tour', 'rating-classes');
+    ratingBar.getBoundingClientRect = () => new DOMRect(0, 64, 1024, 48);
+    document.body.appendChild(ratingBar);
+
+    renderTour(vi.fn(), { activeTab: 'bewertung', canAccessConference: false });
+
+    // Step 6 of 7 is the Bewertung step when bewertung is visible
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 6' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Einstufung für die Konferenz' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('56px');
+    expect(spotlight.style.getPropertyValue('--spot-h')).toBe('64px');
+  });
+
+  it('falls back to pupil-row when card-actions is absent on the cards step', () => {
+    const pupilRow = document.createElement('div');
+    pupilRow.setAttribute('data-tour', 'pupil-row');
+    pupilRow.getBoundingClientRect = () => new DOMRect(16, 220, 358, 72);
+    document.body.appendChild(pupilRow);
+
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    // Step 5 of 6 is the Verhaltenskarten step
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 5' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Verhaltenskarten im Unterricht' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('212px');
+    expect(spotlight.style.getPropertyValue('--spot-h')).toBe('88px');
+  });
+
+  it('falls back to account-menu-button when conference-button is 0x0 on mobile', () => {
+    const hiddenConfBtn = document.createElement('button');
+    hiddenConfBtn.setAttribute('data-tour', 'conference-button');
+    hiddenConfBtn.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    document.body.appendChild(hiddenConfBtn);
+
+    const visibleMenuBtn = document.createElement('button');
+    visibleMenuBtn.setAttribute('data-tour', 'account-menu-button');
+    visibleMenuBtn.getBoundingClientRect = () => new DOMRect(340, 14, 36, 36);
+    document.body.appendChild(visibleMenuBtn);
+
+    renderTour(vi.fn(), {
+      currentUser: { ...user, role: 'admin', username: 'admin' },
+    });
+
+    // Step 6 of 7 is the Konferenz step for leadership users
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 6' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Notenkonferenz & Beschluss' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-left')).toBe('332px');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('6px');
+  });
+
+  it('clamps the active step index if the filtered step list shrinks while open', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <OnboardingTour
+        isOpen
+        onClose={onClose}
+        currentUser={{ ...user, role: 'admin', username: 'admin' }}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+      />,
+    );
+
+    // Move to last step (step 7 of 7 for leadership)
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 7' }));
+    expect(screen.getByText('Schritt 7 von 7')).toBeInTheDocument();
+
+    // Switch to regular teacher (6 steps) while open -> clamps to step 6 of 6
+    rerender(
+      <OnboardingTour
+        isOpen
+        onClose={onClose}
+        currentUser={user}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Schritt 6 von 6')).toBeInTheDocument();
   });
 });

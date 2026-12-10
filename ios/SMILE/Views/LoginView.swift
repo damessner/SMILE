@@ -179,6 +179,9 @@ struct LoginView: View {
             if username.isEmpty, let last = api.lastUsername {
                 username = last
             }
+            if errorMessage == nil, let rejected = api.migratedInsecureServerURL {
+                errorMessage = "Die gespeicherte unverschlüsselte Server-Adresse (\(rejected)) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte auf https:// umstellen."
+            }
         }
     }
 
@@ -186,16 +189,20 @@ struct LoginView: View {
         errorMessage = nil
 
         // Empty server field = stored/default server; a typed address is normalized
-        // (bare domains get https://; explicit http:// is restricted to local/private/
-        // DDNS hosts by APIClient.normalizeServerURL) and persisted on the device.
+        // (bare domains get https://; explicit http:// is restricted to local/private
+        // hosts by APIClient.normalizeServerURL) and persisted on the device.
         let serverInput = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized: String
         if serverInput.isEmpty {
+            if let rejected = api.migratedInsecureServerURL {
+                errorMessage = "Die gespeicherte unverschlüsselte Server-Adresse (\(rejected)) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte eine https://-Adresse eingeben."
+                return
+            }
             normalized = api.baseURL
         } else if let candidate = APIClient.normalizeServerURL(serverInput) {
             normalized = candidate
         } else {
-            errorMessage = "Ungültige Server-Adresse. Domain oder Host eingeben (z. B. smile.schule.intern, 172.16.1.11 oder http://smiletelfs.dpdns.org:3000). Ohne „http(s)://“ wird https:// angenommen; reines http:// ist nur für lokale/private Adressen und DDNS-Anbieter erlaubt."
+            errorMessage = "Ungültige Server-Adresse. Bitte eine gültige Domain oder IP-Adresse eingeben (z. B. smile.schule.intern, 172.16.1.11 oder https://smiletelfs.dpdns.org). Ohne „http(s)://“ wird https:// verwendet; unverschlüsseltes http:// ist nur für lokale/private Adressen erlaubt."
             return
         }
 
@@ -229,11 +236,16 @@ struct LoginView: View {
         do {
             let creds = try await KeychainBiometricsService.unlockWithBiometrics()
             // Replay the stored password only against the server it was saved for.
-            if let savedServer = creds.serverURL,
-               let normalized = APIClient.normalizeServerURL(savedServer),
-               normalized != api.baseURL {
-                try api.setBaseURL(normalized)
-                serverAddress = normalized
+            if let savedServer = creds.serverURL {
+                guard let normalized = APIClient.normalizeServerURL(savedServer) else {
+                    errorMessage = "Die gespeicherte Server-Adresse (\(savedServer)) ist nicht mehr zulässig. Bitte mit https:// neu anmelden."
+                    Haptics.notify(.error)
+                    return
+                }
+                if normalized != api.baseURL {
+                    try api.setBaseURL(normalized)
+                    serverAddress = normalized
+                }
             }
             username = creds.username
             _ = try await api.login(username: creds.username, password: creds.password)

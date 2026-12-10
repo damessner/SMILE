@@ -13,7 +13,7 @@ import { getClassAccess, findPupilInClass, canRatePupilSubject, canRateSubject, 
 import { isValidRating, invalidateRubricCache, loadRubricIndex, resolveCriterionId } from '../lib/rubric.js';
 import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
 import {
-  acquireClassRoundLock,
+  acquireClassRoundSharedLock,
   getClassRoundLockState,
   getClassRoundLockStateWith,
   isClassRoundLocked,
@@ -209,6 +209,7 @@ export function broadcastToClass(
         type: 'ERROR',
         message: 'Ihr Zugriff auf diese Klasse wurde beendet.',
         code: 'CLASS_ACCESS_REVOKED',
+        classId,
       });
       return;
     }
@@ -535,7 +536,9 @@ async function onCellFocus(client: ClientConnection, payload: unknown): Promise<
   if (!canRateSubject(access, knownSubject.code)) return;
   if (!(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))) return;
 
-  const pupil = await findPupilInClass(pupilId, classId);
+  // Focus is advisory presence only; allow it for archived pupils so a cell
+  // that is still rendered does not lose its lock signal. Writes reject them.
+  const pupil = await findPupilInClass(pupilId, classId, { allowArchived: true });
   if (!pupil) return;
   const rubric = await loadRubricIndex();
   if (!resolveCriterionId(rubric, itemKey)) return;
@@ -729,10 +732,11 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  // Serialise the conference lock check with the item write via `acquireClassRoundLock`,
-  // matching the HTTP evaluation routes. Use `onConflictDoNothing().returning()` instead
-  // of `try/catch` so a concurrent empty-cell or evaluation race never aborts the
-  // PostgreSQL transaction.
+  // Coordinate the conference lock check with the item write via `acquireClassRoundSharedLock`:
+  // concurrent rating writes in the same class run in parallel under shared advisory locks,
+  // while exclusive conference lock and submit/reopen routes still serialize cleanly.
+  // Use `onConflictDoNothing().returning()` instead of `try/catch` so a concurrent
+  // empty-cell or evaluation race never aborts the PostgreSQL transaction.
   type TxOutcome =
     | { kind: 'locked' }
     | { kind: 'create_failed' }
@@ -752,7 +756,7 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       };
 
   const outcome: TxOutcome = await db.transaction(async (tx) => {
-    await acquireClassRoundLock(tx, round.id, classId);
+    await acquireClassRoundSharedLock(tx, round.id, classId);
     if (await getClassRoundLockStateWith(tx, round.id, classId)) {
       return { kind: 'locked' };
     }

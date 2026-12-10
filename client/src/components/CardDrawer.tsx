@@ -1,13 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, AlertTriangle, RotateCcw, Check, X } from 'lucide-react';
+import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { Dialog } from './ui';
+import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
+import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 import { useToast } from './Toast';
+import { BehaviorTagPicker } from './BehaviorTagPicker';
+import { useBehaviorTags } from '../hooks/useBehaviorTags';
 
 interface CardDrawerProps {
   pupilId: number;
   classId: number;
   pupilName: string;
+  canManageTags?: boolean;
+  onManageTags?: () => void;
   onCardUpdated: () => void;
   onClose: () => void;
 }
@@ -16,10 +22,15 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   pupilId,
   classId,
   pupilName,
+  canManageTags = false,
+  onManageTags,
   onCardUpdated,
   onClose,
 }) => {
   const [note, setNote] = useState('');
+  const [tagTab, setTagTab] = useState<'green' | 'yellow'>('green');
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const { tags: behaviorTags } = useBehaviorTags();
   const [undoCardId, setUndoCardId] = useState<string | null>(null);
   const [undoCountdown, setUndoCountdown] = useState<number | null>(null);
   const toast = useToast();
@@ -30,12 +41,33 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (undoTimerRef.current) clearInterval(undoTimerRef.current);
   }, []);
 
-  const handleIssue = async (type: 'green' | 'yellow') => {
+  const submitCard = async (type: 'green' | 'yellow', noteSnapshot: string) => {
+    const colour = type === 'green' ? 'Grüne' : 'Gelbe';
+    if (isBrowserOffline()) {
+      offlineOutbox.enqueue({
+        kind: 'card',
+        label: `${colour} Karte für ${pupilName}`,
+        classId,
+        path: '/cards',
+        execute: () => issueCard(pupilId, classId, type, noteSnapshot),
+        onSuccess: () => {
+          onCardUpdated();
+        },
+      });
+      setNote('');
+      toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await issueCard(pupilId, classId, type, note);
+      const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
+      const res = matchedTag?.id
+        ? await issueCard(pupilId, classId, type, noteSnapshot, matchedTag.id)
+        : await issueCard(pupilId, classId, type, noteSnapshot);
       onCardUpdated();
       setNote('');
+      setSelectedTagId(null);
 
       // Set 5-second undo buffer
       setUndoCardId(res.card.id);
@@ -57,10 +89,25 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       }, 1000);
       undoTimerRef.current = interval;
     } catch (e: any) {
-      toast.error(e.message || 'Karte konnte nicht vergeben werden');
+      const msg = e?.message || 'Karte konnte nicht vergeben werden';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitCard(type, noteSnapshot),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleIssue = async (type: 'green' | 'yellow') => {
+    await submitCard(type, note);
   };
 
   const handleUndo = async () => {
@@ -85,47 +132,106 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       onClose={onClose}
       align="sheet"
       labelledBy="card-drawer-title"
-      panelClassName="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-lg relative animate-modal-in"
+      panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg relative animate-modal-in"
     >
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 id="card-drawer-title" className="text-lg font-bold text-slate-50">Karte vergeben</h3>
+            <h3 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h3>
             <p className="text-sm text-amber-400 font-medium">{pupilName}</p>
           </div>
-          <button
+          <IconButton
+            label="Schließen"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-50 hover:bg-slate-800 transition"
+            className="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Undo Toast */}
         {undoCardId && undoCountdown !== null && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-between animate-pulse">
-            <span className="text-sm font-semibold">Karte gespeichert ({undoCountdown}s)</span>
+          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-between gap-3 animate-pulse">
+            <div className="flex items-center gap-1.5 text-sm font-semibold">
+              <StatusBanner
+                density="inline"
+                tone="warning"
+                liveMode="polite"
+                className="text-sm font-semibold text-amber-300"
+              >
+                Karte gespeichert
+              </StatusBanner>
+              <span aria-live="off" className="tabular-nums">
+                ({undoCountdown}s)
+              </span>
+            </div>
             <button
+              type="button"
               onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow"
+              className="focus-ring px-3 py-1.5 rounded-xl bg-amber-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rückgängig</span>
             </button>
           </div>
         )}
 
-        <div className="mb-4">
-          <label className="block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">
-            Notiz (optional)
-          </label>
+        {/* Preset behavior tags (Green / Yellow) for two-tap card issuance */}
+        <div className="mb-4 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setTagTab('green');
+                setSelectedTagId(null);
+              }}
+              aria-pressed={tagTab === 'green'}
+              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+                tagTab === 'green'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
+              }`}
+            >
+              Grüne Tags
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTagTab('yellow');
+                setSelectedTagId(null);
+              }}
+              aria-pressed={tagTab === 'yellow'}
+              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+                tagTab === 'yellow'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
+              }`}
+            >
+              Gelbe Tags
+            </button>
+          </div>
+          <BehaviorTagPicker
+            targetType={tagTab}
+            tags={behaviorTags}
+            selectedTagId={selectedTagId}
+            onSelectTag={setSelectedTagId}
+            canManage={canManageTags}
+            onManageTags={onManageTags}
+          />
+        </div>
+
+        <FormField
+          label="Notiz (optional)"
+          labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+          className="mb-4"
+        >
           <input
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-50 placeholder-slate-500 focus:outline-none focus:border-amber-400 text-sm"
+            className="w-full px-4 py-3 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 text-sm"
           />
-        </div>
+        </FormField>
 
         <div className="grid grid-cols-2 gap-3">
           <button

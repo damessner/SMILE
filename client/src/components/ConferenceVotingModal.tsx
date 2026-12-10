@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
-  Award,
   CheckCircle2,
   AlertCircle,
   Users,
@@ -13,46 +12,46 @@ import {
   ChevronRight,
   Clock,
   ShieldAlert,
-  Flame,
   LayoutGrid,
   Maximize2,
   FileText,
-  UserCheck,
 } from 'lucide-react';
-import { SchoolClass, User } from '../types';
+import {
+  type ConferencePupilSummary,
+  type ConferenceRank,
+  type ConferenceTeacherVote,
+  SchoolClass,
+  User,
+} from '../types';
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { Meter, useDialogA11y } from './ui';
+import { IconButton, Meter, StatusBanner, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
-import {
-  getRankVisuals,
-  type SubjectEvidenceItem,
-} from '../lib/conferenceEvidence';
+import { getRankVisuals } from '../lib/conferenceEvidence';
+import type { AssessmentRank } from '../lib/pupilItems';
 
-interface TeacherVote {
-  teacherId: number;
-  teacherShort: string;
-  teacherName: string;
-  subjectCode: string;
-  proposedStatus?: string | null;
-  nextStep?: string | null;
-  comment?: string | null;
-  isSubmitted: boolean;
-  submittedAt?: string | null;
-  positiveCount: number;
-  totalRated: number;
-  hours?: number;
-  weight?: number;
-  isTeamTeaching?: boolean;
+interface ConferenceRound {
+  id?: string;
+  name?: string | null;
+  startsOn?: string | null;
+  endsOn?: string | null;
+  createdAt?: string | null;
 }
 
-interface CardItem {
-  id: string;
-  teacherShort: string;
-  teacherName: string;
-  note?: string | null;
-  createdAt: string;
+function formatConferenceRoundLabel(round: ConferenceRound | null): string {
+  const trimmedName = round?.name?.trim();
+  if (trimmedName) return trimmedName;
+
+  const rawDate = round?.endsOn ?? round?.startsOn ?? round?.createdAt;
+  if (rawDate) {
+    const parsed = new Date(rawDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('de-AT');
+    }
+  }
+
+  return new Date().toLocaleDateString('de-AT');
 }
 
 /** One teacher who proposed a rank other than the one the board decided on. */
@@ -76,7 +75,7 @@ export interface DissentingVote {
  * a teacher who never cast a ballot is missing, not dissenting.
  */
 export function dissentingVotes(
-  teacherVotes: TeacherVote[],
+  teacherVotes: ConferenceTeacherVote[],
   decidedRank: string | null | undefined,
 ): DissentingVote[] {
   if (!decidedRank) return [];
@@ -108,58 +107,7 @@ export function describeDissent(dissenters: DissentingVote[]): string | null {
   return `${dissenters.length} Gegenstimme${dissenters.length === 1 ? '' : 'n'} (${positions})`;
 }
 
-interface ConferencePupil {
-  id: number;
-  fullName: string;
-  /**
-   * The 18-item raster per subject, as decision *support*. It is deliberately not
-   * aggregated into a rank: summing it across core subjects made three teachers who
-   * each rated a pupil 6/18 produce a "Meister", and that number was what the screen
-   * fell back to whenever nobody had confirmed anything.
-   */
-  subjectEvidence: SubjectEvidenceItem[];
-  /** null = no teacher has voted yet. Never back-filled with a computed value. */
-  suggestedRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  /** null = the conference has not decided this pupil. */
-  finalRank: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  hasRedCardDemotion: boolean;
-  isConfirmed: boolean;
-  confirmedAt?: string | null;
-  /**
-   * Measured only from submitted evaluations. The previous votesYes/votesNo/totalVoters
-   * triple was derived from the class roster minus a number an administrator typed, so a
-   * teacher who never voted counted as agreeing.
-   */
-  participation?: {
-    submittedTeachers: number;
-    eligibleTeachers: number;
-    teachersMissing: number;
-  };
-  overrideReason?: string | null;
-  evaluationsCount: number;
-  teacherVotes: TeacherVote[];
-  voteStats: {
-    Lehrling: number;
-    Geselle: number;
-    Meister: number;
-    hoursLehrling?: number;
-    hoursGeselle?: number;
-    hoursMeister?: number;
-    totalVotedHours?: number;
-    pctLehrling?: number;
-    pctGeselle?: number;
-    pctMeister?: number;
-    suggestedRankByHours?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-    weightedRank?: 'Lehrling' | 'Geselle' | 'Meister' | null;
-  };
-  cards: {
-    green: CardItem[];
-    yellow: CardItem[];
-    red: CardItem[];
-  };
-}
-
-type VoteRank = 'Lehrling' | 'Geselle' | 'Meister' | null;
+type VoteRank = ConferenceRank | null;
 
 /**
  * Rebuild the vote map from a fresh summary without discarding the chair's work.
@@ -173,7 +121,7 @@ type VoteRank = 'Lehrling' | 'Geselle' | 'Meister' | null;
  * still appear.
  */
 function mergeVotes(
-  summary: ConferencePupil[],
+  summary: ConferencePupilSummary[],
   previous: Record<number, { rank: VoteRank }>,
 ): Record<number, { rank: VoteRank }> {
   const next: Record<number, { rank: VoteRank }> = {};
@@ -208,9 +156,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 }) => {
   const [selectedClassId, setSelectedClassId] = useState<number>(initialClassId);
   const [loading, setLoading] = useState(true);
+  const [round, setRound] = useState<ConferenceRound | null>(null);
   const [totalTeachers, setTotalTeachers] = useState(1);
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [pupils, setPupils] = useState<ConferencePupil[]>([]);
+  const [pupils, setPupils] = useState<ConferencePupilSummary[]>([]);
   const [currentPupilIndex, setCurrentPupilIndex] = useState<number>(0);
   const [submittingId, setSubmittingId] = useState<number | null>(null);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
@@ -238,12 +187,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
   // Check if current user is KV for the selected class
   const teacherShort = currentUser?.teacher?.shortName?.toUpperCase();
-  const isHeadmaster =
-    currentUser?.role === 'admin' ||
-    teacherShort === 'MED' ||
-    teacherShort === 'SLC' ||
-    currentUser?.username?.toUpperCase() === 'MED' ||
-    currentUser?.username?.toUpperCase() === 'SLC';
+  const isAdmin = currentUser?.role === 'admin';
 
   const isClassKv = Boolean(
     currentClass &&
@@ -251,6 +195,13 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       ((currentClass.headTeacher1 && currentClass.headTeacher1.toUpperCase().includes(teacherShort)) ||
         (currentClass.headTeacher2 && currentClass.headTeacher2.toUpperCase().includes(teacherShort)))
   );
+
+  const headerRoleLabel = isAdmin
+    ? 'Schulleitung'
+    : isClassKv || currentUser?.role === 'head_teacher'
+      ? 'Klassenvorstand'
+      : 'Konferenz';
+  const headerRoundLabel = formatConferenceRoundLabel(round);
 
   const loadData = async (cid: number, resetToFirstPupil = false) => {
     // A vote for class 1A can finish after the chair has switched to 2B. Applying
@@ -264,7 +215,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       const data = await getConferenceSummary(cid);
       if (generation !== loadGenerationRef.current) return;
       if (cid !== selectedClassIdRef.current) return;
-      const summary: ConferencePupil[] = data.summary || [];
+      const summary: ConferencePupilSummary[] = data.summary || [];
+      setRound(data.round ?? null);
       setTotalTeachers(data.totalClassTeachers || 1);
       setIsAuthorized(data.isAuthorized);
       setPupils(summary);
@@ -339,7 +291,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   };
 
   // Toggle acceptance (Angenommen / Zurücknehmen)
-  const handleToggleVoteSingle = async (p: ConferencePupil) => {
+  const handleToggleVoteSingle = async (p: ConferencePupilSummary) => {
     const cur = pupilVotes[p.id] || { rank: p.finalRank ?? p.suggestedRank ?? null };
     if (!p.isConfirmed && !cur.rank) {
       setError('Für diese Schüler/in liegt noch kein Rangvorschlag vor. Bitte zuerst einen Rang wählen.');
@@ -378,6 +330,23 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   };
 
   const handleAcceptAllProposals = async () => {
+    if (!isAuthorized || loading || batchSubmitting || pupils.length === 0) return;
+
+    const items = pupils.map((p) => {
+      const cur = pupilVotes[p.id];
+      return {
+        pupilId: p.id,
+        rank: cur?.rank ?? p.finalRank ?? p.suggestedRank ?? null,
+      };
+    });
+    const undecided = items.filter((item) => !item.rank);
+    if (undecided.length > 0) {
+      setError(
+        `${undecided.length} Schüler/in(nen) haben noch keinen Rangvorschlag. Bitte einzeln entscheiden oder zuerst einen Rang wählen.`,
+      );
+      return;
+    }
+
     const ok = await confirm({
       title: `Alle ${pupils.length} Einstufungen annehmen?`,
       message: `Alle vorgeschlagenen Einstufungen für Klasse ${currentClass?.name} werden als Beschluss erfasst. Die Beteiligung je Schüler/in bleibt dabei sichtbar. Einzelne Entscheidungen lassen sich danach zurücknehmen.`,
@@ -388,20 +357,6 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
     setBatchSubmitting(true);
     setError(null);
     try {
-      const items = pupils.map((p) => {
-        const cur = pupilVotes[p.id];
-        return {
-          pupilId: p.id,
-          rank: cur?.rank ?? p.finalRank ?? p.suggestedRank ?? null,
-        };
-      });
-      const undecided = items.filter((item) => !item.rank);
-      if (undecided.length > 0) {
-        setError(
-          `${undecided.length} Schüler/in(nen) haben noch keinen Rangvorschlag. Bitte einzeln entscheiden oder zuerst einen Rang wählen.`,
-        );
-        return;
-      }
       await voteAllConference(selectedClassId, items as Array<{ pupilId: number; rank: string }>);
       await loadData(selectedClassId);
       if (onVotesUpdated) onVotesUpdated();
@@ -444,9 +399,15 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   } = useDialogA11y({ onClose, labelledBy: 'conference-mode-title' });
 
   const confirmedCount = pupils.filter((p) => p.isConfirmed).length;
-  const rankForPupil = (p: ConferencePupil) =>
+  const rankForPupil = (p: ConferencePupilSummary) =>
     pupilVotes[p.id]?.rank ?? p.finalRank ?? p.suggestedRank ?? null;
   const missingRankCount = pupils.filter((p) => !rankForPupil(p)).length;
+  const canBatchConfirm =
+    isAuthorized && !loading && !batchSubmitting && pupils.length > 0 && missingRankCount === 0;
+  const batchDisabledReason =
+    missingRankCount > 0
+      ? `Noch ${missingRankCount} Schüler/in(nen) ohne Rangvorschlag in Klasse ${currentClass?.name}`
+      : undefined;
   const currentPupil = pupils[currentPupilIndex];
 
   return (
@@ -457,31 +418,33 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       aria-labelledby="conference-mode-title"
       tabIndex={-1}
       onKeyDown={handleDialogKeyDown}
-      className="fixed inset-0 z-50 bg-slate-950 flex flex-col w-screen h-screen overflow-hidden text-slate-100"
+      className="fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
     >
       {/* Top Vollbild Header Bar */}
-      <div className="p-3.5 px-6 border-b border-slate-800 bg-slate-900/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
+      <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
-            <h1 id="conference-mode-title" className="text-xl font-bold text-slate-50 tracking-tight flex items-center gap-2">
+            <h1 id="conference-mode-title" className="text-xl font-bold text-on-surface tracking-tight flex items-center gap-2">
               <span>Konferenz-Modus</span>
               <span className="text-sm px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase font-bold tracking-wider">
-                {isHeadmaster ? 'Schulleitung (MED & SLC)' : isClassKv ? 'Klassenvorstand' : 'Konferenz'}
+                {headerRoleLabel}
               </span>
             </h1>
           </div>
 
           {/* Class Stepper & Pills */}
-          <div className="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-2xl border border-slate-800">
-            <button
+          <div className="flex items-center gap-1.5 bg-surface-0/80 p-1 rounded-2xl border border-hairline">
+            <IconButton
+              label="Vorherige Klasse"
+              tooltip
+              size="sm"
               onClick={goToPrevClass}
               disabled={currentClassIndex <= 0}
-              className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30 transition"
-              title="Vorherige Klasse"
+              className="rounded-xl hover:bg-surface-2 text-on-surface-muted hover:text-on-surface disabled:opacity-30"
             >
               <ChevronLeft className="w-4 h-4" />
-            </button>
+            </IconButton>
 
             <div className="flex items-center gap-1 overflow-x-auto max-w-md px-1">
               {classes.map((cls) => {
@@ -497,8 +460,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     onClick={() => setSelectedClassId(cls.id)}
                     className={`px-3 py-1 rounded-xl font-bold text-sm transition flex items-center gap-1 ${
                       selectedClassId === cls.id
-                        ? 'bg-amber-500 text-slate-950 shadow-md shadow-sm'
-                        : 'text-slate-400 hover:text-slate-50 hover:bg-slate-800'
+                        ? 'bg-amber-500 text-on-accent shadow-md shadow-sm'
+                        : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
                     }`}
                   >
                     <span>{cls.name}</span>
@@ -510,41 +473,43 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               })}
             </div>
 
-            <button
+            <IconButton
+              label="Nächste Klasse"
+              tooltip
+              size="sm"
               onClick={goToNextClass}
               disabled={currentClassIndex >= classes.length - 1}
-              className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-50 disabled:opacity-30 transition"
-              title="Nächste Klasse"
+              className="rounded-xl hover:bg-surface-2 text-on-surface-muted hover:text-on-surface disabled:opacity-30"
             >
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
         {/* Right Action Controls & View Switcher */}
         <div className="flex items-center gap-3">
-          <div className="hidden lg:flex items-center gap-3 text-sm text-slate-400">
-            <span className="flex items-center gap-1 text-amber-400 font-bold bg-amber-400/10 px-2.5 py-1 rounded-xl border border-amber-400/20">
+          <div className="hidden lg:flex items-center gap-3 text-sm text-on-surface-muted tabular">
+            <span className="flex items-center gap-1.5 text-amber-400 font-bold bg-amber-400/10 px-2.5 py-1 rounded-xl border border-amber-400/20">
               <Calendar className="w-3.5 h-3.5" />
-              03.11.2026
+              <span>{headerRoundLabel}</span>
             </span>
-            <span className="flex items-center gap-1 text-slate-300 font-medium">
+            <span className="flex items-center gap-1 text-on-surface-variant font-medium">
               <Users className="w-3.5 h-3.5 text-sky-400" />
               {totalTeachers} Lehrpersonen ({currentClass?.name})
             </span>
-            <span className="bg-slate-800 px-3 py-1 rounded-xl text-slate-300 font-bold border border-slate-700">
-              Beschlüsse: <strong className="text-slate-50">{confirmedCount}</strong> / {pupils.length}
+            <span className="bg-surface-2 px-3 py-1 rounded-xl text-on-surface-variant font-bold border border-hairline-strong">
+              Beschlüsse: <strong className="text-on-surface">{confirmedCount}</strong> / {pupils.length}
             </span>
           </div>
 
           {/* View Mode Toggle: Walk-Through Presentation vs Overview Table */}
-          <div className="flex items-center bg-slate-950 p-0.5 rounded-xl border border-slate-800">
+          <div className="flex items-center bg-surface-0 p-0.5 rounded-xl border border-hairline">
             <button
               onClick={() => setViewMode('walkthrough')}
               className={`px-2.5 py-1 rounded-lg text-sm font-bold transition flex items-center gap-1 ${
                 viewMode === 'walkthrough'
-                  ? 'bg-slate-800 text-slate-50 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-50'
+                  ? 'bg-surface-2 text-on-surface shadow-sm'
+                  : 'text-on-surface-muted hover:text-on-surface'
               }`}
               title="Präsentationsansicht (Schüler für Schüler)"
             >
@@ -555,8 +520,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               onClick={() => setViewMode('table')}
               className={`px-2.5 py-1 rounded-lg text-sm font-bold transition flex items-center gap-1 ${
                 viewMode === 'table'
-                  ? 'bg-slate-800 text-slate-50 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-50'
+                  ? 'bg-surface-2 text-on-surface shadow-sm'
+                  : 'text-on-surface-muted hover:text-on-surface'
               }`}
               title="Liste zum Bearbeiten: Vorschläge vorausgewählt"
             >
@@ -569,7 +534,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           {onOpenAllClassesExport && (
             <button
               onClick={onOpenAllClassesExport}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-slate-50 font-bold text-sm flex items-center gap-1.5 transition border border-slate-700 shadow-sm"
+              className="px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface hover:text-on-surface font-bold text-sm flex items-center gap-1.5 transition border border-hairline-strong shadow-sm"
               title="Gesamtexport aller Klassen (1 Seite pro Klasse) vor und nach der Konferenz als PDF"
             >
               <FileText className="w-3.5 h-3.5 text-emerald-400" />
@@ -580,9 +545,11 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
           {isAuthorized && pupils.length > 0 && (
             <button
-              onClick={handleAcceptAllProposals}
-              disabled={batchSubmitting}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition shadow-lg shadow-sm disabled:opacity-50"
+              type="button"
+              onClick={() => void handleAcceptAllProposals()}
+              disabled={!canBatchConfirm}
+              title={batchDisabledReason}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow-lg shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{batchSubmitting ? 'Speichere...' : 'Alle annehmen'}</span>
@@ -592,7 +559,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <button
             ref={closeButtonRef}
             onClick={onClose}
-            className="pressable focus-ring p-2 text-slate-400 hover:text-slate-50 rounded-xl bg-slate-800 hover:bg-slate-700 transition"
+            className="pressable focus-ring p-2 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 hover:bg-surface-3 transition"
             title="Vollbild schließen"
             aria-label="Konferenz-Modus schließen"
           >
@@ -603,19 +570,33 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
       {/* Error notification */}
       {error && (
-        <div className="px-6 py-2.5 bg-red-500/15 border-b border-red-500/30 text-sm text-red-300 flex items-center gap-2 flex-shrink-0">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
+        <StatusBanner
+          tone="error"
+          icon={<AlertCircle className="w-4 h-4" />}
+          action={
+            <button
+              type="button"
+              onClick={() => void loadData(selectedClassId)}
+              disabled={loading}
+              className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 font-bold text-sm flex items-center gap-1.5 flex-shrink-0 transition disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Erneut laden</span>
+            </button>
+          }
+          className="rounded-none border-x-0 border-t-0 border-b border-red-500/30 bg-red-500/15 px-6 py-2.5 text-red-300 flex-shrink-0"
+        >
+          {error}
+        </StatusBanner>
       )}
 
       {/* Main Content Area */}
       {loading ? (
-        <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">
+        <div className="flex-1 flex items-center justify-center text-on-surface-muted text-sm">
           Lade Konferenzdaten für Klasse {currentClass?.name}...
         </div>
       ) : pupils.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">
+        <div className="flex-1 flex items-center justify-center text-on-surface-muted text-sm">
           Keine aktiven Schüler in Klasse {currentClass?.name} gefunden.
         </div>
       ) : viewMode === 'walkthrough' && currentPupil ? (
@@ -636,7 +617,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
             // helper so the conference view and the assessment grid agree.
             // The evidence bars below carry their own per-subject colour and
             // deliberately do NOT use this pupil-level colour.
-            const { badgeBg } = getRankVisuals(cur.rank);
+            const rankVisuals = getRankVisuals(cur.rank);
+            const { badgeBg } = rankVisuals;
 
             // Who disagreed with the rank on screen, while the board is still
             // looking at the decision card and can still change its mind.
@@ -651,11 +633,11 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
             return (
               <div className="space-y-5">
                 {/* 1. Top Pupil Header & Rank Banner */}
-                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 md:p-6 shadow-lg">
+                <div className="bg-surface-1 border border-hairline rounded-3xl p-5 md:p-6 shadow-lg">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-2 text-sm text-slate-400 font-bold mb-1">
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300">
+                      <div className="flex items-center gap-2 text-sm text-on-surface-muted font-bold mb-1">
+                        <span className="px-2 py-0.5 rounded-lg bg-surface-2 text-on-surface-variant">
                           Schüler {currentPupilIndex + 1} von {pupils.length}
                         </span>
                         <span>· Klasse {currentClass?.name}</span>
@@ -666,7 +648,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <h2 className="text-2xl md:text-3xl font-bold text-slate-50 tracking-tight">
+                      <h2 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">
                         {p.fullName}
                       </h2>
                     </div>
@@ -680,19 +662,20 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         </div>
                       )}
 
-                      <div className={`px-4 py-1.5 rounded-2xl text-base font-bold uppercase tracking-wider border shadow-md ${badgeBg}`}>
-                        {cur.rank}
+                      <div className={`px-4 py-1.5 rounded-2xl text-base font-bold uppercase tracking-wider border shadow-md inline-flex items-center gap-2 ${badgeBg}`}>
+                        <span className={`w-2.5 h-2.5 rounded-full ${rankVisuals.barColor}`} aria-hidden="true" />
+                        <span>{rankVisuals.label}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Hours-Weighted Breakdown */}
-                  <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-3">
+                  <div className="mt-4 pt-3 border-t border-hairline/80 space-y-3">
                     {/* Hours-Weighted Breakdown Bar */}
                     {p.voteStats?.totalVotedHours ? (
-                      <div className="pt-2.5 border-t border-slate-800/60">
-                        <div className="flex flex-wrap items-center justify-between text-sm text-slate-400 mb-1.5 gap-2">
-                          <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+                      <div className="pt-2.5 border-t border-hairline/60">
+                        <div className="flex flex-wrap items-center justify-between text-sm text-on-surface-muted mb-1.5 gap-2">
+                          <span className="flex items-center gap-1.5 text-on-surface-variant font-medium">
                             <span>⚖️</span>
                             <span>Gewichtung nach Unterrichtsstunden ({p.voteStats.totalVotedHours} Wochenstunden):</span>
                           </span>
@@ -700,16 +683,17 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             <span>Vorschlag nach Stunden:</span>
                             <strong className="text-amber-300 font-bold">{p.suggestedRank ?? 'keine Mehrheit'}</strong>
                             {p.hasRedCardDemotion && (
-                              <span className="text-2xs text-rose-400 font-semibold" title={`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}>
+                              <span className="text-sm text-rose-400 font-semibold" title={`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}>
                                 
                               </span>
                             )}
                           </span>
                         </div>
                         {/* Segmented color bar of voted hours */}
-                        <div className="w-full h-3.5 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800 divide-x divide-slate-950/60 shadow-inner">
+                        <div className="w-full h-3.5 bg-surface-0 rounded-full overflow-hidden flex border border-hairline divide-x divide-hairline/60 shadow-inner">
                           {(p.voteStats.pctMeister || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctMeister || 0)}
                               className="h-full bg-amber-400 transition-all duration-300"
                               title={`Meister: ${p.voteStats.hoursMeister}h (${p.voteStats.pctMeister}%)`}
@@ -717,6 +701,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           )}
                           {(p.voteStats.pctGeselle || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctGeselle || 0)}
                               className="h-full bg-blue-500 transition-all duration-300"
                               title={`Geselle: ${p.voteStats.hoursGeselle}h (${p.voteStats.pctGeselle}%)`}
@@ -724,13 +709,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           )}
                           {(p.voteStats.pctLehrling || 0) > 0 && (
                             <Meter
+                              decorative
                               value={(p.voteStats.pctLehrling || 0)}
                               className="h-full bg-rose-500 transition-all duration-300"
                               title={`Lehrling: ${p.voteStats.hoursLehrling}h (${p.voteStats.pctLehrling}%)`}
                             />
                           )}
                         </div>
-                        <div className="flex items-center justify-between text-2xs font-bold text-slate-400 mt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-on-surface-muted mt-1.5 tabular">
                           <span className="text-amber-300">👑 Meister: {p.voteStats.hoursMeister || 0}h ({p.voteStats.pctMeister || 0}%)</span>
                           <span className="text-blue-300">🔵 Geselle: {p.voteStats.hoursGeselle || 0}h ({p.voteStats.pctGeselle || 0}%)</span>
                           <span className="text-rose-300">🔴 Lehrling: {p.voteStats.hoursLehrling || 0}h ({p.voteStats.pctLehrling || 0}%)</span>
@@ -741,11 +727,11 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                 </div>
 
                 {/* 2. Statistical Breakdown: What each teacher voted */}
-                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-lg">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-800">
+                <div className="bg-surface-1 border border-hairline rounded-3xl p-5 shadow-lg">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-hairline">
                     <div className="flex items-center gap-2">
                       <FileText className="w-4 h-4 text-amber-400" />
-                      <h3 className="font-bold text-slate-50 text-sm uppercase tracking-wider">
+                      <h3 className="font-bold text-on-surface text-sm uppercase tracking-wider">
                         Lehrer-Votings &amp; Vorschläge ({p.teacherVotes?.length || 0} {(p.teacherVotes?.length || 0) === 1 ? 'Rückmeldung' : 'Rückmeldungen'} · {p.voteStats?.totalVotedHours || 0}h gewichtet)
                       </h3>
                     </div>
@@ -766,34 +752,34 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
                   {p.teacherVotes && p.teacherVotes.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {p.teacherVotes.map((tv, i) => (
+                      {p.teacherVotes.map((tv, i) => {
+                        const proposedRank = tv.isSubmitted
+                          ? (tv.proposedStatus as AssessmentRank | null | undefined)
+                          : null;
+                        const proposalVisuals = getRankVisuals(proposedRank);
+                        const proposalLabel =
+                          tv.isSubmitted && tv.proposedStatus ? tv.proposedStatus : 'Ausstehend';
+
+                        return (
                         <article
                           key={`${tv.teacherId}-${tv.subjectCode}-${i}`}
                           aria-label={`${tv.subjectCode} · ${tv.teacherShort}`}
-                          className="bg-slate-950/70 border border-slate-800/80 rounded-2xl p-3 flex flex-col justify-between"
+                          className="bg-surface-0/70 border border-hairline/80 rounded-2xl p-4 flex flex-col justify-between"
                         >
                           <div>
-                            <div className="flex items-center justify-between gap-2 mb-1.5">
-                              <span className="font-bold text-slate-50 text-sm">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className="font-bold text-on-surface text-sm">
                                 {tv.subjectCode} · {tv.teacherShort}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-lg text-2xs font-bold uppercase border ${
-                                  !tv.isSubmitted
-                                    ? 'bg-slate-800 text-slate-400 border-slate-700'
-                                    : tv.proposedStatus === 'Meister'
-                                      ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-                                      : tv.proposedStatus === 'Geselle'
-                                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
-                                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                }`}
+                                className={`px-2.5 py-0.5 rounded-lg text-sm font-bold uppercase border ${proposalVisuals.badgeBg}`}
                               >
-                                {tv.isSubmitted ? tv.proposedStatus || 'Ausstehend' : 'Ausstehend'}
+                                {proposalLabel}
                               </span>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 text-2xs text-slate-400 mb-1.5">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-bold text-amber-300">
+                            <div className="flex flex-wrap items-center gap-1.5 text-sm text-on-surface-muted mb-2 tabular">
+                              <span className="px-1.5 py-0.5 rounded bg-surface-1 border border-hairline font-bold text-amber-300">
                                 ⏱️ {tv.hours ?? 2}h / Woche
                               </span>
                               {tv.isTeamTeaching && (
@@ -802,35 +788,36 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                                 </span>
                               )}
                               {tv.isSubmitted && (
-                                <span className="text-slate-400">
+                                <span className="text-on-surface-muted">
                                   (Gewicht: {tv.weight ?? tv.hours ?? 2})
                                 </span>
                               )}
                             </div>
 
                             {tv.isSubmitted && (
-                              <div className="text-2xs text-slate-400 mb-1">
-                                Kriterien: <strong className="text-slate-200">{tv.positiveCount}</strong> positiv
+                              <div className="text-sm text-on-surface-muted mb-1.5 tabular">
+                                Kriterien: <strong className="text-on-surface">{tv.positiveCount}</strong> positiv
                               </div>
                             )}
 
                             {tv.isSubmitted && tv.comment && (
-                              <p className="text-2xs text-slate-300 italic bg-slate-900/60 p-2 rounded-xl border border-slate-800">
+                              <p className="text-sm text-on-surface-variant italic bg-surface-1/60 p-2.5 rounded-xl border border-hairline break-words">
                                 &bdquo;{tv.comment}&ldquo;
                               </p>
                             )}
                           </div>
 
                           {tv.isSubmitted && tv.nextStep && (
-                            <div className="text-2xs text-slate-400 mt-2 pt-1.5 border-t border-slate-800/60 truncate">
-                              Nächster Schritt: <span className="text-slate-200">{tv.nextStep}</span>
+                            <div className="text-sm text-on-surface-muted mt-2.5 pt-2 border-t border-hairline/60 break-words">
+                              Nächster Schritt: <span className="text-on-surface">{tv.nextStep}</span>
                             </div>
                           )}
                         </article>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
-                    <p className="text-sm text-slate-500 py-3 italic text-center">
+                    <p className="text-sm text-on-surface-muted py-3 italic text-center">
                       Noch keine detaillierten Beobachtungsbögen der Fachlehrer für diesen Schüler abgegeben.
                     </p>
                   )}
@@ -839,9 +826,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                 {/* 3. Verhaltenskarten mit Infotext (Grün, Gelb, Rot) */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {/* Grüne Karten */}
-                  <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 shadow-lg flex flex-col justify-between">
+                  <div className="bg-surface-1 border border-hairline rounded-3xl p-4 shadow-lg flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-hairline">
                         <span className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
                           <span>★</span>
                           <span>Grüne Karten</span>
@@ -852,18 +839,18 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       </div>
 
                       {greenCards.length > 0 ? (
-                        <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                        <div className="space-y-2">
                           {greenCards.map((c) => (
-                            <div key={c.id} className="p-2 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-sm">
-                              <div className="text-2xs text-slate-400 font-bold mb-0.5">
+                            <div key={c.id} className="p-2.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-sm">
+                              <div className="text-sm text-on-surface-muted font-bold mb-0.5 tabular">
                                 von {c.teacherShort} · {new Date(c.createdAt).toLocaleDateString('de-AT')}
                               </div>
-                              <div className="text-slate-200">{c.note || 'Kein Text hinterlegt'}</div>
+                              <div className="text-on-surface break-words">{c.note || 'Kein Text hinterlegt'}</div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-muted py-4 text-center italic">
                           Keine grünen Karten vorhanden.
                         </p>
                       )}
@@ -871,9 +858,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   </div>
 
                   {/* Gelbe Karten */}
-                  <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 shadow-lg flex flex-col justify-between">
+                  <div className="bg-surface-1 border border-hairline rounded-3xl p-4 shadow-lg flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-hairline">
                         <span className="font-bold text-sm text-amber-400 flex items-center gap-1.5">
                           <span>▲</span>
                           <span>Gelbe Karten</span>
@@ -888,18 +875,18 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       </div>
 
                       {yellowCards.length > 0 ? (
-                        <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                        <div className="space-y-2">
                           {yellowCards.map((c) => (
-                            <div key={c.id} className="p-2 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm">
-                              <div className="text-2xs text-slate-400 font-bold mb-0.5">
+                            <div key={c.id} className="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm">
+                              <div className="text-sm text-on-surface-muted font-bold mb-0.5 tabular">
                                 von {c.teacherShort} · {new Date(c.createdAt).toLocaleDateString('de-AT')}
                               </div>
-                              <div className="text-slate-200">{c.note || 'Kein Text hinterlegt'}</div>
+                              <div className="text-on-surface break-words">{c.note || 'Kein Text hinterlegt'}</div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-muted py-4 text-center italic">
                           Keine gelben Karten vorhanden.
                         </p>
                       )}
@@ -907,11 +894,11 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   </div>
 
                   {/* Rote Karten */}
-                  <div className={`bg-slate-900 border rounded-3xl p-4 shadow-lg flex flex-col justify-between ${
-                    redCards.length > 0 ? 'border-rose-500/60 shadow-sm' : 'border-slate-800'
+                  <div className={`bg-surface-1 border rounded-3xl p-4 shadow-lg flex flex-col justify-between ${
+                    redCards.length > 0 ? 'border-rose-500/60 shadow-sm' : 'border-hairline'
                   }`}>
                     <div>
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-hairline">
                         <span className="font-bold text-sm text-rose-400 flex items-center gap-1.5">
                           <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Rote Karten (Rangverlust)</span>
@@ -919,26 +906,26 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         <span className={`px-2 py-0.5 rounded-lg text-sm font-bold border ${
                           redCards.length > 0
                             ? 'bg-rose-500/30 text-rose-200 border-rose-500/60 shadow-md shadow-sm'
-                            : 'bg-slate-800 text-slate-400 border-slate-700'
+                            : 'bg-surface-2 text-on-surface-muted border-hairline-strong'
                         }`}>
                           {redCards.length} {redCards.length > 0 ? '(Rangverlust)' : ''}
                         </span>
                       </div>
 
                       {redCards.length > 0 ? (
-                        <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                        <div className="space-y-2">
                           {redCards.map((c) => (
-                            <div key={c.id} className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-sm">
-                              <div className="text-2xs text-rose-300 font-bold mb-0.5 flex items-center gap-1">
-                                <ShieldAlert className="w-3 h-3 text-rose-400" />
+                            <div key={c.id} className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-sm">
+                              <div className="text-sm text-rose-300 font-bold mb-0.5 flex items-center gap-1 tabular">
+                                <ShieldAlert className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
                                 <span>von {c.teacherShort} · {new Date(c.createdAt).toLocaleDateString('de-AT')}</span>
                               </div>
-                              <div className="text-slate-100 font-medium">{c.note || 'Keine Beschreibung angegeben'}</div>
+                              <div className="text-on-surface font-medium break-words">{c.note || 'Keine Beschreibung angegeben'}</div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-500 py-4 text-center italic">
+                        <p className="text-sm text-on-surface-muted py-4 text-center italic">
                           Keine roten Karten erfasst.
                         </p>
                       )}
@@ -947,17 +934,17 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                 </div>
 
                 {/* 4. Konferenz-Beschluss & Abstimmung Card */}
-                <div className="bg-slate-900/90 border-2 border-amber-500/40 rounded-3xl p-5 md:p-6 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <div className="bg-surface-1/90 border-2 border-amber-500/40 rounded-3xl p-5 md:p-6 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-5">
                   <div className="flex flex-wrap items-center gap-6">
                     {/* Rank Selection */}
                     <div>
-                      <div className="text-2xs font-bold uppercase tracking-wider text-amber-300 mb-1.5 flex flex-wrap items-center gap-2">
+                      <div className="text-sm font-bold uppercase tracking-wider text-amber-300 mb-1.5 flex flex-wrap items-center gap-2">
                         <span>Festgelegter Rang</span>
                         {p.suggestedRank && p.suggestedRank !== cur.rank && isAuthorized && (
                           <button
                             type="button"
                             onClick={() => handleRankChange(p.id, p.suggestedRank!)}
-                            className="text-2xs px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 font-bold transition flex items-center gap-1 active:scale-95 cursor-pointer"
+                            className="text-sm px-2.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 font-bold transition flex items-center gap-1 active:scale-95 cursor-pointer"
                             title="Vorschlag nach Unterrichtsstunden übernehmen"
                           >
                             <span>⚖️ Stunden-Vorschlag ({p.suggestedRank}) übernehmen</span>
@@ -965,14 +952,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         )}
                       </div>
                       {isAuthorized ? (
-                        <div className="inline-flex items-center p-1 bg-slate-950 border border-slate-800 rounded-2xl gap-1 shadow-sm">
+                        <div className="inline-flex items-center p-1 bg-surface-0 border border-hairline rounded-2xl gap-1 shadow-sm">
                           <button
                             type="button"
                             onClick={() => handleRankChange(p.id, 'Meister')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Meister'
-                                ? 'bg-amber-400 text-slate-950 shadow-md ring-1 ring-amber-300'
-                                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+                                ? 'bg-amber-400 text-on-accent shadow-md ring-1 ring-amber-300'
+                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
                             }`}
                           >
                             <span>👑</span>
@@ -983,8 +970,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             onClick={() => handleRankChange(p.id, 'Geselle')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Geselle'
-                                ? 'bg-blue-500 text-slate-50 shadow-md ring-1 ring-blue-400'
-                                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+                                ? 'bg-blue-500 text-on-surface shadow-md ring-1 ring-blue-400'
+                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
                             }`}
                           >
                             <span>🔵</span>
@@ -995,8 +982,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             onClick={() => handleRankChange(p.id, 'Lehrling')}
                             className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
                               cur.rank === 'Lehrling'
-                                ? 'bg-rose-500 text-slate-50 shadow-md ring-1 ring-rose-400'
-                                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+                                ? 'bg-rose-500 text-on-surface shadow-md ring-1 ring-rose-400'
+                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
                             }`}
                           >
                             <span>🔴</span>
@@ -1004,23 +991,24 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           </button>
                         </div>
                       ) : (
-                        <span className={`px-3 py-1.5 rounded-xl text-sm font-bold border ${badgeBg}`}>
-                          {cur.rank}
+                        <span className={`px-3 py-1.5 rounded-xl text-sm font-bold border inline-flex items-center gap-1.5 ${badgeBg}`}>
+                          <span className={`w-2 h-2 rounded-full ${rankVisuals.barColor}`} aria-hidden="true" />
+                          <span>{rankVisuals.label}</span>
                         </span>
                       )}
                     </div>
 
                     {/* Participation and hours-weighted split */}
                     <div>
-                      <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                      <div className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1.5">
                         Beteiligung
                       </div>
-                      <div className="text-sm font-bold text-slate-50">
+                      <div className="text-sm font-bold text-on-surface tabular">
                         <span className={participation.missing ? "text-amber-400" : "text-emerald-400"}>
                           {participation.headline}
                         </span>
                         {participation.missing && (
-                          <span className="text-slate-400 block text-sm font-normal">
+                          <span className="text-on-surface-muted block text-sm font-normal">
                             {participation.missing}
                           </span>
                         )}
@@ -1030,10 +1018,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     {/* Who disagreed with the decision on screen (Decision 0.3). */}
                     {dissentSummary && (
                       <div>
-                        <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                        <div className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1.5">
                           Gegenstimmen
                         </div>
-                        <div className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                        <div className="text-sm font-bold text-amber-300 flex items-center gap-1.5 tabular">
                           <span>⚠️</span>
                           <span>{dissentSummary}</span>
                         </div>
@@ -1041,15 +1029,15 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           {dissent.map((d) => (
                             <div
                               key={`${d.teacherShort}-${d.subjectCode}`}
-                              className="text-2xs text-slate-400 font-normal flex items-baseline gap-1.5"
+                              className="text-sm text-on-surface-muted font-normal flex flex-wrap items-baseline gap-1.5"
                               title={`${d.teacherName} (${d.teacherShort}) schlug ${d.proposedStatus} in ${d.subjectCode} vor`}
                             >
-                              <span className="font-bold text-slate-300">{d.teacherShort}</span>
+                              <span className="font-bold text-on-surface-variant">{d.teacherShort}</span>
                               <span>{d.subjectCode}</span>
-                              <span className="text-slate-500">→ {d.proposedStatus}</span>
-                              <span className="text-slate-500">({d.hours}h)</span>
+                              <span className="text-on-surface-muted">→ {d.proposedStatus}</span>
+                              <span className="text-on-surface-muted tabular">({d.hours}h)</span>
                               {d.comment && (
-                                <span className="text-slate-500 italic truncate max-w-[280px]">„{d.comment}“</span>
+                                <span className="text-on-surface-muted italic break-words">„{d.comment}“</span>
                               )}
                             </div>
                           ))}
@@ -1059,21 +1047,21 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
                     {/* Hours-weighted split, never a roster-derived headcount. */}
                     <div>
-                      <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                      <div className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1.5">
                         Verteilung nach Unterrichtsstunden
                       </div>
                       {participation.hasNoVotes ? (
-                        <div className="text-sm font-bold text-slate-400">
+                        <div className="text-sm font-bold text-on-surface-muted">
                           Keine abgegebenen Bewertungen
                         </div>
                       ) : (
-                        <div className="text-sm font-bold text-slate-50">
+                        <div className="text-sm font-bold text-on-surface tabular">
                           <span className="text-rose-300">Lehrling {participation.share.Lehrling}%</span>
-                          <span className="text-slate-500">{' · '}</span>
+                          <span className="text-on-surface-muted">{' · '}</span>
                           <span className="text-blue-300">Geselle {participation.share.Geselle}%</span>
-                          <span className="text-slate-500">{' · '}</span>
+                          <span className="text-on-surface-muted">{' · '}</span>
                           <span className="text-amber-300">Meister {participation.share.Meister}%</span>
-                          <span className="text-slate-400 block text-sm font-normal">
+                          <span className="text-on-surface-muted block text-sm font-normal">
                             {participation.totalVotedHours} gewichtete Stunden
                           </span>
                         </div>
@@ -1089,7 +1077,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <Check className="w-3.5 h-3.5" />
                           <span>Angenommen</span>
                         </span>
-                        <span className="block text-2xs text-amber-300 font-mono mt-0.5" title="Offizieller Konferenzstempel">
+                        <span className="block text-sm text-amber-300 font-mono mt-0.5 tabular" title="Offizieller Konferenzstempel">
                           {formatTimestamp(p.confirmedAt)}
                         </span>
                       </div>
@@ -1101,7 +1089,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <button
                             onClick={() => handleToggleVoteSingle(p)}
                             disabled={isSubmitting}
-                            className="px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-1.5 bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-slate-300 border border-slate-700 hover:border-rose-500/40 transition active:scale-95"
+                            className="px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-1.5 bg-surface-2 hover:bg-rose-500/20 hover:text-rose-300 text-on-surface-variant border border-hairline-strong hover:border-rose-500/40 transition active:scale-95"
                             title="Aus Versehen angenommen? Hier klicken, um den Beschluss zurückzusetzen."
                           >
                             <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
@@ -1111,7 +1099,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <button
                             onClick={() => handleToggleVoteSingle(p)}
                             disabled={isSubmitting}
-                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-lg transition active:scale-95"
+                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-lg transition active:scale-95"
                           >
                             <Check className="w-4 h-4" />
                             <span>{isSubmitting ? 'Speichere...' : 'Als Beschluss annehmen'}</span>
@@ -1121,7 +1109,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         <button
                           onClick={goToNextPupil}
                           disabled={currentPupilIndex >= pupils.length - 1}
-                          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-50 font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
+                          className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
                           title="Zum nächsten Schüler"
                         >
                           <span>Nächster</span>
@@ -1139,14 +1127,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         /* ========================================================================= */
         /* TABLE OVERVIEW MODE                                                       */
         /* ========================================================================= */
-        <div className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-slate-800/80">
-          <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-slate-800 bg-slate-950/95 px-6 py-4 backdrop-blur">
+        <div className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80">
+          <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-100">
+                <h3 className="text-sm font-extrabold text-on-surface">
                   Klasse {currentClass?.name}: Beschlüsse bearbeiten
                 </h3>
-                <p className="mt-0.5 text-2xs text-slate-400">
+                <p className="mt-0.5 text-2xs text-on-surface-muted">
                   Die vorgeschlagenen Ränge sind vorausgewählt. Ändern Sie nur
                   Abweichungen; danach die ganze Klasse bestätigen.
                 </p>
@@ -1157,16 +1145,19 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   </p>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleAcceptAllProposals()}
-                disabled={loading || batchSubmitting || missingRankCount > 0}
-                className="min-h-[44px] shrink-0 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {batchSubmitting
-                  ? 'Speichere...'
-                  : `Klasse bestätigen (${confirmedCount}/${pupils.length})`}
-              </button>
+              {isAuthorized && (
+                <button
+                  type="button"
+                  onClick={() => void handleAcceptAllProposals()}
+                  disabled={!canBatchConfirm}
+                  title={batchDisabledReason}
+                  className="min-h-[44px] shrink-0 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-extrabold text-on-accent shadow-lg transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {batchSubmitting
+                    ? 'Speichere...'
+                    : `Klasse bestätigen (${confirmedCount}/${pupils.length})`}
+                </button>
+              )}
             </div>
           </div>
           {pupils.map((pupil, idx) => {
@@ -1177,24 +1168,25 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
             // Derived only from submitted evaluations. No roster-derived headcount.
             const participation = describeParticipation(pupil.participation, pupil.voteStats);
 
-            const { badgeBg } = getRankVisuals(cur.rank);
+            const rankVisuals = getRankVisuals(cur.rank);
+            const { badgeBg } = rankVisuals;
 
             return (
               <div
                 key={pupil.id}
                 className={`py-4 px-5 rounded-2xl transition flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                  pupil.isConfirmed ? 'bg-slate-900/60 border border-slate-800/60' : 'hover:bg-slate-900/40'
+                  pupil.isConfirmed ? 'bg-surface-1/60 border border-hairline/60' : 'hover:bg-surface-1/40'
                 }`}
               >
                 <div className="w-full md:w-80">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-500 font-mono text-sm w-6">{idx + 1}.</span>
+                    <span className="text-on-surface-muted font-mono text-sm w-6">{idx + 1}.</span>
                     <button
                       onClick={() => {
                         setCurrentPupilIndex(idx);
                         setViewMode('walkthrough');
                       }}
-                      className="font-bold text-slate-50 text-base leading-tight truncate hover:text-amber-400 text-left"
+                      className="font-bold text-on-surface text-base leading-tight truncate hover:text-amber-400 text-left"
                     >
                       {pupil.fullName}
                     </button>
@@ -1213,16 +1205,20 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   <div className="mt-2 pl-8 space-y-1.5">
                     {pupil.voteStats?.totalVotedHours ? (
                       <div className="pt-1">
-                        <div className="flex items-center justify-between text-2xs text-slate-400 mb-0.5">
+                        <div className="flex items-center justify-between text-2xs text-on-surface-muted mb-0.5">
                           <span>⚖️ Stunden ({pupil.voteStats.totalVotedHours}h):</span>
                           <span className="font-semibold text-amber-300">
                             {pupil.suggestedRank ?? 'keine Mehrheit'}
                           </span>
                         </div>
-                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800">
-                          <Meter value={(pupil.voteStats.pctMeister || 0)} className="h-full bg-amber-400" />
-                          <Meter value={(pupil.voteStats.pctGeselle || 0)} className="h-full bg-blue-500" />
-                          <Meter value={(pupil.voteStats.pctLehrling || 0)} className="h-full bg-rose-500" />
+                        <div
+                          role="img"
+                          aria-label={`Stimmenverteilung: Meister ${pupil.voteStats.pctMeister || 0} %, Geselle ${pupil.voteStats.pctGeselle || 0} %, Lehrling ${pupil.voteStats.pctLehrling || 0} %`}
+                          className="w-full h-1.5 bg-surface-0 rounded-full overflow-hidden flex border border-hairline"
+                        >
+                          <Meter decorative value={(pupil.voteStats.pctMeister || 0)} className="h-full bg-amber-400" />
+                          <Meter decorative value={(pupil.voteStats.pctGeselle || 0)} className="h-full bg-blue-500" />
+                          <Meter decorative value={(pupil.voteStats.pctLehrling || 0)} className="h-full bg-rose-500" />
                         </div>
                       </div>
                     ) : null}
@@ -1232,20 +1228,20 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                 {/* Middle: Rank, participation & weighted split */}
                 <div className="flex flex-wrap items-center gap-5">
                   <div>
-                    <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1">
                       Vorschlag
                     </div>
                     <span className={`inline-flex min-w-[110px] items-center rounded-xl border px-2.5 py-1.5 text-2xs font-bold ${
                       pupil.suggestedRank
                         ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                        : 'border-hairline-strong bg-surface-1 text-on-surface-muted'
                     }`}>
                       {pupil.suggestedRank ?? 'keine Mehrheit'}
                     </span>
                   </div>
 
                   <div>
-                    <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1">
                       Rang
                     </div>
                     {isAuthorized ? (
@@ -1258,9 +1254,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           }
                         }}
                         aria-label={`Rang für ${pupil.fullName}`}
-                        className={`min-w-[140px] rounded-xl border px-3 py-2 text-sm font-bold focus:outline-none focus-ring ${
+                        className={`min-w-[140px] rounded-xl border px-3 py-2 text-sm font-bold focus-ring ${
                           cur.rank
-                            ? 'border-slate-700 bg-slate-950 text-slate-50'
+                            ? 'border-hairline-strong bg-surface-0 text-on-surface'
                             : 'border-amber-500/50 bg-amber-500/10 text-amber-200'
                         }`}
                       >
@@ -1271,21 +1267,21 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       </select>
                     ) : (
                       <span className={`px-2.5 py-1 rounded-xl text-sm font-bold border ${badgeBg}`}>
-                        {cur.rank ?? 'offen'}
+                        {rankVisuals.label}
                       </span>
                     )}
                   </div>
 
                   <div>
-                    <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1">
                       Beteiligung
                     </div>
-                    <div className="text-sm font-bold text-slate-50">
+                    <div className="text-sm font-bold text-on-surface">
                       <span className={participation.missing ? "text-amber-400" : "text-emerald-400"}>
                         {participation.headline}
                       </span>
                       {participation.missing && (
-                        <span className="text-slate-400 block text-2xs font-normal">
+                        <span className="text-on-surface-muted block text-2xs font-normal">
                           {participation.missing}
                         </span>
                       )}
@@ -1293,19 +1289,19 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   </div>
 
                   <div className="min-w-[150px]">
-                    <div className="text-2xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted mb-1">
                       Verteilung (nach Stunden)
                     </div>
                     {participation.hasNoVotes ? (
-                      <div className="text-sm font-bold text-slate-400">Keine Bewertungen</div>
+                      <div className="text-sm font-bold text-on-surface-muted">Keine Bewertungen</div>
                     ) : (
-                      <div className="text-sm font-bold text-slate-50">
+                      <div className="text-sm font-bold text-on-surface">
                         <span className="text-rose-300">L {participation.share.Lehrling}%</span>
-                        <span className="text-slate-500">{" · "}</span>
+                        <span className="text-on-surface-muted">{" · "}</span>
                         <span className="text-blue-300">G {participation.share.Geselle}%</span>
-                        <span className="text-slate-500">{" · "}</span>
+                        <span className="text-on-surface-muted">{" · "}</span>
                         <span className="text-amber-300">M {participation.share.Meister}%</span>
-                        <span className="text-slate-400 block text-2xs font-normal">
+                        <span className="text-on-surface-muted block text-2xs font-normal">
                           {participation.totalVotedHours} gewichtete Stunden
                         </span>
                       </div>
@@ -1321,7 +1317,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <Check className="w-3.5 h-3.5" />
                           <span>Beschluss erfasst</span>
                         </span>
-                        <span className="block text-2xs text-slate-400 font-mono mt-0.5">
+                        <span className="block text-2xs text-on-surface-muted font-mono mt-0.5">
                           {formatTimestamp(pupil.confirmedAt)}
                         </span>
                         {cur.rank && cur.rank !== pupil.finalRank && (
@@ -1331,7 +1327,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         )}
                       </>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 font-bold text-sm">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface-variant font-bold text-sm">
                         <Clock className="w-3.5 h-3.5 text-amber-300" />
                         <span>Offen</span>
                       </span>
@@ -1345,12 +1341,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       )}
 
       {/* Bottom Bar: Pupil Carousel & Navigation */}
-      <div className="p-3 px-6 border-t border-slate-800 bg-slate-900/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
+      <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
         <div className="flex items-center gap-3">
           <button
             onClick={goToPrevPupil}
             disabled={currentPupilIndex <= 0}
-            className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-50 font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
           >
             <ChevronLeft className="w-4 h-4" />
             <span>Vorheriger</span>
@@ -1360,9 +1356,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-xl py-1">
             {pupils.map((p, idx) => {
               const cur = pupilVotes[p.id] || { rank: p.finalRank ?? p.suggestedRank ?? null };
-              let dotColor = 'bg-rose-500';
-              if (cur.rank === 'Meister') dotColor = 'bg-amber-400';
-              else if (cur.rank === 'Geselle') dotColor = 'bg-blue-500';
+              const { barColor: dotColor, label: rankLabel } = getRankVisuals(cur.rank);
 
               return (
                 <button
@@ -1373,10 +1367,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-xl text-sm font-bold transition flex items-center gap-1.5 flex-shrink-0 border ${
                     currentPupilIndex === idx && viewMode === 'walkthrough'
-                      ? 'bg-slate-700 text-slate-50 border-amber-400 shadow-sm'
-                      : 'bg-slate-950/80 text-slate-400 border-slate-800 hover:text-slate-50'
+                      ? 'bg-surface-3 text-on-surface border-amber-400 shadow-sm'
+                      : 'bg-surface-0/80 text-on-surface-muted border-hairline hover:text-on-surface'
                   }`}
-                  title={`${idx + 1}. ${p.fullName} (${cur.rank})`}
+                  title={`${idx + 1}. ${p.fullName} (${rankLabel})`}
                 >
                   <span className={`w-2 h-2 rounded-full ${dotColor}`} />
                   <span className="truncate max-w-[80px]">{p.fullName.split(' ')[0]}</span>
@@ -1391,7 +1385,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <button
             onClick={goToNextPupil}
             disabled={currentPupilIndex >= pupils.length - 1}
-            className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-50 font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface font-bold text-sm flex items-center gap-1 transition disabled:opacity-30"
           >
             <span>Nächster</span>
             <ChevronRight className="w-4 h-4" />
@@ -1399,13 +1393,13 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="text-slate-400 text-sm">
-            Schüler <strong className="text-slate-50">{currentPupilIndex + 1}</strong> von {pupils.length}
+          <span className="text-on-surface-muted text-sm">
+            Schüler <strong className="text-on-surface">{currentPupilIndex + 1}</strong> von {pupils.length}
           </span>
 
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-50 font-bold text-sm transition"
+            className="px-4 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface font-bold text-sm transition"
           >
             Schließen
           </button>

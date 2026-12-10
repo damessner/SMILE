@@ -1,28 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Mirrors the iOS ATS policy:
-  - cleartext HTTP is denied everywhere by default,
-  - except for the whitelisted DDNS providers (same list as
-    ServerAddress.insecureHTTPDomainSuffixes / the NSExceptionDomains in ios Info.plist).
+  - cleartext HTTP is denied everywhere by default (no public DDNS exceptions).
 
   The school-internal root CA is deliberately NOT listed as a trust anchor here:
   it would then vouch for every host. ApiClient adds it in code, only for the
   host of the currently configured server (like InternalCATrustDelegate on iOS).
-
-  Note: Android cannot whitelist cleartext to bare IP literals via this config,
-  so plain http:// to a private IP is rejected by the OS (cleartext not permitted);
-  https:// to LAN IPs and http(s):// to the DDNS names above keep working.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">ddns.net</domain>
-        <domain includeSubdomains="true">dpdns.org</domain>
-        <domain includeSubdomains="true">duckdns.org</domain>
-        <domain includeSubdomains="true">dynu.net</domain>
-        <domain includeSubdomains="true">myfritz.net</domain>
-        <domain includeSubdomains="true">no-ip.com</domain>
-        <domain includeSubdomains="true">no-ip.org</domain>
-        <domain includeSubdomains="true">spdyn.de</domain>
-    </domain-config>
 </network-security-config>
