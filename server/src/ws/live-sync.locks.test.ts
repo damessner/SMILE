@@ -22,6 +22,7 @@ vi.mock('../db/schema.js', () => ({
 const lockMock = vi.hoisted(() => ({
   locked: false,
   acquireCalls: 0,
+  sharedAcquireCalls: 0,
   flipLockedDuringAcquire: false,
 }));
 
@@ -29,6 +30,12 @@ vi.mock('../lib/class-round-lock.js', () => ({
   getClassRoundLockState: vi.fn(async () => lockMock.locked),
   acquireClassRoundLock: vi.fn(async () => {
     lockMock.acquireCalls += 1;
+    if (lockMock.flipLockedDuringAcquire) {
+      lockMock.locked = true;
+    }
+  }),
+  acquireClassRoundSharedLock: vi.fn(async () => {
+    lockMock.sharedAcquireCalls += 1;
     if (lockMock.flipLockedDuringAcquire) {
       lockMock.locked = true;
     }
@@ -214,6 +221,7 @@ afterEach(() => {
   dbState.itemInsertConflicts = false;
   lockMock.locked = false;
   lockMock.acquireCalls = 0;
+  lockMock.sharedAcquireCalls = 0;
   lockMock.flipLockedDuringAcquire = false;
   vi.mocked(getPersistedUserSessionState).mockReset().mockResolvedValue({
     sessionVersion: 0,
@@ -554,7 +562,8 @@ describe('subject-scoped WebSocket cell locks', () => {
       },
     });
 
-    expect(lockMock.acquireCalls).toBe(1);
+    expect(lockMock.sharedAcquireCalls).toBe(1);
+    expect(lockMock.acquireCalls).toBe(0);
     expect(socket.messages).toContainEqual({
       type: 'ERROR',
       message: 'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
