@@ -9,7 +9,7 @@ Die App ist **kein Web-Wrapper**: keine `WKWebView`, keine gebündelten HTML/JS-
 ## Funktionsumfang für Lehrpersonen
 
 1. **Anmeldung & Sicherheit (`LoginView` & `KeychainBiometricsService`):**
-   - **Schlankes Login-Formular (ab 2.1.2):** nur **Server/Domain, Benutzername und Passwort** plus Anmelden-Button (Face-ID-Button erscheint, sobald Zugangsdaten gespeichert sind). Das Server-Feld bleibt leer, solange keine Adresse eingegeben wird — dann gilt der gespeicherte/Standard-Server. Eine eingegebene bare Domain (`smile.schule.intern`, `172.16.1.11:3000`) wird automatisch um `https://` ergänzt. Explizit eingegebenes `http://` (z. B. `http://smiletelfs.dpdns.org:3000`) ist nur für Loopback-/private Adressen (inkl. `.local`) und die in `APIClient.insecureHTTPDomainSuffixes` freigegebenen DDNS-Anbieter erlaubt — diese Liste muss mit den `NSExceptionDomains` in `Info.plist` synchron bleiben, sonst blockiert ATS die unverschlüsselte Verbindung. Bei unverschlüsseltem HTTP zeigt das Login-Formular einen Warnhinweis. `https://smiletelfs.dpdns.org` funktioniert mit dem eingebetteten internen CA-Zertifikat, sofern Caddy dafür ein Zertifikat mit dieser Domain ausstellt (sonst `http://smiletelfs.dpdns.org:3000` verwenden, sofern der Port weitergeleitet wird).
+   - **Schlankes Login-Formular (ab 2.1.2):** nur **Server/Domain, Benutzername und Passwort** plus Anmelden-Button (Face-ID-Button erscheint, sobald Zugangsdaten gespeichert sind). Das Server-Feld bleibt leer, solange keine Adresse eingegeben wird — dann gilt der gespeicherte/Standard-Server. Eine eingegebene bare Domain (`smile.schule.intern`, `172.16.1.11:3000`, `smiletelfs.dpdns.org`) wird automatisch um `https://` ergänzt. Explizit eingegebenes `http://` ist ausschließlich für verifizierte Loopback-, `.local`- oder strikt geprüfte private IP-Literale erlaubt (keine Klartext-Ausnahmen für öffentliche DDNS-Domains in App oder `Info.plist`). Bei unverschlüsseltem HTTP zeigt das Login-Formular einen Warnhinweis. `https://smiletelfs.dpdns.org` funktioniert über gültiges Caddy-TLS oder das eingebettete interne CA-Zertifikat.
    - **SMILE-Logo:** Der offizielle Regenbogen-Schriftzug (`SmileLogo.imageset`, aus `logo-vector-clean.svg` gerendert) erscheint im Login-Kopf; das App-Icon zeigt das S-Glyph auf dunklem Grund (PNGs im `AppIcon.appiconset`, lokal mit `@resvg/resvg-js` erzeugt).
    - **Alles auf dem Gerät gespeichert:** Server-Adresse und letzter Benutzername liegen in `UserDefaults`, das Passwort biometrie-geschützt in der iOS Keychain — zusammen mit der Server-Adresse, für die es gilt. Face ID / Touch ID meldet daher nur gegen den Server an, für den die Zugangsdaten gespeichert wurden; beim Wechsel der Adresse wird die Sitzung zurückgesetzt.
    - **Face ID / Touch ID:** Nach der ersten Anmeldung werden die Zugangsdaten verschlüsselt in der iOS Keychain gespeichert und können im Unterricht per Face ID oder Touch ID entsperrt werden.
@@ -76,7 +76,7 @@ ios/
 
 ## Veröffentlichung einer neuen Version
 
-1. `ios/project.yml` → `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` erhöhen.
+1. `ios/project.yml` → `MARKETING_VERSION` für neue Releases manuell erhöhen (synchron mit `ios/SMILE/Views/ReleaseNotesView.swift` und `android/app/build.gradle.kts`). `CURRENT_PROJECT_VERSION` in `ios/project.yml` bleibt als Basiswert (Baseline) bestehen; im CI-Workflow wird `CFBundleVersion` bei jedem Lauf automatisch streng monoton aus `Basiswert + github.run_number` berechnet und per `xcodebuild archive` überschrieben (keine automatischen Versions-Commits auf `main`). Für manuelle Recovery-Läufe unterstützt `workflow_dispatch` optional das Eingabefeld `build_number`.
 2. In `ios/SMILE/Views/ReleaseNotesView.swift` oben in `AppReleases.all` den neuen Release ergänzen (Version muss zu `MARKETING_VERSION` passen). Der einmalige Hinweis erscheint danach automatisch bei allen Lehrpersonen.
 3. Die App nutzt bewusst dieselben Endpunkte wie das Web – keine Server-Änderung nötig.
 
@@ -97,10 +97,17 @@ Bewusst noch im Web, weil dort Konferenz- und Verwaltungs-Workflows liegen:
 ## Kompilieren & Bereitstellen (2 Wege)
 
 ### Weg A: Automatischer Cloud-Build über GitHub Actions (ohne Mac vor Ort)
-Die Datei [`.github/workflows/ios-build.yml`](../.github/workflows/ios-build.yml) kompiliert die iOS-App bei jedem Push automatisch auf einem macOS-15-Runner in GitHub:
-1. Generiert das `.xcodeproj` mit `xcodegen`.
-2. Kompiliert die App mit `xcodebuild` und prüft alle Swift-Typen.
-3. Erzeugt das Artefakt **`SMILE-iOS-App` (`SMILE-unsigned.ipa`)** sowie **`SMILE-xcodeproj`** zum Download unter dem Reiter **Actions** auf GitHub.
+Die Datei [`.github/workflows/ios-build.yml`](../.github/workflows/ios-build.yml) baut, signiert und veröffentlicht die iOS-App bei jedem qualifizierenden Push auf `main` (Änderungen unter `ios/**` oder am Workflow) bzw. per `workflow_dispatch` automatisch auf einem **`xcode-27`-Runner** (macOS 26 + Xcode 27 / iOS 27 SDK):
+1. Berechnet automatisch eine streng monoton steigende Build-Nummer (`CURRENT_PROJECT_VERSION` = Basiswert aus `ios/project.yml` + `github.run_number`, oder manueller `build_number`-Override bei `workflow_dispatch`).
+2. Generiert `SMILE.xcodeproj` mit `xcodegen` und prüft die Kompilierung im iOS-Simulator (`Release`).
+3. Archiviert (`xcodebuild archive` mit überschriebener `CURRENT_PROJECT_VERSION`), exportiert die signierte `SMILE.ipa`, erzeugt die SHA-256-Prüfsumme (`SMILE.ipa.sha256`) sowie eine Build-Provenance-Attestierung (`actions/attest-build-provenance`) und lädt die App nach TestFlight hoch.
+4. Speichert pro erfolgreichem Lauf das Artefakt **`SMILE-ipa-<MARKETING_VERSION>-build-<BUILD_NUMBER>`** (`SMILE.ipa` + `SMILE.ipa.sha256`) sowie **`SMILE-xcodeproj`** unter dem Reiter **Actions** auf GitHub (Aufbewahrungsdauer gemäß Repository-Einstellung, standardmäßig 90 Tage).
+
+Heruntergeladene Release-IPAs lassen sich lokal mit folgenden Befehlen verifizieren:
+```bash
+shasum -a 256 -c SMILE.ipa.sha256
+gh attestation verify SMILE.ipa --repo damessner/SMILE
+```
 
 ### Weg B: Lokal auf einem Mac mit Xcode
 ```bash

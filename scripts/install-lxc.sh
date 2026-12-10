@@ -149,10 +149,16 @@ fi
 DUMP_HOST_PATH=""
 if [ -n "$IMPORT_CT" ]; then
   info "Dumping PostgreSQL database from CT $IMPORT_CT..."
-  DUMP_HOST_PATH="/tmp/smile_import_${CTID}.dump"
-  pct exec "$IMPORT_CT" -- sudo -u postgres pg_dump -Fc smile_db > "$DUMP_HOST_PATH" || warn "Dump failed; continuing with fresh DB."
+  DUMP_HOST_PATH=$(umask 077 && mktemp "/tmp/smile_import_${CTID}.XXXXXX.dump")
+  (
+    umask 077
+    pct exec "$IMPORT_CT" -- sudo -u postgres pg_dump -Fc smile_db > "$DUMP_HOST_PATH"
+  ) || warn "Dump failed; continuing with fresh DB."
   if [ -s "$DUMP_HOST_PATH" ]; then
     ok "Database dumped successfully ($(du -h "$DUMP_HOST_PATH" | cut -f1))"
+  else
+    rm -f "$DUMP_HOST_PATH"
+    DUMP_HOST_PATH=""
   fi
 fi
 
@@ -209,19 +215,35 @@ REL="$(date -u +%Y%m%d-%H%M%S)"
 GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 CLONE_SUCCESS=false
 
-# Try git clone first
-if pct exec "$CTID" -- bash -c "
+# Try git clone first (pass GITHUB_TOKEN over stdin into a 0600 GIT_ASKPASS helper
+# so it never appears in pct/bash/git process arguments or .git/config).
+if printf '%s\n' "$GITHUB_TOKEN" | pct exec "$CTID" -- bash -c '
+set -euo pipefail
+REL="$1"
+IFS= read -r GH_TOKEN || true
 mkdir -p /opt/smile-releases /opt/smile-shared
-if [ -n \"$GITHUB_TOKEN\" ]; then
-  git clone https://${GITHUB_TOKEN}@github.com/damessner/SMILE.git /opt/smile-releases/$REL
+if [ -n "$GH_TOKEN" ]; then
+  ASKPASS_SCRIPT=$(umask 077 && mktemp)
+  TOKEN_FILE=$(umask 077 && mktemp)
+  trap '\''rm -f "$ASKPASS_SCRIPT" "$TOKEN_FILE"'\'' EXIT
+  printf '\''%s\n'\'' "$GH_TOKEN" > "$TOKEN_FILE"
+  cat > "$ASKPASS_SCRIPT" <<'\''ASKPASS'\''
+#!/usr/bin/env bash
+case "$1" in
+  *Username*) printf "%s\n" "x-access-token" ;;
+  *Password*) cat "$SMILE_GH_TOKEN_FILE" ;;
+esac
+ASKPASS
+  chmod 700 "$ASKPASS_SCRIPT"
+  GIT_TERMINAL_PROMPT=0 \
+  GIT_ASKPASS="$ASKPASS_SCRIPT" \
+  SMILE_GH_TOKEN_FILE="$TOKEN_FILE" \
+    git clone https://github.com/damessner/SMILE.git "/opt/smile-releases/$REL"
 else
-  git clone https://github.com/damessner/SMILE.git /opt/smile-releases/$REL
+  GIT_TERMINAL_PROMPT=0 \
+    git clone https://github.com/damessner/SMILE.git "/opt/smile-releases/$REL"
 fi
-" 2>/dev/null; then
-  # The token (when used) is baked into the clone URL and therefore into
-  # .git/config. Replace origin with the credential-free URL so the secret does
-  # not persist on the container.
-  pct exec "$CTID" -- git -C "/opt/smile-releases/$REL" remote set-url origin https://github.com/damessner/SMILE.git
+' _ "$REL" 2>/dev/null; then
   CLONE_SUCCESS=true
 fi
 
@@ -253,15 +275,19 @@ DB_PASS=$(openssl rand -hex 20)
 JWT_SECRET=$(openssl rand -hex 32)
 INITIAL_PW=$(openssl rand -hex 12)
 
-# Create Postgres database & role
+# Create Postgres database & role (pass DB_PASS over stdin so it never enters argv)
 sudo -u postgres psql -c "DROP DATABASE IF EXISTS smile_db;" >/dev/null 2>&1 || true
 sudo -u postgres psql -c "DROP USER IF EXISTS smile_user;" >/dev/null 2>&1 || true
-sudo -u postgres psql -c "CREATE USER smile_user WITH ENCRYPTED PASSWORD '"$DB_PASS"';"
-sudo -u postgres psql -c "CREATE DATABASE smile_db OWNER smile_user;"
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE smile_db TO smile_user;"
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+CREATE USER smile_user WITH ENCRYPTED PASSWORD '\''${DB_PASS}'\'';
+CREATE DATABASE smile_db OWNER smile_user;
+GRANT ALL PRIVILEGES ON DATABASE smile_db TO smile_user;
+SQL
 
 mkdir -p /opt/smile-shared
-cat > /opt/smile-shared/.env << EOF
+(
+  umask 077
+  cat > /opt/smile-shared/.env << EOF
 DATABASE_URL="postgres://smile_user:${DB_PASS}@127.0.0.1:5432/smile_db"
 JWT_SECRET="${JWT_SECRET}"
 INITIAL_USER_PASSWORD="${INITIAL_PW}"
@@ -271,6 +297,7 @@ NODE_ENV="production"
 COOKIE_SECURE="false"
 RUN_MIGRATIONS="true"
 EOF
+)
 
 chmod 600 /opt/smile-shared/.env
 chown smile:smile /opt/smile-shared/.env
@@ -279,19 +306,17 @@ chown smile:smile /opt/smile-shared/.env
 # 10. If importing database from CT 115, restore now
 if [ -n "$IMPORT_CT" ] && [ -s "${DUMP_HOST_PATH:-}" ]; then
   info "Restoring database dump into new container..."
-  pct push "$CTID" "$DUMP_HOST_PATH" /tmp/smile_import.dump
-  # The dump is deleted only after a successful restore: pg_restore reports errors on
-  # stderr and exits non-zero, and silently dropping the only copy would make a retry
-  # impossible.
-  if pct exec "$CTID" -- sudo -u postgres pg_restore -d smile_db --no-owner --role=smile_user /tmp/smile_import.dump; then
-    pct exec "$CTID" -- rm -f /tmp/smile_import.dump
+  # Stream the dump directly over stdin so no world-readable copy is created in
+  # the container /tmp. The host dump is deleted only after a successful restore:
+  # pg_restore reports errors on stderr and exits non-zero, and silently dropping
+  # the only copy would make a retry impossible.
+  if pct exec "$CTID" -- sudo -u postgres pg_restore -d smile_db --no-owner --role=smile_user < "$DUMP_HOST_PATH"; then
     rm -f "$DUMP_HOST_PATH"
     ok "Database restored from CT $IMPORT_CT."
   else
     warn "!! DATABASE RESTORE FAILED (pg_restore returned non-zero). The dump was NOT deleted."
-    warn "  container copy: /tmp/smile_import.dump"
-    warn "  host copy:      $DUMP_HOST_PATH"
-    warn "  retry with:     pct exec $CTID -- sudo -u postgres pg_restore -d smile_db --no-owner --role=smile_user /tmp/smile_import.dump"
+    warn "  host copy:      $DUMP_HOST_PATH (mode 0600)"
+    warn "  retry with:     pct exec $CTID -- sudo -u postgres pg_restore -d smile_db --no-owner --role=smile_user < $DUMP_HOST_PATH"
   fi
 fi
 

@@ -30,7 +30,6 @@ export interface BeobachtungsGridProps {
   onSubmitPupil?: (pupilId: number, proposedStatus?: string, comment?: string, subjectCode?: string) => Promise<void>;
   onReopenPupil?: (pupilId: number, subjectCode?: string) => Promise<void>;
   onBatchUpdate?: (pupilId: number, items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>, subjectCode?: string) => Promise<void>;
-  onOpenReportModal?: () => void;
   currentTeacherId?: number;
 }
 

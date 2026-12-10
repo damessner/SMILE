@@ -11,7 +11,7 @@ import {
 import { config } from '../config.js';
 import {
   forbid,
-  getClassAccess,
+  getClassAccessMap,
   getGlobalAccess,
   requireAuth,
   type ClassAccess,
@@ -93,7 +93,7 @@ export const behaviorRoutes: FastifyPluginAsync = async (fastify) => {
       .orderBy(schoolClasses.grade, schoolClasses.name);
 
     let visibleClasses = allClasses;
-    /** Per-class access for the non-school-wide mode; resolved lazily per class. */
+    /** Per-class access for the non-school-wide mode; resolved in one batch. */
     let accessByClass: Map<number, ClassAccess> | null = null;
 
     if (!schoolWide) {
@@ -102,13 +102,9 @@ export const behaviorRoutes: FastifyPluginAsync = async (fastify) => {
         global.classIds === null
           ? allClasses
           : allClasses.filter((cls) => global.classIds!.includes(cls.id));
-      accessByClass = new Map(
-        await Promise.all(
-          visibleClasses.map(async (cls): Promise<[number, ClassAccess]> => [
-            cls.id,
-            await getClassAccess(user, cls.id),
-          ]),
-        ),
+      accessByClass = await getClassAccessMap(
+        user,
+        visibleClasses.map((cls) => cls.id),
       );
     }
 

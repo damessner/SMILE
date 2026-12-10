@@ -2,13 +2,15 @@ import { useCallback, useMemo } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { PupilWithData, User } from '../../types';
 import { useLiveSync, type LiveSyncEvent } from '../../hooks/useLiveSync';
+import type { RefreshCoordinator, RunRefreshOptions } from '../refreshCoordinator';
 
 export interface UseAppLiveSyncOptions {
   selectedClassId: number | null;
   currentUser: User | null;
-  loadClassData: (cid: number) => Promise<void>;
+  loadClassData: (cid: number, options?: RunRefreshOptions) => Promise<void>;
   refreshYellowCardAlerts: () => Promise<void>;
   setPupils: Dispatch<SetStateAction<PupilWithData[]>>;
+  coordinator?: RefreshCoordinator;
 }
 
 /**
@@ -21,12 +23,24 @@ export function useAppLiveSync({
   loadClassData,
   refreshYellowCardAlerts,
   setPupils,
+  coordinator,
 }: UseAppLiveSyncOptions) {
   // Live Sync Callback
   const handleRatingUpdated = useCallback((data: LiveSyncEvent) => {
+    if (data.type === 'ERROR') {
+      // Class access was revoked server-side (the hook already cleared the
+      // room's canRate). Reload that class so the roster/403 state replaces
+      // the stale writable grid instead of failing writes with a bogus error.
+      if (data.code === 'CLASS_ACCESS_REVOKED' && data.classId != null && data.classId === selectedClassId) {
+        loadClassData(selectedClassId);
+      }
+      return;
+    }
     if (
       data.type === 'CARD_ISSUED' ||
+      data.type === 'CARDS_BULK_ISSUED' ||
       data.type === 'CARD_REVOKED' ||
+      data.type === 'CARDS_BULK_REVOKED' ||
       data.type === 'CARD_NOTE_UPDATED' ||
       data.type === 'BATCH_ITEMS_UPDATED' ||
       data.type === 'BATCH_DEFAULTS_APPLIED' ||
@@ -40,13 +54,47 @@ export function useAppLiveSync({
       data.type === 'FINAL_RANK_REVOKED' ||
       data.type === 'PUPIL_ROSTER_CHANGED'
     ) {
-      if (selectedClassId) loadClassData(selectedClassId);
-      if (data.type === 'CARD_ISSUED' || data.type === 'CARD_REVOKED') {
-        void refreshYellowCardAlerts();
+      // Timeout events are broadcast to both `selectedClassId` and room `999`.
+      // Drop the second identical frame before scheduling any refresh.
+      if (coordinator?.isDuplicateBroadcast(data)) {
+        return;
+      }
+
+      const isCardAlertEvent =
+        data.type === 'CARD_ISSUED' ||
+        data.type === 'CARDS_BULK_ISSUED' ||
+        data.type === 'CARD_REVOKED' ||
+        data.type === 'CARDS_BULK_REVOKED';
+
+      // If this event is the WebSocket echo of a mutation initiated by this tab,
+      // the local mutation handler already refreshes class/cards/timeouts/overview.
+      if (coordinator?.consumeLocalEcho(data)) {
+        if (isCardAlertEvent) {
+          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
+        }
+        return;
+      }
+
+      // Only reload the visible class for its own events. Frames without a
+      // classId keep the previous always-reload behaviour (timeout payloads
+      // carry the class inside `incident`, not at the top level).
+      if (selectedClassId && (data.classId == null || data.classId === selectedClassId)) {
+        void loadClassData(selectedClassId, { rerunIfInFlight: true });
+      }
+      if (isCardAlertEvent) {
+        if (coordinator) {
+          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
+            rerunIfInFlight: true,
+          });
+        } else {
+          void refreshYellowCardAlerts();
+        }
       }
       if (
         data.type === 'CARD_ISSUED' ||
+        data.type === 'CARDS_BULK_ISSUED' ||
         data.type === 'CARD_REVOKED' ||
+        data.type === 'CARDS_BULK_REVOKED' ||
         data.type === 'CARD_NOTE_UPDATED'
       ) {
         window.dispatchEvent(new CustomEvent('smile:cards-updated'));
@@ -61,27 +109,37 @@ export function useAppLiveSync({
       return;
     }
 
-    setPupils((prevPupils) => {
-      return prevPupils.map((p) => {
+    // A rating frame without evaluationId/subjectCode cannot be patched
+    // honestly: fabricating a shell (subject 'D', teacher 0) would invent a
+    // Deutsch evaluation nobody wrote. Reload authoritatively instead.
+    if (!data.evaluationId || !data.subjectCode || !data.itemKey) {
+      if (selectedClassId) loadClassData(selectedClassId);
+      return;
+    }
+
+    setPupils((prevPupils) =>
+      prevPupils.map((p) => {
         if (p.id !== data.pupilId) return p;
 
         // update evaluation item
         const updatedEvals = [...p.evaluations];
-        let targetEval = updatedEvals.find((e) => e.id === data.evaluationId);
+        const targetIdx = updatedEvals.findIndex((e) => e.id === data.evaluationId);
+        const targetEval = targetIdx >= 0 ? updatedEvals[targetIdx] : undefined;
         if (!targetEval) {
-          targetEval = {
+          const shell = {
             id: data.evaluationId,
             roundId: '',
             pupilId: data.pupilId,
             classId: selectedClassId || 0,
-            subjectCode: data.subjectCode || 'D',
+            subjectCode: data.subjectCode,
             teacherId: 0,
             items: [],
           };
-          updatedEvals.push(targetEval);
+          updatedEvals.push(shell as PupilWithData['evaluations'][number]);
         }
 
-        const updatedItems = [...(targetEval.items || [])];
+        const baseEval = targetEval ?? updatedEvals[updatedEvals.length - 1]!;
+        const updatedItems = [...(baseEval.items || [])];
         const existingIdx = updatedItems.findIndex((it) => it.itemKey === data.itemKey);
         // An HTTP fallback response can arrive after a newer WebSocket event.
         // Never let the older version overwrite the newer cell.
@@ -108,12 +166,28 @@ export function useAppLiveSync({
         } else {
           updatedItems.push(newItem as any);
         }
-        targetEval.items = updatedItems;
+        // Replace the evaluation object instead of mutating the previous
+        // state tree in place.
+        updatedEvals[targetIdx >= 0 ? targetIdx : updatedEvals.length - 1] = {
+          ...baseEval,
+          items: updatedItems,
+        } as PupilWithData['evaluations'][number];
 
         return { ...p, evaluations: updatedEvals };
-      });
-    });
-  }, [selectedClassId, loadClassData, refreshYellowCardAlerts]);
+      }),
+    );
+  }, [selectedClassId, loadClassData, refreshYellowCardAlerts, coordinator]);
+
+  const handleReconnected = useCallback(() => {
+    if (selectedClassId) {
+      void loadClassData(selectedClassId, { rerunIfInFlight: true });
+    }
+    if (coordinator) {
+      void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, { rerunIfInFlight: true });
+    } else {
+      void refreshYellowCardAlerts();
+    }
+  }, [selectedClassId, loadClassData, refreshYellowCardAlerts, coordinator]);
 
   const liveSyncClassIds = useMemo(() => {
     return selectedClassId ? [selectedClassId, 999] : null;
@@ -128,11 +202,12 @@ export function useAppLiveSync({
     clearConflict,
     classRoundLocks,
     isLockedByConference: liveLockedByConference,
+    reconnect,
     sendFocus,
     sendBlur,
     sendRating,
     setClassSyncState,
-  } = useLiveSync(liveSyncClassIds, currentUser, handleRatingUpdated);
+  } = useLiveSync(liveSyncClassIds, currentUser, handleRatingUpdated, handleReconnected);
 
   const isLockedByConference = selectedClassId != null
     ? (classRoundLocks?.get(selectedClassId) ?? false)
@@ -145,7 +220,9 @@ export function useAppLiveSync({
     softLocks,
     conflict,
     clearConflict,
+    classRoundLocks,
     isLockedByConference,
+    reconnect,
     sendFocus,
     sendBlur,
     sendRating,

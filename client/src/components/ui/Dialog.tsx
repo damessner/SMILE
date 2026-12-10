@@ -1,14 +1,22 @@
 import React from 'react';
+import { twMerge } from 'tailwind-merge';
 import { useDialogA11y } from './useDialogA11y';
 
-interface DialogProps {
+export interface DialogProps {
   onClose: () => void;
   /** id of the heading that names the dialog. */
   labelledBy: string;
+  /** Optional id of the element that describes the dialog. */
+  describedBy?: string;
+  /** ARIA role for the dialog panel (default: 'dialog'). */
+  role?: 'dialog' | 'alertdialog';
   children: React.ReactNode;
   /** 'center' for a modal card; 'sheet' for a bottom sheet on phones. */
   align?: 'center' | 'sheet';
+  backdropClassName?: string;
+  backdropId?: string;
   panelClassName?: string;
+  panelId?: string;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -20,9 +28,14 @@ interface DialogProps {
 export const Dialog: React.FC<DialogProps> = ({
   onClose,
   labelledBy,
+  describedBy,
+  role = 'dialog',
   children,
   align = 'center',
+  backdropClassName,
+  backdropId,
   panelClassName = '',
+  panelId,
   initialFocusRef,
 }) => {
   const { dialogRef, handleKeyDown } = useDialogA11y({
@@ -33,14 +46,21 @@ export const Dialog: React.FC<DialogProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 scrim flex justify-center p-4 ${align === 'sheet' ? 'items-end sm:items-center' : 'items-center'}`}
+      id={backdropId}
+      className={twMerge(
+        'fixed inset-0 z-50 scrim flex justify-center p-4',
+        align === 'sheet' ? 'items-end sm:items-center' : 'items-center',
+        backdropClassName,
+      )}
       onKeyDown={handleKeyDown}
     >
       <div
+        id={panelId}
         ref={dialogRef}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         tabIndex={-1}
         className={panelClassName}
       >

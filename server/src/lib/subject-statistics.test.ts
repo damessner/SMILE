@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { normalizeSubject } from '../utils/subject.js';
 import {
   buildSubjectStatistics,
   calculateSubjectDistribution,
@@ -8,6 +9,14 @@ import {
   type RawPupil,
   type RawTeacher,
 } from './subject-statistics.js';
+
+vi.mock('../utils/subject.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/subject.js')>();
+  return {
+    ...actual,
+    normalizeSubject: vi.fn(actual.normalizeSubject),
+  };
+});
 
 describe('buildSubjectStatistics pure helper', () => {
   const pupilAnna: RawPupil = {
@@ -464,6 +473,124 @@ describe('buildSubjectStatistics pure helper', () => {
     // D subject result is still Lehrling, NOT overwritten by conference decision!
     const d = anna.subjectResults.find((s) => s.subjectCode === 'D')!;
     expect(d.calculatedRank).toBe('Lehrling');
+  });
+
+  it('preserves compareSubjects ordering (D, M, E, then alphabetical) across assignments and unassigned evaluations', () => {
+    const subjectsByClass = new Map<number, ClassSubjectAssignment[]>([
+      [
+        10,
+        [
+          { subjectCode: 'PH', subjectName: 'Physik' },
+          { subjectCode: 'SE', subjectName: 'Englisch' },
+          { subjectCode: 'BO', subjectName: 'Berufsorientierung' },
+          { subjectCode: 'SM', subjectName: 'Mathematik' },
+          { subjectCode: 'SD', subjectName: 'Deutsch' },
+        ],
+      ],
+    ]);
+
+    const evals: RawEvaluation[] = [
+      {
+        id: 'eval-mus',
+        pupilId: 1,
+        classId: 10,
+        subjectCode: 'MUS',
+        teacherId: 102,
+        updatedAt: '2026-10-01T10:00:00Z',
+      },
+      {
+        id: 'eval-bub',
+        pupilId: 1,
+        classId: 10,
+        subjectCode: 'BUB',
+        teacherId: 101,
+        updatedAt: '2026-10-01T10:00:00Z',
+      },
+    ];
+
+    const result = buildSubjectStatistics(
+      [pupilAnna],
+      subjectsByClass,
+      evals,
+      new Map(),
+      teachersById,
+      {},
+    );
+
+    expect(result[0].subjectResults.map((s) => s.subjectCode)).toEqual([
+      'D',
+      'M',
+      'E',
+      'BO',
+      'BUB',
+      'MUS',
+      'PH',
+    ]);
+  });
+
+  it('pre-normalizes class subjects once per class and buckets evaluations in a single pass', () => {
+    const normalizeSpy = vi.mocked(normalizeSubject);
+    normalizeSpy.mockClear();
+
+    const pupils: RawPupil[] = [
+      { id: 1, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+      { id: 2, fullName: 'Ben Muster', classId: 10, className: '3a', grade: 3 },
+      { id: 3, fullName: 'Clara Muster', classId: 10, className: '3a', grade: 3 },
+      { id: 4, fullName: 'David Muster', classId: 10, className: '3a', grade: 3 },
+    ];
+
+    // 3 class assignments for 1 class
+    const subjectsByClass = new Map<number, ClassSubjectAssignment[]>([
+      [
+        10,
+        [
+          { subjectCode: 'D', subjectName: 'Deutsch' },
+          { subjectCode: 'M', subjectName: 'Mathematik' },
+          { subjectCode: 'E', subjectName: 'Englisch' },
+        ],
+      ],
+    ]);
+
+    // 2 evaluations per pupil = 8 evaluations total
+    const evals: RawEvaluation[] = pupils.flatMap((p) => [
+      {
+        id: `eval-d-${p.id}`,
+        pupilId: p.id,
+        classId: 10,
+        subjectCode: 'SD',
+        teacherId: 101,
+        updatedAt: '2026-10-01T10:00:00Z',
+      },
+      {
+        id: `eval-m-${p.id}`,
+        pupilId: p.id,
+        classId: 10,
+        subjectCode: 'SM',
+        teacherId: 102,
+        updatedAt: '2026-10-01T10:00:00Z',
+      },
+    ]);
+
+    const result = buildSubjectStatistics(
+      pupils,
+      subjectsByClass,
+      evals,
+      new Map(),
+      teachersById,
+      {},
+    );
+
+    expect(result).toHaveLength(4);
+    for (const pupilSummary of result) {
+      expect(pupilSummary.subjectResults.map((s) => s.subjectCode)).toEqual(['D', 'M', 'E']);
+      expect(pupilSummary.subjectResults[0].teacherVote).not.toBeNull();
+      expect(pupilSummary.subjectResults[1].teacherVote).not.toBeNull();
+      expect(pupilSummary.subjectResults[2].teacherVote).toBeNull();
+    }
+
+    // 3 calls to pre-normalize the class's assignments + 8 calls (1 per evaluation) = 11 total
+    // (instead of 4*3 + 8 + 4*3*2 = 44 calls with per-pupil/nested filter normalization)
+    expect(normalizeSpy).toHaveBeenCalledTimes(11);
   });
 });
 

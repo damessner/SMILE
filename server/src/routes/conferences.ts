@@ -269,6 +269,12 @@ export const conferenceRoutes: FastifyPluginAsync = async (fastify) => {
       // This is the cross-class write the audit flagged.
       return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
     }
+    // Confirming a rank for an archived pupil stores an official decision on a
+    // pupil who is invisible everywhere and cannot be unarchived. Withdrawing
+    // one (unconfirm) stays allowed as a correction.
+    if (action === 'confirm' && pupil.isArchived) {
+      return badRequest(reply, 'Dieser Schüler ist archiviert und kann nicht bestätigt werden.');
+    }
 
     const round = await getActiveRound();
     if (!round) return badRequest(reply, 'Kein aktiver Beobachtungszeitraum gefunden');
@@ -448,13 +454,17 @@ export const conferenceRoutes: FastifyPluginAsync = async (fastify) => {
     }
     const requestedIds = [...new Set(items.map((item) => item.pupilId))];
     const roster = await db
-      .select({ id: pupils.id, classId: pupils.classId })
+      .select({ id: pupils.id, classId: pupils.classId, isArchived: pupils.isArchived })
       .from(pupils)
       .where(inArray(pupils.id, requestedIds));
     const pupilClass = new Map(roster.map((row) => [row.id, row.classId]));
+    const archivedIds = new Set(roster.filter((row) => row.isArchived).map((row) => row.id));
     for (const item of items) {
       if (pupilClass.get(item.pupilId) !== cid) {
         return badRequest(reply, `Schüler ${item.pupilId} gehört nicht zu dieser Klasse.`);
+      }
+      if (archivedIds.has(item.pupilId)) {
+        return badRequest(reply, `Schüler ${item.pupilId} ist archiviert und kann nicht bestätigt werden.`);
       }
     }
 
@@ -502,7 +512,13 @@ export const conferenceRoutes: FastifyPluginAsync = async (fastify) => {
         action: 'CONFERENCE_VOTE_CONFIRMED_BULK',
         entity: 'class',
         entityId: String(cid),
-        payload: { count: decisions.size, roundId: round.id },
+        // Include the per-pupil decisions: without them the audit trail cannot
+        // reconstruct what a bulk confirmation decided once rows are overwritten.
+        payload: {
+          count: decisions.size,
+          roundId: round.id,
+          decisions: [...decisions].map(([pid, rank]) => ({ pupilId: pid, rank })),
+        },
       });
     });
 

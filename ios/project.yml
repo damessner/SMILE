@@ -35,3 +35,18 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Manual
         ENABLE_PREVIEWS: YES
+
+  SMILETests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SMILETests
+    dependencies:
+      - target: SMILE
+    settings:
+      base:
+        INFOPLIST_FILE: ""
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: at.ac.ms-telfs.smile.tests
+        CODE_SIGN_STYLE: Automatic

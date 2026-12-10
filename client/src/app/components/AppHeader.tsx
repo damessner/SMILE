@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   Users,
   Download,
@@ -10,11 +9,14 @@ import {
   FileText,
   Clock,
   HelpCircle,
+  GraduationCap,
   KeyRound,
   RotateCcw,
   Bell,
   BookOpen,
   ChevronDown,
+  RefreshCw,
+  Tag,
   User as UserIcon,
   Sun,
   Moon,
@@ -22,6 +24,7 @@ import {
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
+import { useMenuA11y } from '../../components/ui';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -38,6 +41,10 @@ export interface AppHeaderProps {
   toggleAllModules: () => void;
   isConnected: boolean;
   connectionError: string | null;
+  isOnline?: boolean;
+  queuedCount?: number;
+  isFlushingOutbox?: boolean;
+  onReconnect?: () => void;
   canAccessConference: boolean;
   isSchoolLeadership: boolean;
   isAccountAdministrator: boolean;
@@ -58,6 +65,10 @@ export function AppHeader({
   lwActiveCount = 0,
   isConnected,
   connectionError,
+  isOnline = true,
+  queuedCount = 0,
+  isFlushingOutbox = false,
+  onReconnect,
   canAccessConference,
   isSchoolLeadership,
   isAccountAdministrator,
@@ -74,37 +85,28 @@ export function AppHeader({
     setAdminAccountsOpen,
     setAdminRestoreOpen,
     setTimeoutEscalationOpen,
+    setOnboardingOpen,
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
+    setBehaviorTagManagerOpen,
   } = modals;
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
   const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
   const avatarAriaLabel = hasMobileEscalationBadge
-    ? `Konto und Werkzeuge (${pendingTimeoutCount} ${pendingTimeoutCount === 1 ? 'offene Mahnung' : 'offene Mahnungen'})`
+    ? `Konto und Werkzeuge (${pendingTimeoutCount} ${pendingTimeoutCount === 1 ? 'offene Time-Out-Eskalation' : 'offene Time-Out-Eskalationen'})`
     : 'Konto und Werkzeuge';
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      if (menuOpen && menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
+  const {
+    isOpen: menuOpen,
+    closeMenu,
+    menuId,
+    containerRef: menuContainerRef,
+    triggerRef: menuTriggerRef,
+    menuRef,
+    handleTriggerClick,
+    handleTriggerKeyDown,
+    handleMenuKeyDown,
+  } = useMenuA11y();
 
   const userShort =
     currentUser.teacher?.shortName ||
@@ -160,6 +162,7 @@ export function AppHeader({
 
           <button
             type="button"
+            data-tour="nav-lw"
             onClick={() => navigateModule('schulalltag', 'lw')}
             aria-current={activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined}
             title="Lernwerkstatt (LW)"
@@ -215,28 +218,68 @@ export function AppHeader({
 
       {/* Right: LIVE Pill + Leadership Shortcuts + Theme + Help + User Avatar */}
       <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-        {/* Live Sync Status Pill (always compact & legible) */}
-        <div
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold uppercase tracking-wider ${
-            connectionError
-              ? 'bg-critical/20 text-critical-soft'
-              : isConnected
-              ? 'bg-positive-dim/20 text-positive'
-              : 'bg-accent-dim/20 text-accent'
-          }`}
-          title={connectionError || (isConnected ? 'Live Sync aktiv' : 'Verbinde...')}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              connectionError
-                ? 'bg-critical'
-                : isConnected
-                ? 'bg-positive animate-pulse-soft'
-                : 'bg-accent animate-pulse-soft'
-            }`}
-          />
-          <span>{connectionError ? 'Störung' : isConnected ? 'Live' : 'Sync'}</span>
-        </div>
+        {/* Live Sync Status Button (clickable to reconnect or flush queued items) */}
+        {(() => {
+          const isFault = !isOnline || Boolean(connectionError);
+          const hasQueued = queuedCount > 0;
+          const label = isFault
+            ? hasQueued
+              ? `Störung · ${queuedCount} offen`
+              : 'Störung'
+            : hasQueued
+            ? `Sync · ${queuedCount} offen`
+            : isConnected
+            ? 'Live'
+            : 'Sync';
+          const title = !isOnline
+            ? 'Offline – tippen zum erneuten Verbinden'
+            : connectionError
+            ? `${connectionError} – tippen zum erneuten Verbinden`
+            : hasQueued
+            ? `${queuedCount} ausstehende Einträge – tippen zum Senden`
+            : isConnected
+            ? 'Live Sync aktiv – tippen zum Prüfen'
+            : 'Verbinde… – tippen zum erneuten Verbinden';
+
+          return (
+            <button
+              type="button"
+              onClick={() => onReconnect?.()}
+              className={`pressable focus-ring min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-2xs font-semibold tracking-wide transition ${
+                isFault
+                  ? 'bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft'
+                  : hasQueued
+                  ? 'bg-accent-dim/20 hover:bg-accent-dim/30 border border-accent/40 text-accent'
+                  : isConnected
+                  ? 'bg-positive-dim/20 hover:bg-positive-dim/30 text-positive'
+                  : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
+              }`}
+              title={title}
+              aria-label={title}
+            >
+              {isFault || hasQueued ? (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${isFlushingOutbox ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isConnected ? 'bg-positive animate-pulse-soft' : 'bg-accent animate-pulse-soft'
+                  }`}
+                />
+              )}
+              <span
+                role={isFault ? 'alert' : 'status'}
+                aria-live={isFault ? 'assertive' : 'polite'}
+                aria-atomic="true"
+                className="whitespace-nowrap"
+              >
+                {label}
+              </span>
+            </button>
+          );
+        })()}
 
         {/* Conference Button (school leadership only) */}
         {canAccessConference && (
@@ -244,7 +287,7 @@ export function AppHeader({
             type="button"
             data-tour="conference-button"
             onClick={() => setConferenceModalOpen(true)}
-            className="hidden sm:inline-flex pressable focus-ring min-h-[36px] px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
+            className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
             title="Klassenkonferenz & Notenbeschluss im Vollbildmodus (Schulleitung & Administrator)"
           >
             <Scale className="w-3.5 h-3.5 shrink-0" />
@@ -257,7 +300,7 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => setTimeoutEscalationOpen(true)}
-            className="hidden sm:inline-flex pressable focus-ring min-h-[36px] px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
+            className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
             title="Time-Out Mahnstufen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -285,14 +328,18 @@ export function AppHeader({
         </div>
 
         {/* Consolidated User Avatar & Tools Menu */}
-        <div className="relative" ref={menuRef}>
+        <div className="relative" ref={menuContainerRef}>
           <button
+            ref={menuTriggerRef}
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            data-tour="account-menu-button"
+            onClick={handleTriggerClick}
+            onKeyDown={handleTriggerKeyDown}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
+            aria-controls={menuOpen ? menuId : undefined}
             aria-label={avatarAriaLabel}
-            className="relative pressable focus-ring flex items-center gap-2 rounded-full p-0.5 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
+            className="relative pressable focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center gap-2 rounded-full p-1 lg:pr-2.5 bg-surface-3/80 hover:bg-surface-bright border border-hairline/60 transition"
           >
             <span className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center font-bold text-2xs shrink-0">
               {currentUser.teacher?.shortName ? (
@@ -320,8 +367,11 @@ export function AppHeader({
 
           {menuOpen && (
             <div
+              ref={menuRef}
+              id={menuId}
               role="menu"
               aria-label="Konto- und Systemwerkzeuge"
+              onKeyDown={handleMenuKeyDown}
               className="absolute right-0 mt-2 w-64 rounded-2xl surface-3 shadow-xl py-2 z-50 border border-hairline"
             >
               <div className="px-3.5 py-2 border-b border-hairline mb-1">
@@ -339,7 +389,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setConferenceModalOpen(true);
                   }}
                   className="menu-item sm:hidden"
@@ -354,7 +404,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setTimeoutEscalationOpen(true);
                   }}
                   className="menu-item sm:hidden justify-between"
@@ -376,7 +426,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setPupilManagerOpen(true);
                   }}
                   className="menu-item"
@@ -390,7 +440,7 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
                   setNotificationSettingsOpen(true);
                 }}
                 className="menu-item"
@@ -403,8 +453,8 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
                   withViewTransition(toggle);
+                  closeMenu();
                 }}
                 className="menu-item sm:hidden"
               >
@@ -420,7 +470,20 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
+                  setOnboardingOpen(true);
+                }}
+                className="menu-item"
+              >
+                <GraduationCap className="w-4 h-4 text-accent" />
+                <span>Einführungstour starten</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  closeMenu();
                   setReleaseHistoryOpen(true);
                 }}
                 className="menu-item sm:hidden"
@@ -434,7 +497,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAllClassesExportOpen(true);
                   }}
                   className="menu-item"
@@ -449,7 +512,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAdminAccountsOpen(true);
                   }}
                   className="menu-item"
@@ -459,12 +522,27 @@ export function AppHeader({
                 </button>
               )}
 
+              {(currentUser.role === 'admin' || currentUser.role === 'head_teacher' || isSchoolLeadership) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    setBehaviorTagManagerOpen(true);
+                  }}
+                  className="menu-item"
+                >
+                  <Tag className="w-4 h-4 text-accent" />
+                  <span>Verhaltenstags verwalten</span>
+                </button>
+              )}
+
               {(currentUser.role === 'admin' || currentUser.role === 'head_teacher') && (
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     onDownloadBackup();
                   }}
                   className="menu-item"
@@ -479,7 +557,7 @@ export function AppHeader({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setMenuOpen(false);
+                    closeMenu();
                     setAdminRestoreOpen(true);
                   }}
                   className="menu-item"
@@ -496,7 +574,7 @@ export function AppHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  setMenuOpen(false);
+                  closeMenu();
                   onLogout();
                 }}
                 className="menu-item"
