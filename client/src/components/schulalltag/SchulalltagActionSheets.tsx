@@ -197,7 +197,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               <ShieldAlert className="w-5 h-5 flex-shrink-0 animate-bounce" />
               <h3 id="schulalltag-redcard-modal-title" className="font-bold text-slate-50 text-base">
                 {redCardStep === 1
-                  ? 'Sicherheitswarnung: Rote Karte (Instant Rank Loss)'
+                  ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
                   : 'Schritt 2: Vorfallsbeschreibung erfassen'}
               </h3>
             </div>
@@ -219,7 +219,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Möchten Sie dem Schüler {redCardTarget.pupilName} wirklich eine Rote Karte geben?
                 </p>
                 <p className="text-slate-300 leading-relaxed">
-                  Eine <strong className="text-rose-400">Rote Karte</strong> führt zu einem <strong>sofortigen Rangverlust (Instant Rank Loss)</strong>.
+                  Eine <strong className="text-rose-400">Rote Karte</strong> führt zu einem <strong>sofortigen Rangverlust</strong>.
                   Der Schüler wird je Fach um eine Rangstufe degradiert:
                 </p>
                 <div className="flex flex-col gap-2 pt-2 font-bold text-sm">

@@ -182,7 +182,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       </button>
                       <button
                         onClick={() => handleArchive(p.id, p.fullName)}
-                        title="Archivieren (Soft-Delete)"
+                        title="Archivieren (Daten bleiben erhalten)"
                         className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition"
                       >
                         <Archive className="w-4 h-4" />

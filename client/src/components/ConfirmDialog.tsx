@@ -120,7 +120,7 @@ function ConfirmDialog({
           <button
             ref={cancelRef}
             onClick={() => onSettle(false)}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-800 border border-slate-700
+            className="focus-ring flex-1 min-h-[44px] px-4 rounded-xl bg-slate-800 border border-slate-700
                        text-slate-200 font-bold hover:bg-slate-700 transition"
           >
             {cancelLabel}
@@ -128,7 +128,7 @@ function ConfirmDialog({
           <button
             ref={confirmRef}
             onClick={() => onSettle(true)}
-            className={`flex-1 min-h-[44px] px-4 rounded-xl font-bold text-slate-50 transition
+            className={`focus-ring flex-1 min-h-[44px] px-4 rounded-xl font-bold text-slate-50 transition
               ${danger
                 ? 'bg-rose-600 hover:bg-rose-500 shadow-lg shadow-sm'
                 : 'bg-amber-500 hover:bg-amber-400 text-slate-950'}`}

@@ -70,7 +70,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
       setPending(res.pendingEscalations || []);
       setHandled(res.handledEscalations || []);
     } catch (e: any) {
-      setError(e.message || 'Fehler beim Laden der Time-Out Mahnstufen');
+      setError(e.message || 'Fehler beim Laden der Time-Out-Eskalationen');
     } finally {
       setLoading(false);
     }
@@ -89,7 +89,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
       await loadData();
       if (onUpdated) onUpdated();
     } catch (e: any) {
-      setError(e.message || 'Fehler beim Bestätigen der Mahnstufe');
+      setError(e.message || 'Fehler beim Bestätigen der Time-Out-Eskalation');
     } finally {
       setSubmittingId(null);
     }
@@ -107,13 +107,13 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
               <span className="text-sm uppercase font-bold tracking-wider text-amber-400">
-                Schulleitung (SLC)
+                Schulleitung
               </span>
             </div>
-            <h2 id="timeout-escalation-modal-title" className="text-xl font-bold text-slate-50 mt-0.5 flex items-center gap-2">
-              <span>Mahnstufen &amp; Elternvereinbarungen</span>
-              <span className="text-sm px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold">
-                Mahnstufen 3, 6, 9...
+            <h2 id="timeout-escalation-modal-title" className="text-xl font-bold text-slate-50 mt-0.5 flex flex-wrap items-center gap-2">
+              <span>Time-Out-Eskalationen &amp; Elternvereinbarungen</span>
+              <span className="text-sm px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold whitespace-nowrap">
+                Time-Out-Eskalationen (3., 6., 9. …)
               </span>
             </h2>
             <p className="text-sm text-slate-400 mt-0.5">
@@ -141,7 +141,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Offene Mahnstufen ({pending.length})</span>
+              <span>Offene Time-Out-Eskalationen ({pending.length})</span>
             </button>
 
             <button
@@ -158,7 +158,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           </div>
 
           <span className="text-2xs text-slate-400 hidden sm:inline">
-            Mahnstufe wird automatisch beim 3., 6., 9., 12. Time-Out ausgelöst
+            Time-Out-Eskalation wird automatisch beim 3., 6., 9., 12. Time-Out ausgelöst
           </span>
         </div>
 
@@ -174,15 +174,15 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {loading ? (
             <div className="py-16 text-center text-slate-500 text-sm">
-              Lade Mahnstufen-Daten...
+              Lade Time-Out-Eskalationen...
             </div>
           ) : activeTab === 'pending' ? (
             pending.length === 0 ? (
               <div className="py-16 text-center text-slate-400 text-sm bg-slate-950/40 rounded-3xl border border-slate-800">
                 <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2 opacity-80" />
-                <p className="font-bold text-slate-50 text-base">Keine offenen Time-Out Mahnstufen!</p>
+                <p className="font-bold text-slate-50 text-base">Keine offenen Time-Out-Eskalationen!</p>
                 <p className="text-sm text-slate-500 mt-1">
-                  Alle Schüler*innen mit $\ge 3$ Time-Outs wurden bereits von SLC bearbeitet.
+                  Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits von der Schulleitung bearbeitet.
                 </p>
               </div>
             ) : (

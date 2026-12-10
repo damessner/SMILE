@@ -7,6 +7,7 @@ import {
   startViewAs,
   type AdminUserAccount,
 } from '../services/api';
+import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
 
@@ -34,6 +35,7 @@ const ROLE_LABEL: Record<AdminUserAccount['role'], string> = {
  * the administrator is present to read and relay it.
  */
 export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
+  const confirm = useConfirm();
   const toast = useToast();
   const [accounts, setAccounts] = useState<AdminUserAccount[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
   }, [load]);
 
   const handleIssue = async (username: string) => {
+    const ok = await confirm({
+      title: `Einmal-Passwort für ${username} erstellen?`,
+      message:
+        'Das bisherige Passwort wird ungültig und aktive Sitzungen werden beendet. Das Einmal-Passwort wird genau einmal angezeigt.',
+      confirmLabel: 'Einmal-Passwort erstellen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
     setBusyUsername(username);
     try {
       const result = await resetStartPassword(username);
@@ -84,6 +95,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
   };
 
   const handleViewAs = async (username: string) => {
+    const ok = await confirm({
+      title: `App als ${username} ansehen?`,
+      message:
+        'Die Seite wird neu geladen und zeigt die schreibgeschützte Ansicht dieses Kontos.',
+      confirmLabel: 'Ansicht öffnen',
+      tone: 'default',
+    });
+    if (!ok) return;
+
     setBusyUsername(username);
     try {
       await startViewAs(username);
@@ -98,6 +118,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
   };
 
   const handleForceReset = async (username: string) => {
+    const ok = await confirm({
+      title: `Passwortwechsel für ${username} erzwingen?`,
+      message:
+        'Alle aktiven Sitzungen werden sofort beendet. Die Lehrkraft muss beim nächsten Anmelden ein neues Passwort wählen.',
+      confirmLabel: 'Passwortwechsel erzwingen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
     setBusyUsername(username);
     try {
       await requestPasswordReset(username);
@@ -232,11 +261,11 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                     <button
                       type="button"
                       onClick={() => void handleForceReset(account.username)}
-                      disabled={busyUsername === account.username || !account.mustChangePassword}
+                      disabled={busyUsername === account.username || account.mustChangePassword}
                       title={
                         account.mustChangePassword
-                          ? 'Sitzungen beenden und beim nächsten Anmelden zum Wechsel zwingen'
-                          : 'Das Konto hat bereits ein eigenes Passwort gesetzt'
+                          ? 'Ein Passwortwechsel ist für dieses Konto bereits vorgemerkt'
+                          : 'Sitzungen beenden und beim nächsten Anmelden zum Passwortwechsel zwingen'
                       }
                       className="rounded-xl bg-slate-700 px-3 py-1.5 text-sm font-bold text-slate-200 transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
                     >

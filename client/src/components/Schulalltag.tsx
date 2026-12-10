@@ -891,7 +891,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         ? 'Der Cool-Down wird beendet.'
         : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
       confirmLabel: 'Zurück schicken',
-      tone: 'danger',
+      tone: 'default',
     });
     if (!ok) return;
 
@@ -1735,7 +1735,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   </h2>
                 </div>
                 <p className="text-sm text-on-surface-variant mt-0.5">
-                  Disziplinäre Time-Outs und consequence-free Cool-Downs aus den Klassen.
+                  Disziplinäre Time-Outs und folgenfreie Cool-Downs aus den Klassen.
                 </p>
               </div>
 
@@ -2101,7 +2101,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             )}
                             {isYellowAlert && (
                               <span className="inline-flex px-2 py-0.5 rounded-full smile-card-red text-2xs leading-tight font-bold tracking-wide uppercase">
-                                Mahnstufe
+                                2+ Gelbe Karten
                               </span>
                             )}
                           </div>
@@ -2516,7 +2516,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 {[
                   { dot: 'bg-emerald-400', label: 'Grün · Lob' },
                   { dot: 'bg-amber-400', label: 'Gelb · Ermahnung' },
-                  { dot: 'bg-rose-400', label: 'Rot · Mahnstufe' },
+                  { dot: 'bg-rose-400', label: 'Rot · Rangverlust' },
                   { dot: 'bg-orange-400', label: 'Time-Out · LW' },
                   { dot: 'bg-sky-400', label: 'Cool-Down' },
                 ].map((l) => (

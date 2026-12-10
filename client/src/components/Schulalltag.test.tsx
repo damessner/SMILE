@@ -1214,6 +1214,69 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(api.revokeCard).toHaveBeenCalledWith('note-card-42');
       });
     });
+
+    it('uses plain German Lernwerkstatt copy and opens a non-danger confirm dialog focused on Zurück schicken', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderLwView(1);
+
+      expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
+      expect(screen.queryByText(/consequence-free/i)).toBeNull();
+
+      const returnBtn = await screen.findByRole('button', {
+        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
+      });
+      fireEvent.click(returnBtn);
+
+      const dialog = await screen.findByRole('alertdialog');
+      const confirmBtn = within(dialog).getByRole('button', { name: 'Zurück schicken' });
+      expect(confirmBtn).toHaveFocus();
+      expect(confirmBtn.className).not.toContain('bg-rose-600');
+      expect(dialog.querySelector('svg')).toBeNull();
+
+      fireEvent.click(confirmBtn);
+      await waitFor(() => {
+        expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith(
+          't1',
+          'Arbeitsauftrag in Lernwerkstatt erledigt',
+        );
+      });
+    });
+
+    it('renders distinct German labels for 2+ yellow cards and red cards in the legend', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassCards).mockResolvedValueOnce([
+        {
+          id: 'y1',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'yellow' as const,
+          created_at: '2026-11-04T07:55:10Z',
+        },
+        {
+          id: 'y2',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'yellow' as const,
+          created_at: '2026-11-05T07:55:10Z',
+        },
+      ]);
+
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
+
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      await waitFor(() => expect(within(row).getByText('2+ Gelbe Karten')).toBeInTheDocument());
+      expect(screen.getByText('Rot · Rangverlust')).toBeInTheDocument();
+      expect(screen.queryByText('Rot · Mahnstufe')).toBeNull();
+    });
   });
 });
 
