@@ -1,47 +1,36 @@
 #!/usr/bin/env python3
 """Determine precisely whether migrations have been applied, and whether
 re-running the migration would be a no-op or would fail."""
-import os, sys, paramiko
+import os, sys
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
-
-key_file = os.path.expanduser('~/.ssh/id_ed25519')
-if not PASSWORD and not os.path.exists(key_file):
-    print('PROXMOX_PASSWORD not set and ~/.ssh/id_ed25519 not found', file=sys.stderr)
-    sys.exit(1)
-
 sys.path.insert(0, os.path.dirname(__file__))
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    SSHConfigurationError,
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    load_proxmox_config,
+)
 
-ssh = create_ssh_client()
-connect_kwargs = {'timeout': 20}
-if PASSWORD:
-    connect_kwargs['password'] = PASSWORD
-elif os.path.exists(key_file):
-    connect_kwargs['key_filename'] = key_file
-ssh.connect(HOST, username=USER, **connect_kwargs)
+config = load_proxmox_config()
+CID = config.container_id
+
+try:
+    ssh = connect_proxmox_ssh(config)
+except SSHConfigurationError as exc:
+    print(str(exc), file=sys.stderr)
+    sys.exit(1)
 
 def run(label, inner, timeout=180):
     print(f'\n=== {label} ===')
-    cmd = f'pct exec {CID} -- bash -c ' + repr(inner).replace('"', '\\"')
-    # build with a heredoc to avoid quoting hell
     script = f"""set -e
 export DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile/.env | cut -d= -f2- | tr -d '"')
 export PGCONNECT_TIMEOUT=5
 export LC_ALL=C
 {inner}
 """
-    b64 = __import__('base64').b64encode(script.encode()).decode()
-    cmd = f"pct exec {CID} -- bash -c \"echo {b64} | base64 -d | bash\""
-    stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
-    rc = stdout.channel.recv_exit_status()
-    out = stdout.read().decode('utf-8', errors='replace')
-    err = stderr.read().decode('utf-8', errors='replace')
+    rc, out, err = exec_lxc_script(ssh, CID, script, timeout=timeout)
     print(out.strip())
     if rc != 0 and err.strip():
         print('[stderr]', err.strip()[:1500])

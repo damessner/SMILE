@@ -1,24 +1,18 @@
 import os
 import sys
-import base64
 import json
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    load_proxmox_config,
+)
 
 def get_real_token(username='ofj'):
-    host = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-    user = os.environ.get('PROXMOX_USER', 'root')
-    password = os.environ.get('PROXMOX_PASSWORD')
-    ssh = create_ssh_client()
-    key_file = os.path.expanduser('~/.ssh/id_ed25519')
-    if password:
-        ssh.connect(host, username=user, password=password, timeout=10)
-    elif os.path.exists(key_file):
-        ssh.connect(host, username=user, key_filename=key_file, timeout=10)
-    else:
-        raise ValueError("PROXMOX_PASSWORD or SSH key ~/.ssh/id_ed25519 must be present")
+    config = load_proxmox_config()
+    ssh = connect_proxmox_ssh(config)
     
     script = f"""set -e
 export DATABASE_URL=$(grep -E "^DATABASE_URL=" /opt/smile/.env | cut -d= -f2- | tr -d '"' | tr -d '\\r')
@@ -55,12 +49,11 @@ sig = b64url(hmac.new(os.environ['JWT_SECRET'].encode('utf-8'), f'{{header}}.{{p
 print(f'{{header}}.{{payload}}.{{sig}}')
 "
 """
-    b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
-    cmd = f'pct exec 115 -- bash -c "echo {b64} | base64 -d | bash"'
-    stdin, stdout, stderr = ssh.exec_command(cmd)
-    token = stdout.read().decode('utf-8').strip()
-    ssh.close()
-    return token
+    try:
+        _, out, _ = exec_lxc_script(ssh, config.container_id, script, timeout=None)
+        return out.strip()
+    finally:
+        ssh.close()
 
 def capture_screenshots():
     token = get_real_token('ofj')

@@ -28,8 +28,8 @@ Usage:
   python scripts/deploy.py --allow-dirty    # ships working-tree content of tracked files
 """
 import argparse
-import base64
 import datetime as dt
+import getpass
 import io
 import os
 import re
@@ -42,9 +42,20 @@ import time
 if sys.platform == 'win32':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ssh_utils import (
+    ProxmoxConfig,
+    SSHConfigurationError,
+    build_pct_exec_command,
+    connect_proxmox_ssh,
+    exec_ssh_command,
+    load_proxmox_config,
+)
+
+_CONFIG = load_proxmox_config()
+HOST = _CONFIG.host
+USER = _CONFIG.user
+CID = _CONFIG.container_id
 HEALTH_URL = 'http://127.0.0.1:3000/health'
 
 BASE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -432,39 +443,34 @@ def render(template, **values):
 
 # --- remote transport ---------------------------------------------------------
 
-def _ssh_factory():
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from ssh_utils import create_ssh_client
-    return create_ssh_client()
-
-
 class Remote:
     def __init__(self):
         self.ssh = None
-        self.kwargs = {}
-        self.password = os.environ.get('PROXMOX_PASSWORD')
+        self.config = load_proxmox_config()
+        self.password = self.config.password
+
+    def _effective_config(self):
+        return ProxmoxConfig(
+            host=HOST,
+            user=USER,
+            password=self.password,
+            container_id=CID,
+            key_file=self.config.key_file,
+        )
+
+    def _prompt_password(self, prompt):
+        self.password = getpass.getpass(prompt)
+        return self.password
 
     def connect(self):
-        import paramiko
-        key_file = os.path.expanduser('~/.ssh/id_ed25519')
-        if not self.password and not os.path.exists(key_file):
-            raise DeployError('Neither PROXMOX_PASSWORD nor ~/.ssh/id_ed25519 is configured.')
-        self.kwargs = {'timeout': 25}
-        if self.password:
-            self.kwargs['password'] = self.password
-        elif os.path.exists(key_file):
-            self.kwargs['key_filename'] = key_file
-        self.ssh = _ssh_factory()
         try:
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
-        except paramiko.AuthenticationException:
-            if self.password:
-                raise
-            import getpass
-            self.password = getpass.getpass(f'SSH key authentication failed. Enter SSH password for {USER}@{HOST}: ')
-            self.kwargs = {'timeout': 25, 'password': self.password}
-            self.ssh = _ssh_factory()
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
+            self.ssh = connect_proxmox_ssh(
+                self._effective_config(),
+                interactive_fallback=True,
+                password_prompt=self._prompt_password,
+            )
+        except SSHConfigurationError as exc:
+            raise DeployError(str(exc)) from exc
         self._keepalive()
 
     def _keepalive(self):
@@ -475,21 +481,19 @@ class Remote:
         transport = self.ssh.get_transport() if self.ssh else None
         if not transport or not transport.is_active():
             print('Re-establishing SSH connection...')
-            self.ssh = _ssh_factory()
-            self.ssh.connect(HOST, username=USER, **self.kwargs)
+            self.ssh = connect_proxmox_ssh(
+                self._effective_config(),
+                interactive_fallback=False,
+            )
             self._keepalive()
 
     def _exec(self, cmd, timeout):
         self._ensure()
         try:
-            _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
+            return exec_ssh_command(self.ssh, cmd, timeout=timeout)
         except Exception:
             self._ensure()
-            _, stdout, stderr = self.ssh.exec_command(cmd, timeout=timeout)
-        out = stdout.read().decode('utf-8', errors='replace')
-        err = stderr.read().decode('utf-8', errors='replace')
-        rc = stdout.channel.recv_exit_status()
-        return rc, out, err
+            return exec_ssh_command(self.ssh, cmd, timeout=timeout)
 
     def run(self, cmd, timeout=300, label=None, check=True):
         rc, out, err = self._exec(cmd, timeout)
@@ -506,8 +510,7 @@ class Remote:
 
     def ex(self, script, timeout=300, label=None, check=True):
         """Run a bash script inside the container (pct exec)."""
-        b64 = base64.b64encode(script.encode()).decode()
-        return self.run(f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"',
+        return self.run(build_pct_exec_command(CID, script),
                         timeout=timeout, label=label, check=check)
 
     def host(self, cmd, timeout=300, label=None, check=True):
