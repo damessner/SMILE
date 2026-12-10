@@ -39,6 +39,9 @@ import tarfile
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pg_env_helper import pg_env_prelude
+
 if sys.platform == 'win32':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -213,9 +216,8 @@ BACKUP_SH = r'''set -euo pipefail
 export LC_ALL=C
 STAMP='__STAMP__'
 mkdir -p /var/backups/smile && chmod 700 /var/backups/smile
-DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile/.env | cut -d= -f2- | tr -d '"')
-f=/var/backups/smile/smile_db_$STAMP.dump
-pg_dump "$DATABASE_URL" -Fc -f "$f"
+''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db_$STAMP.dump
+pg_dump "$PG_URI" -Fc -f "$f"
 chmod 600 "$f"
 pg_restore --list "$f" >/dev/null && echo "database backup: VALID ($f)"
 tar czf /var/backups/smile/opt-smile-$STAMP.tar.gz -C /opt/smile --exclude=node_modules --exclude=.git --exclude=.env .
@@ -311,8 +313,7 @@ echo "rolled back: /opt/smile -> $(readlink /opt/smile)"
 systemctl restart smile.service
 '''
 
-COUNT_SH = r'''export DATABASE_URL=$(grep -E '^DATABASE_URL=' /opt/smile-shared/.env | cut -d= -f2- | tr -d '"')
-psql "$DATABASE_URL" -tAc "SELECT count(*) FROM drizzle.__drizzle_migrations" 2>/dev/null || echo 0
+COUNT_SH = pg_env_prelude('/opt/smile-shared/.env') + r'''psql "$PG_URI" -tAc "SELECT count(*) FROM drizzle.__drizzle_migrations" 2>/dev/null || echo 0
 '''
 
 VERIFY_SH = r'''curl -s -D- -o /dev/null -m 5 http://127.0.0.1:3000/health | grep -iE "content-security|x-frame|cache-control" || true
