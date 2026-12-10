@@ -143,6 +143,9 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
 
     // Denominator is the configured rubric length (6), not the hardcoded 18
     expect(screen.getByText(/\b6 \/ 6/i)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    const fills = document.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(fills.length).toBeGreaterThan(0);
   });
 
   it('exposes dialog semantics, accessible close button, Tab trapping, Escape dismissal, and focus restoration', async () => {

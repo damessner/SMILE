@@ -780,4 +780,25 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute('aria-current', 'true');
     expect(onSelectClass).toHaveBeenCalledTimes(1);
   });
+
+  it('names KPI progressbars and marks stacked and mini-bar meters decorative', async () => {
+    const { container } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+    });
+
+    const progressbars = screen.getAllByRole('progressbar');
+    expect(progressbars.length).toBeGreaterThan(0);
+    for (const bar of progressbars) {
+      expect(bar.getAttribute('aria-label')?.trim()).toBeTruthy();
+      expect(bar.getAttribute('aria-valuetext')).toMatch(/% aller Einträge$/);
+    }
+
+    const decorativeFills = container.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(decorativeFills.length).toBeGreaterThan(0);
+    for (const fill of decorativeFills) {
+      expect(fill).not.toHaveAttribute('role');
+    }
+  });
 });

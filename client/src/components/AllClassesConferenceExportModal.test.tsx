@@ -84,4 +84,56 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
+    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+      totalClassTeachers: 3,
+      isAuthorized: true,
+      summary: [
+        {
+          id: 10,
+          fullName: 'Anna Muster',
+          suggestedRank: 'Meister',
+          finalRank: 'Meister',
+          hasRedCardDemotion: false,
+          isConfirmed: true,
+          teacherVotes: [],
+          voteStats: {
+            Lehrling: 1,
+            Geselle: 1,
+            Meister: 2,
+            pctLehrling: 25,
+            pctGeselle: 25,
+            pctMeister: 50,
+          },
+          cards: { green: [], yellow: [], red: [] },
+        },
+      ],
+    } as never);
+
+    const { container } = render(
+      <AllClassesConferenceExportModal
+        classes={[{ id: 1, name: '3a', grade: 3 } as SchoolClass]}
+        currentUser={{
+          id: 'admin-1',
+          username: 'slc',
+          role: 'head_teacher',
+          mustChangePassword: false,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    const fills = container.querySelectorAll('.meter-fill');
+    expect(fills.length).toBeGreaterThanOrEqual(4);
+    for (const fill of fills) {
+      expect(fill).toHaveAttribute('aria-hidden', 'true');
+      expect(fill).not.toHaveAttribute('role');
+    }
+  });
 });

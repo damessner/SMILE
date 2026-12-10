@@ -113,4 +113,11 @@ describe('OnboardingTour dismissal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(launcher).toHaveFocus();
   });
+
+  it('exposes an accessible name and step text on the tour progress bar', () => {
+    renderTour(vi.fn());
+
+    const progressbar = screen.getByRole('progressbar', { name: 'Einführungstour Fortschritt' });
+    expect(progressbar).toHaveAttribute('aria-valuetext', expect.stringMatching(/^Schritt 1 von \d+$/));
+  });
 });
