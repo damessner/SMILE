@@ -57,8 +57,11 @@ export interface AppModalsProps {
   criteria: RubricCriterion[];
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
+  canAccessConference: boolean;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  schulalltagView: 'class' | 'lw' | 'all';
+  setSchulalltagView: (view: 'class' | 'lw' | 'all') => void;
   loadClassData: (classId: number) => Promise<void>;
   refreshPendingTimeoutCount: () => void;
   onReloadSelectedClass: () => void;
@@ -75,8 +78,11 @@ export function AppModals({
   criteria,
   isAccountAdministrator,
   isSystemAdministrator,
+  canAccessConference,
   activeTab,
   setActiveTab,
+  schulalltagView,
+  setSchulalltagView,
   loadClassData,
   refreshPendingTimeoutCount,
   onReloadSelectedClass,
@@ -217,13 +223,18 @@ export function AppModals({
       )}
 
       {/* Interactive Spotlight Onboarding Tour */}
-      <OnboardingTour
-        isOpen={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        currentUser={currentUser}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-      />
+      {onboardingOpen && (
+        <OnboardingTour
+          isOpen={onboardingOpen}
+          onClose={() => setOnboardingOpen(false)}
+          currentUser={currentUser}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          schulalltagView={schulalltagView}
+          setSchulalltagView={setSchulalltagView}
+          canAccessConference={canAccessConference}
+        />
+      )}
     </Suspense>
   );
 }

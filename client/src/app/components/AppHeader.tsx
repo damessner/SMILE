@@ -10,6 +10,7 @@ import {
   FileText,
   Clock,
   HelpCircle,
+  GraduationCap,
   KeyRound,
   RotateCcw,
   Bell,
@@ -72,6 +73,7 @@ export function AppHeader({
     setAdminAccountsOpen,
     setAdminRestoreOpen,
     setTimeoutEscalationOpen,
+    setOnboardingOpen,
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
   } = modals;
@@ -153,6 +155,7 @@ export function AppHeader({
 
           <button
             type="button"
+            data-tour="nav-lw"
             onClick={() => navigateModule('schulalltag', 'lw')}
             aria-current={activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined}
             title="Lernwerkstatt (LW)"
@@ -281,6 +284,7 @@ export function AppHeader({
         <div className="relative" ref={menuRef}>
           <button
             type="button"
+            data-tour="account-menu-button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -382,6 +386,19 @@ export function AppHeader({
               >
                 <Bell className="w-4 h-4 text-info" />
                 <span>E-Mail-Benachrichtigungen</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setOnboardingOpen(true);
+                }}
+                className="menu-item"
+              >
+                <GraduationCap className="w-4 h-4 text-accent" />
+                <span>Einführungstour starten</span>
               </button>
 
               <button

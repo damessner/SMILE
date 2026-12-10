@@ -676,6 +676,14 @@
     box-shadow: 0 0 0 9999px rgb(2 6 23 / 0.82);
   }
 
+  .tour-card {
+
+    top: var(--card-top);
+    left: var(--card-left);
+    width: var(--card-w);
+    max-width: calc(100vw - 32px);
+  }
+
   /* Width-only bar for elements that keep their own height (pyramid levels):
      size comes from the --meter-value custom property. */
   .bar-w { width: var(--meter-value, 100%); }
