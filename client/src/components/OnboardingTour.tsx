@@ -334,20 +334,21 @@ function isPositiveRect(rect: DOMRect | null | undefined): rect is DOMRect {
 function findVisibleTargetRect(selectors?: string[]): DOMRect | null {
   if (!selectors || selectors.length === 0) return null;
   for (const selector of selectors) {
-    const el = document.querySelector(selector);
-    if (!el) continue;
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      const style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden') continue;
-    }
-    const initialRect = el.getBoundingClientRect();
-    if (!isPositiveRect(initialRect)) continue;
-    if (typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-    const measuredRect = el.getBoundingClientRect();
-    if (isPositiveRect(measuredRect)) {
-      return measuredRect;
+    const candidates = document.querySelectorAll(selector);
+    for (const el of Array.from(candidates)) {
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+      }
+      const initialRect = el.getBoundingClientRect();
+      if (!isPositiveRect(initialRect)) continue;
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      const measuredRect = el.getBoundingClientRect();
+      if (isPositiveRect(measuredRect)) {
+        return measuredRect;
+      }
     }
   }
   return null;
