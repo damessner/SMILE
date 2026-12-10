@@ -21,6 +21,28 @@ PostgreSQL integration tests require `TEST_DATABASE_URL` (a throwaway loopback
 database named `smile_db_test`). If none is available, set
 `SKIP_POSTGRES_INTEGRATION=true` explicitly; a silent skip is not evidence.
 
+For iOS changes (`ios/**`, requires macOS with Xcode and XcodeGen), match `.github/workflows/ios-build.yml` locally:
+
+```bash
+cd ios
+xcodegen generate
+xcodebuild build \
+  -project SMILE.xcodeproj \
+  -scheme SMILE \
+  -destination 'generic/platform=iOS Simulator' \
+  -configuration Release \
+  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY=""
+```
+
+To verify a downloaded CI IPA artifact (`SMILE.ipa` and `SMILE.ipa.sha256`):
+
+```bash
+shasum -a 256 -c SMILE.ipa.sha256
+gh attestation verify SMILE.ipa --repo damessner/SMILE
+```
+
 ## Non-negotiables
 
 - Never trust a role, teacher id, or pupil id from a request body; derive identity

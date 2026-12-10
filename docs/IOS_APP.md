@@ -76,7 +76,7 @@ ios/
 
 ## Veröffentlichung einer neuen Version
 
-1. `ios/project.yml` → `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` erhöhen.
+1. `ios/project.yml` → `MARKETING_VERSION` für neue Releases manuell erhöhen (synchron mit `ios/SMILE/Views/ReleaseNotesView.swift` und `android/app/build.gradle.kts`). `CURRENT_PROJECT_VERSION` in `ios/project.yml` bleibt als Basiswert (Baseline) bestehen; im CI-Workflow wird `CFBundleVersion` bei jedem Lauf automatisch streng monoton aus `Basiswert + github.run_number` berechnet und per `xcodebuild archive` überschrieben (keine automatischen Versions-Commits auf `main`). Für manuelle Recovery-Läufe unterstützt `workflow_dispatch` optional das Eingabefeld `build_number`.
 2. In `ios/SMILE/Views/ReleaseNotesView.swift` oben in `AppReleases.all` den neuen Release ergänzen (Version muss zu `MARKETING_VERSION` passen). Der einmalige Hinweis erscheint danach automatisch bei allen Lehrpersonen.
 3. Die App nutzt bewusst dieselben Endpunkte wie das Web – keine Server-Änderung nötig.
 
@@ -97,10 +97,17 @@ Bewusst noch im Web, weil dort Konferenz- und Verwaltungs-Workflows liegen:
 ## Kompilieren & Bereitstellen (2 Wege)
 
 ### Weg A: Automatischer Cloud-Build über GitHub Actions (ohne Mac vor Ort)
-Die Datei [`.github/workflows/ios-build.yml`](../.github/workflows/ios-build.yml) kompiliert die iOS-App bei jedem Push automatisch auf einem macOS-15-Runner in GitHub:
-1. Generiert das `.xcodeproj` mit `xcodegen`.
-2. Kompiliert die App mit `xcodebuild` und prüft alle Swift-Typen.
-3. Erzeugt das Artefakt **`SMILE-iOS-App` (`SMILE-unsigned.ipa`)** sowie **`SMILE-xcodeproj`** zum Download unter dem Reiter **Actions** auf GitHub.
+Die Datei [`.github/workflows/ios-build.yml`](../.github/workflows/ios-build.yml) baut, signiert und veröffentlicht die iOS-App bei jedem qualifizierenden Push auf `main` (Änderungen unter `ios/**` oder am Workflow) bzw. per `workflow_dispatch` automatisch auf einem **`xcode-27`-Runner** (macOS 26 + Xcode 27 / iOS 27 SDK):
+1. Berechnet automatisch eine streng monoton steigende Build-Nummer (`CURRENT_PROJECT_VERSION` = Basiswert aus `ios/project.yml` + `github.run_number`, oder manueller `build_number`-Override bei `workflow_dispatch`).
+2. Generiert `SMILE.xcodeproj` mit `xcodegen` und prüft die Kompilierung im iOS-Simulator (`Release`).
+3. Archiviert (`xcodebuild archive` mit überschriebener `CURRENT_PROJECT_VERSION`), exportiert die signierte `SMILE.ipa`, erzeugt die SHA-256-Prüfsumme (`SMILE.ipa.sha256`) sowie eine Build-Provenance-Attestierung (`actions/attest-build-provenance`) und lädt die App nach TestFlight hoch.
+4. Speichert pro erfolgreichem Lauf das Artefakt **`SMILE-ipa-<MARKETING_VERSION>-build-<BUILD_NUMBER>`** (`SMILE.ipa` + `SMILE.ipa.sha256`) sowie **`SMILE-xcodeproj`** unter dem Reiter **Actions** auf GitHub (Aufbewahrungsdauer gemäß Repository-Einstellung, standardmäßig 90 Tage).
+
+Heruntergeladene Release-IPAs lassen sich lokal mit folgenden Befehlen verifizieren:
+```bash
+shasum -a 256 -c SMILE.ipa.sha256
+gh attestation verify SMILE.ipa --repo damessner/SMILE
+```
 
 ### Weg B: Lokal auf einem Mac mit Xcode
 ```bash
