@@ -15,6 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
+import { StatusBanner } from '../../components/ui/StatusBanner';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -269,17 +270,23 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
             {/* Error & Success Feedback */}
             {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{error}</span>
-              </div>
+              <StatusBanner
+                tone="error"
+                icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+                className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-300"
+              >
+                {error}
+              </StatusBanner>
             )}
 
             {successInfo && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{successInfo}</span>
-              </div>
+              <StatusBanner
+                tone="success"
+                icon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                className="p-3 bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              >
+                {successInfo}
+              </StatusBanner>
             )}
 
             {/* Privacy Note */}

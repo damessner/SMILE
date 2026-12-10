@@ -1,5 +1,6 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { Dialog } from '../../components/ui/Dialog';
+import { StatusBanner } from '../../components/ui/StatusBanner';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -839,25 +840,33 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
       {/* Load / write errors are stated, not rendered as an empty day. */}
       {dataError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{dataError}</span>
-          </span>
-          <button
-            onClick={refreshData}
-            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0"
-          >
-            Erneut versuchen
-          </button>
-        </div>
+        <StatusBanner
+          tone="error"
+          icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+          action={
+            <button
+              type="button"
+              onClick={refreshData}
+              className="focus-ring px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0"
+            >
+              Erneut versuchen
+            </button>
+          }
+          className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-200"
+        >
+          {dataError}
+        </StatusBanner>
       )}
 
       {saveError && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-sm flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>{saveError}</span>
-        </div>
+        <StatusBanner
+          tone="warning"
+          liveMode="assertive"
+          icon={<AlertCircle className="w-4 h-4 text-amber-400" />}
+          className="p-3 bg-amber-500/10 border-amber-500/30 text-amber-200"
+        >
+          {saveError}
+        </StatusBanner>
       )}
 
       {/* Banner if personal account not connected */}
@@ -891,8 +900,23 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
 
       {/* Outbox queue banner (pending/failed SMILE -> WebUntis class-register mirrors) */}
       {outbox && (outbox.failedCount > 0 || outbox.pendingCount > 0) && (
-        <div
-          className={`p-3 rounded-xl border text-sm flex flex-wrap items-center justify-between gap-3 ${
+        <StatusBanner
+          tone={outbox.failedCount > 0 ? 'error' : 'info'}
+          liveMode={outbox.failedCount > 0 ? 'assertive' : 'polite'}
+          action={
+            accountStatus?.connected && outbox.failedCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleRetryOutbox}
+                disabled={retryingOutbox}
+                className="focus-ring px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${retryingOutbox ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{retryingOutbox ? 'Sende erneut...' : 'Erneut senden'}</span>
+              </button>
+            ) : undefined
+          }
+          className={`p-3 flex-wrap ${
             outbox.failedCount > 0
               ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
               : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
@@ -900,7 +924,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
         >
           <div className="space-y-0.5">
             <p className="font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 WebUntis-Synchronisation: {outbox.failedCount > 0 ? `${outbox.failedCount} fehlgeschlagen` : ''}
                 {outbox.failedCount > 0 && outbox.pendingCount > 0 ? ', ' : ''}
@@ -913,18 +937,7 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
               </p>
             )}
           </div>
-          {accountStatus?.connected && outbox.failedCount > 0 && (
-            <button
-              type="button"
-              onClick={handleRetryOutbox}
-              disabled={retryingOutbox}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${retryingOutbox ? 'animate-spin' : ''}`} />
-              <span>{retryingOutbox ? 'Sende erneut...' : 'Erneut senden'}</span>
-            </button>
-          )}
-        </div>
+        </StatusBanner>
       )}
 
       {/* Main Feature Navigation Sub-Tabs */}
@@ -1256,11 +1269,15 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                                 <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
                                   <div className="flex items-center justify-between text-2xs text-slate-400 font-semibold">
                                     <span>Lehrstoff:</span>
-                                    {isSaved && (
-                                      <span className="text-emerald-400 flex items-center gap-1 font-bold">
-                                        <CheckCircle2 className="w-3 h-3" /> Gespeichert
-                                      </span>
-                                    )}
+                                    <StatusBanner
+                                      density="inline"
+                                      tone="success"
+                                      persistRegion
+                                      icon={<CheckCircle2 className="w-3 h-3" />}
+                                      className="text-emerald-400"
+                                    >
+                                      {isSaved ? 'Gespeichert' : null}
+                                    </StatusBanner>
                                   </div>
                                   <div className="flex items-center gap-1.5">
                                     <input
@@ -1398,16 +1415,26 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
                     {/* Lehrstoff Input (only for teaching lessons, not duty slots) */}
                     {!dutyBadge && (
                       <div className="space-y-1.5">
-                        <label className="text-2xs font-semibold text-slate-400 flex items-center justify-between">
-                          <span>Lehrstoff (Was wurde gemacht?):</span>
-                          {isSaved && (
-                            <span className="text-emerald-400 flex items-center gap-1 font-bold text-2xs">
-                              <CheckCircle2 className="w-3 h-3" /> In WebUntis gespeichert
-                            </span>
-                          )}
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor={`lehrstoff-input-${lesson.id}`}
+                            className="text-2xs font-semibold text-slate-400"
+                          >
+                            Lehrstoff (Was wurde gemacht?):
+                          </label>
+                          <StatusBanner
+                            density="inline"
+                            tone="success"
+                            persistRegion
+                            icon={<CheckCircle2 className="w-3 h-3" />}
+                            className="text-emerald-400"
+                          >
+                            {isSaved ? 'In WebUntis gespeichert' : null}
+                          </StatusBanner>
+                        </div>
                         <div className="flex items-center gap-2">
                           <input
+                            id={`lehrstoff-input-${lesson.id}`}
                             type="text"
                             value={lessonEdits[lesson.id] ?? ''}
                             onChange={(e) =>
@@ -1706,9 +1733,12 @@ export function WebUntisView({ currentClass, classes, currentUser, pupils }: Web
             </div>
 
             {eventError && (
-              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm">
+              <StatusBanner
+                tone="error"
+                className="p-3 rounded-lg bg-rose-500/10 border-rose-500/20 text-rose-300"
+              >
                 {eventError}
-              </div>
+              </StatusBanner>
             )}
 
             <form onSubmit={handleCreateEvent} className="space-y-4">

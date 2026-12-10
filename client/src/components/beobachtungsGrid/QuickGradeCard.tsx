@@ -2,6 +2,7 @@ import React from 'react';
 import { Check, CheckCircle2, Sparkles } from 'lucide-react';
 import type { AssessmentRank } from '../../lib/pupilItems';
 import type { GridSubject } from './types';
+import { StatusBanner } from '../ui/StatusBanner';
 
 const QUICK_GRADE_OPTIONS = [
   {
@@ -59,12 +60,15 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
           <span>Schnellbewertung (1-Klick)</span>
         </span>
         <div className="flex items-center gap-3">
-          {saveSuccessMsg && (
-            <span className="text-emerald-400 text-2xs font-bold flex items-center gap-1 animate-fade-in">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{saveSuccessMsg}</span>
-            </span>
-          )}
+          <StatusBanner
+            density="inline"
+            tone="success"
+            persistRegion
+            icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+            className="text-emerald-400 animate-fade-in"
+          >
+            {saveSuccessMsg}
+          </StatusBanner>
           {onToggleAutoAdvance && (
             <label className="inline-flex items-center gap-1.5 text-2xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer select-none">
               <input

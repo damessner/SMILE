@@ -5,3 +5,10 @@ export { Skeleton, SkeletonText } from './Skeleton';
 export { EmptyState } from './EmptyState';
 export { Dialog } from './Dialog';
 export { useDialogA11y, type DialogA11yOptions } from './useDialogA11y';
+export {
+  StatusBanner,
+  type StatusBannerProps,
+  type StatusBannerTone,
+  type StatusBannerDensity,
+  type StatusBannerLiveMode,
+} from './StatusBanner';

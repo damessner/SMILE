@@ -23,6 +23,7 @@ import { SchoolClass, User } from '../types';
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
+import { StatusBanner } from './ui/StatusBanner';
 import { Meter, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import {
@@ -603,10 +604,13 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
       {/* Error notification */}
       {error && (
-        <div className="px-6 py-2.5 bg-red-500/15 border-b border-red-500/30 text-sm text-red-300 flex items-center gap-2 flex-shrink-0">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
+        <StatusBanner
+          tone="error"
+          icon={<AlertCircle className="w-4 h-4" />}
+          className="rounded-none border-x-0 border-t-0 border-b border-red-500/30 bg-red-500/15 px-6 py-2.5 text-red-300 flex-shrink-0"
+        >
+          {error}
+        </StatusBanner>
       )}
 
       {/* Main Content Area */}

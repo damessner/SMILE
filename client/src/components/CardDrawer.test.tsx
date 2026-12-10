@@ -1,7 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CardDrawer } from './CardDrawer';
 import { ToastProvider } from './Toast';
+import * as api from '../services/api';
+
+vi.mock('../services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/api')>();
+  return {
+    ...actual,
+    issueCard: vi.fn(),
+    revokeCard: vi.fn(),
+  };
+});
 
 function renderDrawer() {
   const onClose = vi.fn();
@@ -20,6 +30,14 @@ function renderDrawer() {
 }
 
 describe('CardDrawer dialog shell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('is a modal dialog, owns focus and closes on Escape', async () => {
     const { onClose } = renderDrawer();
 
@@ -31,5 +49,35 @@ describe('CardDrawer dialog shell', () => {
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces the save confirmation once via role="status" without repeating the ticking undoCountdown', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 99 } } as any);
+
+    renderDrawer();
+
+    const greenButton = screen.getByRole('button', { name: /Grüne Karte/i });
+    await act(async () => {
+      fireEvent.click(greenButton);
+      await Promise.resolve();
+    });
+
+    const status = screen.getByText('Karte gespeichert').closest('[role="status"]');
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent('Karte gespeichert');
+    expect(status).not.toHaveTextContent('(5s)');
+
+    const countdown = screen.getByText('(5s)');
+    expect(countdown).toHaveAttribute('aria-live', 'off');
+    expect(status!.contains(countdown)).toBe(false);
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(screen.getByText('(4s)')).toHaveAttribute('aria-live', 'off');
+    expect(status).toHaveTextContent('Karte gespeichert');
+    expect(status).not.toHaveTextContent('(4s)');
   });
 });

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getTimeoutEscalations, acknowledgeTimeoutEscalation } from '../services/api';
 import { Dialog } from './ui/Dialog';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface PendingEscalation {
   pupilId: number;
@@ -164,10 +165,13 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
         {/* Error notification */}
         {error && (
-          <div className="px-6 py-2 bg-red-500/15 border-b border-red-500/30 text-sm text-red-300 flex items-center gap-2 flex-shrink-0">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
+          <StatusBanner
+            tone="error"
+            icon={<AlertTriangle className="w-4 h-4" />}
+            className="rounded-none border-x-0 border-t-0 border-b border-red-500/30 bg-red-500/15 px-6 py-2 text-red-300 flex-shrink-0"
+          >
+            {error}
+          </StatusBanner>
         )}
 
         {/* Modal Body */}

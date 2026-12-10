@@ -18,6 +18,7 @@ import { SchoolClass, User } from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { type SubjectEvidenceItem } from '../lib/conferenceEvidence';
+import { StatusBanner } from './ui/StatusBanner';
 import { buildConferenceExportHtml, formatParticipation, type ConferenceExportClass } from '../lib/conferenceExportHtml';
 import { Meter } from './ui';
 
@@ -475,14 +476,17 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         )}
 
         {hasLoadErrors && (
-          <div role="alert" className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200 no-print">
+          <StatusBanner
+            tone="error"
+            className="m-4 border-rose-500/40 bg-rose-500/10 p-3 text-rose-200 no-print"
+          >
             <div className="font-bold mb-1">Export gesperrt: nicht alle Klassen konnten geladen werden.</div>
             <ul className="list-disc pl-5 space-y-0.5">
               {loadErrors.map((entry) => (
                 <li key={entry.name}>Klasse {entry.name}: {entry.error}</li>
               ))}
             </ul>
-          </div>
+          </StatusBanner>
         )}
 
         {/* Scrollable Printable Document Content */}
@@ -518,9 +522,13 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               >
                 <div>
                   {classEntry?.error && (
-                    <div className="mb-3 rounded border border-rose-300 bg-rose-50 p-2 text-sm text-rose-800 print:hidden">
+                    <StatusBanner
+                      tone="error"
+                      liveMode="off"
+                      className="mb-3 rounded border-rose-300 bg-rose-50 p-2 text-rose-800 print:hidden"
+                    >
                       Klasse {cls.name} konnte nicht geladen werden: {classEntry.error}
-                    </div>
+                    </StatusBanner>
                   )}
                   {/* Class Page Header */}
                   <div className="flex items-start justify-between border-b-2 border-slate-900 pb-2 mb-2.5">

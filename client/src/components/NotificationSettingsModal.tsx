@@ -3,6 +3,7 @@ import { Bell, CalendarDays, Mail, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -146,9 +147,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           </p>
 
           {error ? (
-            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+            <StatusBanner
+              tone="error"
+              className="mt-4 border-rose-500/40 bg-rose-500/10 py-2 text-rose-200"
+            >
               {error}
-            </div>
+            </StatusBanner>
           ) : null}
 
           {loading ? (
