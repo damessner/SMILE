@@ -5,6 +5,7 @@ import {
   Search,
   Plus,
   Check,
+  CheckSquare,
   X,
   CheckCircle2,
   Snowflake,
@@ -54,9 +55,12 @@ import type {
   RedCardTargetState,
   TimeoutTargetState,
 } from './schulalltag/SchulalltagActionSheets';
+import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import {
   issueCard,
+  issueBulkCards,
   revokeCard,
+  revokeBulkCards,
   sendToTimeout,
   sendToCooldown,
   resolveTimeout,
@@ -81,6 +85,7 @@ const AllClassesBehaviorPanel = lazy(() =>
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
 const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = 'smile_single_key_shortcuts';
+const MAX_BULK_SELECTION = 60;
 
 function readShortcutsPreference(): boolean {
   try {
@@ -206,16 +211,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [allClassesError, setAllClassesError] = useState<string | null>(null);
 
   const [activeInterventionIndex, setActiveInterventionIndex] = useState(0);
-  // Modal for standard green or yellow card
-  const [activeCardModal, setActiveCardModal] = useState<{
-    pupilId: number;
-    pupilName: string;
-    cardType: 'green' | 'yellow';
-    classId: number;
-    className: string;
-  } | null>(null);
+  // Modal for standard green or yellow card (single or bulk)
+  const [activeCardModal, setActiveCardModal] = useState<ActiveCardModalState | null>(null);
   const [cardNote, setCardNote] = useState('');
   const [submittingCard, setSubmittingCard] = useState(false);
+
+  // Roster multi-select state (class view)
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
   const [redCardTarget, setRedCardTarget] = useState<{
@@ -286,7 +290,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   useEffect(() => {
     setEditingCardId(null);
     setActiveInterventionIndex(0);
+    setMultiSelectMode(false);
+    setSelectedPupilIds(new Set());
   }, [currentClass?.id]);
+
+  useEffect(() => {
+    if (activeViewMode !== 'class') {
+      setMultiSelectMode(false);
+      setSelectedPupilIds(new Set());
+    }
+  }, [activeViewMode]);
 
   const handleRetryFailedLoads = async () => {
     const tasks: Array<Promise<void>> = [];
@@ -335,10 +348,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
    * Refresh after a card / Time-Out action. All required refetches run concurrently
    * in a single wave instead of chaining sequentially.
    */
-  const refreshAfterBehaviourAction = async (classId: number) => {
+  const refreshAfterBehaviourAction = async (classIds: number | number[]) => {
+    const affected = Array.isArray(classIds) ? classIds : [classIds];
     const tasks: Array<Promise<unknown>> = [loadTimeoutsData()];
-    if (classId === currentClass.id) {
-      tasks.push(loadClassCards(classId), Promise.resolve(onRefreshClassData()));
+    if (affected.includes(currentClass.id)) {
+      tasks.push(loadClassCards(currentClass.id), Promise.resolve(onRefreshClassData()));
     }
     if (isAllClassesView) {
       tasks.push(loadAllClasses());
@@ -519,65 +533,144 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     return fallback?.rank ?? null;
   };
 
-  // Submit standard card (green or yellow)
+  // Submit standard card (green or yellow) — single pupil or atomic bulk batch
   const submitStandardCard = async (
     target: NonNullable<ActiveCardModalState>,
     note: string | undefined,
   ) => {
+    if (target.targets.length === 0) return;
     const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
+    const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
+
     if (isBrowserOffline()) {
-      offlineOutbox.enqueue({
-        kind: 'card',
-        label: `${colour} Karte für ${target.pupilName}`,
-        classId: target.classId,
-        path: '/cards',
-        execute: () => issueCard(target.pupilId, target.classId, target.cardType, note),
-        onSuccess: async () => {
-          await refreshAfterBehaviourAction(target.classId);
-        },
-      });
+      if (target.targets.length === 1) {
+        const only = target.targets[0]!;
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: `${colour} Karte für ${only.pupilName}`,
+          classId: only.classId,
+          path: '/cards',
+          execute: () => issueCard(only.pupilId, only.classId, target.cardType, note),
+          onSuccess: async () => {
+            await refreshAfterBehaviourAction(only.classId);
+          },
+        });
+        toast.info(`${colour} Karte für ${only.pupilName} in Warteschlange gespeichert.`);
+      } else {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
+          classId: affectedClassIds[0] ?? currentClass.id,
+          path: '/cards/bulk',
+          execute: () =>
+            issueBulkCards(
+              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+              target.cardType,
+              note,
+            ),
+          onSuccess: async () => {
+            await refreshAfterBehaviourAction(affectedClassIds);
+          },
+        });
+        toast.info(
+          `${colour} Karte für ${target.targets.length} Schüler*innen in Warteschlange gespeichert.`,
+        );
+      }
       setActiveCardModal(null);
       setCardNote('');
-      toast.info(`${colour} Karte für ${target.pupilName} in Warteschlange gespeichert.`);
+      if (multiSelectMode) {
+        setSelectedPupilIds(new Set());
+        setMultiSelectMode(false);
+      }
+      if (isAllClassesView) {
+        setAllClassesSelectionResetKey((prev) => prev + 1);
+      }
       return;
     }
 
     setSubmittingCard(true);
-    const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
-      pupilId: target.pupilId,
-      classId: target.classId,
-      teacherId: currentUser.teacherId,
-    });
+    const mutation =
+      target.targets.length === 1
+        ? coordinator.beginLocalMutation(['CARD_ISSUED'], {
+            pupilId: target.targets[0]!.pupilId,
+            classId: target.targets[0]!.classId,
+            teacherId: currentUser.teacherId,
+          })
+        : coordinator.beginLocalMutation(['CARDS_BULK_ISSUED'], {
+            classId: affectedClassIds[0] ?? currentClass.id,
+            teacherId: currentUser.teacherId,
+          });
     try {
-      const res = await issueCard(target.pupilId, target.classId, target.cardType, note);
-      mutation.recordEntityId(res.card?.id);
-      await refreshAfterBehaviourAction(target.classId);
-      setActiveCardModal(null);
-      setCardNote('');
+      if (target.targets.length === 1) {
+        const only = target.targets[0]!;
+        const res = await issueCard(only.pupilId, only.classId, target.cardType, note);
+        mutation.recordEntityId(res.card?.id);
+        await refreshAfterBehaviourAction(only.classId);
+        setActiveCardModal(null);
+        setCardNote('');
+        if (multiSelectMode) {
+          setSelectedPupilIds(new Set());
+          setMultiSelectMode(false);
+        }
+        if (isAllClassesView) {
+          setAllClassesSelectionResetKey((prev) => prev + 1);
+        }
 
-      // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
-      toast.success(`${colour} Karte für ${target.pupilName} gespeichert.`, {
-        action: {
-          label: 'Rückgängig',
-          onClick: async () => {
-            const undoMutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
-              entityId: res.card?.id,
-              pupilId: target.pupilId,
-              classId: target.classId,
-              teacherId: currentUser.teacherId,
-            });
-            try {
-              await revokeCard(res.card.id);
-              await refreshAfterBehaviourAction(target.classId);
-              toast.success('Karte zurückgezogen.');
-            } catch (e: any) {
-              toast.error(e.message || 'Rückgängig fehlgeschlagen.');
-            } finally {
-              undoMutation.finish();
-            }
+        // Undo window: a mis-tap costs one tap, not a trip through a confirm dialog.
+        toast.success(`${colour} Karte für ${only.pupilName} gespeichert.`, {
+          action: {
+            label: 'Rückgängig',
+            onClick: async () => {
+              const undoMutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
+                entityId: res.card?.id,
+                pupilId: only.pupilId,
+                classId: only.classId,
+                teacherId: currentUser.teacherId,
+              });
+              try {
+                await revokeCard(res.card.id);
+                await refreshAfterBehaviourAction(only.classId);
+                toast.success('Karte zurückgezogen.');
+              } catch (e: any) {
+                toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              } finally {
+                undoMutation.finish();
+              }
+            },
           },
-        },
-      });
+        });
+      } else {
+        const res = await issueBulkCards(
+          target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+          target.cardType,
+          note,
+        );
+        const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
+        await refreshAfterBehaviourAction(affectedClassIds);
+        setActiveCardModal(null);
+        setCardNote('');
+        setSelectedPupilIds(new Set());
+        setMultiSelectMode(false);
+        if (isAllClassesView) {
+          setAllClassesSelectionResetKey((prev) => prev + 1);
+        }
+
+        const createdIds = res.cards.map((c) => c.id);
+        toast.success(`${colour} Karte für ${createdIds.length} Schüler*innen gespeichert.`, {
+          action: {
+            label: 'Rückgängig',
+            onClick: async () => {
+              try {
+                await revokeBulkCards(createdIds);
+                await refreshAfterBehaviourAction(affectedClassIds);
+                toast.success(`${createdIds.length} Karten zurückgezogen.`);
+              } catch (e: any) {
+                toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              }
+            },
+          },
+        });
+      }
     } catch (e: any) {
       const msg = e?.message || 'Fehler beim Vergeben der Karte';
       if (isRecoverableMutationError(e)) {
@@ -867,10 +960,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     if (action === 'green' || action === 'yellow') {
       setCardNote('');
       setActiveCardModal({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
         cardType: action,
-        ...classInfo,
+        targets: [
+          {
+            pupilId: pupil.id,
+            pupilName: pupil.fullName,
+            ...classInfo,
+          },
+        ],
       });
       return;
     }
@@ -887,6 +984,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       return;
     }
     handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
+  };
+
+  /** Dispatch a bulk green/yellow selection from the school-wide panel through the same modal. */
+  const handleAllClassesBulkAction = (
+    selected: BehaviorOverviewPupil[],
+    cardType: 'green' | 'yellow',
+  ) => {
+    if (selected.length === 0) return;
+    setCardNote('');
+    setActiveCardModal({
+      cardType,
+      targets: selected.map((pupil) => ({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        classId: pupil.classId,
+        className: pupil.className,
+      })),
+    });
   };
 
   // Resolve Time-Out / Cool-Down in LW
@@ -1461,6 +1576,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       }
       // Do not hijack browser/app shortcuts such as Ctrl+R, Cmd+R or Alt+Left.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (multiSelectMode) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setSelectedPupilIds(new Set());
+          setMultiSelectMode(false);
+        }
+        return;
+      }
+
       if (!shortcutsEnabled) return;
 
       const pupil = targetPupil;
@@ -1473,11 +1598,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           e.preventDefault();
           setExpandedPupilId(pupil.id);
           setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
             cardType: 'green',
-            classId: currentClass.id,
-            className: currentClass.name,
+            targets: [
+              {
+                pupilId: pupil.id,
+                pupilName: pupil.fullName,
+                classId: currentClass.id,
+                className: currentClass.name,
+              },
+            ],
           });
           break;
         case '2':
@@ -1486,11 +1615,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           e.preventDefault();
           setExpandedPupilId(pupil.id);
           setActiveCardModal({
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
             cardType: 'yellow',
-            classId: currentClass.id,
-            className: currentClass.name,
+            targets: [
+              {
+                pupilId: pupil.id,
+                pupilName: pupil.fullName,
+                classId: currentClass.id,
+                className: currentClass.name,
+              },
+            ],
           });
           break;
         case '3':
@@ -1530,15 +1663,71 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     activeProfilePupilId,
     isLwView,
     isAllClassesView,
+    multiSelectMode,
     currentClass.id,
     currentClass.name,
   ]);
+
+  // Multi-select helpers for the class view
+  const selectedClassPupils = useMemo(
+    () => pupils.filter((p) => selectedPupilIds.has(p.id)),
+    [pupils, selectedPupilIds],
+  );
+
+  const toggleMultiSelectMode = () => {
+    setMultiSelectMode((prev) => {
+      if (prev) setSelectedPupilIds(new Set());
+      return !prev;
+    });
+  };
+
+  const togglePupilSelection = (pupilId: number) => {
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pupilId)) {
+        next.delete(pupilId);
+      } else if (next.size < MAX_BULK_SELECTION) {
+        next.add(pupilId);
+      } else {
+        toast.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectWholeClass = () => {
+    if (filteredPupils.length === 0) return;
+    setMultiSelectMode(true);
+    const capped = filteredPupils.slice(0, MAX_BULK_SELECTION);
+    setSelectedPupilIds(new Set(capped.map((p) => p.id)));
+    if (filteredPupils.length > MAX_BULK_SELECTION) {
+      toast.info(`Die ersten ${MAX_BULK_SELECTION} Schüler*innen wurden ausgewählt (Sammel-Limit).`);
+    }
+  };
+
+  const openBulkClassCardModal = (cardType: 'green' | 'yellow') => {
+    if (selectedClassPupils.length === 0) return;
+    setCardNote('');
+    setActiveCardModal({
+      cardType,
+      targets: selectedClassPupils.map((pupil) => ({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        classId: currentClass.id,
+        className: currentClass.name,
+      })),
+    });
+  };
 
   // Day names helper
   const dayNames = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-2.5">
+    <div
+      className={`max-w-5xl mx-auto space-y-2.5 ${
+        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-24' : ''
+      }`}
+    >
       {/* Slim header for the LW / Alle-Klassen views */}
       {(isLwView || isAllClassesView) && (
         <div className="flex items-center justify-between gap-2">
@@ -1786,10 +1975,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </div>
           )}
 
-          {/* Unified action bar: search + filter segments | sort + shortcuts + LW + scope */}
-          <section className="surface-1 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
-              <div className="relative w-full sm:w-[210px] shrink-0">
+          {/* Unified action bar: search + filter segments | sort + shortcuts + multi-select + LW + scope */}
+          <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-[260px]">
+              <div className="relative w-full sm:max-w-[280px] shrink-0">
                 <Search
                   className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -1893,6 +2082,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 <span className="opacity-70 font-semibold" aria-hidden="true">
                   {shortcutsEnabled ? 'An' : 'Aus'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={multiSelectMode}
+                onClick={toggleMultiSelectMode}
+                className={`pressable focus-ring h-9 px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
+                  multiSelectMode
+                    ? 'bg-accent/15 border-accent text-accent'
+                    : 'bg-surface-2 hover:bg-surface-3 border-hairline text-on-surface'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Mehrfachauswahl</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={filteredPupils.length === 0}
+                onClick={handleSelectWholeClass}
+                className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Ganze Klasse
               </button>
 
               <button
@@ -2151,6 +2363,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             error={allClassesError}
             onRefresh={() => void loadAllClasses()}
             onAction={handleAllClassesAction}
+            onBulkAction={handleAllClassesBulkAction}
+            selectionResetKey={allClassesSelectionResetKey}
           />
         </Suspense>
       ) : (
@@ -2268,28 +2482,54 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                     : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
-                const isKeyboardTarget = targetPupil?.id === pupil.id;
+                const isKeyboardTarget = !multiSelectMode && targetPupil?.id === pupil.id;
+                const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
 
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
                     data-keyboard-target={isKeyboardTarget ? 'true' : undefined}
-                    className={`rounded-2xl border transition-all ${rankBorder} ${
-                      isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''
-                    } ${
-                      isExpanded
-                        ? 'bg-surface-2 shadow-md overflow-hidden'
-                        : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
+                    className={`rounded-2xl border transition-all ${
+                      isSelected
+                        ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
+                        : `${rankBorder} ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
+                            isExpanded
+                              ? 'bg-surface-2 shadow-md overflow-hidden'
+                              : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
+                          }`
                     }`}
                   >
                     {/* Main row */}
                     <div
-                      onClick={() => setExpandedPupilId(isExpanded ? null : pupil.id)}
+                      onClick={() =>
+                        multiSelectMode
+                          ? togglePupilSelection(pupil.id)
+                          : setExpandedPupilId(isExpanded ? null : pupil.id)
+                      }
                       className="cursor-pointer grid grid-cols-1 lg:grid-cols-12 items-center gap-2 p-3 lg:px-4 lg:py-3 min-h-[60px]"
                     >
-                      {/* Identity: avatar + rank badge + name + status pills */}
+                      {/* Identity: optional checkbox + avatar + rank badge + name + status pills */}
                       <div className="lg:col-span-5 flex items-center gap-3 min-w-0">
+                        {multiSelectMode && (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`${pupil.fullName} auswählen`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePupilSelection(pupil.id);
+                            }}
+                            className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? 'bg-emerald-400 border-emerald-400 text-slate-950'
+                                : 'bg-surface-lowest border-hairline-strong text-transparent hover:border-on-surface-variant'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -2365,7 +2605,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5"
+                        className={`lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5 transition-opacity ${
+                          multiSelectMode ? 'opacity-50' : ''
+                        }`}
                       >
                         {/* No "Rückkehr" button here on purpose: it shifted the whole
                             row. Return from LW happens in the active-intervention bar
@@ -2375,11 +2617,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => {
                             setActiveCardModal({
-                              pupilId: pupil.id,
-                              pupilName: pupil.fullName,
                               cardType: 'green',
-                              classId: currentClass.id,
-                              className: currentClass.name,
+                              targets: [
+                                {
+                                  pupilId: pupil.id,
+                                  pupilName: pupil.fullName,
+                                  classId: currentClass.id,
+                                  className: currentClass.name,
+                                },
+                              ],
                             });
                             setCardNote('');
                           }}
@@ -2416,11 +2662,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           type="button"
                           onClick={() => {
                             setActiveCardModal({
-                              pupilId: pupil.id,
-                              pupilName: pupil.fullName,
                               cardType: 'yellow',
-                              classId: currentClass.id,
-                              className: currentClass.name,
+                              targets: [
+                                {
+                                  pupilId: pupil.id,
+                                  pupilName: pupil.fullName,
+                                  classId: currentClass.id,
+                                  className: currentClass.name,
+                                },
+                              ],
                             });
                             setCardNote('');
                           }}
@@ -2846,6 +3096,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               )}
             </section>
           )}
+
+          <BulkCardActionBar
+            selectedCount={selectedClassPupils.length}
+            onClearSelection={() => setSelectedPupilIds(new Set())}
+            onIssueGreen={() => openBulkClassCardModal('green')}
+            onIssueYellow={() => openBulkClassCardModal('yellow')}
+          />
         </>
 
       )}

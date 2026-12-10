@@ -299,9 +299,49 @@ export async function issueCard(
   return unwrap(res);
 }
 
+export interface BulkCardTarget {
+  pupilId: number;
+  classId: number;
+}
+
+export interface BulkIssueCardsResponse {
+  cards: Array<{
+    id: string;
+    pupilId: number;
+    classId: number;
+    teacherId: number;
+    cardType: 'green' | 'yellow';
+    note: string | null;
+    createdAt: string;
+    revokedAt: string | null;
+  }>;
+  alertTriggered: boolean;
+  alertPupilIds?: number[];
+}
+
+export async function issueBulkCards(
+  items: BulkCardTarget[],
+  cardType: 'green' | 'yellow',
+  note?: string,
+): Promise<BulkIssueCardsResponse> {
+  const res = await apiFetch('/cards/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ items, cardType, note }),
+  });
+  return unwrap<BulkIssueCardsResponse>(res);
+}
+
 export async function revokeCard(cardId: string) {
   const res = await apiFetch(`/cards/${cardId}/revoke`, { method: 'POST' });
   return unwrap(res);
+}
+
+export async function revokeBulkCards(cardIds: string[]) {
+  const res = await apiFetch('/cards/bulk-revoke', {
+    method: 'POST',
+    body: JSON.stringify({ cardIds }),
+  });
+  return unwrap<{ success: boolean; cards: any[]; revokedCount: number }>(res);
 }
 
 export async function updateCardNote(cardId: string, note: string | null) {

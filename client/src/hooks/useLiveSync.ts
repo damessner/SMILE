@@ -108,7 +108,9 @@ export interface ErrorMessage {
 /** Broadcasts relayed unchanged to `onRatingUpdated`; the consumer reloads or patches the class. */
 export const PASSTHROUGH_LIVE_SYNC_TYPES = [
   'CARD_ISSUED',
+  'CARDS_BULK_ISSUED',
   'CARD_REVOKED',
+  'CARDS_BULK_REVOKED',
   'CARD_NOTE_UPDATED',
   'BATCH_ITEMS_UPDATED',
   'BATCH_DEFAULTS_APPLIED',
@@ -643,7 +645,9 @@ export function useLiveSync(
               }
 
               case 'CARD_ISSUED':
+              case 'CARDS_BULK_ISSUED':
               case 'CARD_REVOKED':
+              case 'CARDS_BULK_REVOKED':
               case 'CARD_NOTE_UPDATED':
               case 'BATCH_ITEMS_UPDATED':
               case 'BATCH_DEFAULTS_APPLIED':

@@ -92,4 +92,68 @@ describe('school-wide class selection', () => {
 
     expect(screen.getByText('Keine Schüler*innen gefunden.')).toBeInTheDocument();
   });
+
+  it('supports cross-class multi-select and dispatches onBulkAction with selected pupils', async () => {
+    const user = userEvent.setup();
+    const onBulkAction = vi.fn();
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={onBulkAction}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+    await user.click(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Bert Beispiel auswählen' }));
+
+    expect(screen.getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Gelbe Karte (2)' }));
+
+    expect(onBulkAction).toHaveBeenCalledTimes(1);
+    expect(onBulkAction).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 11, classId: 3 }),
+        expect.objectContaining({ id: 22, classId: 4 }),
+      ]),
+      'yellow',
+    );
+  });
+
+  it('ignores non-recordable pupils when selecting a whole class', async () => {
+    const user = userEvent.setup();
+    const onBulkAction = vi.fn();
+    const restrictedOverview: BehaviorOverview = {
+      ...overview,
+      pupils: [
+        pupil({ id: 11, fullName: 'Anna Muster', canRecord: true }),
+        pupil({ id: 12, fullName: 'Clara ReadOnly', canRecord: false }),
+      ],
+    };
+
+    render(
+      <AllClassesBehaviorPanel
+        data={restrictedOverview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={onBulkAction}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Ganze Klasse 3a auswählen' }));
+    expect(screen.getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Grüne Karte (1)' }));
+
+    expect(onBulkAction).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 11 })],
+      'green',
+    );
+  });
 });

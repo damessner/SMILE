@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
+  CheckSquare,
   Clock,
   Plus,
   RefreshCw,
@@ -14,6 +16,9 @@ import type {
   BehaviorOverviewPupil,
 } from '../services/api';
 import { Button, EmptyState, Skeleton } from './ui';
+import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+
+const MAX_BULK_SELECTION = 60;
 
 export type AllClassesAction = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
@@ -23,6 +28,8 @@ interface AllClassesBehaviorPanelProps {
   error: string | null;
   onRefresh: () => void;
   onAction: (pupil: BehaviorOverviewPupil, action: AllClassesAction) => void;
+  onBulkAction?: (pupils: BehaviorOverviewPupil[], cardType: 'green' | 'yellow') => void;
+  selectionResetKey?: number;
 }
 
 const ACTION_STYLES: Array<{
@@ -112,15 +119,27 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
   error,
   onRefresh,
   onAction,
+  onBulkAction,
+  selectionResetKey = 0,
 }) => {
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState<'all' | number>('all');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
 
   // A refresh replaces the data object; use that as the timestamp of what is on screen.
   useEffect(() => {
     if (data) setUpdatedAt(new Date());
   }, [data]);
+
+  // Clear selection when the parent completes a bulk submission.
+  useEffect(() => {
+    if (selectionResetKey > 0) {
+      setSelectedPupilIds(new Set());
+      setMultiSelectMode(false);
+    }
+  }, [selectionResetKey]);
 
   // Totals follow the selected class; the search box only narrows the visible rows.
   const summary = useMemo<SummaryTile[]>(() => {
@@ -202,8 +221,52 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
         ? `${visible} von ${total} Schüler*innen · ${classCounts.size} ${classCounts.size === 1 ? 'Klasse' : 'Klassen'}`
         : `Klasse ${selectedClass?.name ?? classFilter} · ${visible} von ${total} Schüler*innen`;
 
+  const selectedPupils = useMemo(() => {
+    if (!data || selectedPupilIds.size === 0) return [];
+    return data.pupils.filter((pupil) => pupil.canRecord && selectedPupilIds.has(pupil.id));
+  }, [data, selectedPupilIds]);
+
+  const toggleMultiSelectMode = () => {
+    setMultiSelectMode((prev) => {
+      if (prev) setSelectedPupilIds(new Set());
+      return !prev;
+    });
+  };
+
+  const togglePupilSelection = (pupil: BehaviorOverviewPupil) => {
+    if (!pupil.canRecord) return;
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pupil.id)) {
+        next.delete(pupil.id);
+      } else if (next.size < MAX_BULK_SELECTION) {
+        next.add(pupil.id);
+      }
+      return next;
+    });
+  };
+
+  const selectGroupPupils = (pupilsToAdd: BehaviorOverviewPupil[]) => {
+    const recordable = pupilsToAdd.filter((pupil) => pupil.canRecord);
+    if (recordable.length === 0) return;
+    setMultiSelectMode(true);
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      for (const pupil of recordable) {
+        if (next.size >= MAX_BULK_SELECTION) break;
+        next.add(pupil.id);
+      }
+      return next;
+    });
+  };
+
+  const visibleRecordablePupils = useMemo(
+    () => grouped.flatMap((group) => group.pupils).filter((pupil) => pupil.canRecord),
+    [grouped],
+  );
+
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${selectedPupils.length > 0 ? 'pb-24' : ''}`}>
       {/* Status board: class buttons first, then search/filter. */}
       <section className="surface-1 rounded-2xl overflow-hidden shadow-lg">
         <div className="flex flex-col gap-3 p-4 border-b border-hairline">
@@ -278,8 +341,8 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
-              <div className="relative w-full sm:w-60">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full sm:w-56">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="text"
@@ -290,6 +353,31 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
                   className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-slate-50 placeholder-slate-500 focus:border-sky-400"
                 />
               </div>
+              {onBulkAction && (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={multiSelectMode}
+                    onClick={toggleMultiSelectMode}
+                    className={`pressable focus-ring min-h-[44px] px-3 rounded-xl border text-sm font-bold transition inline-flex items-center gap-1.5 shrink-0 ${
+                      multiSelectMode
+                        ? 'bg-amber-500/15 border-amber-500 text-amber-300'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <CheckSquare className="w-4 h-4" aria-hidden="true" />
+                    <span>Mehrfachauswahl</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={visibleRecordablePupils.length === 0}
+                    onClick={() => selectGroupPupils(visibleRecordablePupils)}
+                    className="pressable focus-ring min-h-[44px] px-3 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Ganze Klasse
+                  </button>
+                </>
+              )}
               <Button
                 variant="secondary"
                 onClick={onRefresh}
@@ -372,100 +460,163 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
         />
       )}
 
-      {grouped.map((group) => (
-        <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 bg-slate-950/60 border-b border-hairline">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-sm font-extrabold text-slate-50">Klasse {group.name}</span>
-              <span className="text-2xs font-bold text-slate-400">
-                {group.pupils.length} Schüler*innen
-              </span>
-            </div>
-            <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-              Status · Aktionen
-            </span>
-          </div>
-
-          <div className="divide-y divide-hairline">
-            {group.pupils.map((pupil) => (
-              <div
-                key={pupil.id}
-                className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-900/40 transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
-                      <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
-                      <span
-                        className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
-                          pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
-                        }`}
-                        title="Bestätigter Konferenzrang (falls vorhanden)"
-                      >
-                        {pupil.rank ?? 'Ausstehend'}
-                      </span>
-                    </div>
-                    {pupil.stage && (
-                      <span
-                        className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
-                        title={`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
-                      >
-                        Stufe {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}
-                      </span>
-                    )}
-                    {pupil.activeIncident && (
-                      <span
-                        className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
-                          pupil.activeIncident.kind === 'cooldown'
-                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
-                            : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                        }`}
-                        title={pupil.activeIncident.taskAssignment}
-                      >
-                        {pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-slate-400">
-                    <span className="inline-flex items-center gap-1" title="Grüne Karten">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />{pupil.counts.green} Grün
-                    </span>
-                    <span className="inline-flex items-center gap-1" title="Gelbe Karten">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />{pupil.counts.yellow} Gelb
-                    </span>
-                    <span className="inline-flex items-center gap-1" title="Rote Karten">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true" />{pupil.counts.red} Rot
-                    </span>
-                    <span className="inline-flex items-center gap-1" title="Time-Outs">
-                      <Clock className="w-2.5 h-2.5 text-orange-400" aria-hidden="true" />{pupil.counts.timeout}
-                    </span>
-                    <span className="inline-flex items-center gap-1" title="Cool-Downs">
-                      <Snowflake className="w-2.5 h-2.5 text-sky-400" aria-hidden="true" />{pupil.counts.cooldown}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-5 gap-1.5 w-full lg:w-auto shrink-0">
-                  {ACTION_STYLES.map((style) => (
-                    <button
-                      key={style.action}
-                      type="button"
-                      onClick={() => onAction(pupil, style.action)}
-                      disabled={!pupil.canRecord}
-                      title={pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'}
-                      aria-label={`${style.title} für ${pupil.fullName}`}
-                      className={`pressable focus-ring min-h-[48px] min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${style.className}`}
-                    >
-                      {style.icon}
-                      <span>{style.label}</span>
-                    </button>
-                  ))}
-                </div>
+      {grouped.map((group) => {
+        const recordableInGroup = group.pupils.filter((p) => p.canRecord);
+        return (
+          <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-950/60 border-b border-hairline">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm font-extrabold text-slate-50">Klasse {group.name}</span>
+                <span className="text-2xs font-bold text-slate-400">
+                  {group.pupils.length} Schüler*innen
+                </span>
               </div>
-            ))}
-          </div>
-        </section>
-      ))}
+              <div className="flex items-center gap-2.5 shrink-0">
+                {onBulkAction && recordableInGroup.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => selectGroupPupils(recordableInGroup)}
+                    aria-label={`Ganze Klasse ${group.name} auswählen`}
+                    className="pressable focus-ring px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-2xs font-bold text-slate-200 transition"
+                  >
+                    Ganze Klasse
+                  </button>
+                )}
+                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
+                  Status · Aktionen
+                </span>
+              </div>
+            </div>
+
+            <div className="divide-y divide-hairline">
+              {group.pupils.map((pupil) => {
+                const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+                return (
+                  <div
+                    key={pupil.id}
+                    onClick={
+                      multiSelectMode && pupil.canRecord
+                        ? () => togglePupilSelection(pupil)
+                        : undefined
+                    }
+                    className={`px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors border-l-2 ${
+                      isSelected
+                        ? 'bg-emerald-500/10 border-l-emerald-400 hover:bg-emerald-500/15'
+                        : 'border-l-transparent hover:bg-slate-900/40'
+                    } ${multiSelectMode && pupil.canRecord ? 'cursor-pointer' : ''}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {multiSelectMode && (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isSelected}
+                          aria-label={`${pupil.fullName} auswählen`}
+                          disabled={!pupil.canRecord}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePupilSelection(pupil);
+                          }}
+                          className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                            isSelected
+                              ? 'bg-emerald-400 border-emerald-400 text-slate-950'
+                              : 'bg-slate-950 border-slate-600 text-transparent hover:border-slate-400'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
+                            <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
+                                pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
+                              }`}
+                              title="Bestätigter Konferenzrang (falls vorhanden)"
+                            >
+                              {pupil.rank ?? 'Ausstehend'}
+                            </span>
+                          </div>
+                          {pupil.stage && (
+                            <span
+                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
+                              title={`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
+                            >
+                              Stufe {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}
+                            </span>
+                          )}
+                          {pupil.activeIncident && (
+                            <span
+                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
+                                pupil.activeIncident.kind === 'cooldown'
+                                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
+                                  : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                              }`}
+                              title={pupil.activeIncident.taskAssignment}
+                            >
+                              {pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-slate-400">
+                          <span className="inline-flex items-center gap-1" title="Grüne Karten">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />{pupil.counts.green} Grün
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Gelbe Karten">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />{pupil.counts.yellow} Gelb
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Rote Karten">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true" />{pupil.counts.red} Rot
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Time-Outs">
+                            <Clock className="w-2.5 h-2.5 text-orange-400" aria-hidden="true" />{pupil.counts.timeout}
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Cool-Downs">
+                            <Snowflake className="w-2.5 h-2.5 text-sky-400" aria-hidden="true" />{pupil.counts.cooldown}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className={`grid grid-cols-5 gap-1.5 w-full lg:w-auto shrink-0 transition-opacity ${
+                        multiSelectMode ? 'opacity-50' : ''
+                      }`}
+                    >
+                      {ACTION_STYLES.map((style) => (
+                        <button
+                          key={style.action}
+                          type="button"
+                          onClick={() => onAction(pupil, style.action)}
+                          disabled={!pupil.canRecord}
+                          title={pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'}
+                          aria-label={`${style.title} für ${pupil.fullName}`}
+                          className={`pressable focus-ring min-h-[48px] min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${style.className}`}
+                        >
+                          {style.icon}
+                          <span>{style.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+
+      {onBulkAction && (
+        <BulkCardActionBar
+          selectedCount={selectedPupils.length}
+          onClearSelection={() => setSelectedPupilIds(new Set())}
+          onIssueGreen={() => onBulkAction(selectedPupils, 'green')}
+          onIssueYellow={() => onBulkAction(selectedPupils, 'yellow')}
+        />
+      )}
     </div>
   );
 };

@@ -38,7 +38,9 @@ export function useAppLiveSync({
     }
     if (
       data.type === 'CARD_ISSUED' ||
+      data.type === 'CARDS_BULK_ISSUED' ||
       data.type === 'CARD_REVOKED' ||
+      data.type === 'CARDS_BULK_REVOKED' ||
       data.type === 'CARD_NOTE_UPDATED' ||
       data.type === 'BATCH_ITEMS_UPDATED' ||
       data.type === 'BATCH_DEFAULTS_APPLIED' ||
@@ -58,10 +60,16 @@ export function useAppLiveSync({
         return;
       }
 
+      const isCardAlertEvent =
+        data.type === 'CARD_ISSUED' ||
+        data.type === 'CARDS_BULK_ISSUED' ||
+        data.type === 'CARD_REVOKED' ||
+        data.type === 'CARDS_BULK_REVOKED';
+
       // If this event is the WebSocket echo of a mutation initiated by this tab,
       // the local mutation handler already refreshes class/cards/timeouts/overview.
       if (coordinator?.consumeLocalEcho(data)) {
-        if (data.type === 'CARD_ISSUED' || data.type === 'CARD_REVOKED') {
+        if (isCardAlertEvent) {
           void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
         }
         return;
@@ -73,7 +81,7 @@ export function useAppLiveSync({
       if (selectedClassId && (data.classId == null || data.classId === selectedClassId)) {
         void loadClassData(selectedClassId, { rerunIfInFlight: true });
       }
-      if (data.type === 'CARD_ISSUED' || data.type === 'CARD_REVOKED') {
+      if (isCardAlertEvent) {
         if (coordinator) {
           void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
             rerunIfInFlight: true,
@@ -84,7 +92,9 @@ export function useAppLiveSync({
       }
       if (
         data.type === 'CARD_ISSUED' ||
+        data.type === 'CARDS_BULK_ISSUED' ||
         data.type === 'CARD_REVOKED' ||
+        data.type === 'CARDS_BULK_REVOKED' ||
         data.type === 'CARD_NOTE_UPDATED'
       ) {
         window.dispatchEvent(new CustomEvent('smile:cards-updated'));
