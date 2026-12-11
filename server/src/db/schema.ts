@@ -349,6 +349,7 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
   // Accelerates date-range filtered statistics queries per class.
   index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt),
+  index('timeout_incidents_tag_idx').on(t.tagId),
   index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
     .where(sql`status = 'active'`),
@@ -392,6 +393,7 @@ export const pupilBehaviorActions = pgTable('pupil_behavior_actions', {
     t.actionDate.desc(),
     t.createdAt.desc(),
   ),
+  index('pupil_behavior_actions_tag_idx').on(t.tagId),
 ]);
 
 // 17. Class-Scoped Observation Round Locks
