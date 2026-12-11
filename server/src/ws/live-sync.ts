@@ -706,7 +706,11 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  const pupil = await findPupilInClass(pupilId, classId);
+  // A stated version above zero means the client is correcting a cell that is already
+  // filed, which must keep working for an archived pupil (the archive is irreversible and
+  // the rating is part of the official record). Version 0 creates a new cell: that is a
+  // new official write on a pupil who is invisible on every roster, so it stays rejected.
+  const pupil = await findPupilInClass(pupilId, classId, { allowArchived: expectedVersion > 0 });
   if (!pupil) {
     sendRatingError(client, clientMutationId, 'Dieser Schüler gehört nicht zu dieser Klasse.');
     return;
