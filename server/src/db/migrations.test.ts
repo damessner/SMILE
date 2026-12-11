@@ -115,4 +115,22 @@ describe('schema is owned by the committed migrations', () => {
     expect(schemaSource).toContain("index('behavior_cards_class_created_idx').on(t.classId, t.createdAt)");
     expect(schemaSource).toContain("index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt)");
   });
+
+  it('every behavior-tag index in the migration is also declared in schema.ts', () => {
+    // schema.ts is the documented source of truth. An index that exists only in SQL drifts
+    // silently: the next `drizzle-kit generate` would want to drop it.
+    for (const [indexName, table] of [
+      ['behavior_cards_tag_idx', 'behavior_cards'],
+      ['timeout_incidents_tag_idx', 'timeout_incidents'],
+      ['pupil_behavior_actions_tag_idx', 'pupil_behavior_actions'],
+    ] as const) {
+      expect(migrationSql, indexName).toMatch(
+        new RegExp(
+          `CREATE\\s+INDEX\\s+(IF\\s+NOT\\s+EXISTS\\s+)?"?${indexName}"?\\s+ON\\s+"?${table}"?[\\s\\S]{0,80}?\\("?tag_id"?\\)`,
+          'i',
+        ),
+      );
+      expect(schemaSource, indexName).toContain(`index('${indexName}').on(t.tagId)`);
+    }
+  });
 });
