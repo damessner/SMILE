@@ -176,6 +176,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       classes: [classA],
       pupils: [],
     } as any);
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] } as any);
     vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
   });
 
@@ -332,13 +333,19 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     vi.mocked(api.getClassPupils).mockReturnValueOnce(pupilsDef.promise);
     vi.mocked(api.getActiveTimeouts).mockReturnValueOnce(activeTimeoutsDef.promise);
 
-    // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster)
-    fireEvent.keyDown(window, { key: '1' });
-    const submitBtn = await screen.findByRole(
-      'button',
-      { name: 'Karte jetzt vergeben' },
+    // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster).
+    // The window keydown listener re-attaches in a passive useEffect after Anna Muster commits,
+    // so retry the idempotent keydown (ignored once activeCardModal is set) until the lazy sheet opens.
+    await waitFor(
+      () => {
+        if (!screen.queryByRole('button', { name: 'Karte jetzt vergeben' })) {
+          fireEvent.keyDown(window, { key: '1' });
+        }
+        expect(screen.getByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+      },
       { timeout: 5000 },
     );
+    const submitBtn = screen.getByRole('button', { name: 'Karte jetzt vergeben' });
     fireEvent.click(submitBtn);
 
     // All three refresh families must start concurrently before any of them resolves!
