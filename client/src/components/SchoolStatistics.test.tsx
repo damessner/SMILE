@@ -706,9 +706,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('all');
+      expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
     expect(onAvailableClassesChange).toHaveBeenCalledWith(multiClassData.classes);
 
     // Parent updates scope to class 10 -> fetches class 10 stats
@@ -723,11 +723,11 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('10');
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
     });
-    expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
 
     // Parent updates scope back to 'all' -> fetches school-wide stats
     rerender(
@@ -741,10 +741,10 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenLastCalledWith('all');
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).not.toHaveAttribute(
+        'aria-current',
+      );
     });
-    expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).not.toHaveAttribute(
-      'aria-current',
-    );
   });
 
   it('notifies onScopeChange and calls onSelectClass only for classes present in ClassNavBar when clicking class table rows', async () => {
