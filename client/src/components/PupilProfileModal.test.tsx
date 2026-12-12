@@ -93,3 +93,135 @@ describe('PupilProfileModal error recovery', () => {
     });
   });
 });
+
+describe('PupilProfileModal Tab 3 history filters', () => {
+  const RICH_PROFILE = {
+    ...MOCK_PROFILE,
+    cards: [
+      {
+        id: 'card-green',
+        card_type: 'green',
+        note: 'Tolle Mitarbeit im Labor',
+        tag_id: 'tag-lob',
+        tag_label: 'Hilfsbereitschaft',
+        created_at: new Date(2026, 9, 10, 9, 0, 0).toISOString(),
+        teacher_short: 'MK',
+      },
+      {
+        id: 'card-red',
+        card_type: 'red',
+        note: 'Verweigerung in Mathematik',
+        tag_id: 'tag-stoerung',
+        tag_label: 'Unterrichtsstörung',
+        created_at: new Date(2026, 10, 5, 11, 15, 0).toISOString(),
+        teacher_short: 'SL',
+      },
+    ],
+    timeouts: [
+      {
+        id: 'to-1',
+        kind: 'timeout',
+        sent_at: new Date(2026, 10, 5, 11, 30, 0).toISOString(),
+        task_assignment: 'Mathematik Arbeitsblatt S. 12',
+        status: 'resolved',
+        tag_id: 'tag-stoerung',
+        tag_label: 'Unterrichtsstörung',
+        sent_by_short: 'MK',
+      },
+      {
+        id: 'cd-1',
+        kind: 'cooldown',
+        sent_at: new Date(2026, 9, 12, 10, 0, 0).toISOString(),
+        task_assignment: 'Kurze Pause am Gang',
+        status: 'resolved',
+        tag_id: null,
+        tag_label: null,
+        sent_by_short: 'SL',
+      },
+    ],
+  };
+
+  it('opens directly on history tab via initialTab and filters cards & timeouts by type, date, tag, and keyword with one-click reset', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Tolle Mitarbeit im Labor/);
+    expect(screen.getByText(/Verweigerung in Mathematik/)).toBeInTheDocument();
+    expect(screen.getByText(/Mathematik Arbeitsblatt S\. 12/)).toBeInTheDocument();
+    expect(screen.getByText(/Kurze Pause am Gang/)).toBeInTheDocument();
+
+    // Multi-select Rot + Time-Out chips
+    const typeGroup = screen.getByRole('group', { name: 'Eintragstyp filtern' });
+    await userEvent.click(screen.getByRole('button', { name: 'Rot' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Time-Out' }));
+    expect(typeGroup.querySelector('button[aria-pressed="true"]')).not.toBeNull();
+
+    expect(screen.queryByText(/Tolle Mitarbeit im Labor/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Verweigerung in Mathematik/)).toBeInTheDocument();
+    expect(screen.getByText(/Mathematik Arbeitsblatt S\. 12/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kurze Pause am Gang/)).not.toBeInTheDocument();
+    // Filtered counts shown as "1 / 2"
+    expect(screen.getAllByText('1 / 2')).toHaveLength(2);
+
+    // Filter by keyword
+    const keywordInput = screen.getByLabelText('Stichwort');
+    await userEvent.type(keywordInput, 'Arbeitsblatt');
+    expect(screen.queryByText(/Verweigerung in Mathematik/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Mathematik Arbeitsblatt S\. 12/)).toBeInTheDocument();
+
+    // One-click reset restores all entries
+    await userEvent.click(screen.getByRole('button', { name: /Filter zurücksetzen/i }));
+    expect(screen.getByText(/Tolle Mitarbeit im Labor/)).toBeInTheDocument();
+    expect(screen.getByText(/Verweigerung in Mathematik/)).toBeInTheDocument();
+    expect(screen.getByText(/Kurze Pause am Gang/)).toBeInTheDocument();
+
+    // Filter by tag
+    await userEvent.selectOptions(screen.getByLabelText('Verhaltenstag'), 'tag-lob');
+    expect(screen.getByText(/Tolle Mitarbeit im Labor/)).toBeInTheDocument();
+    expect(screen.queryByText(/Verweigerung in Mathematik/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mathematik Arbeitsblatt S\. 12/)).not.toBeInTheDocument();
+
+    // Reset and filter by date range
+    await userEvent.click(screen.getByRole('button', { name: /Filter zurücksetzen/i }));
+    await userEvent.type(screen.getByLabelText('Von'), '2026-11-01');
+    expect(screen.queryByText(/Tolle Mitarbeit im Labor/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Verweigerung in Mathematik/)).toBeInTheDocument();
+    expect(screen.getByText(/Mathematik Arbeitsblatt S\. 12/)).toBeInTheDocument();
+  });
+
+  it('pre-applies initialHistoryFilter when opened from a drill-down row', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            initialHistoryFilter={{ types: ['red'], tagId: 'tag-stoerung' }}
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Verweigerung in Mathematik/);
+    expect(screen.queryByText(/Tolle Mitarbeit im Labor/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mathematik Arbeitsblatt S\. 12/)).not.toBeInTheDocument();
+  });
+});

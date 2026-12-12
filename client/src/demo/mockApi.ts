@@ -411,6 +411,76 @@ const FIXTURES: Record<string, unknown> = {
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
   getTimeoutEscalations: { totalPendingCount: 2, escalations: [] },
   getStatistics: STATISTICS,
+  getStatisticsIncidents: (query: Record<string, unknown> = {}) => {
+    const sampleItems = [
+      {
+        id: 'demo-inc-1',
+        source: 'card' as const,
+        type: 'yellow' as const,
+        pupilId: 103,
+        pupilName: 'Anna Hofer',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-stoerung',
+        tagLabel: 'Unterrichtsstörung',
+        note: 'Wiederholtes Zwischenrufen während der Gruppenarbeit.',
+        timestamp: new Date(2026, 10, 3, 11, 15, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+      },
+      {
+        id: 'demo-inc-2',
+        source: 'card' as const,
+        type: 'red' as const,
+        pupilId: 105,
+        pupilName: 'Lukas Berger',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'SLC',
+        tagId: 'tag-stoerung',
+        tagLabel: 'Unterrichtsstörung',
+        note: 'Verweigerung der Aufgabenbearbeitung trotz Ermahnung.',
+        timestamp: new Date(2026, 10, 3, 11, 22, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+      },
+      {
+        id: 'demo-inc-3',
+        source: 'timeout' as const,
+        type: 'timeout' as const,
+        pupilId: 103,
+        pupilName: 'Anna Hofer',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-hausuebung',
+        tagLabel: 'Hausübung vergessen',
+        note: 'Arbeitsauftrag Lernwerkstatt S. 14',
+        timestamp: new Date(2026, 10, 3, 11, 28, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+        status: 'resolved',
+      },
+    ];
+    const q = typeof query.q === 'string' ? query.q.trim().toLowerCase() : '';
+    const filtered = q
+      ? sampleItems.filter((item) =>
+          [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        )
+      : sampleItems;
+    return {
+      items: filtered,
+      total: filtered.length,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    };
+  },
   getBehaviorOverview: BEHAVIOR_OVERVIEW,
   getPupilBehaviorProfile: (pupilId: number) => behaviorProfile(pupilId),
   getWebUntisStatus: { connected: false, environment: 'live', schoolName: 'MS Telfs' },
@@ -494,7 +564,9 @@ export const addPupil = stub('addPupil');
 export const updatePupil = stub('updatePupil');
 export const archivePupil = stub('archivePupil');
 export const issueCard = stub('issueCard');
+export const issueBulkCards = stub('issueBulkCards');
 export const revokeCard = stub('revokeCard');
+export const revokeBulkCards = stub('revokeBulkCards');
 export const updateCardNote = stub('updateCardNote');
 export const getYellowCardAlerts = stub('getYellowCardAlerts');
 export const getClassCards = stub('getClassCards');
@@ -511,12 +583,19 @@ export const batchUpdateItems = stub('batchUpdateItems');
 export const conferenceOverride = stub('conferenceOverride');
 export const applyClassDefault = stub('applyClassDefault');
 export const getStatistics = stub('getStatistics');
+export const getStatisticsIncidents = stub('getStatisticsIncidents');
+export const getBehaviorTags = stub('getBehaviorTags');
+export const createBehaviorTag = stub('createBehaviorTag');
+export const updateBehaviorTag = stub('updateBehaviorTag');
+export const reorderBehaviorTags = stub('reorderBehaviorTags');
+export const archiveBehaviorTag = stub('archiveBehaviorTag');
 export const getBehaviorOverview = stub('getBehaviorOverview');
 export const getCurrentTimetable = stub('getCurrentTimetable');
 export const sendToTimeout = stub('sendToTimeout');
 export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
 export const resolveTimeout = stub('resolveTimeout');
+export const deleteTimeout = stub('deleteTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');

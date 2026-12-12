@@ -2,11 +2,14 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { SchoolStatistics } from './SchoolStatistics';
+import { ToastProvider } from './Toast';
+import { ConfirmProvider } from './ConfirmDialog';
 import * as api from '../services/api';
 import type { User } from '../types';
 
 vi.mock('../services/api', () => ({
   getStatistics: vi.fn(),
+  getStatisticsIncidents: vi.fn(),
   getPupilBehaviorProfile: vi.fn(),
   savePupilBehaviorAction: vi.fn(),
   deletePupilBehaviorAction: vi.fn(),
@@ -117,7 +120,15 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState({}, '', '/');
     (api.getStatistics as any).mockResolvedValue(mockData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
   });
 
   it('renders top KPI cards with pure factual counts', async () => {
@@ -1022,5 +1033,170 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('opens the drill-down drawer when clicking a heatmap cell, weekday bar, or behavior tag and syncs URL', async () => {
+    const taggedData = {
+      ...mockData,
+      tagBreakdown: [
+        {
+          tagId: 'tag-stoerung',
+          targetType: 'yellow' as const,
+          label: 'Unterrichtsstörung',
+          isActive: true,
+          count: 3,
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(taggedData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [
+        {
+          id: 'inc-1',
+          source: 'card',
+          type: 'yellow',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MK',
+          tagId: 'tag-stoerung',
+          tagLabel: 'Unterrichtsstörung',
+          note: 'Zwischenrufen in der 3. Stunde',
+          timestamp: new Date(2026, 10, 3, 10, 0, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Heatmap: Wochentag/i);
+
+    // Click heatmap cell Di, 3. Stunde
+    const cellBtn = screen.getByRole('button', { name: /Di, 3\. Stunde: 2 Vorfalle/i });
+    await userEvent.click(cellBtn);
+
+    expect(cellBtn).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText('Vorfälle: Di · 3. Stunde');
+    expect(await screen.findByText('Zwischenrufen in der 3. Stunde')).toBeInTheDocument();
+    expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        classId: '10',
+        weekday: 2,
+        period: 3,
+      }),
+    );
+    expect(window.location.search).toContain('day=2');
+    expect(window.location.search).toContain('period=3');
+
+    // Click behavior tag card
+    const tagBtn = screen.getByRole('button', { name: /Unterrichtsstörung/i });
+    await userEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          tagId: 'tag-stoerung',
+        }),
+      );
+    });
+    expect(window.location.search).toContain('tagId=tag-stoerung');
+
+    // Click weekday bar Mo
+    const moBar = screen.getByTitle(/^Mo:/i);
+    await userEvent.click(moBar);
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          weekday: 1,
+          period: null,
+        }),
+      );
+    });
+  });
+
+  it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
+    const onNavigateToClass = vi.fn();
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
+      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics
+            initialClassId={null}
+            currentUser={mockUser}
+            onNavigateToClass={onNavigateToClass}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText(/Hotspots/i);
+
+    // Click hotspot class button to filter dashboard to class 10
+    const hotspotClassBtn = screen.getByRole('button', { name: /3a.*Ø 2\.0\/Schüler/i });
+    await userEvent.click(hotspotClassBtn);
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+    });
+
+    // Click direct Schulalltag jump link
+    await userEvent.click(screen.getByRole('button', { name: /Klasse 3a im Schulalltag öffnen/i }));
+    expect(onNavigateToClass).toHaveBeenCalledWith(10);
+
+    // Click top pupil row -> opens PupilProfileModal directly on history tab
+    const topPupilBtn = screen.getByRole('button', { name: /1\.\s*Ben Problem/i });
+    await userEvent.click(topPupilBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Vergebene Verhaltenskarten')).toBeInTheDocument();
+  });
+
+  it('restores class, date range, and drill-down drawer from URL query parameters on mount', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?tab=statistics&class=10&startDate=2026-10-01&endDate=2026-10-31&day=2&period=3',
+    );
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10', {
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+      });
+    });
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          classId: '10',
+          startDate: '2026-10-01',
+          endDate: '2026-10-31',
+          weekday: 2,
+          period: 3,
+        }),
+      );
+    });
+    expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
   });
 });

@@ -54,6 +54,7 @@ export interface MainContentProps {
   grid: GridLiveProps;
   modals: AppModals;
   onSelectClass: (classId: number) => void;
+  onNavigateToClass?: (classId: number) => void;
   onReloadClass: () => void | Promise<void>;
   onRetryClassList: () => void;
   onRetryClass: () => void;
@@ -90,6 +91,7 @@ export function MainContent({
   grid,
   modals,
   onSelectClass,
+  onNavigateToClass,
   onReloadClass,
   onRetryClassList,
   onRetryClass,
@@ -108,6 +110,7 @@ export function MainContent({
           selectedClassId={selectedClassId}
           classSelectVersion={classSelectVersion}
           onSelectClass={onSelectClass}
+          onNavigateToClass={onNavigateToClass}
         />
       </Suspense>
     );

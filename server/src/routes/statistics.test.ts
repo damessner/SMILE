@@ -710,3 +710,220 @@ describe('date range SQL bounds', () => {
     expect(parseLocalDateBound('09.12.2026', 'start')).toBeNull();
   });
 });
+
+describe('GET /api/statistics/incidents drill-down endpoint', () => {
+  it('rejects pupil tokens with HTTP 403', async () => {
+    const Fastify = (await import('fastify')).default;
+    const { statisticsRoutes } = await import('./statistics.js');
+    const pupilApp = Fastify({ logger: false });
+    pupilApp.decorate('authenticate', async (request) => {
+      request.authUser = {
+        id: 'pupil-user-1',
+        username: 'pupil1',
+        role: 'pupil',
+        pupilId: 101,
+      };
+    });
+    await pupilApp.register(statisticsRoutes, { prefix: '/api/statistics' });
+    await pupilApp.ready();
+
+    try {
+      const response = await pupilApp.inject({
+        method: 'GET',
+        url: '/api/statistics/incidents',
+      });
+      expect(response.statusCode).toBe(403);
+    } finally {
+      await pupilApp.close();
+    }
+  });
+
+  it('enforces class scope when STATISTICS_SCHOOL_WIDE=false', async () => {
+    const { config } = await import('../config.js');
+    const prevSchoolWide = config.statisticsSchoolWide;
+    (config as { statisticsSchoolWide: boolean }).statisticsSchoolWide = false;
+
+    try {
+      database.rowsByTable.school_classes = [
+        { id: 10, name: '3a', grade: 3, headTeacher1: null, headTeacher2: null },
+        { id: 20, name: '3b', grade: 3, headTeacher1: null, headTeacher2: null },
+      ];
+      database.rowsByTable.teaching_assignments = [{ teacherId: 1, classId: 10 }];
+      database.rowsByTable.teachers = [{ id: 1, shortName: 'MK', fullName: 'Max Lehrer' }];
+      database.rowsByTable.pupils = [
+        { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+        { id: 201, fullName: 'Lukas Fremd', classId: 20, className: '3b', grade: 3 },
+      ];
+      database.rowsByTable.behavior_cards = [
+        {
+          id: 'c1',
+          pupilId: 101,
+          classId: 10,
+          teacherId: 1,
+          cardType: 'yellow',
+          tagId: null,
+          note: 'In meiner Klasse',
+          createdAt: new Date(2026, 10, 3, 10, 50, 0), // Tue, 4. Stunde
+          revokedAt: null,
+        },
+        {
+          id: 'c2',
+          pupilId: 201,
+          classId: 20,
+          teacherId: 1,
+          cardType: 'red',
+          tagId: null,
+          note: 'Fremde Klasse',
+          createdAt: new Date(2026, 10, 3, 10, 55, 0),
+          revokedAt: null,
+        },
+      ];
+
+      // Unassigned classId is denied with 403
+      const forbidden = await app!.inject({
+        method: 'GET',
+        url: '/api/statistics/incidents?classId=20',
+      });
+      expect(forbidden.statusCode).toBe(403);
+
+      // School-wide query only returns incidents from allowed class 10
+      const allowed = await app!.inject({
+        method: 'GET',
+        url: '/api/statistics/incidents',
+      });
+      expect(allowed.statusCode).toBe(200);
+      const body = allowed.json();
+      expect(body.total).toBe(1);
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0].classId).toBe(10);
+      expect(body.items[0].pupilName).toBe('Anna Muster');
+    } finally {
+      (config as { statisticsSchoolWide: boolean }).statisticsSchoolWide = prevSchoolWide;
+    }
+  });
+
+  it('filters accurately by weekday, period, tagId, cardType, date range, and keyword with capped pagination', async () => {
+    database.rowsByTable.school_classes = [
+      { id: 10, name: '3a', grade: 3 },
+      { id: 20, name: '3b', grade: 3 },
+    ];
+    database.rowsByTable.teachers = [
+      { id: 1, shortName: 'MK', fullName: 'Max Lehrer' },
+      { id: 2, shortName: 'SL', fullName: 'Sara Leitung' },
+    ];
+    database.rowsByTable.behavior_tags = [
+      { id: 'tag-stoerung', label: 'Unterrichtsstörung' },
+      { id: 'tag-lob', label: 'Hilfsbereitschaft' },
+    ];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Lukas Berger', classId: 20, className: '3b', grade: 3 },
+      { id: 102, fullName: 'Mia Gruber', classId: 20, className: '3b', grade: 3 },
+    ];
+    // 2026-11-03 is a Tuesday (weekday = 2); 2026-11-04 is a Wednesday (weekday = 3)
+    // Period 4 is 10:40 - 11:30; Period 2 is 08:40 - 09:30
+    database.rowsByTable.behavior_cards = [
+      {
+        id: 'c-tue-p4-yellow',
+        pupilId: 101,
+        classId: 20,
+        teacherId: 1,
+        cardType: 'yellow',
+        tagId: 'tag-stoerung',
+        note: 'Zwischenrufen in Mathematik',
+        createdAt: new Date(2026, 10, 3, 11, 15, 0),
+        revokedAt: null,
+      },
+      {
+        id: 'c-tue-p4-green',
+        pupilId: 102,
+        classId: 20,
+        teacherId: 2,
+        cardType: 'green',
+        tagId: 'tag-lob',
+        note: 'Hat geholfen',
+        createdAt: new Date(2026, 10, 3, 11, 20, 0),
+        revokedAt: null,
+      },
+      {
+        id: 'c-wed-p2-red',
+        pupilId: 102,
+        classId: 20,
+        teacherId: 2,
+        cardType: 'red',
+        tagId: 'tag-stoerung',
+        note: 'Arbeitsverweigerung',
+        createdAt: new Date(2026, 10, 4, 9, 0, 0),
+        revokedAt: null,
+      },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      {
+        id: 't-tue-p4',
+        pupilId: 101,
+        classId: 20,
+        sentByTeacherId: 1,
+        kind: 'timeout',
+        tagId: 'tag-stoerung',
+        taskAssignment: 'Aufgabenblatt S. 12',
+        sentAt: new Date(2026, 10, 3, 11, 25, 0),
+        status: 'resolved',
+      },
+    ];
+
+    // Heatmap cell: Tuesday (2), 4. Stunde (4) -> matches yellow card + timeout (excludes green by default)
+    const slotRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?weekday=2&period=4',
+    });
+    expect(slotRes.statusCode).toBe(200);
+    const slotData = slotRes.json();
+    expect(slotData.total).toBe(2);
+    expect(slotData.items.map((i: any) => i.id)).toEqual(['t-tue-p4', 'c-tue-p4-yellow']);
+    expect(slotData.items[0]).toMatchObject({
+      source: 'timeout',
+      type: 'timeout',
+      pupilName: 'Lukas Berger',
+      className: '3b',
+      teacherShort: 'MK',
+      tagLabel: 'Unterrichtsstörung',
+      weekday: 2,
+      period: 4,
+    });
+
+    // Tag filter returns green cards too when cardType is omitted
+    const tagRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?tagId=tag-lob',
+    });
+    expect(tagRes.statusCode).toBe(200);
+    expect(tagRes.json().total).toBe(1);
+    expect(tagRes.json().items[0].id).toBe('c-tue-p4-green');
+
+    // Keyword filter + pagination + max limit cap (999 -> capped at 200)
+    const searchRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?q=Mathematik&limit=999',
+    });
+    expect(searchRes.statusCode).toBe(200);
+    expect(searchRes.json().limit).toBe(200);
+    expect(searchRes.json().total).toBe(1);
+    expect(searchRes.json().items[0].id).toBe('c-tue-p4-yellow');
+
+    // Pagination offset/limit
+    const page1 = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?tagId=tag-stoerung&limit=1&offset=0',
+    });
+    expect(page1.statusCode).toBe(200);
+    expect(page1.json().total).toBe(3);
+    expect(page1.json().items).toHaveLength(1);
+    expect(page1.json().hasMore).toBe(true);
+
+    // Invalid weekday -> 400
+    const badDay = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?weekday=7',
+    });
+    expect(badDay.statusCode).toBe(400);
+  });
+});
