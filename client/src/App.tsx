@@ -141,6 +141,17 @@ export function App() {
     [classData.setPupils],
   );
 
+  const live = useAppLiveSync({
+    selectedClassId,
+    currentUser,
+    loadClassData,
+    refreshYellowCardAlerts,
+    setPupils: classData.setPupils,
+    coordinator: refreshCoordinator,
+    isBehaviorViewActive: activeTab === 'schulalltag',
+  });
+  syncSeedRef.current = live.setClassSyncState;
+
   // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
   // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
   const behaviorData = useBehaviorData({
@@ -149,6 +160,7 @@ export function App() {
     onActiveTimeoutCountChange: setLwActiveCount,
     onCardsLoaded: syncPupilGreenCardCounts,
     coordinator: refreshCoordinator,
+    isLiveConnected: live.isConnected,
     isLwView: schulalltagView === 'lw',
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
@@ -185,17 +197,6 @@ export function App() {
     markLatestReleaseSeen(currentUser.username);
     modals.setWhatsNewOpen(true);
   }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
-
-  const live = useAppLiveSync({
-    selectedClassId,
-    currentUser,
-    loadClassData,
-    refreshYellowCardAlerts,
-    setPupils: classData.setPupils,
-    coordinator: refreshCoordinator,
-    isBehaviorViewActive: activeTab === 'schulalltag',
-  });
-  syncSeedRef.current = live.setClassSyncState;
 
   const flushOutbox = useCallback(async () => {
     if (offlineOutbox.getPendingCount() === 0) return;
