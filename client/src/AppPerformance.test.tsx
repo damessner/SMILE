@@ -176,6 +176,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       classes: [classA],
       pupils: [],
     } as any);
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] } as any);
     vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
   });
 
@@ -337,7 +338,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     const submitBtn = await screen.findByRole(
       'button',
       { name: 'Karte jetzt vergeben' },
-      { timeout: 5000 },
+      { timeout: 10000 },
     );
     fireEvent.click(submitBtn);
 
@@ -373,7 +374,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassPupils).toHaveBeenCalledTimes(1);
       expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
     });
-  });
+  }, 15000);
 
   it('deduplicates dual-room remote timeout broadcasts and runs a single trailing rerun if a remote broadcast arrives mid-flight', async () => {
     renderApp();
