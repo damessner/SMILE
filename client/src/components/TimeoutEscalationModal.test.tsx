@@ -2,11 +2,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TimeoutEscalationModal } from './TimeoutEscalationModal';
-import { getTimeoutEscalations } from '../services/api';
+import { getTimeoutEscalations, updateTimeoutEscalation } from '../services/api';
 
 vi.mock('../services/api', () => ({
   getTimeoutEscalations: vi.fn(),
   acknowledgeTimeoutEscalation: vi.fn(),
+  updateTimeoutEscalation: vi.fn(),
 }));
 
 describe('TimeoutEscalationModal', () => {
@@ -16,6 +17,7 @@ describe('TimeoutEscalationModal', () => {
       pendingEscalations: [],
       handledEscalations: [],
     });
+    vi.mocked(updateTimeoutEscalation).mockResolvedValue({ success: true });
   });
 
   it('renders plain German Schulleitung and Time-Out-Eskalation copy without SLC or raw LaTeX', async () => {
@@ -58,5 +60,138 @@ describe('TimeoutEscalationModal', () => {
     expect(await screen.findByText(/Keine offenen Time-Out-Eskalationen!/i)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getTimeoutEscalations).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders localized Vienna history without Invalid Date and saves outreach/schedule to In Bearbeitung', async () => {
+    const onUpdated = vi.fn();
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [
+            {
+              id: 't1',
+              sent_at: '2026-12-08T09:15:00.000Z',
+              task_assignment: 'Mathe S. 42 Nr. 1-4',
+              status: 'resolved',
+              sent_by_short: 'MUE',
+            },
+          ],
+        },
+      ],
+      handledEscalations: [],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} onUpdated={onUpdated} />);
+
+    expect(await screen.findByText('Lukas Berger')).toBeInTheDocument();
+    expect(screen.getByText('08.12.2026')).toBeInTheDocument();
+    expect(screen.getByText('von MUE')).toBeInTheDocument();
+    expect(screen.getByText('Auftrag: Mathe S. 42 Nr. 1-4')).toBeInTheDocument();
+    expect(document.body.textContent ?? '').not.toContain('Invalid Date');
+
+    await userEvent.selectOptions(screen.getByLabelText('Kontaktkanal'), 'phone');
+    await userEvent.type(screen.getByLabelText('Notizen'), 'Mutter erreicht');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() =>
+      expect(updateTimeoutEscalation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pupilId: 10,
+          milestoneCount: 3,
+          status: 'contact_pending',
+          contactChannel: 'phone',
+          logContactAttempt: true,
+          notes: 'Mutter erreicht',
+        })
+      )
+    );
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders completed cards with handler, makeup date, and working Bearbeiten and Wieder öffnen controls', async () => {
+    const onUpdated = vi.fn();
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [],
+      handledEscalations: [
+        {
+          id: 'esc-1',
+          pupilId: 12,
+          pupilName: 'Mia Hofbauer',
+          classId: 4,
+          className: '3B',
+          milestoneCount: 6,
+          totalTimeouts: 6,
+          status: 'completed',
+          handledAt: '2026-12-09T14:30:00.000Z',
+          completedAt: '2026-12-09T14:30:00.000Z',
+          scheduledFor: '2026-12-09T13:00:00.000Z',
+          handledByShort: 'MED',
+          handledByName: 'Dir. Messner',
+          contactChannel: 'phone',
+          notes: 'Nachholtermin absolviert',
+          timeoutsHistory: [],
+        },
+      ],
+      totalPendingCount: 0,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} onUpdated={onUpdated} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Erledigt (1)' })).toBeInTheDocument()
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Erledigt (1)' }));
+
+    expect(screen.getByText('Mia Hofbauer')).toBeInTheDocument();
+    expect(screen.getByText('MED')).toBeInTheDocument();
+    expect(screen.getByText(/Nachholtermin absolviert/)).toBeInTheDocument();
+
+    // Test edit on completed card
+    await userEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }));
+    const editNotes = screen.getByLabelText('Notizen');
+    await userEvent.clear(editNotes);
+    await userEvent.type(editNotes, 'Korrigierte Notiz');
+    await userEvent.click(screen.getByRole('button', { name: 'Änderungen speichern' }));
+
+    await waitFor(() =>
+      expect(updateTimeoutEscalation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pupilId: 12,
+          milestoneCount: 6,
+          status: 'completed',
+          notes: 'Korrigierte Notiz',
+        })
+      )
+    );
+
+    // Test reopen on completed card
+    await userEvent.click(screen.getByRole('button', { name: 'Wieder öffnen' }));
+    await userEvent.type(
+      screen.getByLabelText('Grund für Wiederöffnung (optional)'),
+      'Termin versäumt'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Jetzt wieder öffnen' }));
+
+    await waitFor(() =>
+      expect(updateTimeoutEscalation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pupilId: 12,
+          milestoneCount: 6,
+          status: 'open',
+          reopenReason: 'Termin versäumt',
+        })
+      )
+    );
+    expect(onUpdated).toHaveBeenCalledTimes(2);
   });
 });

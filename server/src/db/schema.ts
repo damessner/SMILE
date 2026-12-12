@@ -358,7 +358,7 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
     .where(sql`retroactive = true`),
 ]);
 
-// 15. Timeout Escalations (Handled by SLC at 3, 6, 9... timeouts)
+// 15. Timeout Escalations (Handled by school leadership at 3, 6, 9... timeouts)
 export const timeoutEscalations = pgTable('timeout_escalations', {
   id: uuid('id').defaultRandom().primaryKey(),
   pupilId: integer('pupil_id').references(() => pupils.id).notNull(),
@@ -366,11 +366,24 @@ export const timeoutEscalations = pgTable('timeout_escalations', {
   handledBy: integer('handled_by').references(() => teachers.id).notNull(),
   handledAt: timestamp('handled_at').defaultNow().notNull(),
   notes: text('notes'),
+  status: text('status', { enum: ['open', 'contact_pending', 'scheduled', 'completed'] })
+    .default('completed')
+    .notNull(),
+  parentContactedAt: timestamp('parent_contacted_at'),
+  contactChannel: text('contact_channel', { enum: ['phone', 'email', 'in_person', 'other'] }),
+  contactAttempts: integer('contact_attempts').default(0).notNull(),
+  scheduledFor: timestamp('scheduled_for'),
+  completedAt: timestamp('completed_at'),
+  reopenedAt: timestamp('reopened_at'),
+  reopenedBy: integer('reopened_by').references(() => teachers.id),
+  reopenReason: text('reopen_reason'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
   // Makes "has milestone N already been handled?" a single indexed lookup
   // instead of a full scan of the escalation table.
   uniqueIndex('timeout_escalations_pupil_milestone_uidx')
     .on(t.pupilId, t.milestoneCount),
+  index('timeout_escalations_status_idx').on(t.status),
 ]);
 
 // 16. Pupil Behavior Stage Actions (Documented actions taken by teachers/staff)

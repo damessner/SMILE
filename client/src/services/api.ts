@@ -753,6 +753,22 @@ export async function getClassTimeouts(classId: number): Promise<any[]> {
   return unwrap(res);
 }
 
+export type EscalationStatus = 'open' | 'contact_pending' | 'scheduled' | 'completed';
+export type EscalationContactChannel = 'phone' | 'email' | 'in_person' | 'other';
+
+export interface UpdateTimeoutEscalationPayload {
+  pupilId: number;
+  milestoneCount: number;
+  status?: EscalationStatus;
+  contactChannel?: EscalationContactChannel | null;
+  parentContactedAt?: string | null;
+  logContactAttempt?: boolean;
+  contactAttempts?: number;
+  scheduledFor?: string | null;
+  notes?: string | null;
+  reopenReason?: string | null;
+}
+
 export async function getTimeoutEscalations() {
   const res = await apiFetch('/timeouts/escalations');
   return unwrap(res);
@@ -766,6 +782,14 @@ export async function acknowledgeTimeoutEscalation(
   const res = await apiFetch('/timeouts/escalations/acknowledge', {
     method: 'POST',
     body: JSON.stringify({ pupilId, milestoneCount, notes }),
+  });
+  return unwrap(res);
+}
+
+export async function updateTimeoutEscalation(payload: UpdateTimeoutEscalationPayload) {
+  const res = await apiFetch('/timeouts/escalations', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
   return unwrap(res);
 }
