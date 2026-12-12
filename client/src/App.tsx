@@ -264,7 +264,7 @@ export function App() {
   if (loadingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
-        <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
+        <RefreshCw className="w-8 h-8 animate-spin text-caution" />
       </div>
     );
   }
@@ -276,7 +276,7 @@ export function App() {
         {authBootError && (
           <div
             role="alert"
-            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-rose-600 px-4 py-2 text-sm font-medium text-white"
+            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-(--btn-danger-bg) px-4 py-2 text-sm font-medium text-(--btn-danger-fg)"
           >
             <span>{authBootError}</span>
             <button

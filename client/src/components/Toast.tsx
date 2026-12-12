@@ -119,11 +119,11 @@ export function useToast(): ToastApi {
 const VARIANT_STYLE: Record<ToastVariant, { wrap: string; icon: React.ReactNode }> = {
   success: {
     wrap: 'bg-surface-1/95 border-emerald-500/50 text-on-surface',
-    icon: <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />,
+    icon: <CheckCircle2 className="w-5 h-5 text-positive shrink-0" aria-hidden="true" />,
   },
   error: {
     wrap: 'bg-surface-1/95 border-rose-500/50 text-on-surface',
-    icon: <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" aria-hidden="true" />,
+    icon: <AlertTriangle className="w-5 h-5 text-critical shrink-0" aria-hidden="true" />,
   },
   info: {
     wrap: 'bg-surface-1/95 border-hairline-strong/60 text-on-surface',

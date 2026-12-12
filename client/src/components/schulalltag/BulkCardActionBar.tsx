@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '../ui/Button';
 
 interface BulkCardActionBarProps {
   selectedCount: number;
@@ -40,20 +41,22 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
         Auswahl aufheben
       </button>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <Button
+          variant="success"
+          size="sm"
           onClick={onIssueGreen}
-          className="pressable focus-ring px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
+          className="px-4 py-2 rounded-xl whitespace-nowrap shadow-sm"
         >
           Grüne Karte ({selectedCount})
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
           onClick={onIssueYellow}
-          className="pressable focus-ring px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm"
+          className="px-4 py-2 rounded-xl whitespace-nowrap shadow-sm"
         >
           Gelbe Karte ({selectedCount})
-        </button>
+        </Button>
       </div>
     </div>
   );

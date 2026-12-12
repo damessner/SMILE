@@ -106,7 +106,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
 
   return (
     <PrintReportModalShell
-      icon={<FileText className="w-5 h-5 text-amber-400 shrink-0" />}
+      icon={<FileText className="w-5 h-5 text-caution shrink-0" />}
       title={`1-Seiten Lehrer-Export (Druckansicht Klasse ${currentClass.name})`}
       titleId="teacher-class-report-title"
       printLabel="Drucken / Als PDF speichern"
@@ -176,7 +176,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                   </div>
                   <div className="bg-white border border-amber-200 rounded-lg p-1.5 shadow-sm">
                     <span className="text-2xs uppercase font-bold text-amber-600 block">
-                      <span className="inline-block w-2 h-2 rounded-full bg-amber-500 align-middle" /> Meister
+                      <span className="inline-block w-2 h-2 rounded-full bg-accent align-middle" /> Meister
                     </span>
                     <strong className="text-sm font-bold text-on-surface">{sr.meisterCount}</strong>
                     <span className="text-2xs text-on-surface-muted ml-1">({sr.percentMeister}%)</span>

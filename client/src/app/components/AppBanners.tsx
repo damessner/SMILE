@@ -94,7 +94,7 @@ export function AppBanners({
               Erneut versuchen
             </button>
           }
-          className="rounded-none border-x-0 border-t-0 border-b border-rose-500/30 bg-rose-500/15 px-6 py-2 text-rose-200"
+          className="rounded-none border-x-0 border-t-0 border-b px-6 py-2"
         >
           Gelbe-Karten-Alarm konnte nicht geladen werden: {yellowAlertError}
         </StatusBanner>
@@ -105,7 +105,7 @@ export function AppBanners({
         <StatusBanner
           tone="error"
           liveMode="polite"
-          className="rounded-none border-x-0 border-t-0 border-b border-red-500/40 bg-red-500/20 px-6 py-2 text-red-300 text-center font-bold"
+          className="rounded-none border-x-0 border-t-0 border-b px-6 py-2 text-center font-bold"
         >
           🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt. Änderungen sind deaktiviert.
         </StatusBanner>

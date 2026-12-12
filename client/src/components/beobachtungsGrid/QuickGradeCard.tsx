@@ -10,7 +10,7 @@ const QUICK_GRADE_OPTIONS = [
     label: 'Lehrling',
     dot: 'bg-rose-500',
     border: 'border-rose-500/30 hover:border-rose-500/60',
-    active: 'bg-rose-500/20 border-rose-500 text-rose-200 ring-2 ring-rose-500/50 shadow-md',
+    active: 'bg-rose-500/20 border-rose-500 text-critical ring-2 ring-rose-500/50 shadow-md',
     desc: 'Starke Unterstützung nötig / Basis',
   },
   {
@@ -18,7 +18,7 @@ const QUICK_GRADE_OPTIONS = [
     label: 'Geselle',
     dot: 'bg-blue-500',
     border: 'border-blue-500/30 hover:border-blue-500/60',
-    active: 'bg-blue-500/20 border-blue-500 text-blue-200 ring-2 ring-blue-500/50 shadow-md',
+    active: 'bg-blue-500/20 border-blue-500 text-info ring-2 ring-blue-500/50 shadow-md',
     desc: 'Solide Leistungen / Regelstandard',
   },
   {
@@ -26,7 +26,7 @@ const QUICK_GRADE_OPTIONS = [
     label: 'Meister',
     dot: 'bg-amber-400',
     border: 'border-amber-400/30 hover:border-amber-400/60',
-    active: 'bg-amber-400/20 border-amber-400 text-amber-200 ring-2 ring-amber-400/50 shadow-md',
+    active: 'bg-amber-400/20 border-amber-400 text-caution ring-2 ring-amber-400/50 shadow-md',
     desc: 'Eigenständig / Spitzenleistung',
   },
 ];
@@ -56,7 +56,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
     <div className="bg-surface-0/70 border border-hairline rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+          <Sparkles className="w-3.5 h-3.5 text-caution" />
           <span>Schnellbewertung (1-Klick)</span>
         </span>
         <div className="flex items-center gap-3">
@@ -65,7 +65,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
             tone="success"
             persistRegion
             icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-            className="text-emerald-400 animate-fade-in"
+            className="text-positive animate-fade-in"
           >
             {saveSuccessMsg}
           </StatusBanner>
@@ -83,7 +83,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
         </div>
       </div>
       {isAllSubjectsMode && (
-        <p className="text-2xs text-amber-400/80">
+        <p className="text-2xs text-caution">
           Gilt für alle Fächer: {mySubjects.map((subject) => subject.name).join(' · ')}
         </p>
       )}
@@ -113,7 +113,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
                   <span className="font-bold text-sm text-on-surface">{opt.label}</span>
                 </div>
                 {isSelected && (
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-positive text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
                     <Check className="w-3.5 h-3.5" /> Gewählt
                   </span>
                 )}

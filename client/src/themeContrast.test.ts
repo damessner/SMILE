@@ -151,6 +151,13 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
   { label: 'on-surface-variant / surface-0', fg: '--color-on-surface-variant', bg: '--color-surface-0' },
   { label: 'on-surface-variant / surface-1', fg: '--color-on-surface-variant', bg: '--color-surface-1' },
   { label: 'on-surface-variant / surface-2', fg: '--color-on-surface-variant', bg: '--color-surface-2' },
+  // Heatmap & card counter tokens
+  { label: 'heat-hot-fg / critical', fg: '--heat-hot-fg', bg: '--color-critical' },
+  { label: 'card-count-green', fg: '--card-count-green-fg', bg: '--card-count-green-bg' },
+  { label: 'card-count-amber', fg: '--card-count-amber-fg', bg: '--card-count-amber-bg' },
+  { label: 'card-count-rose', fg: '--card-count-rose-fg', bg: '--card-count-rose-bg' },
+  { label: 'card-count-orange', fg: '--card-count-orange-fg', bg: '--card-count-orange-bg' },
+  { label: 'card-count-sky', fg: '--card-count-sky-fg', bg: '--card-count-sky-bg' },
 ];
 
 describe('SMILE theme token WCAG AA contrast', () => {

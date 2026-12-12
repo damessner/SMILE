@@ -66,7 +66,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
   return (
     <PrintReportModalShell
-      icon={<Award className="w-5 h-5 text-amber-400 shrink-0" />}
+      icon={<Award className="w-5 h-5 text-caution shrink-0" />}
       title="KEL-Gespräch / Entwicklungsbericht Druckansicht"
       titleId="kel-pdf-modal-title"
       printLabel="Drucken / PDF"

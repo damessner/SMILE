@@ -149,7 +149,7 @@ const computeSegments = (
   const pct = (n: number) => Math.round((n / sum) * 100);
 
   return [
-    { key: 'green', label: 'Grün', count: green, pct: pct(green), colorClass: 'bg-emerald-500' },
+    { key: 'green', label: 'Grün', count: green, pct: pct(green), colorClass: 'bg-positive' },
     { key: 'yellow', label: 'Gelb', count: yellow, pct: pct(yellow), colorClass: 'bg-amber-400' },
     { key: 'red', label: 'Rot', count: red, pct: pct(red), colorClass: 'bg-rose-500' },
     { key: 'timeout', label: 'Time-Out', count: timeout, pct: pct(timeout), colorClass: 'bg-orange-500' },
@@ -400,7 +400,7 @@ const HotspotsPanel: React.FC<{
 };
 
 const TAG_TONE_MAP: Record<BehaviorTagTargetType, { chip: ChipTone; bar: string }> = {
-  green: { chip: 'green', bar: 'bg-emerald-500' },
+  green: { chip: 'green', bar: 'bg-positive' },
   yellow: { chip: 'amber', bar: 'bg-amber-400' },
   red: { chip: 'rose', bar: 'bg-rose-500' },
   timeout: { chip: 'orange', bar: 'bg-orange-500' },
@@ -894,19 +894,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   const kpiDefs: KpiDef[] = [
-    { key: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-emerald-500', textClass: 'text-emerald-300', highlight: true },
-    { key: 'yellow', emoji: '🟡', label: 'Gelb', tag: 'Verwarnung', chipTone: 'amber', count: totals.yellow, sub: 'Gelbe Karten', colorClass: 'bg-amber-400', textClass: 'text-amber-300' },
-    { key: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-rose-300' },
-    { key: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-orange-300' },
-    { key: 'cooldown', emoji: '❄️', label: 'Cool-Down', tag: 'Auszeit', chipTone: 'sky', count: totals.cooldown, sub: 'Beruhigungsphasen', colorClass: 'bg-sky-400', textClass: 'text-sky-300' },
-    { key: 'positiveShare', emoji: '⭐', label: 'Positiv-Anteil', tag: 'Schwerpunkt', chipTone: 'green', count: totals.green, sub: 'Anteil grüner Karten an allen Einträgen', colorClass: 'bg-emerald-500', textClass: 'text-emerald-300', format: (c, total) => (total > 0 ? `${Math.round((c / total) * 100)}%` : '—') },
+    { key: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-positive', textClass: 'text-positive', highlight: true },
+    { key: 'yellow', emoji: '🟡', label: 'Gelb', tag: 'Verwarnung', chipTone: 'amber', count: totals.yellow, sub: 'Gelbe Karten', colorClass: 'bg-amber-400', textClass: 'text-caution' },
+    { key: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-critical' },
+    { key: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-warning' },
+    { key: 'cooldown', emoji: '❄️', label: 'Cool-Down', tag: 'Auszeit', chipTone: 'sky', count: totals.cooldown, sub: 'Beruhigungsphasen', colorClass: 'bg-sky-400', textClass: 'text-info' },
+    { key: 'positiveShare', emoji: '⭐', label: 'Positiv-Anteil', tag: 'Schwerpunkt', chipTone: 'green', count: totals.green, sub: 'Anteil grüner Karten an allen Einträgen', colorClass: 'bg-positive', textClass: 'text-positive', format: (c, total) => (total > 0 ? `${Math.round((c / total) * 100)}%` : '—') },
   ];
 
   if (loadError && !data) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh]">
         <EmptyState
-          icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+          icon={<AlertTriangle className="h-6 w-6 text-critical" />}
           title="Statistik nicht verfügbar"
           description={loadError}
           action={
@@ -1175,7 +1175,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              <Chip tone="green" icon={<span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />}>Grün: {totals.green}</Chip>
+              <Chip tone="green" icon={<span className="w-2.5 h-2.5 rounded-full bg-positive" />}>Grün: {totals.green}</Chip>
               <Chip tone="amber" icon={<span className="w-2.5 h-2.5 rounded-full bg-amber-400" />}>Gelb: {totals.yellow}</Chip>
               <Chip tone="rose" icon={<span className="w-2.5 h-2.5 rounded-full bg-rose-500" />}>Rot: {totals.red}</Chip>
               <Chip tone="orange" icon={<span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}>Time-Out: {totals.timeout}</Chip>
@@ -1244,11 +1244,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
                   <th className="py-2.5 px-3">Klasse</th>
                   <th className="py-2.5 px-3 text-center">Schüler</th>
-                  <th className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
-                  <th className="py-2.5 px-3 text-center text-amber-400">🟡 Gelb</th>
-                  <th className="py-2.5 px-3 text-center text-rose-400">🔴 Rot</th>
-                  <th className="py-2.5 px-3 text-center text-orange-400">⏱️ Time-Out</th>
-                  <th className="py-2.5 px-3 text-center text-sky-400">❄️ Cool-Down</th>
+                  <th className="py-2.5 px-3 text-center text-positive">🟢 Grün</th>
+                  <th className="py-2.5 px-3 text-center text-caution">🟡 Gelb</th>
+                  <th className="py-2.5 px-3 text-center text-critical">🔴 Rot</th>
+                  <th className="py-2.5 px-3 text-center text-warning">⏱️ Time-Out</th>
+                  <th className="py-2.5 px-3 text-center text-info">❄️ Cool-Down</th>
                   <th className="py-2.5 px-3 text-center font-bold">Gesamt</th>
                   <th className="py-2.5 px-3 text-center" title="Karten pro Schüler (Mittelwert)">Ø/S</th>
                   <th className="py-2.5 px-3 w-48 text-center">Farbverteilung</th>
@@ -1303,11 +1303,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             </button>
                           </td>
                           <td className="py-2 px-3 text-center text-on-surface-muted">{agg.pupilCount}</td>
-                          <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
-                          <td className="py-2 px-3 text-center font-bold text-amber-400">{agg.yellow}</td>
-                          <td className="py-2 px-3 text-center font-bold text-rose-400">{agg.red}</td>
-                          <td className="py-2 px-3 text-center font-bold text-orange-400">{agg.timeout}</td>
-                          <td className="py-2 px-3 text-center font-bold text-sky-400">{agg.cooldown}</td>
+                          <td className="py-2 px-3 text-center font-bold text-positive">{agg.green}</td>
+                          <td className="py-2 px-3 text-center font-bold text-caution">{agg.yellow}</td>
+                          <td className="py-2 px-3 text-center font-bold text-critical">{agg.red}</td>
+                          <td className="py-2 px-3 text-center font-bold text-warning">{agg.timeout}</td>
+                          <td className="py-2 px-3 text-center font-bold text-info">{agg.cooldown}</td>
                           <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                             {agg.totalCards}
                           </td>
@@ -1371,11 +1371,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                   </button>
                                 </td>
                                 <td className="py-2 px-3 text-center text-on-surface-muted">{cb.pupilCount}</td>
-                                <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
-                                <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
-                                <td className="py-2 px-3 text-center font-bold text-rose-400">{cb.red}</td>
-                                <td className="py-2 px-3 text-center font-bold text-orange-400">{cb.timeout}</td>
-                                <td className="py-2 px-3 text-center font-bold text-sky-400">{cb.cooldown}</td>
+                                <td className="py-2 px-3 text-center font-bold text-positive">{cb.green}</td>
+                                <td className="py-2 px-3 text-center font-bold text-caution">{cb.yellow}</td>
+                                <td className="py-2 px-3 text-center font-bold text-critical">{cb.red}</td>
+                                <td className="py-2 px-3 text-center font-bold text-warning">{cb.timeout}</td>
+                                <td className="py-2 px-3 text-center font-bold text-info">{cb.cooldown}</td>
                                 <td className="py-2 px-3 text-center font-black text-on-surface tabular">
                                   {cb.totalCards}
                                 </td>
@@ -1433,7 +1433,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
             </div>
             {weekdayItems.length > 0 ? (
-              <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-amber-500" />
+              <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-accent" />
             ) : (
               <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
             )}
@@ -1443,7 +1443,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="surface-1 rounded-2xl p-4 shadow-lg">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-orange-400" />
+                <TrendingUp className="w-4 h-4 text-warning" />
                 <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Unterrichtsstunde
                 </h3>
@@ -1537,11 +1537,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   <SortableHeader label="Schüler" sortLabel="Nach Schüler sortieren" sortKey="fullName" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
                   <SortableHeader label="Rang" sortLabel="Nach Rang sortieren" sortKey="rank" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Bestätigter SMILE-Rang" />
                   <SortableHeader label="Mahnstufe" sortLabel="Nach Mahnstufe sortieren" sortKey="stage" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Aktuelle Stufe aus Karten & Time-Outs" />
-                  <SortableHeader label="🟢 Grün" sortLabel="Nach Grün sortieren" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-emerald-400" />
-                  <SortableHeader label="🟡 Gelb" sortLabel="Nach Gelb sortieren" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-amber-400" />
-                  <SortableHeader label="🔴 Rot" sortLabel="Nach Rot sortieren" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-rose-400" />
-                  <SortableHeader label="⏱️ Time-Out" sortLabel="Nach Time-Out sortieren" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-orange-400" />
-                  <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
+                  <SortableHeader label="🟢 Grün" sortLabel="Nach Grün sortieren" sortKey="green" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-positive" />
+                  <SortableHeader label="🟡 Gelb" sortLabel="Nach Gelb sortieren" sortKey="yellow" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-caution" />
+                  <SortableHeader label="🔴 Rot" sortLabel="Nach Rot sortieren" sortKey="red" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-critical" />
+                  <SortableHeader label="⏱️ Time-Out" sortLabel="Nach Time-Out sortieren" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-warning" />
+                  <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-info" />
                   <SortableHeader label="Gesamt" sortLabel="Nach Gesamt sortieren" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
                   <SortableHeader label="Trend 14T" sortLabel="Nach Trend 14T sortieren" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor" />
                   <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
@@ -1595,20 +1595,20 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             <span className="text-on-surface-muted text-2xs">—</span>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-center font-bold text-emerald-400 tabular">{p.green}</td>
-                        <td className="py-2 px-3 text-center font-bold text-amber-400 tabular">{p.yellow}</td>
-                        <td className="py-2 px-3 text-center font-bold text-rose-400 tabular">{p.red}</td>
-                        <td className="py-2 px-3 text-center font-bold text-orange-400 tabular">{p.timeout}</td>
-                        <td className="py-2 px-3 text-center font-bold text-sky-400 tabular">{p.cooldown}</td>
+                        <td className="py-2 px-3 text-center font-bold text-positive tabular">{p.green}</td>
+                        <td className="py-2 px-3 text-center font-bold text-caution tabular">{p.yellow}</td>
+                        <td className="py-2 px-3 text-center font-bold text-critical tabular">{p.red}</td>
+                        <td className="py-2 px-3 text-center font-bold text-warning tabular">{p.timeout}</td>
+                        <td className="py-2 px-3 text-center font-bold text-info tabular">{p.cooldown}</td>
                         <td className="py-2 px-3 text-center font-black text-on-surface tabular">{p.total}</td>
                         <td className="py-2 px-3 text-center">
                           {p.trend14d ? (
                             <span
                               className={`inline-flex items-center gap-0.5 text-2xs font-bold tabular ${
                                 p.trend14d.delta > 0
-                                  ? 'text-rose-400'
+                                  ? 'text-critical'
                                   : p.trend14d.delta < 0
-                                    ? 'text-emerald-400'
+                                    ? 'text-positive'
                                     : 'text-on-surface-muted'
                               }`}
                               title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}

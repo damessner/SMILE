@@ -5,6 +5,7 @@ import { updateCardNote } from '../../services/api';
 import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
 import { useToast } from '../Toast';
+import { Button } from '../ui/Button';
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
 
@@ -149,15 +150,16 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Abbrechen</span>
           </button>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-2xs font-bold text-on-accent transition hover:bg-amber-400 disabled:opacity-50"
+            className="min-h-0 gap-1 px-2.5 py-1 text-2xs"
           >
             <Check className="h-3 w-3" aria-hidden="true" />
             <span>{saving ? 'Speichere...' : 'Speichern'}</span>
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -177,7 +179,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             e.stopPropagation();
             onStartEdit();
           }}
-          className="inline-flex items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-0.5 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-amber-200"
+          className="inline-flex items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-0.5 text-2xs font-semibold text-caution transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-caution"
           title={note ? 'Notiz bearbeiten' : 'Notiz nachträglich hinzufügen'}
         >
           {note ? (

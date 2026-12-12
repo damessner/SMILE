@@ -142,7 +142,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
 
     // Check that colored segment divs exist in DOM
-    expect(container.querySelector('.bg-emerald-500')).toBeInTheDocument();
+    expect(container.querySelector('.bg-positive')).toBeInTheDocument();
     expect(container.querySelector('.bg-amber-400')).toBeInTheDocument();
     expect(container.querySelector('.bg-rose-500')).toBeInTheDocument();
     expect(container.querySelector('.bg-orange-500')).toBeInTheDocument();

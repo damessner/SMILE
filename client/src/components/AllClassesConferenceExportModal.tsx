@@ -12,7 +12,7 @@ import {
   buildConferenceExportClasses,
   buildConferenceExportHtml,
 } from '../lib/conferenceExportHtml';
-import { Dialog, IconButton, Meter, StatusBanner } from './ui';
+import { Button, Dialog, IconButton, Meter, StatusBanner } from './ui';
 
 interface ClassConferenceData {
   classInfo: SchoolClass;
@@ -284,7 +284,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       {/* Modal Controls Header (Hidden in Print) */}
       <div className="p-4 border-b border-hairline flex flex-wrap items-center justify-between gap-3 bg-surface-1/90 no-print">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-caution/15 text-caution flex items-center justify-center">
             <Layers className="w-5 h-5" />
           </div>
           <div>
@@ -310,7 +310,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('all')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'all'
-                    ? 'bg-amber-500 text-on-accent font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
@@ -320,7 +320,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('before')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'before'
-                    ? 'bg-amber-500 text-on-accent font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
                 title="Fokus auf abgegebene Lehrkräfte-Voten vor dem Notenbeschluss"
@@ -331,7 +331,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 onClick={() => setExportFilter('after')}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   exportFilter === 'after'
-                    ? 'bg-amber-500 text-on-accent font-bold'
+                    ? 'bg-accent text-on-accent font-bold'
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
                 title="Fokus auf bestätigte Konferenz-Endränge und Beschlüsse"
@@ -340,14 +340,16 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               </button>
             </div>
 
-            <button
+            <Button
+              variant="primary"
+              size="sm"
               onClick={handlePrint}
               disabled={loadingAll || hasLoadErrors}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow-md"
+              className="rounded-xl px-4 py-2 gap-1.5"
             >
               <Printer className="w-4 h-4" />
               <span>Drucken / Als PDF speichern</span>
-            </button>
+            </Button>
             <button
               onClick={handleDownloadHtml}
               disabled={loadingAll || hasLoadErrors}
@@ -373,7 +375,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         {/* Loading Progress State */}
         {loadingAll && (
           <div className="p-8 flex flex-col items-center justify-center gap-3 text-on-surface-muted no-print">
-            <RefreshCw className="w-8 h-8 text-amber-400 animate-spin" />
+            <RefreshCw className="w-8 h-8 text-accent animate-spin" />
             <span className="font-semibold text-sm">Lade Konferenzdaten für alle Klassen...</span>
           </div>
         )}
@@ -381,7 +383,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         {hasLoadErrors && (
           <StatusBanner
             tone="error"
-            className="m-4 border-rose-500/40 bg-rose-500/10 p-3 text-rose-200 no-print"
+            className="m-4 p-3 no-print"
           >
             <div className="font-bold mb-1">Export gesperrt: nicht alle Klassen konnten geladen werden.</div>
             <ul className="list-disc pl-5 space-y-0.5">
@@ -419,7 +421,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             return (
               <div
                 key={exportClass.classId ?? className}
-                className="print-class-page bg-white rounded-2xl p-5 mb-8 last:mb-0 shadow-lg border border-hairline text-on-surface print:shadow-none print:border-none print:rounded-none print:p-0 font-sans"
+                className="print-class-page print-paper bg-white rounded-2xl p-5 mb-8 last:mb-0 shadow-lg border border-hairline text-on-surface print:shadow-none print:border-none print:rounded-none print:p-0 font-sans"
               >
                 <div>
                   {classEntry?.error && (
@@ -435,14 +437,14 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="flex items-start justify-between border-b-2 border-hairline pb-2 mb-2.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base tracking-tight text-on-accent">SMILE</span>
+                        <span className="font-extrabold text-base tracking-tight text-on-surface">SMILE</span>
                         <span className="text-2xs px-2 py-0.5 rounded bg-surface-1 border border-hairline-strong font-bold text-on-surface-variant">
                           MS Weissenbach
                         </span>
                         <span className="text-2xs text-on-surface-muted font-medium">· Schuljahr 2026/27</span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
-                        <h1 className="text-lg font-black uppercase tracking-tight text-on-accent">
+                        <h1 className="text-lg font-black uppercase tracking-tight text-on-surface">
                           Klasse {className}
                         </h1>
                         <span className="text-sm px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 border border-amber-300">
@@ -489,7 +491,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
 
                       <div className="bg-white border border-amber-200 rounded-lg p-1 shadow-2xs">
                         <span className="text-2xs uppercase font-bold text-amber-700 block">
-                          <span className="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1 align-middle" />
+                          <span className="inline-block w-2 h-2 rounded-full bg-accent mr-1 align-middle" />
                           Meister
                         </span>
                         <strong className="text-sm font-extrabold text-on-surface">{meisterCount}</strong>
@@ -613,12 +615,12 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               <td className="py-1 px-1.5 text-2xs text-on-surface-muted">
                                 <div className="flex items-center gap-1">
                                   {pupil.redCards > 0 && (
-                                    <span className="px-1 rounded bg-rose-600 text-white font-bold text-2xs">
+                                    <span className="px-1 rounded bg-rose-700 text-white font-bold text-2xs">
                                       {pupil.redCards} Rot
                                     </span>
                                   )}
                                   {pupil.yellowCards > 0 && (
-                                    <span className="px-1 rounded bg-amber-500 text-white font-bold text-2xs">
+                                    <span className="px-1 rounded bg-amber-700 text-white font-bold text-2xs">
                                       {pupil.yellowCards} Gelb
                                     </span>
                                   )}

@@ -1269,7 +1269,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       const dialog = await screen.findByRole('alertdialog');
       const confirmBtn = within(dialog).getByRole('button', { name: 'Zurück schicken' });
       expect(confirmBtn).toHaveFocus();
-      expect(confirmBtn.className).not.toContain('bg-rose-600');
+      expect(confirmBtn.className).not.toContain('bg-(--btn-danger-bg)');
+      expect(confirmBtn.className).toContain('bg-(--btn-primary-bg)');
       expect(dialog.querySelector('svg')).toBeNull();
 
       fireEvent.click(confirmBtn);
