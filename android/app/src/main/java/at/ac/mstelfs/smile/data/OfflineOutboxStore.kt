@@ -19,6 +19,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
 @Serializable
@@ -26,7 +27,23 @@ enum class OutboxMutationKind {
     @SerialName("card") Card,
     @SerialName("note") Note,
     @SerialName("rating") Rating,
+    @SerialName("revokeCard") RevokeCard,
+    @SerialName("sendToTimeout") SendToTimeout,
+    @SerialName("sendToCooldown") SendToCooldown,
+    @SerialName("resolveTimeout") ResolveTimeout,
 }
+
+enum class WriteOutcome {
+    Sent,
+    Queued,
+}
+
+data class FailedOutboxEntry(
+    val id: String,
+    val label: String,
+    val errorMessage: String,
+    val failedAt: Long = System.currentTimeMillis(),
+)
 
 @Serializable
 sealed class OutboxPayload {
@@ -83,6 +100,41 @@ sealed class OutboxPayload {
         val classId: Int,
         val subjectCode: String,
     ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("revokeCard")
+    data class RevokeCard(
+        val cardId: String,
+        val pupilId: Int? = null,
+        val pupilName: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("sendToTimeout")
+    data class SendToTimeout(
+        val pupilId: Int,
+        val classId: Int,
+        val taskAssignment: String,
+        val tagId: String? = null,
+        val retroactiveDate: String? = null,
+        val retroactivePeriod: Int? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("sendToCooldown")
+    data class SendToCooldown(
+        val pupilId: Int,
+        val classId: Int,
+        val note: String? = null,
+        val tagId: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("resolveTimeout")
+    data class ResolveTimeout(
+        val timeoutId: String,
+        val resolutionNote: String? = null,
+    ) : OutboxPayload()
 }
 
 @Serializable
@@ -99,10 +151,14 @@ data class OutboxEntry(
 data class OutboxSnapshot(
     val entries: List<OutboxEntry> = emptyList(),
     val pendingCount: Int = 0,
+    val failedEntries: List<FailedOutboxEntry> = emptyList(),
     val isFlushing: Boolean = false,
     val isOnline: Boolean = true,
     val lastFlushedAt: Long = 0L,
-)
+    val syncRevision: Int = 0,
+) {
+    val failedCount: Int get() = failedEntries.size
+}
 
 data class OutboxFlushResult(
     val sentCount: Int,
@@ -121,10 +177,14 @@ data class OutboxFlushResult(
  * - Drops queued `rating` mutations for classes locked by conference (`423` / `CLASS_CONFERENCE_LOCKED`).
  */
 class OfflineOutboxStore(
-    private val storageFile: File,
+    storageFile: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onlineProvider: () -> Boolean = { true },
+    private val baseDir: File? = storageFile.parentFile,
 ) {
+    @Volatile
+    private var storageFile: File = storageFile
+
     companion object {
         const val DEFAULT_FILE_NAME = "smile_offline_outbox.json"
 
@@ -155,12 +215,21 @@ class OfflineOutboxStore(
         fun create(context: Context): OfflineOutboxStore {
             val connectivityManager =
                 context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val outboxDir = File(context.filesDir, "outbox")
             val store = OfflineOutboxStore(
-                storageFile = File(context.filesDir, DEFAULT_FILE_NAME),
+                storageFile = File(outboxDir, DEFAULT_FILE_NAME),
                 onlineProvider = { checkNetworkConnected(connectivityManager) },
+                baseDir = outboxDir,
             )
             store.registerConnectivityCallback(connectivityManager)
             return store
+        }
+
+        private fun scopeHash(username: String, serverUrl: String): String {
+            val normalizedUrl = serverUrl.trim().trimEnd('/').lowercase()
+            val input = "${username.trim().lowercase()}|$normalizedUrl"
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }.take(24)
         }
 
         private fun checkNetworkConnected(cm: ConnectivityManager?): Boolean {
@@ -179,9 +248,11 @@ class OfflineOutboxStore(
     private val lock = Any()
     private val flushMutex = Mutex()
     private val entries = mutableListOf<OutboxEntry>()
+    private val failedEntries = mutableListOf<FailedOutboxEntry>()
     private var isFlushing = false
     private var isOnline = onlineProvider()
     private var lastFlushedAt = 0L
+    private var syncRevision = 0
 
     @Volatile
     private var executor: (suspend (OutboxEntry) -> Unit)? = null
@@ -259,6 +330,28 @@ class OfflineOutboxStore(
         return entry
     }
 
+    fun configureScope(username: String?, serverUrl: String?) {
+        val dir = baseDir ?: return
+        if (username.isNullOrBlank() || serverUrl.isNullOrBlank()) {
+            synchronized(lock) {
+                storageFile = File(dir, DEFAULT_FILE_NAME)
+                entries.clear()
+                failedEntries.clear()
+                emitLocked()
+            }
+            return
+        }
+        val nextFile = File(dir, "outbox_${scopeHash(username, serverUrl)}.json")
+        synchronized(lock) {
+            if (storageFile.absolutePath == nextFile.absolutePath) return
+            storageFile = nextFile
+            entries.clear()
+            failedEntries.clear()
+            loadFromDisk()
+            emitLocked()
+        }
+    }
+
     fun remove(id: String): Boolean = synchronized(lock) {
         val removed = entries.removeAll { it.id == id }
         if (removed) {
@@ -268,12 +361,34 @@ class OfflineOutboxStore(
         removed
     }
 
+    fun discardFailed(id: String) {
+        synchronized(lock) {
+            if (failedEntries.removeAll { it.id == id }) {
+                emitLocked()
+            }
+        }
+    }
+
+    fun clearFailed() {
+        synchronized(lock) {
+            if (failedEntries.isNotEmpty()) {
+                failedEntries.clear()
+                emitLocked()
+            }
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
-            if (entries.isEmpty() && !isFlushing) return
+            val hadData = entries.isNotEmpty() || failedEntries.isNotEmpty() || isFlushing || storageFile.exists()
             entries.clear()
-            persistLocked()
-            emitLocked()
+            failedEntries.clear()
+            if (storageFile.exists()) {
+                storageFile.delete()
+            }
+            if (hadData) {
+                emitLocked()
+            }
         }
     }
 
@@ -361,6 +476,13 @@ class OfflineOutboxStore(
                         synchronized(lock) {
                             if (entries.firstOrNull()?.id == current.id) {
                                 entries.removeAt(0)
+                                failedEntries.add(
+                                    FailedOutboxEntry(
+                                        id = current.id,
+                                        label = current.label,
+                                        errorMessage = error.localizedMessage ?: "Synchronisation fehlgeschlagen",
+                                    ),
+                                )
                                 persistLocked()
                                 emitLocked()
                             }
@@ -373,6 +495,7 @@ class OfflineOutboxStore(
                     isFlushing = false
                     if (sentCount > 0) {
                         lastFlushedAt = System.currentTimeMillis()
+                        syncRevision += 1
                     }
                     emitLocked()
                 }
@@ -428,9 +551,11 @@ class OfflineOutboxStore(
         _snapshot.value = OutboxSnapshot(
             entries = entries.toList(),
             pendingCount = entries.size,
+            failedEntries = failedEntries.toList(),
             isFlushing = isFlushing,
             isOnline = isOnline,
             lastFlushedAt = lastFlushedAt,
+            syncRevision = syncRevision,
         )
     }
 }
