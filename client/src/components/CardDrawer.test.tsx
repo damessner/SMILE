@@ -9,6 +9,7 @@ vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
   return {
     ...actual,
+    apiJson: vi.fn().mockResolvedValue({ card: { id: 'queued-card-1' }, alertTriggered: false }),
     issueCard: vi.fn(),
     revokeCard: vi.fn(),
     getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -143,7 +144,20 @@ describe('CardDrawer dialog shell', () => {
       await offlineOutbox.flush();
     });
 
-    expect(api.issueCard).toHaveBeenCalledWith(1, 2, 'green', '', 'tag-green-1');
+    expect(api.apiJson).toHaveBeenCalledWith(
+      '/cards',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+        body: JSON.stringify({
+          pupilId: 1,
+          classId: 2,
+          cardType: 'green',
+          note: '',
+          tagId: 'tag-green-1',
+        }),
+      }),
+    );
   });
 
   it('preserves the tag snapshot when retrying after a recoverable error', async () => {
@@ -159,7 +173,9 @@ describe('CardDrawer dialog shell', () => {
       ],
     });
     vi.mocked(api.issueCard)
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Server vorübergehend nicht erreichbar'), { status: 503 }),
+      )
       .mockResolvedValueOnce({ card: { id: 'retry-1' } } as any);
 
     renderDrawer();

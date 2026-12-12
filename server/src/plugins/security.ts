@@ -100,9 +100,13 @@ export const securityPlugin = fp(async (fastify) => {
       reply.statusCode >= 200 &&
       reply.statusCode < 400;
 
-    if (isImmutableStaticAsset) {
+    const existingCacheControl = reply.getHeader('cache-control');
+    const alreadyNoStore =
+      typeof existingCacheControl === 'string' && existingCacheControl.includes('no-store');
+
+    if (isImmutableStaticAsset && !alreadyNoStore) {
       reply.header('Cache-Control', 'public, max-age=31536000, immutable');
-    } else if (!reply.getHeader('cache-control') || reply.statusCode >= 400 || !pathname.startsWith('/assets/')) {
+    } else if (!existingCacheControl || reply.statusCode >= 400) {
       reply.header('Cache-Control', 'no-store');
     }
     reply.header('Content-Security-Policy', CSP);
