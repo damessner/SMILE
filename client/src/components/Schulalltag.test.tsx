@@ -1,4 +1,4 @@
-import { Profiler } from 'react';
+import { Profiler, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import * as useBehaviorTagsModule from '../hooks/useBehaviorTags';
 import * as bulkCardActionBarModule from './schulalltag/BulkCardActionBar';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
+import { Dialog, hasOpenDialog } from './ui';
 import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
 import type { RubricCriterion } from '../types';
 
@@ -3230,6 +3231,253 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         'Aktuell keine Schüler im Time-Out oder Cool-Down!',
       );
       expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
+    });
+  });
+
+  describe('Schulalltag shortcut guards for interactive controls and sibling modals', () => {
+    it('preserves native type-ahead on <select id="pupil-sort"> without opening dialogs or calling preventDefault', async () => {
+      renderSchulalltag([pupil(1, 'Anna Sort')]);
+      await screen.findByText('Anna Sort');
+
+      const sortSelect = document.getElementById('pupil-sort') as HTMLSelectElement;
+      expect(sortSelect).not.toBeNull();
+      sortSelect.focus();
+      expect(sortSelect).toHaveFocus();
+
+      for (const key of ['g', 'G', 'r', 'R', 't', 'T', '1', '2', '3', '4', '5', 'y', 'c']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        sortSelect.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i })).toBeNull();
+      expect(screen.queryByPlaceholderText(/Aufgaben oder Arbeitsblätter/)).toBeNull();
+
+      // Also verify an <option> target inside the select does not trigger shortcuts
+      const firstOption = sortSelect.querySelector('option')!;
+      const optionEvent = new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true });
+      firstOption.dispatchEvent(optionEvent);
+      expect(optionEvent.defaultPrevented).toBe(false);
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+    });
+
+    it('suppresses shortcuts when keydown targets contentEditable or ARIA interactive roles', async () => {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Controls')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+            <div data-testid="ctrl-contenteditable" contentEditable suppressContentEditableWarning>
+              <span>inner</span>
+            </div>
+            <div data-testid="ctrl-combobox" role="combobox" aria-expanded="false" tabIndex={0} />
+            <div data-testid="ctrl-listbox" role="listbox" tabIndex={0}>
+              <div data-testid="ctrl-listbox-child" role="option" aria-selected="false">
+                Option A
+              </div>
+            </div>
+            <div data-testid="ctrl-textbox" role="textbox" tabIndex={0} />
+            <div data-testid="ctrl-searchbox" role="searchbox" tabIndex={0} />
+            <div data-testid="ctrl-spinbutton" role="spinbutton" aria-valuenow={1} tabIndex={0} />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Controls');
+
+      const testIds = [
+        'ctrl-contenteditable',
+        'ctrl-combobox',
+        'ctrl-listbox',
+        'ctrl-listbox-child',
+        'ctrl-textbox',
+        'ctrl-searchbox',
+        'ctrl-spinbutton',
+      ];
+
+      for (const testId of testIds) {
+        const el = screen.getByTestId(testId);
+        const event = new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true });
+        el.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+    });
+
+    it('isolates sibling AppModals dialogs (including nested dialogs) from single-key shortcuts and Cmd/Ctrl+K, then restores shortcuts on close', async () => {
+      const user = userEvent.setup();
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      function SiblingModalHarness() {
+        const [outerOpen, setOuterOpen] = useState(false);
+        const [innerOpen, setInnerOpen] = useState(false);
+
+        return (
+          <ToastProvider>
+            <ConfirmProvider>
+              <button type="button" onClick={() => setOuterOpen(true)}>
+                Open sibling modal
+              </button>
+              <Schulalltag
+                currentClass={currentClass}
+                classes={[currentClass]}
+                pupils={[pupil(1, 'Anna Modal')]}
+                currentUser={currentUser}
+                criteria={CRITERIA}
+                onSelectClass={vi.fn()}
+                onRefreshClassData={vi.fn()}
+              />
+              {outerOpen && (
+                <Dialog
+                  onClose={() => {
+                    setInnerOpen(false);
+                    setOuterOpen(false);
+                  }}
+                  labelledBy="sibling-outer-title"
+                >
+                  <h2 id="sibling-outer-title">Sibling Modal</h2>
+                  <button type="button" onClick={() => setInnerOpen(true)}>
+                    Open nested modal
+                  </button>
+                  <button type="button" onClick={() => setOuterOpen(false)}>
+                    Close sibling modal
+                  </button>
+                  {innerOpen && (
+                    <Dialog onClose={() => setInnerOpen(false)} labelledBy="sibling-inner-title">
+                      <h2 id="sibling-inner-title">Nested Sibling Modal</h2>
+                      <button type="button" onClick={() => setInnerOpen(false)}>
+                        Close nested modal
+                      </button>
+                    </Dialog>
+                  )}
+                </Dialog>
+              )}
+            </ConfirmProvider>
+          </ToastProvider>
+        );
+      }
+
+      render(<SiblingModalHarness />);
+      await screen.findByText('Anna Modal');
+      expect(hasOpenDialog()).toBe(false);
+
+      // Open sibling modal (mirrors AppModals mounted alongside MainContent/Schulalltag)
+      await user.click(screen.getByRole('button', { name: 'Open sibling modal' }));
+      expect(hasOpenDialog()).toBe(true);
+
+      const searchInput = screen.getByLabelText('Lernende suchen');
+      const modalButton = screen.getByRole('button', { name: 'Open nested modal' });
+      modalButton.focus();
+
+      // Single-key shortcuts and Cmd/Ctrl+K are suppressed while sibling modal is open
+      for (const key of ['1', '2', '3', '4', '5', 'g', 'y', 'r', 't', 'c']) {
+        const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        modalButton.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+      }
+      const ctrlK = new KeyboardEvent('keydown', {
+        key: 'k',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      modalButton.dispatchEvent(ctrlK);
+      expect(ctrlK.defaultPrevented).toBe(false);
+      expect(document.activeElement).not.toBe(searchInput);
+
+      const metaK = new KeyboardEvent('keydown', {
+        key: 'K',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      modalButton.dispatchEvent(metaK);
+      expect(metaK.defaultPrevented).toBe(false);
+      expect(document.activeElement).not.toBe(searchInput);
+
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+
+      // Open nested modal and close only the nested modal -> shortcuts remain suppressed
+      await user.click(modalButton);
+      expect(hasOpenDialog()).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Close nested modal' }));
+      expect(hasOpenDialog()).toBe(true);
+
+      fireEvent.keyDown(window, { key: 'g' });
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+
+      // Close last open modal -> registry empties and Schulalltag shortcuts work again
+      await user.click(screen.getByRole('button', { name: 'Close sibling modal' }));
+      expect(hasOpenDialog()).toBe(false);
+
+      fireEvent.keyDown(window, { key: '1' });
+      expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+    });
+
+    it('suppresses shortcuts when a DOM-only dialog or alertdialog is mounted without useDialogA11y', async () => {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      const { rerender } = render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna DomModal')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+            <div role="alertdialog" aria-modal="true">
+              <button type="button">Raw alert</button>
+            </div>
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna DomModal');
+      expect(hasOpenDialog()).toBe(false);
+
+      fireEvent.keyDown(window, { key: 'g' });
+      expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+
+      // Hidden dialog in DOM does not block shortcuts
+      rerender(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna DomModal')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+            <div role="dialog" hidden>
+              Hidden dialog
+            </div>
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: '1' });
+      expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
     });
   });
 });

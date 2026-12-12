@@ -46,6 +46,15 @@ function getVisibleFocusable(root: HTMLElement): HTMLElement[] {
   });
 }
 
+const openDialogs = new Set<symbol>();
+
+/**
+ * Returns true when any dialog using `useDialogA11y` (including `Dialog`) is currently open.
+ */
+export function hasOpenDialog(): boolean {
+  return openDialogs.size > 0;
+}
+
 export function useDialogA11y({
   onClose,
   labelledBy,
@@ -55,6 +64,10 @@ export function useDialogA11y({
   const dialogRef = useRef<HTMLDivElement>(null);
   const fallbackFocusRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const dialogTokenRef = useRef<symbol | null>(null);
+  if (dialogTokenRef.current === null) {
+    dialogTokenRef.current = Symbol('dialog');
+  }
   const onCloseRef = useRef(onClose);
   const stackEntryRef = useRef<DialogStackEntry | null>(null);
 
@@ -62,6 +75,9 @@ export function useDialogA11y({
 
   useEffectFn(() => {
     if (!open) return;
+
+    const dialogToken = dialogTokenRef.current!;
+    openDialogs.add(dialogToken);
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -106,6 +122,7 @@ export function useDialogA11y({
     }
 
     return () => {
+      openDialogs.delete(dialogToken);
       observer?.disconnect();
       stackEntryRef.current = null;
       unregister();
