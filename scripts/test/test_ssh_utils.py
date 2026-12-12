@@ -139,9 +139,11 @@ class TestConnectProxmoxSsh(unittest.TestCase):
         mock_factory.assert_not_called()
 
     def test_create_ssh_client_raises_when_paramiko_missing(self):
-        with patch.object(ssh_utils, 'paramiko', None):
-            with self.assertRaises(ModuleNotFoundError) as ctx:
-                ssh_utils.create_ssh_client()
+        with (
+            patch.object(ssh_utils, 'paramiko', None),
+            self.assertRaises(ModuleNotFoundError) as ctx,
+        ):
+            ssh_utils.create_ssh_client()
         self.assertIn('paramiko', str(ctx.exception))
 
     @patch('ssh_utils.os.path.exists', return_value=True)
@@ -337,14 +339,16 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
     def test_create_ssh_client_raises_when_paramiko_missing(self):
-        with patch.object(ssh_utils, 'paramiko', None):
-            with self.assertRaises(ModuleNotFoundError) as ctx:
-                ssh_utils.create_ssh_client()
+        with (
+            patch.object(ssh_utils, 'paramiko', None),
+            self.assertRaises(ModuleNotFoundError) as ctx,
+        ):
+            ssh_utils.create_ssh_client()
         self.assertIn('paramiko', str(ctx.exception))
 
 
 class TestContainerIdValidation(unittest.TestCase):
-    INVALID_IDS = [
+    INVALID_IDS = (
         '',
         '   ',
         '115 ',
@@ -358,9 +362,9 @@ class TestContainerIdValidation(unittest.TestCase):
         '115|cat /etc/shadow',
         '²',
         '115²',
-        '١١٥',
-        '１１５',
-    ]
+        '\u0661\u0661\u0665',  # Arabic-Indic digits
+        '\uff11\uff11\uff15',  # Fullwidth digits
+    )
 
     def test_validate_container_id_accepts_ascii_digits(self):
         for valid_id in ('0', '115', '205', '999999'):
@@ -369,27 +373,33 @@ class TestContainerIdValidation(unittest.TestCase):
 
     def test_validate_container_id_rejects_invalid_strings_and_non_strings(self):
         for bad_id in [*self.INVALID_IDS, None, 115]:
-            with self.subTest(container_id=bad_id):
-                with self.assertRaises(ValueError):
-                    ssh_utils.validate_container_id(bad_id)  # type: ignore[arg-type]
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
+                ssh_utils.validate_container_id(bad_id)  # type: ignore[arg-type]
 
     def test_proxmox_config_post_init_rejects_invalid_container_id(self):
         for bad_id in self.INVALID_IDS:
-            with self.subTest(container_id=bad_id):
-                with self.assertRaises(ValueError):
-                    ssh_utils.ProxmoxConfig(
-                        host='172.16.1.54',
-                        user='root',
-                        password='pw',
-                        container_id=bad_id,
-                        key_file='/nonexistent/id_ed25519',
-                    )
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
+                ssh_utils.ProxmoxConfig(
+                    host='172.16.1.54',
+                    user='root',
+                    password='pw',
+                    container_id=bad_id,
+                    key_file='/nonexistent/id_ed25519',
+                )
 
     def test_load_proxmox_config_rejects_invalid_container_id(self):
         for bad_id in self.INVALID_IDS:
-            with self.subTest(container_id=bad_id):
-                with self.assertRaises(ValueError):
-                    ssh_utils.load_proxmox_config(env={'LXC_CONTAINER_ID': bad_id})
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
+                ssh_utils.load_proxmox_config(env={'LXC_CONTAINER_ID': bad_id})
 
     def test_build_pct_command_validates_container_id_and_subcommand(self):
         self.assertEqual(
@@ -426,10 +436,12 @@ class TestContainerIdValidation(unittest.TestCase):
 
     def test_deploy_main_rejects_unicode_digits_and_injection(self):
         for bad_id in ('²', '115; echo CANARY_MARKER #', ''):
-            with self.subTest(container_id=bad_id):
-                with patch.object(deploy, 'CID', bad_id):
-                    rc = deploy.main(['--dry-run'])
-                    self.assertEqual(rc, 1)
+            with (
+                self.subTest(container_id=bad_id),
+                patch.object(deploy, 'CID', bad_id),
+            ):
+                rc = deploy.main(['--dry-run'])
+                self.assertEqual(rc, 1)
 
     def test_all_operational_scripts_fail_closed_on_invalid_container_id(self):
         scripts = [
@@ -459,6 +471,7 @@ class TestContainerIdValidation(unittest.TestCase):
                         capture_output=True,
                         text=True,
                         timeout=15,
+                        check=False,
                     )
                     self.assertNotEqual(
                         proc.returncode,
