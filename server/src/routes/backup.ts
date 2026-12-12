@@ -1,7 +1,10 @@
-import fs from 'node:fs';
+import type { Dirent } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import type { FastifyPluginAsync } from 'fastify';
-import { asc, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, or } from 'drizzle-orm';
+import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { db, getPool, runMigrations } from '../db/index.js';
 import { backupDirectory, backupEncryptionPassphrase, databaseUrl } from '../config.js';
 import { safeErrorLogFields } from '../lib/log-safety.js';
@@ -41,7 +44,7 @@ import { parsePageParams } from '../lib/pagination.js';
  * Raised when a restore fails before the live database is modified (tools missing,
  * safety dump failed). Nothing is rolled back in that case.
  */
-export class PreRestoreError extends Error {
+class PreRestoreError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PreRestoreError';
@@ -58,7 +61,7 @@ export type RestoreRunner = (
 /** Rollback operation: replaces the live database with the pre-restore safety dump. */
 export type RollbackRunner = (dbUrl: string, safetyPath: string) => Promise<void>;
 
-export const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, safetyPath) => {
+const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, safetyPath) => {
   // Pre-flight: verify required PostgreSQL client binaries exist
   try {
     await runTool('pg_dump', ['--version']);
@@ -92,8 +95,40 @@ export const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, saf
   return { safetyCreated: true };
 };
 
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fsPromises.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex++;
+        results[currentIndex] = await fn(items[currentIndex]);
+      }
+    }),
+  );
+
+  return results;
+}
+
+const LIST_STAT_CONCURRENCY = 8;
+
 export const defaultRollbackRunner: RollbackRunner = async (dbUrl, safetyPath) => {
-  if (!fs.existsSync(safetyPath)) {
+  if (!(await fileExists(safetyPath))) {
     throw new Error('Sicherheitskopie für die Zurücksetzung wurde nicht gefunden.');
   }
   await runPgRestore(dbUrl, safetyPath);
@@ -171,56 +206,160 @@ async function recordRestoreFailureAudit(
   }
 }
 
-type AuditLogRow = typeof auditLogs.$inferSelect;
+type ExportRow = Record<string, unknown>;
 
-interface AuditLogSelectChain {
-  where?: (cond: unknown) => AuditLogSelectChain;
-  orderBy?: (ord: unknown) => AuditLogSelectChain;
-  limit?: (n: number) => Promise<AuditLogRow[]>;
+interface ExportSelectChain {
+  where?: (cond: unknown) => ExportSelectChain;
+  orderBy?: (...ords: unknown[]) => ExportSelectChain;
+  limit?: (n: number) => Promise<ExportRow[]>;
+}
+
+type ExportTableSpec =
+  | {
+      key: string;
+      table: PgTable;
+      cursorKind: 'single';
+      cursorColumn: AnyPgColumn;
+      getCursor: (row: ExportRow) => string | number | null;
+    }
+  | {
+      key: string;
+      table: PgTable;
+      cursorKind: 'composite';
+      cursorColumns: readonly [AnyPgColumn, AnyPgColumn];
+      getCursor: (row: ExportRow) => readonly [string, number] | null;
+    };
+
+function idCursor(row: ExportRow): string | number | null {
+  return typeof row.id === 'number' || typeof row.id === 'string' ? row.id : null;
+}
+
+const EXPORT_TABLES: readonly ExportTableSpec[] = [
+  { key: 'teachers', table: teachers, cursorKind: 'single', cursorColumn: teachers.id, getCursor: idCursor },
+  { key: 'classes', table: schoolClasses, cursorKind: 'single', cursorColumn: schoolClasses.id, getCursor: idCursor },
+  { key: 'pupils', table: pupils, cursorKind: 'single', cursorColumn: pupils.id, getCursor: idCursor },
+  { key: 'pupilSubjectTeachers', table: pupilSubjectTeachers, cursorKind: 'single', cursorColumn: pupilSubjectTeachers.id, getCursor: idCursor },
+  { key: 'teachingAssignments', table: teachingAssignments, cursorKind: 'single', cursorColumn: teachingAssignments.id, getCursor: idCursor },
+  { key: 'timetableLessons', table: timetableLessons, cursorKind: 'single', cursorColumn: timetableLessons.id, getCursor: idCursor },
+  { key: 'observationRounds', table: observationRounds, cursorKind: 'single', cursorColumn: observationRounds.id, getCursor: idCursor },
+  { key: 'classRoundLocks', table: classRoundLocks, cursorKind: 'single', cursorColumn: classRoundLocks.id, getCursor: idCursor },
+  { key: 'rubrics', table: assessmentRubrics, cursorKind: 'single', cursorColumn: assessmentRubrics.id, getCursor: idCursor },
+  { key: 'rubricCriteria', table: rubricCriteria, cursorKind: 'single', cursorColumn: rubricCriteria.id, getCursor: idCursor },
+  { key: 'evaluations', table: evaluations, cursorKind: 'single', cursorColumn: evaluations.id, getCursor: idCursor },
+  { key: 'evaluationItems', table: evaluationItems, cursorKind: 'single', cursorColumn: evaluationItems.id, getCursor: idCursor },
+  { key: 'behaviorCards', table: behaviorCards, cursorKind: 'single', cursorColumn: behaviorCards.id, getCursor: idCursor },
+  { key: 'pupilBehaviorActions', table: pupilBehaviorActions, cursorKind: 'single', cursorColumn: pupilBehaviorActions.id, getCursor: idCursor },
+  { key: 'finalRanks', table: finalRanks, cursorKind: 'single', cursorColumn: finalRanks.id, getCursor: idCursor },
+  { key: 'timeoutIncidents', table: timeoutIncidents, cursorKind: 'single', cursorColumn: timeoutIncidents.id, getCursor: idCursor },
+  { key: 'timeoutEscalations', table: timeoutEscalations, cursorKind: 'single', cursorColumn: timeoutEscalations.id, getCursor: idCursor },
+  {
+    key: 'notificationPreferences',
+    table: notificationPreferences,
+    cursorKind: 'single',
+    cursorColumn: notificationPreferences.userId,
+    getCursor: (row) => (typeof row.userId === 'string' ? row.userId : null),
+  },
+  {
+    key: 'notificationSubscriptions',
+    table: notificationSubscriptions,
+    cursorKind: 'composite',
+    cursorColumns: [notificationSubscriptions.userId, notificationSubscriptions.classId],
+    getCursor: (row) =>
+      typeof row.userId === 'string' && typeof row.classId === 'number'
+        ? [row.userId, row.classId]
+        : null,
+  },
+  { key: 'webuntisSyncOutbox', table: webuntisSyncOutbox, cursorKind: 'single', cursorColumn: webuntisSyncOutbox.id, getCursor: idCursor },
+  { key: 'auditLogs', table: auditLogs, cursorKind: 'single', cursorColumn: auditLogs.id, getCursor: idCursor },
+  { key: 'passwordResetRequests', table: passwordResets, cursorKind: 'single', cursorColumn: passwordResets.id, getCursor: idCursor },
+];
+
+const DEFAULT_EXPORT_BATCH_SIZE = 1000;
+let activeExportBatchSize = DEFAULT_EXPORT_BATCH_SIZE;
+let jsonExportInProgress = false;
+
+function tryBeginJsonExport(): boolean {
+  if (jsonExportInProgress) return false;
+  jsonExportInProgress = true;
+  return true;
+}
+
+function endJsonExport(): void {
+  jsonExportInProgress = false;
+}
+
+export function resetJsonExportGuardForTests(): void {
+  jsonExportInProgress = false;
+}
+
+export function setExportBatchSizeForTests(batchSize: number | null): void {
+  activeExportBatchSize = batchSize ?? DEFAULT_EXPORT_BATCH_SIZE;
 }
 
 /**
- * Fetch the full audit trail in id-cursor batches so exports avoid loading an
- * unbounded single result set while still preserving every historical row.
+ * Stream a single domain table in deterministic keyset-cursor batches so exports
+ * hold at most one database connection and one batch of rows in memory at a time.
  */
-async function fetchAllAuditLogs(batchSize = 2000): Promise<AuditLogRow[]> {
-  const rows: AuditLogRow[] = [];
-  let lastId: number | null = null;
+async function* streamTableBatches(
+  spec: ExportTableSpec,
+  batchSize: number,
+): AsyncGenerator<ExportRow[]> {
+  let lastSingleCursor: string | number | null = null;
+  let lastCompositeCursor: readonly [string, number] | null = null;
 
   for (;;) {
-    const base = db.select().from(auditLogs) as unknown as AuditLogSelectChain;
+    const base = db.select().from(spec.table) as unknown as ExportSelectChain;
+    const hasCursor = lastSingleCursor !== null || lastCompositeCursor !== null;
 
     // Unit-test DB mocks only implement `.from().limit()` / `.from().then()`.
-    if (
-      typeof base.orderBy !== 'function' ||
-      (lastId !== null && typeof base.where !== 'function')
-    ) {
-      const batch: AuditLogRow[] =
+    if (typeof base.orderBy !== 'function' || (hasCursor && typeof base.where !== 'function')) {
+      const batch: ExportRow[] =
         typeof base.limit === 'function'
           ? await base.limit(batchSize)
-          : await (base as unknown as Promise<AuditLogRow[]>);
-      rows.push(...batch);
+          : await (base as unknown as Promise<ExportRow[]>);
+      if (batch.length > 0) yield batch;
       break;
     }
 
-    const scoped: AuditLogSelectChain =
-      lastId !== null && typeof base.where === 'function'
-        ? base.where(gt(auditLogs.id, lastId))
-        : base;
-    const ordered: AuditLogSelectChain = scoped.orderBy!(asc(auditLogs.id));
-    const batch: AuditLogRow[] =
+    let scoped: ExportSelectChain = base;
+    let ordered: ExportSelectChain;
+
+    if (spec.cursorKind === 'single') {
+      if (lastSingleCursor !== null && typeof base.where === 'function') {
+        scoped = base.where(gt(spec.cursorColumn, lastSingleCursor));
+      }
+      ordered = typeof scoped.orderBy === 'function' ? scoped.orderBy(asc(spec.cursorColumn)) : scoped;
+    } else {
+      const [colA, colB] = spec.cursorColumns;
+      if (lastCompositeCursor !== null && typeof base.where === 'function') {
+        const [lastA, lastB] = lastCompositeCursor;
+        scoped = base.where(or(gt(colA, lastA), and(eq(colA, lastA), gt(colB, lastB))));
+      }
+      ordered =
+        typeof scoped.orderBy === 'function' ? scoped.orderBy(asc(colA), asc(colB)) : scoped;
+    }
+
+    const batch: ExportRow[] =
       typeof ordered.limit === 'function'
         ? await ordered.limit(batchSize)
-        : await (ordered as unknown as Promise<AuditLogRow[]>);
+        : await (ordered as unknown as Promise<ExportRow[]>);
 
-    rows.push(...batch);
+    if (batch.length > 0) yield batch;
     if (batch.length < batchSize) break;
-    const tail: AuditLogRow | undefined = batch[batch.length - 1];
-    if (!tail || typeof tail.id !== 'number') break;
-    lastId = tail.id;
-  }
 
-  return rows;
+    const tail = batch[batch.length - 1];
+    if (!tail) break;
+
+    if (spec.cursorKind === 'single') {
+      const next = spec.getCursor(tail);
+      if (next === null) break;
+      lastSingleCursor = next;
+    } else {
+      const next = spec.getCursor(tail);
+      if (next === null) break;
+      lastCompositeCursor = next;
+    }
+  }
 }
 
 export const backupRoutes: FastifyPluginAsync = async (fastify) => {
@@ -250,115 +389,101 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const [
-        allTeachers,
-        allClasses,
-        allPupils,
-        allPupilSubjectTeachers,
-        allEvals,
-        allItems,
-        allCards,
-        allBehaviorActions,
-        allRanks,
-        allRounds,
-        allClassRoundLocks,
-        allRubrics,
-        allCriteria,
-        allAssignments,
-        allLessons,
-        allTimeouts,
-        allEscalations,
-        allNotificationPreferences,
-        allNotificationSubscriptions,
-        allWebuntisSyncOutbox,
-        allAudits,
-        allResets,
-      ] = await Promise.all([
-        db.select().from(teachers),
-        db.select().from(schoolClasses),
-        db.select().from(pupils),
-        db.select().from(pupilSubjectTeachers),
-        db.select().from(evaluations),
-        db.select().from(evaluationItems),
-        db.select().from(behaviorCards),
-        db.select().from(pupilBehaviorActions),
-        db.select().from(finalRanks),
-        db.select().from(observationRounds),
-        db.select().from(classRoundLocks),
-        db.select().from(assessmentRubrics),
-        db.select().from(rubricCriteria),
-        db.select().from(teachingAssignments),
-        db.select().from(timetableLessons),
-        db.select().from(timeoutIncidents),
-        db.select().from(timeoutEscalations),
-        db.select().from(notificationPreferences),
-        db.select().from(notificationSubscriptions),
-        db.select().from(webuntisSyncOutbox),
-        // Full audit trail in cursor batches, not a single unbounded read.
-        fetchAllAuditLogs(),
-        db.select().from(passwordResets),
-      ]);
+      if (!tryBeginJsonExport()) {
+        return reply.status(409).send({
+          error:
+            'Ein anderer Datenexport läuft bereits. Bitte warten Sie, bis dieser abgeschlossen ist.',
+        });
+      }
 
-      const backupBundle = {
-        version: '2.0.0',
-        exportedAt: new Date().toISOString(),
-        exportedBy: user.username,
-        school: 'MS Telfs Weissenbach',
-        note: 'Enthaelt keine Passwort-Hashes. Zeitstempel sind UTC.',
-        data: {
-          teachers: allTeachers,
-          classes: allClasses,
-          pupils: allPupils,
-          pupilSubjectTeachers: allPupilSubjectTeachers,
-          teachingAssignments: allAssignments,
-          timetableLessons: allLessons,
-          observationRounds: allRounds,
-          classRoundLocks: allClassRoundLocks,
-          rubrics: allRubrics,
-          rubricCriteria: allCriteria,
-          evaluations: allEvals,
-          evaluationItems: allItems,
-          behaviorCards: allCards,
-          pupilBehaviorActions: allBehaviorActions,
-          finalRanks: allRanks,
-          timeoutIncidents: allTimeouts,
-          timeoutEscalations: allEscalations,
-          notificationPreferences: allNotificationPreferences,
-          notificationSubscriptions: allNotificationSubscriptions,
-          webuntisSyncOutbox: allWebuntisSyncOutbox,
-          auditLogs: allAudits,
-          passwordResetRequests: allResets,
-        },
+      let guardReleased = false;
+      const releaseGuard = () => {
+        if (!guardReleased) {
+          guardReleased = true;
+          endJsonExport();
+        }
       };
 
-      const filename = `smile-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
-      reply.header('Content-Type', 'application/json');
+      const exportedAt = new Date().toISOString();
+      const filename = `smile-backup-${exportedAt.replace(/[:.]/g, '-')}.json`;
+      const batchSize = activeExportBatchSize;
 
-      request.log.info(
-        { auditRows: allAudits.length, pupils: allPupils.length },
-        'Full data export',
-      );
+      async function* generateExportChunks(): AsyncGenerator<string> {
+        const counts: Record<string, number> = {};
+        try {
+          const envelopePrefix = JSON.stringify({
+            version: '2.0.0',
+            exportedAt,
+            exportedBy: user.username,
+            school: 'MS Telfs Weissenbach',
+            note: 'Enthaelt keine Passwort-Hashes. Zeitstempel sind UTC.',
+          }).slice(0, -1);
 
-      // Recorded after a successful read, in the same shape as every other privileged
-      // mutation. A failed or unauthorized attempt never reaches this point, because the
-      // role gate and the password guard run first.
-      await db.insert(auditLogs).values({
-        actorId: safeTeacherId(user.teacherId),
-        action: 'FULL_DATA_EXPORTED',
-        entity: 'system',
-        entityId: 'backup',
-        payload: {
-          pupils: allPupils.length,
-          teachers: allTeachers.length,
-          evaluations: allEvals.length,
-          behaviorCards: allCards.length,
-          auditRowsIncluded: allAudits.length,
-          exportStartedAt: backupBundle.exportedAt,
-        },
-      });
+          yield `${envelopePrefix},"data":{`;
 
-      return reply.send(backupBundle);
+          for (let i = 0; i < EXPORT_TABLES.length; i++) {
+            const spec = EXPORT_TABLES[i];
+            counts[spec.key] = 0;
+            yield `${i > 0 ? ',' : ''}${JSON.stringify(spec.key)}:[`;
+
+            let firstRow = true;
+            for await (const batch of streamTableBatches(spec, batchSize)) {
+              let chunk = '';
+              for (const row of batch) {
+                chunk += (firstRow ? '' : ',') + JSON.stringify(row);
+                firstRow = false;
+                counts[spec.key] += 1;
+              }
+              if (chunk.length > 0) {
+                yield chunk;
+              }
+            }
+
+            yield ']';
+          }
+
+          request.log.info(
+            { auditRows: counts.auditLogs ?? 0, pupils: counts.pupils ?? 0 },
+            'Full data export',
+          );
+
+          // Recorded after all table reads succeed, in the same shape as every other
+          // privileged mutation. A failed or unauthorized attempt never reaches this
+          // point, because the role gate, password guard, and all table streams run first.
+          await db.insert(auditLogs).values({
+            actorId: safeTeacherId(user.teacherId),
+            action: 'FULL_DATA_EXPORTED',
+            entity: 'system',
+            entityId: 'backup',
+            payload: {
+              pupils: counts.pupils ?? 0,
+              teachers: counts.teachers ?? 0,
+              evaluations: counts.evaluations ?? 0,
+              behaviorCards: counts.behaviorCards ?? 0,
+              auditRowsIncluded: counts.auditLogs ?? 0,
+              exportStartedAt: exportedAt,
+            },
+          });
+
+          yield '}}';
+        } catch (err) {
+          request.log.error(safeErrorLogFields(err), 'Full data export failed');
+          throw err;
+        } finally {
+          releaseGuard();
+        }
+      }
+
+      try {
+        const stream = Readable.from(generateExportChunks(), { encoding: 'utf8' });
+        stream.once('close', releaseGuard);
+        reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+        reply.header('Content-Type', 'application/json');
+        return reply.send(stream);
+      } catch (err) {
+        releaseGuard();
+        throw err;
+      }
     },
   );
 
@@ -441,23 +566,34 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
     if (!assertPasswordCurrent(user, reply)) return;
 
     const backupDir = backupDirectory();
-    if (!fs.existsSync(backupDir)) {
-      return reply.send({ backups: [] });
-    }
 
     try {
-      const entries = fs.readdirSync(backupDir, { withFileTypes: true });
-      const backups = entries
-        .filter((entry) => entry.isFile() && (
-          entry.name.endsWith('.dump') ||
-          entry.name.endsWith('.dump.enc') ||
-          entry.name.endsWith('.sql') ||
-          entry.name.endsWith('.sql.gz')
-        ))
-        .map((entry) => {
+      let entries: Dirent[];
+      try {
+        entries = await fsPromises.readdir(backupDir, { withFileTypes: true });
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+          return reply.send({ backups: [] });
+        }
+        throw err;
+      }
+
+      const matchingEntries = entries.filter(
+        (entry) =>
+          entry.isFile() &&
+          (entry.name.endsWith('.dump') ||
+            entry.name.endsWith('.dump.enc') ||
+            entry.name.endsWith('.sql') ||
+            entry.name.endsWith('.sql.gz')),
+      );
+
+      const inspected = await mapWithConcurrency(
+        matchingEntries,
+        LIST_STAT_CONCURRENCY,
+        async (entry) => {
           const fullPath = path.join(backupDir, entry.name);
           try {
-            const stats = fs.statSync(fullPath);
+            const stats = await fsPromises.stat(fullPath);
             const sizeBytes = stats.size;
             let sizeFormatted: string;
             if (sizeBytes >= 1024 * 1024) {
@@ -479,7 +615,10 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
           } catch {
             return null;
           }
-        })
+        },
+      );
+
+      const backups = inspected
         .filter((b): b is NonNullable<typeof b> => b !== null)
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
@@ -545,14 +684,12 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       const backupDir = backupDirectory();
       const targetFilePath = path.join(backupDir, cleanId);
 
-      if (!fs.existsSync(targetFilePath)) {
+      if (!(await fileExists(targetFilePath))) {
         return reply.status(404).send({ error: 'Das ausgewählte Backup wurde auf dem Server nicht gefunden.' });
       }
 
       // Ensure backup directory exists if writing safety snapshot
-      if (!fs.existsSync(backupDir)) {
-        fs.mkdirSync(backupDir, { recursive: true });
-      }
+      await fsPromises.mkdir(backupDir, { recursive: true });
 
       // Pre-restore safety snapshot
       const safetyTimestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -579,7 +716,7 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
           tempDecryptedPath = path.join(backupDir, `temp-decrypt-${Date.now()}.dump`);
           // Create the target 0600 first: openssl keeps the mode of an existing file, so
           // a crash mid-decrypt cannot leave a world-readable plaintext dump behind.
-          fs.writeFileSync(tempDecryptedPath, '', { mode: 0o600 });
+          await fsPromises.writeFile(tempDecryptedPath, '', { mode: 0o600 });
           // The passphrase travels in the child environment, not argv (visible in the process list).
           await runTool('openssl', [
             'enc', '-d', '-aes-256-cbc', '-pbkdf2',
@@ -646,11 +783,12 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
               { ...safeErrorLogFields(err), safetyBackup: safetyFileName },
               'Restore aborted before the database was modified',
             );
+            const safetyExists = await fileExists(safetyFilePath);
             await recordRestoreFailureAudit(
               user,
               {
                 attemptedBackup: cleanId,
-                safetyBackup: fs.existsSync(safetyFilePath) ? safetyFileName : null,
+                safetyBackup: safetyExists ? safetyFileName : null,
                 stage: 'pre-restore',
                 rollback: { attempted: false, succeeded: false },
               },
@@ -658,7 +796,7 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
             );
             return reply.status(500).send({
               error: 'Wiederherstellung fehlgeschlagen. Die Datenbank wurde nicht verändert. Überprüfen Sie die Server-Logs.',
-              preRestoreBackup: fs.existsSync(safetyFilePath) ? safetyFileName : null,
+              preRestoreBackup: safetyExists ? safetyFileName : null,
               rollback: { attempted: false, succeeded: false },
               liveSyncReopened: true,
             });
@@ -718,9 +856,9 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
         // Keep the maintenance gate closed when the rollback failed. Reopening it
         // would expose a partially restored database to normal writes.
         if (restoreGateHeld && !keepGateHeld) endRestore();
-        if (tempDecryptedPath && fs.existsSync(tempDecryptedPath)) {
+        if (tempDecryptedPath) {
           try {
-            fs.unlinkSync(tempDecryptedPath);
+            await fsPromises.unlink(tempDecryptedPath);
           } catch {
             // ignore cleanup failure
           }

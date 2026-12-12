@@ -27,7 +27,7 @@ if SCRIPTS_DIR not in sys.path:
 # Allow importing capture_guide_assets even when paramiko is not installed locally.
 try:
     import paramiko  # noqa: F401
-except ModuleNotFoundError:
+except ImportError:
     fake_paramiko = types.ModuleType('paramiko')
     fake_paramiko.SSHClient = MagicMock
     fake_paramiko.RejectPolicy = MagicMock
@@ -384,8 +384,9 @@ class TestCaptureGuideAssets(unittest.TestCase):
     def test_capture_screenshots_rejects_insecure_env_before_ssh(self):
         with patch.dict(os.environ, {'SMILE_BASE_URL': 'http://172.16.1.11:3000'}):
             with patch.object(mod, 'get_real_token') as mock_token:
-                with self.assertRaises(ValueError):
-                    mod.capture_screenshots()
+                with patch.object(mod, 'sync_playwright', return_value=MagicMock()):
+                    with self.assertRaises(ValueError):
+                        mod.capture_screenshots()
                 mock_token.assert_not_called()
 
 

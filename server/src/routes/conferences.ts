@@ -884,6 +884,3 @@ export function createConferenceConfirmationMetadata(recordedAt = new Date()): {
     overrideReason: defaultConferenceReason(),
   };
 }
-
-/** Re-export for tests. */
-export { countClassTeachers };

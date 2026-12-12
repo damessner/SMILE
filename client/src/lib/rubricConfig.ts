@@ -35,7 +35,7 @@ export interface RankThresholds {
 export const DEFAULT_RANK_THRESHOLDS: RankThresholds = { meister: 14, geselle: 8 };
 
 /** The shipped raster size. */
-export const DEFAULT_RUBRIC_ITEM_COUNT = 18;
+const DEFAULT_RUBRIC_ITEM_COUNT = 18;
 
 let active: RubricConfig = {};
 

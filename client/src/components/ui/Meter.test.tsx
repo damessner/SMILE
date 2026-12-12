@@ -40,9 +40,7 @@ describe('Meter accessibility modes', () => {
 
   it('omits progressbar semantics and sets aria-hidden="true" in decorative mode', () => {
     const { container } = render(
-      <Meter decorative vertical value={60} title="Segment" className="bg-amber-400">
-        6
-      </Meter>,
+      <Meter decorative vertical value={60} title="Segment" className="bg-amber-400" />,
     );
 
     expect(screen.queryByRole('progressbar')).toBeNull();
@@ -51,6 +49,7 @@ describe('Meter accessibility modes', () => {
     expect(fill).toHaveClass('meter-fill-vertical');
     expect(fill).toHaveAttribute('aria-hidden', 'true');
     expect(fill).toHaveAttribute('title', 'Segment');
+    expect(fill).toBeEmptyDOMElement();
     expect(fill).not.toHaveAttribute('role');
     expect(fill).not.toHaveAttribute('aria-valuemin');
     expect(fill).not.toHaveAttribute('aria-valuemax');
@@ -58,7 +57,7 @@ describe('Meter accessibility modes', () => {
     expect(fill).not.toHaveAttribute('aria-valuetext');
   });
 
-  it('enforces accessible name or decorative mode at compile time', () => {
+  it('enforces accessible name, decorative mode, and child-free decorative fills at compile time', () => {
     // Compile-time type checks verified by `npm run typecheck`:
     const _invalidMissingMode = (
       // @ts-expect-error Meter requires either `decorative` or `label`/`labelledBy`
@@ -68,7 +67,12 @@ describe('Meter accessibility modes', () => {
       // @ts-expect-error decorative Meter must not also accept `label`
       <Meter decorative value={50} label="Konflikt" />
     );
+    const _invalidDecorativeWithChildren = (
+      // @ts-expect-error decorative Meter must not wrap children inside aria-hidden="true"
+      <Meter decorative value={50}>6</Meter>
+    );
     expect(_invalidMissingMode).toBeDefined();
     expect(_invalidDecorativeWithLabel).toBeDefined();
+    expect(_invalidDecorativeWithChildren).toBeDefined();
   });
 });
