@@ -546,20 +546,26 @@ describe('POST /api/cards/bulk', () => {
     expect(body.cards[0].tagId).toBe(TAG_YELLOW);
     expect(body.cards[0].tagLabel).toBe('Unterrichtsstörung');
     expect(state.insertedCards.every((c) => c.tagId === TAG_YELLOW)).toBe(true);
-    expect(queueNotificationMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
-      }),
+    expect(queueNotificationsMock).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+        }),
+      ]),
     );
-    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
-      }),
+    expect(queueWebUntisEventsMock).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+        }),
+      ]),
     );
-    expect(queueTeamsRankMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
-      }),
+    expect(queueTeamsRanksMock).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+        }),
+      ]),
     );
   });
 
