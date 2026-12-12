@@ -39,6 +39,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
   const [allClassesList, setAllClassesList] = useState<SchoolClass[]>(() =>
     classes.filter((c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0))
   );
+  const [classesResolved, setClassesResolved] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -51,6 +52,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       })
       .catch((err) => {
         console.warn('Fehler beim Laden aller Klassen, verwende übergebene Klassen:', err);
+      })
+      .finally(() => {
+        if (isMounted) setClassesResolved(true);
       });
     return () => {
       isMounted = false;
@@ -86,7 +90,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     .filter((entry): entry is { name: string; error: string } => Boolean(entry.error));
   const hasLoadErrors = !loadingAll && loadErrors.length > 0;
 
-  const loadAllClassData = async (targetCls: SchoolClass[]) => {
+  const loadAllClassData = async (targetCls: SchoolClass[], isCancelled: () => boolean) => {
     if (targetCls.length === 0) return;
     setLoadingAll(true);
     const initialMap = new Map<number, ClassConferenceData>();
@@ -107,6 +111,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       targetCls.map(async (cls) => {
         try {
           const res = await getConferenceSummary(cls.id);
+          if (isCancelled()) return;
           setDataMap((prev) => {
             const next = new Map(prev);
             next.set(cls.id, {
@@ -120,6 +125,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             return next;
           });
         } catch (err: any) {
+          if (isCancelled()) return;
           setDataMap((prev) => {
             const next = new Map(prev);
             next.set(cls.id, {
@@ -136,12 +142,19 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       })
     );
 
-    setLoadingAll(false);
+    if (!isCancelled()) {
+      setLoadingAll(false);
+    }
   };
 
   useEffect(() => {
-    loadAllClassData(targetClasses);
-  }, [allClassesList, classes]);
+    if (!classesResolved) return;
+    let cancelled = false;
+    loadAllClassData(targetClasses, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [classesResolved, allClassesList, classes]);
 
   const handlePrint = () => {
     if (hasLoadErrors) return;
