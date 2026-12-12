@@ -595,7 +595,6 @@ const FIXTURES: Record<string, unknown> = {
   connectWebUntisAccount: { ok: true },
   disconnectWebUntisAccount: { ok: true },
   retryWebUntisOutbox: { ok: true },
-  getBehaviorTags: { tags: [] },
   checkInTimeout: (id: string) => {
     const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
     if (item && !item.arrived_at) {
@@ -707,15 +706,6 @@ export const saveWebUntisTeachingContent = stub('saveWebUntisTeachingContent');
 export const getWebUntisAbsences = stub('getWebUntisAbsences');
 export const getWebUntisEvents = stub('getWebUntisEvents');
 export const createWebUntisEvent = stub('createWebUntisEvent');
-export const apiFetch = stub('apiFetch');
-export const issueBulkCards = stub('issueBulkCards');
-export const revokeBulkCards = stub('revokeBulkCards');
-export const getBehaviorTags = stub('getBehaviorTags');
-export const createBehaviorTag = stub('createBehaviorTag');
-export const updateBehaviorTag = stub('updateBehaviorTag');
-export const reorderBehaviorTags = stub('reorderBehaviorTags');
-export const archiveBehaviorTag = stub('archiveBehaviorTag');
-export const deleteTimeout = stub('deleteTimeout');
 export const getWebUntisAccount = stub('getWebUntisAccount');
 export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
