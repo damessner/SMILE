@@ -23,6 +23,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint:design": "npm run lint:design --workspace=client",
+    "lint:a11y": "npm run lint:a11y --workspace=client",
     "seed": "npm run seed --workspace=server",
     "db:generate": "npm run db:generate --workspace=server",
     "db:migrate": "npm run db:migrate --workspace=server",
