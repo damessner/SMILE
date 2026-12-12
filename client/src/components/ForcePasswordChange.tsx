@@ -156,7 +156,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-on-accent font-bold shadow-lg shadow-sm transition disabled:opacity-50"
+              className="flex-1 py-4 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-on-accent font-bold shadow-lg shadow-sm transition disabled:opacity-50"
             >
               {loading ? 'Wird gespeichert …' : 'Passwort ändern'}
             </button>

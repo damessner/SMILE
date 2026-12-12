@@ -303,7 +303,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           {/* Modal Header */}
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
             <div className="flex items-center gap-2.5 text-critical">
-              <ShieldAlert className="w-5 h-5 flex-shrink-0 animate-bounce" />
+              <ShieldAlert className="w-5 h-5 shrink-0 animate-bounce" />
               <h3 id="schulalltag-redcard-modal-title" className="font-bold text-on-surface text-base">
                 {redCardStep === 1
                   ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
@@ -467,9 +467,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <div className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}>
               <div className={`flex items-center gap-2 ${isCooldown ? 'text-info' : 'text-caution'}`}>
                 {isCooldown ? (
-                  <Snowflake className="w-5 h-5 flex-shrink-0" />
+                  <Snowflake className="w-5 h-5 shrink-0" />
                 ) : (
-                  <Clock className="w-5 h-5 flex-shrink-0 animate-pulse" />
+                  <Clock className="w-5 h-5 shrink-0 animate-pulse" />
                 )}
                 <h3 id="schulalltag-timeout-modal-title" className="font-bold text-on-surface text-base">
                   {isCooldown

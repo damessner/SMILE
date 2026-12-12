@@ -421,7 +421,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       className="fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
     >
       {/* Top Vollbild Header Bar */}
-      <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
+      <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
@@ -579,13 +579,13 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               type="button"
               onClick={() => void loadData(selectedClassId)}
               disabled={loading}
-              className="px-3 py-1 rounded-lg bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical font-bold text-sm flex items-center gap-1.5 flex-shrink-0 transition disabled:opacity-50"
+              className="px-3 py-1 rounded-lg bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical font-bold text-sm flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Erneut laden</span>
             </button>
           }
-          className="rounded-none border-x-0 border-t-0 border-b px-6 py-2.5 flex-shrink-0"
+          className="rounded-none border-x-0 border-t-0 border-b px-6 py-2.5 shrink-0"
         >
           {error}
         </StatusBanner>
@@ -918,7 +918,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           {redCards.map((c) => (
                             <div key={c.id} className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-sm">
                               <div className="text-sm text-critical font-bold mb-0.5 flex items-center gap-1 tabular">
-                                <ShieldAlert className="w-3.5 h-3.5 text-critical flex-shrink-0" />
+                                <ShieldAlert className="w-3.5 h-3.5 text-critical shrink-0" />
                                 <span>von {c.teacherShort} · {new Date(c.createdAt).toLocaleDateString('de-AT')}</span>
                               </div>
                               <div className="text-on-surface font-medium break-words">{c.note || 'Keine Beschreibung angegeben'}</div>
@@ -1100,7 +1100,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           <button
                             onClick={() => handleToggleVoteSingle(p)}
                             disabled={isSubmitting}
-                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-lg transition active:scale-95"
+                            className="px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 bg-linear-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-lg transition active:scale-95"
                           >
                             <Check className="w-4 h-4" />
                             <span>{isSubmitting ? 'Speichere...' : 'Als Beschluss annehmen'}</span>
@@ -1193,12 +1193,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     </button>
                     {pupil.isConfirmed && (
                       <span title="Beschluss gefasst">
-                        <CheckCircle2 className="w-4 h-4 text-positive flex-shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
                       </span>
                     )}
                     {pupil.hasRedCardDemotion && (
                       <span title="Degradiert durch Karten">
-                        <ShieldAlert className="w-4 h-4 text-critical flex-shrink-0" />
+                        <ShieldAlert className="w-4 h-4 text-critical shrink-0" />
                       </span>
                     )}
                   </div>
@@ -1342,7 +1342,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       )}
 
       {/* Bottom Bar: Pupil Carousel & Navigation */}
-      <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">
+      <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <button
             onClick={goToPrevPupil}
@@ -1366,7 +1366,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     setCurrentPupilIndex(idx);
                     setViewMode('walkthrough');
                   }}
-                  className={`px-2.5 py-1 rounded-xl text-sm font-bold transition flex items-center gap-1.5 flex-shrink-0 border ${
+                  className={`px-2.5 py-1 rounded-xl text-sm font-bold transition flex items-center gap-1.5 shrink-0 border ${
                     currentPupilIndex === idx && viewMode === 'walkthrough'
                       ? 'bg-surface-3 text-on-surface border-amber-400 shadow-sm'
                       : 'bg-surface-0/80 text-on-surface-muted border-hairline hover:text-on-surface'

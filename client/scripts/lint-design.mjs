@@ -11,6 +11,7 @@
  *   - no `dark:` variants — theming is data-attribute driven
  *   - no retired animation classes
  *   - no raw `*-slate-*` utilities — use semantic surface/hairline/on-surface tokens
+ *   - no deprecated Tailwind v3 utilities — use Tailwind v4 equivalents (bg-linear-to-*, shrink-*, grow-*, text-ellipsis, box-decoration-*, <prop>-<color>/<opacity>)
  *   - WCAG 2.2 AA contrast gate on index.css tokens (4.5:1 text, 3.0:1 UI boundaries)
  *
  * Run: npm run lint:design --workspace=client
@@ -28,6 +29,32 @@ const RAW_PALETTE_TEXT_RE =
   /\btext-(?:red|blue|purple|indigo|amber|emerald|sky|rose|orange)-[1-4]00(?:\/\d+)?\b/g;
 const RAW_PALETTE_BG_RE =
   /\b(?:bg-(?:amber|emerald|sky)-500|bg-rose-600)(?!\/)\b/g;
+const DEPRECATED_TW3_UTILITY_RULES = [
+  {
+    re: /(?<![\w-])bg-gradient-to-(t|tr|r|br|b|bl|l|tl)(?![\w-])/g,
+    replace: (m) => `bg-linear-to-${m[1]}`,
+  },
+  {
+    re: /(?<![\w-])flex-shrink(-0)?(?![\w-])/g,
+    replace: (m) => `shrink${m[1] ?? ''}`,
+  },
+  {
+    re: /(?<![\w-])flex-grow(-0)?(?![\w-])/g,
+    replace: (m) => `grow${m[1] ?? ''}`,
+  },
+  {
+    re: /(?<![\w-])overflow-ellipsis(?![\w-])/g,
+    replace: () => 'text-ellipsis',
+  },
+  {
+    re: /(?<![\w-])decoration-(slice|clone)(?![\w-])/g,
+    replace: (m) => `box-decoration-${m[1]}`,
+  },
+  {
+    re: /(?<![\w-])(bg|text|border|divide|ring|placeholder)-opacity-(\d+)(?![\w-])/g,
+    replace: (m) => `${m[1]}-<color>/${m[2]}`,
+  },
+];
 
 function walk(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -216,6 +243,11 @@ for (const file of walk(SRC)) {
         violations.push(
           `${at}  raw solid palette fill "${m[0]}" — use <Button variant="primary|success|info|danger"> or semantic surface/accent tokens`,
         );
+      }
+    }
+    for (const { re, replace } of DEPRECATED_TW3_UTILITY_RULES) {
+      for (const m of line.matchAll(re)) {
+        violations.push(`${at}  deprecated Tailwind v3 utility "${m[0]}" — use "${replace(m)}"`);
       }
     }
   });

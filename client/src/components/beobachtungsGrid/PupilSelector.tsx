@@ -222,7 +222,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-sm truncate block leading-tight">{p.fullName}</span>
-                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-positive flex-shrink-0" />}
+                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-positive shrink-0" />}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
                     {activeSubjectCode && p.assignedGroups?.[activeSubjectCode] && (
@@ -245,7 +245,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
 
                 {!isAllSubjectsMode && (
                   <span
-                    className={`px-2 py-0.5 rounded-lg text-2xs font-bold uppercase tracking-wider border flex-shrink-0 ${pRank.color}`}
+                    className={`px-2 py-0.5 rounded-lg text-2xs font-bold uppercase tracking-wider border shrink-0 ${pRank.color}`}
                   >
                     {pRank.rank ?? 'Ausstehend'}
                   </span>

@@ -64,7 +64,7 @@ const ACTION_STYLES: Array<{
     action: 'timeout',
     label: 'Time-Out',
     title: 'Ins Time-Out (Lernwerkstatt) schicken',
-    className: 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-caution border-amber-500/40',
+    className: 'bg-linear-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-caution border-amber-500/40',
     icon: <Clock className="w-3.5 h-3.5 text-caution" aria-hidden="true" />,
   },
   {

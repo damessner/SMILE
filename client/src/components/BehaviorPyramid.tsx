@@ -53,7 +53,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       return 'bg-emerald-600/90 text-white border-emerald-300 ring-2 ring-emerald-400 shadow-lg shadow-emerald-950/50 scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-emerald-500/30 animate-pulse';
+      return 'bg-linear-to-r from-emerald-600 to-teal-500 text-white border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-emerald-500/30 animate-pulse';
     }
     switch (level) {
       case 10:
@@ -86,7 +86,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       return 'bg-rose-700/90 text-white border-rose-300 ring-2 ring-rose-400 shadow-lg shadow-rose-950/50 scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-gradient-to-r from-rose-700 to-red-600 text-white border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-rose-500/30 animate-pulse';
+      return 'bg-linear-to-r from-rose-700 to-red-600 text-white border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-rose-500/30 animate-pulse';
     }
     switch (level) {
       case -1:
@@ -246,14 +246,14 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
               >
                 <div className="flex items-center gap-2 truncate">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-positive border border-emerald-400/30 flex items-center justify-center text-2xs font-bold flex-shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-positive border border-emerald-400/30 flex items-center justify-center text-2xs font-bold shrink-0">
                     +{stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-caution flex-shrink-0" />}
+                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-caution shrink-0" />}
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-shrink-0 text-2xs opacity-80 group-hover:opacity-100">
+                <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
                   <span className="hidden sm:inline text-2xs text-positive">
                     {stage.thresholdLabel}
                   </span>
@@ -285,7 +285,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             }`}
           >
             <div className="flex items-center gap-2 truncate">
-              <span className="w-5 h-5 rounded-full bg-surface-2 text-on-surface-variant border border-hairline-strong flex items-center justify-center text-2xs font-bold flex-shrink-0">
+              <span className="w-5 h-5 rounded-full bg-surface-2 text-on-surface-variant border border-hairline-strong flex items-center justify-center text-2xs font-bold shrink-0">
                 0
               </span>
               <span className="font-bold text-on-surface-variant">{neutralStage.title}</span>
@@ -316,14 +316,14 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
               >
                 <div className="flex items-center gap-2 truncate">
-                  <span className="w-5 h-5 rounded-full bg-rose-500/20 text-critical border border-rose-400/30 flex items-center justify-center text-2xs font-bold flex-shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-rose-500/20 text-critical border border-rose-400/30 flex items-center justify-center text-2xs font-bold shrink-0">
                     {stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-critical flex-shrink-0" />}
+                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-critical shrink-0" />}
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-shrink-0 text-2xs opacity-80 group-hover:opacity-100">
+                <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
                   <span className="hidden sm:inline text-2xs text-critical">
                     {stage.thresholdLabel}
                   </span>
