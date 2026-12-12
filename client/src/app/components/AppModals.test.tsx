@@ -6,7 +6,7 @@ import type { User } from '../../types';
 
 const onboardingFactorySpy = vi.fn();
 const onboardingRenderSpy = vi.fn();
-let shouldFailCardDrawer = false;
+let shouldFailBehaviorTagManager = false;
 let releaseNotificationSettings: (() => void) | null = null;
 const webUntisModalFactorySpy = vi.fn();
 const webUntisModalRenderSpy = vi.fn();
@@ -21,12 +21,12 @@ vi.mock('../../components/OnboardingTour', () => {
   };
 });
 
-vi.mock('../../components/CardDrawer', () => ({
-  CardDrawer: () => {
-    if (shouldFailCardDrawer) {
-      throw new Error('Failed to fetch dynamically imported module: CardDrawer.js');
+vi.mock('../../components/BehaviorTagManagerModal', () => ({
+  BehaviorTagManagerModal: () => {
+    if (shouldFailBehaviorTagManager) {
+      throw new Error('Failed to fetch dynamically imported module: BehaviorTagManagerModal.js');
     }
-    return <div role="dialog">CardDrawer Loaded</div>;
+    return <div role="dialog">BehaviorTagManagerModal Loaded</div>;
   },
 }));
 
@@ -64,10 +64,6 @@ vi.mock('../../features/webuntis/WebUntisConnectModal', () => {
 
 function createClosedModals(overrides: Partial<AppModalsState> = {}): AppModalsState {
   return {
-    activeCardDrawer: null,
-    setActiveCardDrawer: vi.fn(),
-    activeKelPupil: null,
-    setActiveKelPupil: vi.fn(),
     pupilManagerOpen: false,
     setPupilManagerOpen: vi.fn(),
     conferenceModalOpen: false,
@@ -111,7 +107,7 @@ describe('AppModals lazy gating', () => {
   beforeEach(() => {
     onboardingFactorySpy.mockClear();
     onboardingRenderSpy.mockClear();
-    shouldFailCardDrawer = false;
+    shouldFailBehaviorTagManager = false;
     releaseNotificationSettings = null;
     webUntisModalFactorySpy.mockClear();
     webUntisModalRenderSpy.mockClear();
@@ -182,9 +178,9 @@ describe('AppModals lazy gating', () => {
 
   it('renders localized alertdialog on modal chunk failure and closes cleanly via Schließen', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    shouldFailCardDrawer = true;
+    shouldFailBehaviorTagManager = true;
     const modals = createClosedModals({
-      activeCardDrawer: { pupilId: 10, name: 'Lukas Berger' },
+      behaviorTagManagerOpen: true,
     });
 
     render(

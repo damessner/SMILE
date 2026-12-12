@@ -33,10 +33,6 @@ vi.mock('../../components/Schulalltag', () => ({
 
 function createModals(): AppModals {
   return {
-    activeCardDrawer: null,
-    setActiveCardDrawer: vi.fn(),
-    activeKelPupil: null,
-    setActiveKelPupil: vi.fn(),
     pupilManagerOpen: false,
     setPupilManagerOpen: vi.fn(),
     conferenceModalOpen: false,

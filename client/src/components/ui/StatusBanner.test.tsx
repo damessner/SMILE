@@ -275,8 +275,6 @@ describe('Migrated components expose expected WCAG 2.2 live-region semantics', (
       onSubmit: vi.fn(),
       onReset: vi.fn(),
       onReopen: vi.fn(),
-      onOpenCardDrawer: vi.fn(),
-      onOpenKelPdf: vi.fn(),
     };
 
     const { rerender } = render(<PupilHeader {...baseProps} />);
