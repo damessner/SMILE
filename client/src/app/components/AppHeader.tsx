@@ -50,6 +50,8 @@ export interface AppHeaderProps {
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
   pendingTimeoutCount: number;
+  webUntisFailedCount?: number;
+  webUntisConnected?: boolean | null;
   modals: AppModals;
   onDownloadBackup: () => void;
   onLogout: () => void;
@@ -74,6 +76,8 @@ export function AppHeader({
   isAccountAdministrator,
   isSystemAdministrator,
   pendingTimeoutCount,
+  webUntisFailedCount = 0,
+  webUntisConnected = null,
   modals,
   onDownloadBackup,
   onLogout,
@@ -89,7 +93,9 @@ export function AppHeader({
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
     setBehaviorTagManagerOpen,
+    setWebUntisConnectOpen,
   } = modals;
+  const showWebUntisMenuItem = currentUser.role !== 'pupil' && !currentUser.viewAs;
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
   const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
@@ -448,6 +454,47 @@ export function AppHeader({
                 <Bell className="w-4 h-4 text-info" />
                 <span>E-Mail-Benachrichtigungen</span>
               </button>
+
+              {showWebUntisMenuItem && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    setWebUntisConnectOpen(true);
+                  }}
+                  className={`menu-item justify-between ${
+                    webUntisFailedCount > 0 ? 'bg-critical/10' : ''
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${
+                        webUntisFailedCount > 0
+                          ? 'text-critical'
+                          : webUntisConnected
+                            ? 'text-positive'
+                            : 'text-on-surface-variant'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">WebUntis-Konto</span>
+                  </span>
+                  {webUntisFailedCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-critical/20 border border-critical/40 text-critical text-2xs font-bold shrink-0">
+                      {webUntisFailedCount} Fehler
+                    </span>
+                  ) : webUntisConnected === true ? (
+                    <span className="px-2 py-0.5 rounded-full bg-positive/15 border border-positive/30 text-positive text-2xs font-semibold shrink-0">
+                      Verbunden
+                    </span>
+                  ) : webUntisConnected === false ? (
+                    <span className="px-2 py-0.5 rounded-full bg-surface-2 border border-hairline text-on-surface-variant text-2xs font-semibold shrink-0">
+                      Nicht verknüpft
+                    </span>
+                  ) : null}
+                </button>
+              )}
 
               <button
                 type="button"

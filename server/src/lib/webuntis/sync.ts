@@ -1,5 +1,6 @@
 import { config } from '../../config.js';
 import {
+  cancelPendingWebUntisOutboxByKey,
   enqueueWebUntisOutbox,
   enqueueWebUntisOutboxBatch,
   type ClassregEventKind,
@@ -164,4 +165,31 @@ export function queueWebUntisClassregCorrections(
   if (entries.length === 0) return;
 
   void enqueueWebUntisOutboxBatch(entries).catch(reportEnqueueFailure);
+}
+
+/**
+ * Reconcile WebUntis after a disciplinary SMILE record (e.g. Time-Out) is deleted.
+ *
+ * If the original `classreg_upsert` row is still `pending` or `failed`, delete it
+ * before it is sent so no spurious entry reaches WebUntis. Otherwise (already
+ * `done`, currently `processing`, or absent), enqueue a `[Korrektur]` entry.
+ *
+ * Never rejects: any failure is logged through `reportEnqueueFailure` so local
+ * deletion is never blocked.
+ */
+export async function reconcileWebUntisClassregDeletion(
+  payload: DisciplinarySyncPayload,
+): Promise<void> {
+  if (!config.webuntis.autoSyncDisciplinary) return;
+  try {
+    if (payload.sourceId) {
+      const cancelled = await cancelPendingWebUntisOutboxByKey(
+        `classreg:upsert:${payload.sourceId}`,
+      );
+      if (cancelled) return;
+    }
+    queueWebUntisClassregCorrection(payload);
+  } catch (err) {
+    reportEnqueueFailure(err);
+  }
 }

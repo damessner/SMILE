@@ -17,6 +17,7 @@ import { createRefreshCoordinator } from './app/refreshCoordinator';
 import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/appVersion';
 import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
+import { useWebUntisOutbox } from './app/hooks/useWebUntisOutbox';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
 import { createRatingWriteHandlers, downloadBackup } from './app/actions';
 import { stopViewAs } from './services/api';
@@ -248,6 +249,7 @@ export function App() {
     currentUser,
     isSchoolLeadership,
   );
+  const webUntis = useWebUntisOutbox(currentUser, toast);
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
 
@@ -402,6 +404,8 @@ export function App() {
           isAccountAdministrator={isAccountAdministrator}
           isSystemAdministrator={isSystemAdministrator}
           pendingTimeoutCount={pendingTimeoutCount}
+          webUntisFailedCount={webUntis.outbox?.failedCount ?? 0}
+          webUntisConnected={webUntis.accountStatus?.connected ?? null}
           modals={modals}
           onDownloadBackup={() => downloadBackup(toast)}
           onLogout={handleLogout}
@@ -455,6 +459,11 @@ export function App() {
         queuedCount={outbox.pendingCount}
         isFlushingOutbox={outbox.isFlushing}
         onReconnect={handleManualReconnect}
+        webUntisOutbox={webUntis.outbox}
+        webUntisAccountConnected={webUntis.accountStatus?.connected ?? false}
+        retryingWebUntisOutbox={webUntis.retrying}
+        onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
+        onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
       />
 
       {/* Main Body */}
@@ -551,6 +560,9 @@ export function App() {
         loadClassData={loadClassData}
         refreshPendingTimeoutCount={refreshPendingTimeoutCount}
         onReloadSelectedClass={reloadSelectedClass}
+        webUntisAccountStatus={webUntis.accountStatus}
+        onWebUntisConnected={() => void webUntis.handleAccountConnected()}
+        onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
       />
     </div>
   );

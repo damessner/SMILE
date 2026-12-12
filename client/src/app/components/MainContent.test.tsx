@@ -61,6 +61,8 @@ function createModals(): AppModals {
     setNotificationSettingsOpen: vi.fn(),
     behaviorTagManagerOpen: false,
     setBehaviorTagManagerOpen: vi.fn(),
+    webUntisConnectOpen: false,
+    setWebUntisConnectOpen: vi.fn(),
     resetModals: vi.fn(),
   };
 }

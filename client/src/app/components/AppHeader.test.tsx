@@ -35,6 +35,8 @@ const mockModals: AppModals = {
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,
   setBehaviorTagManagerOpen: vi.fn(),
+  webUntisConnectOpen: false,
+  setWebUntisConnectOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 
@@ -126,16 +128,20 @@ describe('AppHeader user menu accessibility', () => {
     // initial focus must land on the first visible desktop item.
     const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
     const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
+    const webUntisAccount = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
     const onboardingTour = screen.getByRole('menuitem', { name: 'Einführungstour starten' });
     const pdfExport = screen.getByRole('menuitem', { name: 'Gesamtexport aller Klassen (PDF)' });
     const logout = screen.getByRole('menuitem', { name: 'Abmelden' });
 
     expect(document.activeElement).toBe(pupilMgmt);
 
-    // ArrowDown moves to E-Mail-Benachrichtigungen, skips sm:hidden theme toggle -> Einführungstour starten,
+    // ArrowDown moves to E-Mail-Benachrichtigungen -> WebUntis-Konto, skips sm:hidden theme toggle -> Einführungstour starten,
     // then skips sm:hidden Hilfe & Änderungen -> Gesamtexport aller Klassen (PDF).
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(notifications);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(webUntisAccount);
 
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(onboardingTour);
@@ -178,6 +184,8 @@ function createMobileModals(): AppModals {
     setWhatsNewOpen: vi.fn(),
     onboardingOpen: false,
     setOnboardingOpen: vi.fn(),
+    webUntisConnectOpen: false,
+    setWebUntisConnectOpen: vi.fn(),
     closeAll: vi.fn(),
   } as unknown as AppModals;
 }
@@ -261,5 +269,58 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     expect(confBtn.className).toContain('min-w-[44px]');
     expect(mahnungenBtn.className).toContain('min-h-[44px]');
     expect(mahnungenBtn.className).toContain('min-w-[44px]');
+  });
+
+  it('shows WebUntis-Konto menu item with failure badge and opens WebUntisConnectModal on click', () => {
+    const modals = createMobileModals();
+    renderMobileHeader({ modals, webUntisFailedCount: 2, webUntisConnected: false });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+
+    const item = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
+    expect(item).toHaveTextContent('2 Fehler');
+
+    fireEvent.click(item);
+    expect(modals.setWebUntisConnectOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('shows Verbunden badge when WebUntis is connected with no failures and hides item in viewAs mode', () => {
+    const { rerender } = renderMobileHeader({ webUntisFailedCount: 0, webUntisConnected: true });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+    expect(screen.getByRole('menuitem', { name: /WebUntis-Konto/ })).toHaveTextContent('Verbunden');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={{
+            id: 'u1',
+            username: 'msmith',
+            role: 'teacher',
+            mustChangePassword: false,
+            viewAs: true,
+          }}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isConnected={true}
+          connectionError={null}
+          canAccessConference={false}
+          isSchoolLeadership={false}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          webUntisFailedCount={0}
+          webUntisConnected={false}
+          modals={createMobileModals()}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    expect(screen.queryByRole('menuitem', { name: /WebUntis-Konto/ })).toBeNull();
   });
 });
