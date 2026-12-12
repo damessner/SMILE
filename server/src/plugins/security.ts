@@ -27,6 +27,16 @@ const CSP = [
 /** Methods that can change state and therefore need an Origin check. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+function isNoStorePath(pathname: string): boolean {
+  return (
+    pathname === '/api' ||
+    pathname.startsWith('/api/') ||
+    pathname === '/ws' ||
+    pathname.startsWith('/ws/') ||
+    pathname === '/health'
+  );
+}
+
 export function isAllowedOrigin(
   origin: string | undefined,
   request: FastifyRequest,
@@ -91,8 +101,11 @@ export const securityPlugin = fp(async (fastify) => {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
-    // This app holds pupil data; keep it out of intermediary caches entirely.
-    reply.header('Cache-Control', 'no-store');
+    // This app holds pupil data; keep dynamic endpoints and unlabelled replies out of caches.
+    const pathname = request.url.split('?', 1)[0];
+    if (isNoStorePath(pathname) || !reply.getHeader('cache-control')) {
+      reply.header('Cache-Control', 'no-store');
+    }
     reply.header('Content-Security-Policy', CSP);
     if (config.cookieSecure) {
       reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
