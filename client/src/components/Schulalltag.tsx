@@ -42,7 +42,11 @@ import {
   type RunRefreshOptions,
 } from '../app/refreshCoordinator';
 import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
-import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../services/networkErrors';
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
@@ -549,18 +553,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
     const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
 
-    if (isBrowserOffline()) {
+    const enqueueStandardCard = () => {
       if (target.targets.length === 1) {
         const only = target.targets[0]!;
+        const classSuffix = only.className ? ` · ${only.className}` : '';
         offlineOutbox.enqueue({
           kind: 'card',
-          label: `${colour} Karte für ${only.pupilName}`,
+          label: `${colour} Karte für ${only.pupilName}${classSuffix}`,
           classId: only.classId,
           path: '/cards',
-          execute: () =>
-            tagId
-              ? issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
-              : issueCard(only.pupilId, only.classId, target.cardType, note),
+          command: {
+            type: 'issue_card',
+            pupilId: only.pupilId,
+            classId: only.classId,
+            cardType: target.cardType,
+            note,
+            ...(tagId ? { tagId } : {}),
+          },
           onSuccess: async () => {
             await refreshAfterBehaviourAction(only.classId);
           },
@@ -572,12 +581,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
           classId: affectedClassIds[0] ?? currentClass.id,
           path: '/cards/bulk',
-          execute: () =>
-            issueBulkCards(
-              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-              target.cardType,
-              note,
-            ),
+          command: {
+            type: 'issue_bulk_cards',
+            items: target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+            cardType: target.cardType,
+            note,
+          },
           onSuccess: async () => {
             await refreshAfterBehaviourAction(affectedClassIds);
           },
@@ -596,6 +605,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       if (isAllClassesView) {
         setAllClassesSelectionResetKey((prev) => prev + 1);
       }
+    };
+
+    if (isBrowserOffline()) {
+      enqueueStandardCard();
       return;
     }
 
@@ -686,13 +699,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         });
       }
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueStandardCard();
+        return;
+      }
       const msg = e?.message || 'Fehler beim Vergeben der Karte';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitStandardCard(target, note),
+            onClick: () => submitStandardCard(target, note, tagId),
           },
         });
       } else {
@@ -789,18 +806,42 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  // Confirm Red Card (Step 2 submit)
-  const handleConfirmRedCard = async () => {
-    if (!redCardTarget) return;
-    if (!redCardNote.trim() && !redCardTagId) {
-      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
+  const submitRedCard = async (
+    target: NonNullable<typeof redCardTarget>,
+    note: string | undefined,
+    tagId: string | undefined,
+  ) => {
+    const classSuffix = target.className ? ` · ${target.className}` : '';
+    const enqueueRedCard = () => {
+      offlineOutbox.enqueue({
+        kind: 'card',
+        label: `Rote Karte für ${target.pupilName}${classSuffix}`,
+        classId: target.classId,
+        path: '/cards',
+        command: {
+          type: 'issue_card',
+          pupilId: target.pupilId,
+          classId: target.classId,
+          cardType: 'red',
+          note,
+          ...(tagId ? { tagId } : {}),
+        },
+        onSuccess: async () => {
+          await refreshAfterBehaviourAction(target.classId);
+        },
+      });
+      setRedCardTarget(null);
+      setRedCardNote('');
+      setRedCardTagId(null);
+      toast.info(`Rote Karte für ${target.pupilName} in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueRedCard();
       return;
     }
 
     setSubmittingRedCard(true);
-    const target = redCardTarget;
-    const note = redCardNote.trim() || undefined;
-    const tagId = redCardTagId || undefined;
     const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
       pupilId: target.pupilId,
       classId: target.classId,
@@ -845,11 +886,37 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         },
       );
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Vergeben der Roten Karte');
+      if (isOfflineOrNetworkError(e)) {
+        enqueueRedCard();
+        return;
+      }
+      const msg = e?.message || 'Fehler beim Vergeben der Roten Karte';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitRedCard(target, note, tagId),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       mutation.finish();
       setSubmittingRedCard(false);
     }
+  };
+
+  // Confirm Red Card (Step 2 submit)
+  const handleConfirmRedCard = async () => {
+    if (!redCardTarget) return;
+    if (!redCardNote.trim() && !redCardTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
+      return;
+    }
+
+    await submitRedCard(redCardTarget, redCardNote.trim() || undefined, redCardTagId || undefined);
   };
 
   // Open Time-Out / Cool-Down Modal
@@ -876,20 +943,55 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setTimeoutRetroPeriod(Math.max(1, Math.min(10, currentPeriod - 1)));
   };
 
-  // Confirm sending pupil to Time-Out or Cool-Down
-  const handleConfirmTimeout = async () => {
-    if (!timeoutTarget || !currentClass) return;
-    const isCooldown = timeoutTarget.kind === 'cooldown';
-    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
-      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
+  const submitTimeout = async (
+    target: NonNullable<typeof timeoutTarget>,
+    task: string,
+    tagId: string | undefined,
+    retroPayload: { date: string; period: number } | undefined,
+  ) => {
+    const isCooldown = target.kind === 'cooldown';
+    const isRetroactive = !isCooldown && Boolean(retroPayload);
+    const kindLabel = isCooldown ? 'Cool-Down' : 'Time-Out';
+    const classSuffix = target.className ? ` · ${target.className}` : '';
+
+    const enqueueTimeout = () => {
+      offlineOutbox.enqueue({
+        kind: 'timeout',
+        label: `${kindLabel} für ${target.pupilName}${classSuffix}`,
+        classId: target.classId,
+        path: '/timeouts',
+        command: isCooldown
+          ? {
+              type: 'send_cooldown',
+              pupilId: target.pupilId,
+              classId: target.classId,
+              note: task || undefined,
+              ...(tagId ? { tagId } : {}),
+            }
+          : {
+              type: 'send_timeout',
+              pupilId: target.pupilId,
+              classId: target.classId,
+              taskAssignment: task,
+              ...(retroPayload ? { retroactive: retroPayload } : {}),
+              ...(tagId ? { tagId } : {}),
+            },
+        onSuccess: async () => {
+          await refreshAfterBehaviourAction(target.classId);
+        },
+      });
+      setTimeoutTarget(null);
+      setTimeoutTask('');
+      setTimeoutTagId(null);
+      toast.info(`${kindLabel} für ${target.pupilName} in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueTimeout();
       return;
     }
 
     setSubmittingTimeout(true);
-    const target = timeoutTarget;
-    const task = timeoutTask.trim();
-    const tagId = timeoutTagId || undefined;
-    const isRetroactive = !isCooldown && timeoutRetroactive;
     const mutation = coordinator.beginLocalMutation(
       isCooldown ? ['TIMEOUT_ISSUED', 'CARD_ISSUED'] : ['TIMEOUT_ISSUED'],
       {
@@ -899,9 +1001,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       },
     );
     try {
-      const retroPayload = isRetroactive
-        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-        : undefined;
       const res = isCooldown
         ? tagId
           ? await sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
@@ -916,8 +1015,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       setTimeoutTask('');
       setTimeoutTagId(null);
 
-      const toastMessage = isRetroactive
-        ? `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`
+      const toastMessage = isRetroactive && retroPayload
+        ? `${target.pupilName}: Time-Out nachgetragen (${retroPayload.date}, ${retroPayload.period}. Stunde).`
         : isCooldown
         ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
         : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`;
@@ -967,11 +1066,42 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : undefined,
       );
     } catch (e: any) {
-      toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
+      if (isOfflineOrNetworkError(e)) {
+        enqueueTimeout();
+        return;
+      }
+      const msg = e?.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs');
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitTimeout(target, task, tagId, retroPayload),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       mutation.finish();
       setSubmittingTimeout(false);
     }
+  };
+
+  // Confirm sending pupil to Time-Out or Cool-Down
+  const handleConfirmTimeout = async () => {
+    if (!timeoutTarget || !currentClass) return;
+    const isCooldown = timeoutTarget.kind === 'cooldown';
+    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
+      return;
+    }
+
+    const retroPayload =
+      !isCooldown && timeoutRetroactive
+        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
+        : undefined;
+    await submitTimeout(timeoutTarget, timeoutTask.trim(), timeoutTagId || undefined, retroPayload);
   };
 
   /** Dispatch an action from the school-wide panel through the same modals. */
@@ -1028,6 +1158,73 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
+  const executeResolveTimeout = async (
+    id: string,
+    pupilName: string,
+    kind: 'timeout' | 'cooldown' = 'timeout',
+  ) => {
+    const isCooldown = kind === 'cooldown';
+    const resolutionNote = isCooldown
+      ? 'Cool-Down beendet'
+      : 'Arbeitsauftrag in Lernwerkstatt erledigt';
+
+    const enqueueResolve = () => {
+      offlineOutbox.enqueue({
+        kind: 'timeout',
+        label: `Rückkehr aus Lernwerkstatt für ${pupilName}`,
+        path: `/timeouts/${id}/resolve`,
+        command: {
+          type: 'resolve_timeout',
+          timeoutId: id,
+          resolutionNote,
+        },
+        onSuccess: async () => {
+          await Promise.all([
+            loadTimeoutsData({ rerunIfInFlight: true }),
+            Promise.resolve(onRefreshClassData()),
+          ]);
+        },
+      });
+      toast.info(`Rückkehr für ${pupilName} in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueResolve();
+      return;
+    }
+
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
+      entityId: id,
+    });
+    try {
+      await resolveTimeout(id, resolutionNote);
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      toast.success(`${pupilName} ist zurück in der Klasse.`);
+    } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueResolve();
+        return;
+      }
+      const msg = e?.message || 'Fehler beim Zurückschicken';
+      if (isRecoverableMutationError(e)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => executeResolveTimeout(id, pupilName, kind),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      mutation.finish();
+    }
+  };
+
   // Resolve Time-Out / Cool-Down in LW
   const handleResolveTimeout = async (
     id: string,
@@ -1045,24 +1242,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
-    const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
-      entityId: id,
-    });
-    try {
-      await resolveTimeout(
-        id,
-        isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
-      );
-      await Promise.all([
-        loadTimeoutsData({ rerunIfInFlight: true }),
-        Promise.resolve(onRefreshClassData()),
-      ]);
-      toast.success(`${pupilName} ist zurück in der Klasse.`);
-    } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Zurückschicken');
-    } finally {
-      mutation.finish();
-    }
+    await executeResolveTimeout(id, pupilName, kind);
   };
 
   /** Only the issuing teacher, school leadership or admin may delete a Time-Out entry. */
@@ -1132,13 +1312,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   // Save quick note as a card record with green or standard note
   const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
-    if (isBrowserOffline()) {
+    const enqueueInlineNote = () => {
       offlineOutbox.enqueue({
         kind: 'note',
         label: 'Notiz speichern',
         classId,
         path: '/cards',
-        execute: () => issueCard(pupilId, classId, 'green', noteText),
+        command: {
+          type: 'inline_note',
+          pupilId,
+          classId,
+          note: noteText,
+        },
         onSuccess: async () => {
           await loadClassCards(classId);
           onRefreshClassData();
@@ -1146,6 +1331,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       });
       setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
       toast.info('Notiz in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueInlineNote();
       return;
     }
 
@@ -1184,6 +1373,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : undefined,
       );
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueInlineNote();
+        return;
+      }
       const msg = e?.message || 'Fehler beim Speichern der Notiz';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {

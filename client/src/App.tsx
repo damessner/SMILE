@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
-import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
+import { offlineOutbox, useOfflineOutbox, type OutboxFlushResult } from './services/offlineOutbox';
 import { LoginModal } from './components/LoginModal';
+import { OutboxDrawer } from './components/OutboxDrawer';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { useToast } from './components/Toast';
 import { useTheme } from './components/ThemeToggle';
@@ -38,6 +39,7 @@ export function App() {
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
+  const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -113,13 +115,46 @@ export function App() {
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
 
-  // Modal state and offline outbox can hold pupil entries. Never carry them across
-  // a login, logout or session-expiry transition on a shared device.
+  // Modal state and offline outbox can hold pupil entries. Hydrate persisted entries
+  // for the signed-in teacher on boot/reload, and clear persisted + in-memory entries
+  // immediately on logout or user switch on a shared device.
   const resetModals = modals.resetModals;
+  const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    resetModals();
+    if (loadingAuth) return;
+    const nextUserId = currentUser?.id != null ? String(currentUser.id) : null;
+    if (prevUserIdRef.current !== nextUserId) {
+      resetModals();
+      setOutboxDrawerOpen(false);
+      if (prevUserIdRef.current !== null) {
+        offlineOutbox.clearPersistedForUser(prevUserIdRef.current);
+      }
+      offlineOutbox.setActiveUser(nextUserId);
+      prevUserIdRef.current = nextUserId;
+    }
+  }, [loadingAuth, currentUser?.id, resetModals]);
+
+  const handleLogoutWithOutboxClear = useCallback(() => {
+    if (currentUser?.id != null) {
+      offlineOutbox.clearPersistedForUser(currentUser.id);
+    }
     offlineOutbox.clear();
-  }, [currentUser?.id, resetModals]);
+    offlineOutbox.setActiveUser(null);
+    setOutboxDrawerOpen(false);
+    prevUserIdRef.current = null;
+    return handleLogout();
+  }, [currentUser?.id, handleLogout]);
+
+  // Warn before closing or reloading the tab whenever unsent or failed entries remain.
+  useEffect(() => {
+    if (outbox.pendingCount === 0 && outbox.failedCount === 0) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [outbox.pendingCount, outbox.failedCount]);
 
   /*
     Coordinate one-shot startup modals after login (and after any mandatory
@@ -156,45 +191,155 @@ export function App() {
   });
   syncSeedRef.current = live.setClassSyncState;
 
+  const OUTBOX_BACKOFF_DELAYS_MS = [15_000, 30_000, 60_000] as const;
+  const backoffAttemptRef = useRef(0);
+  const backoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevOnlineRef = useRef(isOnline);
+  const prevConnectedRef = useRef(live.isConnected);
+  const prevHydratedUserRef = useRef<string | null>(null);
+
+  const clearBackoffTimer = useCallback(() => {
+    if (backoffTimerRef.current !== null) {
+      clearTimeout(backoffTimerRef.current);
+      backoffTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshViewsAfterOutboxReplay = useCallback(async () => {
+    const tasks: Array<Promise<unknown>> = [
+      refreshYellowCardAlerts(),
+      behaviorData.loadTimeoutsData({ rerunIfInFlight: true }),
+    ];
+    if (selectedClassId) {
+      tasks.push(loadClassData(selectedClassId));
+      tasks.push(behaviorData.loadClassCards(selectedClassId, { rerunIfInFlight: true }));
+    }
+    await Promise.allSettled(tasks);
+  }, [refreshYellowCardAlerts, behaviorData.loadTimeoutsData, behaviorData.loadClassCards, selectedClassId, loadClassData]);
+
+  const reportOutboxResult = useCallback(
+    (result: OutboxFlushResult) => {
+      if (result.lockedClassIds.length > 0) {
+        toast.error(
+          'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
+        );
+      }
+      if (result.sentCount > 0) {
+        backoffAttemptRef.current = 0;
+        toast.success(
+          result.sentCount === 1
+            ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
+            : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
+        );
+        void refreshViewsAfterOutboxReplay();
+      }
+      if (result.failed.length === 1) {
+        const first = result.failed[0]!;
+        const msg =
+          first.error instanceof Error
+            ? first.error.message
+            : `${first.entry.label} konnte nicht gesendet werden.`;
+        toast.error(msg, {
+          action: {
+            label: 'Einträge ansehen',
+            onClick: () => setOutboxDrawerOpen(true),
+          },
+        });
+      } else if (result.failed.length > 1) {
+        toast.error(`${result.failed.length} Einträge konnten nicht gesendet werden.`, {
+          action: {
+            label: 'Einträge ansehen',
+            onClick: () => setOutboxDrawerOpen(true),
+          },
+        });
+      }
+    },
+    [toast, refreshViewsAfterOutboxReplay],
+  );
+
   const flushOutbox = useCallback(async () => {
     if (offlineOutbox.getPendingCount() === 0) return;
     const result = await offlineOutbox.flush({
       isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
     });
-    if (result.lockedClassIds.length > 0) {
-      toast.error(
-        'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
-      );
-    }
-    if (result.sentCount > 0) {
-      toast.success(
-        result.sentCount === 1
-          ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
-          : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
-      );
-    }
-    if (result.failed.length > 0) {
-      const first = result.failed[0]!;
-      const msg =
-        first.error instanceof Error
-          ? first.error.message
-          : `${first.entry.label} konnte nicht gesendet werden.`;
-      toast.error(msg);
-    }
-  }, [live.classRoundLocks, toast]);
+    reportOutboxResult(result);
+  }, [live.classRoundLocks, reportOutboxResult]);
 
+  const handleRetryOutboxEntry = useCallback(
+    async (id: string) => {
+      const result = await offlineOutbox.retryEntry(id, {
+        isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+      });
+      reportOutboxResult(result);
+    },
+    [live.classRoundLocks, reportOutboxResult],
+  );
+
+  const handleRetryAllOutbox = useCallback(async () => {
+    clearBackoffTimer();
+    backoffAttemptRef.current = 0;
+    const result = await offlineOutbox.retryAll({
+      isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+    });
+    reportOutboxResult(result);
+  }, [clearBackoffTimer, live.classRoundLocks, reportOutboxResult]);
+
+  // Flush immediately on offline -> online reconnect, WS reconnect, or post-boot hydration.
   useEffect(() => {
-    if (isOnline && outbox.pendingCount > 0) {
+    const justCameOnline = !prevOnlineRef.current && isOnline;
+    const justConnectedWs = !prevConnectedRef.current && live.isConnected;
+    const currentUserId = currentUser?.id != null ? String(currentUser.id) : null;
+    const justHydratedUser =
+      !loadingAuth && currentUserId !== null && prevHydratedUserRef.current !== currentUserId;
+
+    prevOnlineRef.current = isOnline;
+    prevConnectedRef.current = live.isConnected;
+    if (!loadingAuth) {
+      prevHydratedUserRef.current = currentUserId;
+    }
+
+    if (!isOnline || outbox.pendingCount === 0) {
+      backoffAttemptRef.current = 0;
+      clearBackoffTimer();
+      return;
+    }
+
+    if (justCameOnline || justConnectedWs || justHydratedUser) {
+      backoffAttemptRef.current = 0;
+      clearBackoffTimer();
       void flushOutbox();
     }
-  }, [isOnline, live.isConnected, outbox.pendingCount, flushOutbox]);
+  }, [isOnline, live.isConnected, outbox.pendingCount, loadingAuth, currentUser?.id, flushOutbox, clearBackoffTimer]);
+
+  // Bounded backoff retry timer (15s, 30s, 60s) while online and pending entries remain (lie-fi recovery).
+  useEffect(() => {
+    if (!isOnline || outbox.pendingCount === 0 || outbox.isFlushing) {
+      clearBackoffTimer();
+      return;
+    }
+
+    const delayMs =
+      OUTBOX_BACKOFF_DELAYS_MS[Math.min(backoffAttemptRef.current, OUTBOX_BACKOFF_DELAYS_MS.length - 1)]!;
+    backoffTimerRef.current = setTimeout(() => {
+      backoffTimerRef.current = null;
+      backoffAttemptRef.current = Math.min(
+        backoffAttemptRef.current + 1,
+        OUTBOX_BACKOFF_DELAYS_MS.length - 1,
+      );
+      void flushOutbox();
+    }, delayMs);
+
+    return clearBackoffTimer;
+  }, [isOnline, outbox.pendingCount, outbox.isFlushing, flushOutbox, clearBackoffTimer]);
 
   const handleManualReconnect = useCallback(() => {
+    clearBackoffTimer();
+    backoffAttemptRef.current = 0;
     live.reconnect();
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       void flushOutbox();
     }
-  }, [live.reconnect, flushOutbox]);
+  }, [clearBackoffTimer, live.reconnect, flushOutbox]);
 
   // Schulleitung (SLC, MED) plus the system administrator. Conference mode and the
   // escalation dashboard use this gate; account administration uses the same one.
@@ -300,7 +445,7 @@ export function App() {
       <ForcePasswordChange
         user={currentUser}
         onChanged={handlePasswordChanged}
-        onLogout={handleLogout}
+        onLogout={handleLogoutWithOutboxClear}
       />
     );
   }
@@ -353,8 +498,10 @@ export function App() {
           connectionError={live.connectionError}
           isOnline={isOnline}
           queuedCount={outbox.pendingCount}
+          failedCount={outbox.failedCount}
           isFlushingOutbox={outbox.isFlushing}
           onReconnect={handleManualReconnect}
+          onOpenOutbox={() => setOutboxDrawerOpen(true)}
           canAccessConference={canAccessConference}
           isSchoolLeadership={isSchoolLeadership}
           isAccountAdministrator={isAccountAdministrator}
@@ -362,7 +509,7 @@ export function App() {
           pendingTimeoutCount={pendingTimeoutCount}
           modals={modals}
           onDownloadBackup={() => downloadBackup(toast)}
-          onLogout={handleLogout}
+          onLogout={handleLogoutWithOutboxClear}
         />
 
         {/* Always-visible Class Navigation Sub-Header (single class switcher) */}
@@ -411,8 +558,10 @@ export function App() {
         isOnline={isOnline}
         connectionError={live.connectionError}
         queuedCount={outbox.pendingCount}
+        failedCount={outbox.failedCount}
         isFlushingOutbox={outbox.isFlushing}
         onReconnect={handleManualReconnect}
+        onOpenOutbox={() => setOutboxDrawerOpen(true)}
       />
 
       {/* Main Body */}
@@ -504,6 +653,22 @@ export function App() {
         refreshPendingTimeoutCount={refreshPendingTimeoutCount}
         onReloadSelectedClass={reloadSelectedClass}
       />
+
+      {outboxDrawerOpen && (
+        <OutboxDrawer
+          pendingEntries={outbox.entries}
+          failedEntries={outbox.failedEntries}
+          isOnline={isOnline}
+          isFlushing={outbox.isFlushing}
+          onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+          onDismissEntry={(id) => {
+            offlineOutbox.remove(id);
+          }}
+          onRetryAll={() => void handleRetryAllOutbox()}
+          onClearFailed={() => offlineOutbox.clearFailed()}
+          onClose={() => setOutboxDrawerOpen(false)}
+        />
+      )}
     </div>
   );
 }

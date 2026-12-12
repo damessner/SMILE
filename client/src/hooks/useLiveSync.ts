@@ -923,14 +923,54 @@ export function useLiveSync(
         });
       }
 
-      if (isBrowserOffline()) {
+      const enqueueRating = () => {
         offlineOutbox.enqueue({
           kind: 'rating',
           label: `Bewertung (${subjectCode})`,
           classId: primaryClassId,
           path: '/evaluations/batch-items',
-          execute: () => sendViaHttpFallback(),
+          command: {
+            type: 'update_rating',
+            pupilId,
+            classId: primaryClassId,
+            subjectCode,
+            criterionId,
+            itemKey,
+            rating,
+            expectedVersion,
+          },
+          onSuccess: (result) => {
+            const items = (result as BatchItemsResponse | undefined)?.items;
+            const updatedItem = Array.isArray(items)
+              ? items.find((item) => item?.itemKey === itemKey)
+              : undefined;
+            if (updatedItem) {
+              onRatingUpdated?.({
+                type: 'RATING_UPDATED',
+                evaluationId: updatedItem.evaluationId,
+                pupilId,
+                classId: primaryClassId,
+                itemId: updatedItem.id,
+                itemKey: updatedItem.itemKey,
+                rating: updatedItem.rating,
+                version: updatedItem.version,
+                updatedAt: updatedItem.updatedAt,
+                subjectCode,
+              });
+            } else {
+              onRatingUpdated?.({
+                type: 'BATCH_ITEMS_UPDATED',
+                classId: primaryClassId,
+                pupilId,
+                subjectCode,
+              });
+            }
+          },
         });
+      };
+
+      if (isBrowserOffline()) {
+        enqueueRating();
         return Promise.resolve();
       }
 

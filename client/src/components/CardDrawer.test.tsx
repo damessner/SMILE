@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CardDrawer } from './CardDrawer';
 import { ToastProvider } from './Toast';
 import * as api from '../services/api';
+import { offlineOutbox } from '../services/offlineOutbox';
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
@@ -36,6 +37,7 @@ describe('CardDrawer dialog shell', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    offlineOutbox.clear();
   });
 
   it('is a modal dialog, owns focus and closes on Escape', async () => {
@@ -91,5 +93,24 @@ describe('CardDrawer dialog shell', () => {
 
     const noteInput = screen.getByLabelText(/Notiz \(optional\)/i);
     expect(noteInput).toHaveAttribute('type', 'text');
+  });
+
+  it('automatically enqueues a serializable issue_card command when a lie-fi network error occurs online', async () => {
+    vi.mocked(api.issueCard).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    renderDrawer();
+    fireEvent.click(screen.getByRole('button', { name: /Gelbe Karte/i }));
+
+    expect(
+      await screen.findByText('Gelbe Karte für Anna Muster in Warteschlange gespeichert.'),
+    ).toBeInTheDocument();
+    expect(offlineOutbox.getPendingCount()).toBe(1);
+    expect(offlineOutbox.getEntries()[0]?.command).toEqual({
+      type: 'issue_card',
+      pupilId: 1,
+      classId: 2,
+      cardType: 'yellow',
+      note: '',
+    });
   });
 });

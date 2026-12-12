@@ -666,4 +666,117 @@ describe('App offline banner and reconnect outbox', () => {
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
     }
   });
+
+  it('retains multiple failed entries on reconnect, opens the Warteschlange drawer from the banner, and guards beforeunload', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+
+    try {
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+        window.dispatchEvent(new Event('offline'));
+      });
+
+      const firstRetry = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Konferenzsperre aktiv oder Eintrag ungültig'))
+        .mockResolvedValueOnce({ ok: true });
+      const secondFail = vi
+        .fn()
+        .mockRejectedValue(new Error('Schülerin ist bereits in der Lernwerkstatt'));
+
+      act(() => {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: 'Rote Karte für Lukas Berger · 3a',
+          classId: 1,
+          path: '/cards',
+          execute: firstRetry,
+        });
+        offlineOutbox.enqueue({
+          kind: 'timeout',
+          label: 'Time-Out für Mia Novak · 3a',
+          classId: 1,
+          path: '/timeouts',
+          execute: secondFail,
+        });
+      });
+
+      // beforeunload should prevent default while entries exist
+      const unloadEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unloadEvent);
+      expect(unloadEvent.defaultPrevented).toBe(true);
+
+      // Reconnect -> both fail with server errors and stay in failedEntries
+      act(() => {
+        Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+        window.dispatchEvent(new Event('online'));
+      });
+
+      await waitFor(() => expect(offlineOutbox.getFailedCount()).toBe(2));
+      expect(await screen.findByText(/2 Einträge fehlgeschlagen/)).toBeInTheDocument();
+
+      // Open Warteschlange drawer via banner button
+      const inspectBtn = screen.getAllByRole('button', { name: 'Einträge ansehen' })[0]!;
+      fireEvent.click(inspectBtn);
+
+      const drawer = await screen.findByRole('dialog', { name: 'Warteschlange' });
+      expect(drawer).toHaveTextContent('Fehlgeschlagen (2)');
+      expect(drawer).toHaveTextContent('Konferenzsperre aktiv oder Eintrag ungültig');
+      expect(drawer).toHaveTextContent('Schülerin ist bereits in der Lernwerkstatt');
+
+      // Retry the first failed entry -> succeeds
+      const retryButtons = within(drawer).getAllByRole('button', { name: 'Erneut senden' });
+      fireEvent.click(retryButtons[0]!);
+      await waitFor(() => expect(offlineOutbox.getFailedCount()).toBe(1));
+
+      // Discard remaining failed entry
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Verwerfen' }));
+      await waitFor(() => expect(offlineOutbox.getFailedCount()).toBe(0));
+      expect(within(drawer).getByText('Warteschlange ist leer')).toBeInTheDocument();
+    } finally {
+      offlineOutbox.clear();
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    }
+  });
+
+  it('retries lie-fi pending entries automatically via the 15s bounded backoff timer while online', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+
+    vi.useFakeTimers();
+    try {
+      const execute = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ ok: true });
+
+      act(() => {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: 'Grüne Karte für Jonas Weber · 3a',
+          classId: 1,
+          path: '/cards',
+          execute,
+        });
+      });
+
+      // First backoff attempt at 15s hits network error and stays pending
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(offlineOutbox.getPendingCount()).toBe(1);
+
+      // Second backoff attempt at 30s succeeds
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(offlineOutbox.getPendingCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      offlineOutbox.clear();
+    }
+  });
 });

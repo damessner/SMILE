@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../services/networkErrors';
 import { offlineOutbox } from '../services/offlineOutbox';
 import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 import { useToast } from './Toast';
@@ -41,29 +45,49 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (undoTimerRef.current) clearInterval(undoTimerRef.current);
   }, []);
 
-  const submitCard = async (type: 'green' | 'yellow', noteSnapshot: string) => {
+  const submitCard = async (
+    type: 'green' | 'yellow',
+    noteSnapshot: string,
+    tagIdSnapshot?: string | null,
+  ) => {
     const colour = type === 'green' ? 'Grüne' : 'Gelbe';
-    if (isBrowserOffline()) {
+    const matchedTagId =
+      tagIdSnapshot !== undefined
+        ? tagIdSnapshot
+        : behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type)?.id;
+
+    const enqueueCard = () => {
       offlineOutbox.enqueue({
         kind: 'card',
         label: `${colour} Karte für ${pupilName}`,
         classId,
         path: '/cards',
-        execute: () => issueCard(pupilId, classId, type, noteSnapshot),
+        command: {
+          type: 'issue_card',
+          pupilId,
+          classId,
+          cardType: type,
+          note: noteSnapshot,
+          ...(matchedTagId ? { tagId: matchedTagId } : {}),
+        },
         onSuccess: () => {
           onCardUpdated();
         },
       });
       setNote('');
+      setSelectedTagId(null);
       toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueCard();
       return;
     }
 
     setLoading(true);
     try {
-      const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
-      const res = matchedTag?.id
-        ? await issueCard(pupilId, classId, type, noteSnapshot, matchedTag.id)
+      const res = matchedTagId
+        ? await issueCard(pupilId, classId, type, noteSnapshot, matchedTagId)
         : await issueCard(pupilId, classId, type, noteSnapshot);
       onCardUpdated();
       setNote('');
@@ -89,13 +113,17 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       }, 1000);
       undoTimerRef.current = interval;
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueCard();
+        return;
+      }
       const msg = e?.message || 'Karte konnte nicht vergeben werden';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitCard(type, noteSnapshot),
+            onClick: () => submitCard(type, noteSnapshot, matchedTagId ?? null),
           },
         });
       } else {

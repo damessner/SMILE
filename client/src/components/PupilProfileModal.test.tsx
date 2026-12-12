@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PupilProfileModal } from './PupilProfileModal';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
+import { offlineOutbox } from '../services/offlineOutbox';
 import type { User } from '../types';
 
 vi.mock('../services/api', () => ({
@@ -90,6 +91,67 @@ describe('PupilProfileModal error recovery', () => {
 
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  afterEach(() => {
+    offlineOutbox.clear();
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+  });
+
+  it('enqueues a serializable stage action when offline and replays it on flush', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce({
+      ...MOCK_PROFILE,
+      pupil: { ...MOCK_PROFILE.pupil, classId: 3 },
+      stages: [
+        {
+          level: 1,
+          title: 'Klärungsgespräch',
+          description: 'Gespräch mit Schüler*in',
+          measures: ['Gespräch führen'],
+        },
+      ],
+    } as any);
+    vi.mocked(api.savePupilBehaviorAction).mockResolvedValueOnce({ id: 'act-1' } as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={vi.fn()} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Lukas Berger');
+
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+    await userEvent.click(screen.getByRole('button', { name: /Maßnahme festhalten/i }));
+
+    expect(
+      await screen.findByText('Maßnahme „Klärungsgespräch“ in Warteschlange gespeichert.'),
+    ).toBeInTheDocument();
+    expect(offlineOutbox.getPendingCount()).toBe(1);
+    expect(offlineOutbox.getEntries()[0]?.command).toEqual({
+      type: 'record_stage_action',
+      pupilId: 7,
+      classId: 3,
+      data: {
+        stageLevel: 1,
+        stageTitle: 'Klärungsgespräch',
+        notes: undefined,
+        status: 'completed',
+      },
+    });
+
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    const flushResult = await offlineOutbox.flush();
+    expect(flushResult.sentCount).toBe(1);
+    expect(api.savePupilBehaviorAction).toHaveBeenCalledWith(7, {
+      stageLevel: 1,
+      stageTitle: 'Klärungsgespräch',
+      notes: undefined,
+      status: 'completed',
     });
   });
 });

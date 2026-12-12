@@ -17,6 +17,12 @@ import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../services/networkErrors';
+import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Dialog, FormField, IconButton } from './ui';
@@ -75,27 +81,80 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     loadProfile();
   }, [pupilId]);
 
-  const handleRecordAction = async (stage: BehaviorStage) => {
-    if (!stage) return;
+  const submitStageAction = async (
+    stage: BehaviorStage,
+    notesSnapshot: string | undefined,
+    tagIdSnapshot: string | null,
+  ) => {
+    const payload = {
+      stageLevel: stage.level,
+      stageTitle: stage.title,
+      notes: notesSnapshot,
+      status: 'completed',
+      ...(tagIdSnapshot ? { tagId: tagIdSnapshot } : {}),
+    };
+    const pupilName = profile?.pupil?.fullName ?? `Schüler*in #${pupilId}`;
+    const classSuffix = profile?.pupil?.className ? ` · ${profile.pupil.className}` : '';
+    const enqueueAction = () => {
+      offlineOutbox.enqueue({
+        kind: 'action',
+        label: `Stufenmaßnahme für ${pupilName}${classSuffix}`,
+        classId: profile?.pupil?.classId,
+        path: `/pupils/${pupilId}/behavior-actions`,
+        command: {
+          type: 'record_stage_action',
+          pupilId,
+          classId: profile?.pupil?.classId,
+          data: payload,
+        },
+        onSuccess: async () => {
+          await loadProfile();
+          onRefreshParent?.();
+        },
+      });
+      setActionNotes('');
+      setActionTagId(null);
+      toast.info(`Maßnahme „${stage.title}“ in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueAction();
+      return;
+    }
+
     try {
       setSubmittingAction(true);
-      await savePupilBehaviorAction(pupilId, {
-        stageLevel: stage.level,
-        stageTitle: stage.title,
-        notes: actionNotes.trim() || undefined,
-        status: 'completed',
-        ...(actionTagId ? { tagId: actionTagId } : {}),
-      });
+      await savePupilBehaviorAction(pupilId, payload);
       toast.success(`Maßnahme „${stage.title}“ erfolgreich dokumentiert.`);
       setActionNotes('');
       setActionTagId(null);
       await loadProfile();
       onRefreshParent?.();
     } catch (err: any) {
-      toast.error(err.message || 'Fehler beim Dokumentieren der Maßnahme');
+      if (isOfflineOrNetworkError(err)) {
+        enqueueAction();
+        return;
+      }
+      const msg = err?.message || 'Fehler beim Dokumentieren der Maßnahme';
+      if (isRecoverableMutationError(err)) {
+        toast.error(msg, {
+          action: {
+            label: 'Erneut versuchen',
+            icon: 'retry',
+            onClick: () => submitStageAction(stage, notesSnapshot, tagIdSnapshot),
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setSubmittingAction(false);
     }
+  };
+
+  const handleRecordAction = async (stage: BehaviorStage) => {
+    if (!stage) return;
+    await submitStageAction(stage, actionNotes.trim() || undefined, actionTagId);
   };
 
   const handleDeleteAction = async (action: PupilBehaviorAction) => {
