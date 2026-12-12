@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   CheckSquare,
   Clock,
   Plus,
@@ -15,7 +14,7 @@ import type {
   BehaviorOverview,
   BehaviorOverviewPupil,
 } from '../services/api';
-import { Button, EmptyState, Skeleton } from './ui';
+import { Button, Checkbox, EmptyState, Skeleton } from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 
 const MAX_BULK_SELECTION = 60;
@@ -361,7 +360,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Schüler suchen…"
                   aria-label="Schüler suchen"
-                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-surface-2 border border-hairline-strong text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-400"
+                  className="field w-full min-h-[44px] pl-9 pr-3 rounded-xl text-sm focus:border-sky-400"
                 />
               </div>
               {onBulkAction && (
@@ -518,24 +517,16 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {multiSelectMode && (
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isSelected}
+                        <Checkbox
+                          checked={isSelected}
                           aria-label={`${pupil.fullName} auswählen`}
                           disabled={!pupil.canRecord}
                           onClick={(e) => {
                             e.stopPropagation();
                             togglePupilSelection(pupil);
                           }}
-                          className={`focus-ring w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-                            isSelected
-                              ? 'bg-emerald-400 border-emerald-400 text-on-accent'
-                              : 'bg-surface-0 border-hairline-strong text-transparent hover:border-hairline-strong'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                        </button>
+                          className={isSelected ? '' : 'bg-surface-0'}
+                        />
                       )}
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">

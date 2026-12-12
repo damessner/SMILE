@@ -656,7 +656,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               disabled={writeBlocked}
               rows={2}
               placeholder="z.B. Zeigt im Unterricht hohe Motivation, arbeitet verlässlich in Gruppen..."
-              className="w-full p-2.5 rounded-xl bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 resize-none transition disabled:opacity-40 disabled:cursor-not-allowed"
+              className="field w-full p-2.5 rounded-xl bg-surface-1 text-sm focus:border-amber-400 resize-none transition disabled:opacity-40 disabled:cursor-not-allowed"
             />
           </FormField>
           {/* Beobachtungsbogen Accordion Button (On Click Only) */}

@@ -95,7 +95,7 @@
   --btn-secondary-bg: var(--color-surface-2);
   --btn-secondary-bg-hover: var(--color-surface-3);
   --btn-secondary-fg: var(--color-on-surface);
-  --btn-secondary-border: var(--color-hairline-strong);
+  --btn-secondary-border: var(--field-border);
   --btn-ghost-bg-hover: var(--color-surface-2);
   --btn-danger-bg: #be123c;
   --btn-danger-bg-hover: #9f1239;
@@ -624,7 +624,7 @@
     padding: 0.25rem;
     border-radius: var(--radius-lg);
     background-color: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-    border: 1px solid var(--color-hairline);
+    border: 1px solid var(--field-border);
   }
   .segmented-item {
 

@@ -845,7 +845,6 @@ describe('WebUntisView', () => {
     expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
 
-<<<<<<< HEAD
   it('wires per-field FormField errors and server eventError in the Klassenbucheintrag modal', async () => {
     vi.mocked(api.createWebUntisEvent).mockRejectedValueOnce(
       new Error('WebUntis-Server lehnte den Eintrag ab.'),

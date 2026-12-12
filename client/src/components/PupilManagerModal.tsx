@@ -146,7 +146,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
               value={newFullName}
               onChange={(e) => setNewFullName(e.target.value)}
               placeholder="Neuer Schülername (z.B. Mustermann Max)"
-              className="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted text-sm focus:border-amber-400"
+              className="field w-full px-4 py-2.5 rounded-xl text-sm focus:border-amber-400"
             />
           </FormField>
           <Button
@@ -192,14 +192,14 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                         type="text"
                         value={editingPupil.fullName}
                         onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                        className="field w-full px-3 py-1.5 rounded-lg bg-surface-1 text-sm"
                       />
                     </FormField>
                     <FormField label="Klasse" visuallyHiddenLabel>
                       <select
                         value={editingPupil.classId}
                         onChange={(e) => setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })}
-                        className="px-2 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                        className="field px-2 py-1.5 rounded-lg bg-surface-1 text-sm"
                       >
                         {classes.map((c) => (
                           <option key={c.id} value={c.id}>

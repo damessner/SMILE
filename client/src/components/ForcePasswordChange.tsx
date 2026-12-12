@@ -120,7 +120,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               }}
               aria-invalid={Boolean(error) || undefined}
               aria-describedby={error ? serverErrorId : undefined}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
 
@@ -144,7 +144,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
                 if (newPasswordError) setNewPasswordError('');
                 if (confirmPasswordError) setConfirmPasswordError('');
               }}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
 
@@ -165,7 +165,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
                 setConfirmPassword(e.target.value);
                 if (confirmPasswordError) setConfirmPasswordError('');
               }}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
 

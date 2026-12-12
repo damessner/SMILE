@@ -134,6 +134,15 @@ const THEMES: Array<{ name: string; tokens: Record<string, string> }> = [
 ];
 
 const WCAG_AA_NORMAL_TEXT = 4.5;
+const WCAG_AA_NON_TEXT = 3.0;
+
+const SURFACE_LEVELS = [
+  { name: 'surface-lowest', token: '--color-surface-lowest' },
+  { name: 'surface-0', token: '--color-surface-0' },
+  { name: 'surface-1', token: '--color-surface-1' },
+  { name: 'surface-2', token: '--color-surface-2' },
+  { name: 'surface-3', token: '--color-surface-3' },
+] as const;
 
 const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: number }> = [
   // Button component tokens
@@ -158,6 +167,19 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
   { label: 'card-count-rose', fg: '--card-count-rose-fg', bg: '--card-count-rose-bg' },
   { label: 'card-count-orange', fg: '--card-count-orange-fg', bg: '--card-count-orange-bg' },
   { label: 'card-count-sky', fg: '--card-count-sky-fg', bg: '--card-count-sky-bg' },
+  // Interactive control borders across all five surface levels (WCAG 1.4.11 — >= 3.0:1)
+  ...SURFACE_LEVELS.map(({ name, token }) => ({
+    label: `field-border / ${name}`,
+    fg: '--field-border',
+    bg: token,
+    minRatio: WCAG_AA_NON_TEXT,
+  })),
+  ...SURFACE_LEVELS.map(({ name, token }) => ({
+    label: `btn-secondary-border / ${name}`,
+    fg: '--btn-secondary-border',
+    bg: token,
+    minRatio: WCAG_AA_NON_TEXT,
+  })),
 ];
 
 describe('SMILE theme token WCAG AA contrast', () => {
@@ -186,5 +208,11 @@ describe('SMILE theme token WCAG AA contrast', () => {
     expect(activeRule).toContain('color: var(--color-on-accent)');
     expect(activeRule).not.toMatch(/color:\s*#/i);
     expect(INDEX_CSS).not.toMatch(/\.segmented-item\[aria-current='true'\][^}]*color:\s*#/i);
+  });
+
+  it('binds .segmented track border to var(--field-border) for >= 3.0:1 non-text contrast', () => {
+    const segmentedRule = extractBlock(INDEX_CSS, /\.segmented\s*\{/);
+    expect(segmentedRule).toContain('border: 1px solid var(--field-border)');
+    expect(segmentedRule).not.toContain('var(--color-hairline)');
   });
 });

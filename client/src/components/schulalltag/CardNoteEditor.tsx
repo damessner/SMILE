@@ -175,7 +175,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             }
           }}
           disabled={saving}
-          className="w-full rounded-xl border border-amber-500/40 bg-surface-1/90 px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+          className="field w-full rounded-xl bg-surface-1/90 px-3 py-2 text-sm focus:border-amber-400"
         />
         <div className="flex items-center justify-end gap-1.5">
           <button

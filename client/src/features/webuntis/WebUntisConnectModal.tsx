@@ -263,7 +263,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={server}
                   onChange={(e) => setServer(e.target.value)}
                   placeholder="ms-telfs.webuntis.com"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -277,7 +277,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={school}
                   onChange={(e) => setSchool(e.target.value)}
                   placeholder="ms-telfs"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -304,7 +304,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
                   aria-invalid={Boolean(usernameError || error) || undefined}
                   aria-describedby={error ? errorBannerId : undefined}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -327,7 +327,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   placeholder="••••••••••••"
                   aria-invalid={Boolean(secretError || error) || undefined}
                   aria-describedby={error ? errorBannerId : undefined}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>

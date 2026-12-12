@@ -46,7 +46,7 @@ export const QuickInlineNoteBar: React.FC<QuickInlineNoteBarProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') void handleSubmit();
           }}
-          className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
+          className="field w-full h-9 px-3 rounded-xl placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
         />
       </FormField>
       <button

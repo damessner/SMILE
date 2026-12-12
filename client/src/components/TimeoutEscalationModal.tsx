@@ -303,7 +303,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                             setNotesInput((prev) => ({ ...prev, [key]: e.target.value }))
                           }
                           placeholder="z.B. Nachholtermin Freitag 14:00 Uhr mit Mutter vereinbart..."
-                          className="w-full px-3 py-2 rounded-xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+                          className="field w-full px-3 py-2 rounded-xl bg-surface-0 text-sm focus:border-amber-400"
                         />
                       </FormField>
 

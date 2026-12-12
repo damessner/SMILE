@@ -183,7 +183,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                   }}
                   disabled={loading || loadFailed}
                   placeholder="lehrkraft@schule.at"
-                  className="min-h-[44px] w-full rounded-xl border border-hairline-strong bg-surface-0 pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="field min-h-[44px] w-full rounded-xl bg-surface-0 pl-9 pr-3 text-sm focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
                   autoComplete="email"
                 />
               </div>
@@ -263,7 +263,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                             type="checkbox"
                             checked={row[flag.key]}
                             onChange={(event) => setFlag(row.classId, flag.key, event.target.checked)}
-                            className={`h-5 w-5 cursor-pointer rounded border-hairline-strong bg-surface-1 ${flag.className}`}
+                            className={`h-5 w-5 cursor-pointer rounded border-(--field-border) bg-surface-1 ${flag.className}`}
                             aria-label={`${row.className}: ${flag.label}`}
                           />
                         </td>

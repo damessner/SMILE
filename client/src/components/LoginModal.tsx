@@ -74,7 +74,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
               placeholder="z.B. ofj, zia, brt oder admin"
               aria-invalid={Boolean(error) || undefined}
               aria-describedby={error ? errorId : undefined}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
 
@@ -92,7 +92,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
               onChange={(e) => setPassword(e.target.value)}
               aria-invalid={Boolean(error) || undefined}
               aria-describedby={error ? errorId : undefined}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
 

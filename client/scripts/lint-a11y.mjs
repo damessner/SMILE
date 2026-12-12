@@ -12,13 +12,10 @@
  *     <label>, or direct <FormField> ownership
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
- *   - headings must not skip levels relative to the previous heading in the same component
- *   - dialog titles referenced by <Dialog labelledBy> or role="dialog"/"alertdialog"
- *     aria-labelledby must use <h2>
- *   - <h1> elements must not appear inside <Dialog>, <PrintReportModalShell>, or .map()
- *   - <table> elements must provide a <caption> child, `aria-label`, or `aria-labelledby`
- *   - <th> elements must declare a `scope` attribute
  *   - <Meter decorative> elements must not wrap children inside `aria-hidden="true"`
+ *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
+ *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
+ *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
  *
  * Run: npm run lint:a11y --workspace=client
  */
@@ -187,6 +184,56 @@ function isControlLabeled(attrs, insideLabel, directChildOfFormField) {
 function getHeadingLevel(tag) {
   const match = /^h([1-6])$/.exec(tag);
   return match ? Number(match[1]) : null;
+}
+
+const HAIRLINE_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?hairline(?:-strong)?(?:\/\d+)?$/;
+const LOW_OPACITY_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?[a-z0-9-]+\/(\d+)$/;
+
+function collectClassNameTokens(attrs) {
+  const classAttr = getAttr(attrs, 'className');
+  if (!classAttr || !classAttr.initializer) return [];
+  const chunks = [];
+  function walkExpr(node) {
+    if (!node) return;
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      chunks.push(node.text);
+      return;
+    }
+    ts.forEachChild(node, walkExpr);
+  }
+  walkExpr(classAttr.initializer);
+  return chunks.flatMap((chunk) => chunk.trim().split(/\s+/).filter(Boolean));
+}
+
+function findLowContrastControlBorders(attrs) {
+  const bad = [];
+  for (const token of collectClassNameTokens(attrs)) {
+    if (HAIRLINE_BORDER_RE.test(token)) {
+      bad.push(token);
+      continue;
+    }
+    const opacityMatch = LOW_OPACITY_BORDER_RE.exec(token);
+    if (opacityMatch && Number(opacityMatch[1]) < 100) {
+      bad.push(token);
+    }
+  }
+  return bad;
+}
+
+function isInteractiveBorderedControl(tag, attrs) {
+  if (tag === 'input') {
+    const typeAttr = getAttr(attrs, 'type');
+    return getStaticStringValue(typeAttr) !== 'hidden';
+  }
+  if (tag === 'select' || tag === 'textarea') return true;
+  const roleAttr = getAttr(attrs, 'role');
+  return getStaticStringValue(roleAttr) === 'checkbox';
 }
 
 function hasCaptionChild(children) {
@@ -373,6 +420,15 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
+      if (isInteractiveBorderedControl(tag, attrs)) {
+        const badBorders = findLowContrastControlBorders(attrs);
+        if (badBorders.length > 0) {
+          violations.push(
+            `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
+          );
+        }
+      }
+
       if (tag === 'button') {
         const hasAriaLabel = Boolean(getAttr(attrs, 'aria-label'));
         const hasAriaLabelledBy = Boolean(getAttr(attrs, 'aria-labelledby'));
@@ -474,6 +530,15 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         if (!isHidden && !isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
           fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
+          );
+        }
+      }
+
+      if (isInteractiveBorderedControl(tag, attrs)) {
+        const badBorders = findLowContrastControlBorders(attrs);
+        if (badBorders.length > 0) {
+          violations.push(
+            `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
           );
         }
       }
