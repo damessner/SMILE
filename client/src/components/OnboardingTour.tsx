@@ -203,7 +203,7 @@ function buildTourSteps(options: {
     },
     {
       id: 'cards',
-      targetSelectors: ['[data-tour="card-actions"]'],
+      targetSelectors: ['[data-tour="card-actions"]', '[data-tour="pupil-row"]'],
       requiredTab: 'schulalltag',
       requiredSchulalltagView: 'class',
       title: 'Verhaltenskarten im Unterricht',
@@ -241,7 +241,7 @@ function buildTourSteps(options: {
   if (bewertungVisible) {
     steps.push({
       id: 'bewertung',
-      targetSelectors: ['[data-tour="start-rating-button"]'],
+      targetSelectors: ['[data-tour="rating-classes"]', '[data-tour="class-selector"]'],
       requiredTab: 'bewertung',
       title: 'Einstufung für die Konferenz',
       subtitle: 'Hauptfächer (D, M, E) & Nicht-Hauptfächer',
@@ -387,8 +387,15 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     }
   }, [isOpen]);
 
-  const safeStepIndex = Math.min(currentStep, steps.length - 1);
+  const safeStepIndex = Math.min(currentStep, Math.max(0, steps.length - 1));
   const step = steps[safeStepIndex]!;
+
+  // Keep currentStep clamped if the filtered step list shrinks while open.
+  useEffect(() => {
+    if (currentStep !== safeStepIndex) {
+      setCurrentStep(safeStepIndex);
+    }
+  }, [currentStep, safeStepIndex]);
 
   const handleFinish = useCallback(() => {
     if (!currentUser?.viewAs) {

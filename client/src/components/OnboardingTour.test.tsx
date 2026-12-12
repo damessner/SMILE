@@ -314,4 +314,98 @@ describe('OnboardingTour replay reset and spotlight fallback guards', () => {
     expect(screen.queryByTestId('tour-spotlight')).toBeNull();
     expect(screen.getByTestId('tour-centered-backdrop')).toBeInTheDocument();
   });
+
+  it('targets rating-classes when the bewertung step is visible', () => {
+    setTabVisibilityOverrideForTests(() => true);
+    const ratingBar = document.createElement('nav');
+    ratingBar.setAttribute('data-tour', 'rating-classes');
+    ratingBar.getBoundingClientRect = () => new DOMRect(0, 64, 1024, 48);
+    document.body.appendChild(ratingBar);
+
+    renderTour(vi.fn(), { activeTab: 'bewertung', canAccessConference: false });
+
+    // Step 6 of 7 is the Bewertung step when bewertung is visible
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 6' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Einstufung für die Konferenz' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('56px');
+    expect(spotlight.style.getPropertyValue('--spot-h')).toBe('64px');
+  });
+
+  it('falls back to pupil-row when card-actions is absent on the cards step', () => {
+    const pupilRow = document.createElement('div');
+    pupilRow.setAttribute('data-tour', 'pupil-row');
+    pupilRow.getBoundingClientRect = () => new DOMRect(16, 220, 358, 72);
+    document.body.appendChild(pupilRow);
+
+    renderTour(vi.fn(), { canAccessConference: false });
+
+    // Step 5 of 6 is the Verhaltenskarten step
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 5' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Verhaltenskarten im Unterricht' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('212px');
+    expect(spotlight.style.getPropertyValue('--spot-h')).toBe('88px');
+  });
+
+  it('falls back to account-menu-button when conference-button is 0x0 on mobile', () => {
+    const hiddenConfBtn = document.createElement('button');
+    hiddenConfBtn.setAttribute('data-tour', 'conference-button');
+    hiddenConfBtn.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    document.body.appendChild(hiddenConfBtn);
+
+    const visibleMenuBtn = document.createElement('button');
+    visibleMenuBtn.setAttribute('data-tour', 'account-menu-button');
+    visibleMenuBtn.getBoundingClientRect = () => new DOMRect(340, 14, 36, 36);
+    document.body.appendChild(visibleMenuBtn);
+
+    renderTour(vi.fn(), {
+      currentUser: { ...user, role: 'admin', username: 'admin' },
+    });
+
+    // Step 6 of 7 is the Konferenz step for leadership users
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 6' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Notenkonferenz & Beschluss' }),
+    ).toBeInTheDocument();
+
+    const spotlight = screen.getByTestId('tour-spotlight');
+    expect(spotlight.style.getPropertyValue('--spot-left')).toBe('332px');
+    expect(spotlight.style.getPropertyValue('--spot-top')).toBe('6px');
+  });
+
+  it('clamps the active step index if the filtered step list shrinks while open', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <OnboardingTour
+        isOpen
+        onClose={onClose}
+        currentUser={{ ...user, role: 'admin', username: 'admin' }}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+      />,
+    );
+
+    // Move to last step (step 7 of 7 for leadership)
+    fireEvent.click(screen.getByRole('button', { name: 'Gehe zu Schritt 7' }));
+    expect(screen.getByText('Schritt 7 von 7')).toBeInTheDocument();
+
+    // Switch to regular teacher (6 steps) while open -> clamps to step 6 of 6
+    rerender(
+      <OnboardingTour
+        isOpen
+        onClose={onClose}
+        currentUser={user}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Schritt 6 von 6')).toBeInTheDocument();
+  });
 });
