@@ -354,15 +354,6 @@ final class APIClient: ObservableObject {
         }
     }
 
-    /// For write endpoints whose response body the app does not need.
-    private func requestWithoutResponse(
-        _ path: String,
-        method: String = "POST",
-        body: [String: Any]? = nil
-    ) async throws {
-        _ = try await perform(path, method: method, body: body)
-    }
-
     // MARK: - Auth
 
     func login(username: String, password: String) async throws -> User {
@@ -598,67 +589,5 @@ final class APIClient: ObservableObject {
     func getPupilBehaviorProfile(pupilId: Int) async throws -> PupilBehaviorProfile {
         if isDemoMode { return demoService.getPupilBehaviorProfile(pupilId: pupilId) }
         return try await request("/pupils/\(pupilId)/behavior-profile")
-    }
-
-    // MARK: - Bewertung / Einstufung
-
-    /// Saves the teacher's proposed rank for one pupil and subject (no submission).
-    func saveProposedRank(
-        pupilId: Int,
-        classId: Int,
-        subjectCode: String,
-        rank: String
-    ) async throws {
-        if isDemoMode {
-            demoService.saveEvaluation(pupilId: pupilId, classId: classId, subjectCode: subjectCode, rank: rank, submit: false)
-            return
-        }
-        try await requestWithoutResponse(
-            "/evaluations/status",
-            body: [
-                "pupilId": pupilId,
-                "classId": classId,
-                "subjectCode": subjectCode,
-                "proposedStatus": rank
-            ]
-        )
-    }
-
-    /// Submits the ballot for one pupil and subject; the server treats it as final.
-    func submitEvaluation(
-        pupilId: Int,
-        classId: Int,
-        subjectCode: String,
-        rank: String
-    ) async throws {
-        if isDemoMode {
-            demoService.saveEvaluation(pupilId: pupilId, classId: classId, subjectCode: subjectCode, rank: rank, submit: true)
-            return
-        }
-        try await requestWithoutResponse(
-            "/evaluations/submit",
-            body: [
-                "pupilId": pupilId,
-                "classId": classId,
-                "subjectCode": subjectCode,
-                "proposedStatus": rank
-            ]
-        )
-    }
-
-    /// Withdraws a submitted ballot before the deadline so it can be edited again.
-    func reopenEvaluation(pupilId: Int, classId: Int, subjectCode: String) async throws {
-        if isDemoMode {
-            demoService.reopenEvaluation(pupilId: pupilId, subjectCode: subjectCode)
-            return
-        }
-        try await requestWithoutResponse(
-            "/evaluations/reopen",
-            body: [
-                "pupilId": pupilId,
-                "classId": classId,
-                "subjectCode": subjectCode
-            ]
-        )
     }
 }

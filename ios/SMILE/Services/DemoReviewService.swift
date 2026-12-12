@@ -502,64 +502,6 @@ final class DemoReviewService {
         )
     }
 
-    func saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Bool) {
-        if let idx = evaluations.firstIndex(where: {
-            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
-        }) {
-            let old = evaluations[idx]
-            evaluations[idx] = Evaluation(
-                id: old.id,
-                roundId: old.roundId,
-                pupilId: pupilId,
-                classId: classId,
-                subjectCode: old.subjectCode,
-                teacherId: 1,
-                proposedStatus: rank,
-                nextStep: old.nextStep,
-                comment: old.comment,
-                isSubmitted: submit ? true : old.isSubmitted,
-                items: old.items
-            )
-        } else {
-            nextIdCounter += 1
-            evaluations.append(
-                Evaluation(
-                    id: "demo-e-\(nextIdCounter)",
-                    roundId: "demo-r1",
-                    pupilId: pupilId,
-                    classId: classId,
-                    subjectCode: subjectCode,
-                    teacherId: 1,
-                    proposedStatus: rank,
-                    nextStep: nil,
-                    comment: nil,
-                    isSubmitted: submit,
-                    items: []
-                )
-            )
-        }
-    }
-
-    func reopenEvaluation(pupilId: Int, subjectCode: String) {
-        guard let idx = evaluations.firstIndex(where: {
-            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
-        }) else { return }
-        let old = evaluations[idx]
-        evaluations[idx] = Evaluation(
-            id: old.id,
-            roundId: old.roundId,
-            pupilId: old.pupilId,
-            classId: old.classId,
-            subjectCode: old.subjectCode,
-            teacherId: old.teacherId,
-            proposedStatus: old.proposedStatus,
-            nextStep: old.nextStep,
-            comment: old.comment,
-            isSubmitted: false,
-            items: old.items
-        )
-    }
-
     // MARK: - Helpers
 
     private func buildPupilWithData(_ seed: DemoPupilSeed) -> PupilWithData {
