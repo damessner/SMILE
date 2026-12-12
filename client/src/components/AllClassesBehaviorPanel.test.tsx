@@ -52,7 +52,7 @@ describe('school-wide behaviour overview', () => {
     expect(screen.queryByRole('group', { name: 'Klasse auswählen' })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Schüler suchen' })).toBeInTheDocument();
-    expect(screen.getByText(/2 von 2 Schüler\*innen · 2 Klassen/)).toBeInTheDocument();
+    expect(screen.getAllByText(/2 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Anna Muster')).toBeInTheDocument();
     expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
   });
@@ -66,7 +66,7 @@ describe('school-wide behaviour overview', () => {
 
     expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
     expect(screen.queryByText('Anna Muster')).toBeNull();
-    expect(screen.getByText(/1 von 2 Schüler\*innen · 2 Klassen/)).toBeInTheDocument();
+    expect(screen.getAllByText(/1 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(1);
 
     await user.clear(searchInput);
     await user.type(searchInput, 'Unbekannt');

@@ -656,9 +656,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
           >
             <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
-              <h3 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
+              <h2 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
                 Zurück in die Klasse
-              </h3>
+              </h2>
               <button
                 type="button"
                 aria-label="Schließen"
@@ -696,7 +696,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     value={releaseNote}
                     onChange={(e) => onReleaseNoteChange?.(e.target.value)}
                     placeholder="z. B. Arbeitsauftrag ruhig erledigt…"
-                    className="w-full p-3.5 rounded-2xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-accent focus-ring resize-none"
+                    className="field w-full p-3.5 rounded-2xl bg-surface-0 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-accent focus-ring resize-none"
                   />
                 </FormField>
                 <div className="flex justify-end mt-1">

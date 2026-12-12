@@ -135,7 +135,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /HTML herunterladen/i })).toBeEnabled();
       expect(screen.getByText('Anna Muster')).toBeInTheDocument();
-      expect(container.querySelectorAll('.meter-fill').length).toBeGreaterThanOrEqual(4);
+      expect(baseElement.querySelectorAll('.meter-fill').length).toBeGreaterThanOrEqual(4);
     });
 
     const classPage = baseElement.querySelector('.print-class-page');

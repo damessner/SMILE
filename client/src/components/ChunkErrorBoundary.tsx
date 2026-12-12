@@ -112,7 +112,7 @@ export class ChunkErrorBoundary extends Component<
     }
 
     const icon = (
-      <span className="flex h-full w-full items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400">
+      <span className="flex h-full w-full items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-critical">
         <CloudOff className="h-6 w-6" aria-hidden="true" />
       </span>
     );

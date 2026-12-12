@@ -3,12 +3,12 @@ import { Tag } from 'lucide-react';
 import type { BehaviorTagTargetType } from '../types';
 
 const BADGE_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300',
-  yellow: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
-  red: 'bg-rose-500/15 border-rose-500/35 text-rose-300',
-  timeout: 'bg-orange-500/15 border-orange-500/35 text-orange-300',
-  cooldown: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
-  stage_action: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
+  green: 'bg-emerald-500/15 border-emerald-500/35 text-positive',
+  yellow: 'bg-amber-500/15 border-amber-500/35 text-caution',
+  red: 'bg-rose-500/15 border-rose-500/35 text-critical',
+  timeout: 'bg-orange-500/15 border-orange-500/35 text-warning',
+  cooldown: 'bg-sky-500/15 border-sky-500/35 text-info',
+  stage_action: 'bg-amber-500/15 border-amber-500/35 text-caution',
 };
 
 export interface BehaviorTagBadgeProps {

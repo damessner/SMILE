@@ -60,9 +60,9 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
     >
       <form onSubmit={handleFormSubmit}>
         <div className="px-5 sm:px-6 py-4 border-b border-hairline flex items-center justify-between gap-3">
-          <h3 id="resolve-timeout-modal-title" className="text-base font-bold text-on-surface">
+          <h2 id="resolve-timeout-modal-title" className="text-base font-bold text-on-surface">
             Zurück in die Klasse
-          </h3>
+          </h2>
           <button
             type="button"
             aria-label="Schließen"
@@ -130,7 +130,7 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
                     disabled={submitting}
                     onChange={(e) => onNoteChange(e.target.value)}
                     placeholder="z. B. Arbeitsauftrag ruhig erledigt…"
-                    className="focus-ring w-full rounded-xl bg-surface-lowest border border-hairline p-3 text-sm text-on-surface placeholder:text-on-surface-muted transition disabled:opacity-60"
+                    className="field focus-ring w-full rounded-xl bg-surface-lowest p-3 text-sm text-on-surface placeholder:text-on-surface-muted transition disabled:opacity-60"
                   />
                 </div>
               )}

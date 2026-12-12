@@ -50,11 +50,11 @@ const HISTORY_TYPE_OPTIONS: Array<{
   label: string;
   activeClass: string;
 }> = [
-  { key: 'green', label: 'Grün', activeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50' },
-  { key: 'yellow', label: 'Gelb', activeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/50' },
-  { key: 'red', label: 'Rot', activeClass: 'bg-rose-500/20 text-rose-300 border-rose-400/50' },
-  { key: 'timeout', label: 'Time-Out', activeClass: 'bg-orange-500/20 text-orange-300 border-orange-400/50' },
-  { key: 'cooldown', label: 'Cool-Down', activeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/50' },
+  { key: 'green', label: 'Grün', activeClass: 'bg-emerald-500/20 text-positive border-emerald-400/50' },
+  { key: 'yellow', label: 'Gelb', activeClass: 'bg-amber-500/20 text-caution border-amber-400/50' },
+  { key: 'red', label: 'Rot', activeClass: 'bg-rose-500/20 text-critical border-rose-400/50' },
+  { key: 'timeout', label: 'Time-Out', activeClass: 'bg-orange-500/20 text-warning border-orange-400/50' },
+  { key: 'cooldown', label: 'Cool-Down', activeClass: 'bg-sky-500/20 text-info border-sky-400/50' },
 ];
 
 function parseLocalDayBound(isoDate: string, bound: 'start' | 'end'): number | null {
@@ -658,7 +658,6 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
           {/* TAB 3: KARTEN- & VORFALLSHISTORIE */}
           {activeTab === 'history' && (
             <TabPanel idPrefix="pupil-profile" value="history" className="space-y-6">
-              <div>
               {/* History Filter Toolbar */}
               <div
                 aria-label="Historie filtern"

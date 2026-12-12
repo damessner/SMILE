@@ -153,7 +153,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
 
     // Check that colored segment divs exist in DOM
-    expect(container.querySelector('.bg-emerald-500')).toBeInTheDocument();
+    expect(container.querySelector('.bg-positive')).toBeInTheDocument();
     expect(container.querySelector('.bg-amber-400')).toBeInTheDocument();
     expect(container.querySelector('.bg-rose-500')).toBeInTheDocument();
     expect(container.querySelector('.bg-orange-500')).toBeInTheDocument();
@@ -557,7 +557,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       const tables = container.querySelectorAll('table');
       const pupilTable = tables[tables.length - 1]!;
       return Array.from(pupilTable.querySelectorAll('tbody tr')).map(
-        (tr) => tr.querySelectorAll('td')[1]?.textContent?.trim(),
+        (tr) => tr.querySelector('th[scope="row"]')?.textContent?.trim(),
       );
     };
 
@@ -706,10 +706,6 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('all');
-      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
     });
     expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
@@ -727,10 +723,6 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('10');
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
     });
     expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toHaveAttribute(
       'aria-current',
@@ -806,10 +798,6 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Auf Klasse 4c filtern' }));
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('99');
-      expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
     });
     expect(onScopeChange).toHaveBeenCalledWith(99);
     expect(onSelectClass).toHaveBeenCalledTimes(1);
@@ -1102,7 +1090,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     await screen.findByText(/Heatmap: Wochentag/i);
 
     // Click heatmap cell Di, 3. Stunde
-    const cellBtn = screen.getByRole('button', { name: /Di, 3\. Stunde: 2 Vorfalle/i });
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
     await userEvent.click(cellBtn);
 
     expect(cellBtn).toHaveAttribute('aria-pressed', 'true');

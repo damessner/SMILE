@@ -27,16 +27,6 @@ const CSP = [
 /** Methods that can change state and therefore need an Origin check. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-function isNoStorePath(pathname: string): boolean {
-  return (
-    pathname === '/api' ||
-    pathname.startsWith('/api/') ||
-    pathname === '/ws' ||
-    pathname.startsWith('/ws/') ||
-    pathname === '/health'
-  );
-}
-
 export function isAllowedOrigin(
   origin: string | undefined,
   request: FastifyRequest,
@@ -101,9 +91,18 @@ export const securityPlugin = fp(async (fastify) => {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
-    // This app holds pupil data; keep dynamic endpoints and unlabelled replies out of caches.
-    const pathname = request.url.split('?', 1)[0];
-    if (isNoStorePath(pathname) || !reply.getHeader('cache-control')) {
+    // Keep dynamic pupil data out of caches; allow immutable caching for content-hashed Vite assets.
+    const pathname = request.url.split('?', 1)[0] ?? '';
+    const isImmutableStaticAsset =
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      pathname.startsWith('/assets/') &&
+      !pathname.includes('..') &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 400;
+
+    if (isImmutableStaticAsset) {
+      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (!reply.getHeader('cache-control') || reply.statusCode >= 400 || !pathname.startsWith('/assets/')) {
       reply.header('Cache-Control', 'no-store');
     }
     reply.header('Content-Security-Policy', CSP);

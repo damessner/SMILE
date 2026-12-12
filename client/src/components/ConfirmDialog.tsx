@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import { AlertTriangle } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
-import { Button } from './ui/Button';
 
 /**
  * Promise-based confirmation dialog.

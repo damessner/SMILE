@@ -220,7 +220,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Schüler*in suchen…"
               aria-label="Schüler*in im Verlauf suchen"
-              className="focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest border border-hairline text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
+              className="field focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
             />
             {searchInput && (
               <button
@@ -242,7 +242,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             aria-label="Klasse filtern"
             value={selectedClassId}
             onChange={(e) => setSelectedClassId(e.target.value)}
-            className="focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest border border-hairline text-xs text-on-surface cursor-pointer transition"
+            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
           >
             <option value="">Alle Klassen</option>
             {classOptions.map((c) => (
@@ -257,7 +257,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             aria-label="Art filtern"
             value={selectedKind}
             onChange={(e) => setSelectedKind(e.target.value as HistoryKindFilter)}
-            className="focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest border border-hairline text-xs text-on-surface cursor-pointer transition"
+            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
           >
             <option value="all">Alle</option>
             <option value="timeout">Time-Out</option>
@@ -269,7 +269,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             aria-label="Zeitraum filtern"
             value={datePreset}
             onChange={(e) => setDatePreset(e.target.value as HistoryDatePreset)}
-            className="focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest border border-hairline text-xs text-on-surface cursor-pointer transition"
+            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
           >
             {(Object.keys(DATE_PRESET_LABELS) as HistoryDatePreset[]).map((preset) => (
               <option key={preset} value={preset}>

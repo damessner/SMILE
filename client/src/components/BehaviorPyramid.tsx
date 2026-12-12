@@ -122,8 +122,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       range: '+2 bis +10',
       description: 'Vorbildliches Verhalten und Engagement',
       sizeClass: 'flex-1',
-      activeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold shadow-sm',
-      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-emerald-400',
+      activeClass: 'bg-emerald-500/20 text-positive border-emerald-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-positive',
       Icon: Crown,
     },
     {
@@ -132,8 +132,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       range: '+1 bis -1',
       description: 'Zuverlässiges Regelverhalten',
       sizeClass: 'h-24 md:h-28',
-      activeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-bold shadow-sm',
-      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-sky-400',
+      activeClass: 'bg-sky-500/20 text-info border-sky-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-info',
       Icon: Star,
     },
     {
@@ -142,8 +142,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       range: '-2 bis -4',
       description: 'Wiederholte Regelverstöße / Mitteilungsheft',
       sizeClass: 'h-24 md:h-28',
-      activeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold shadow-sm',
-      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-amber-400',
+      activeClass: 'bg-amber-500/20 text-caution border-amber-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-caution',
       Icon: AlertTriangle,
     },
     {
@@ -152,8 +152,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       range: '-5 bis -10',
       description: 'Schwerwiegende Verstöße, Time-Outs, Direktion',
       sizeClass: 'flex-1',
-      activeClass: 'bg-rose-500/25 text-rose-300 border-rose-500/45 font-bold shadow-sm',
-      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-rose-400',
+      activeClass: 'bg-rose-500/25 text-critical border-rose-500/45 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-critical',
       Icon: ShieldAlert,
     },
   ];

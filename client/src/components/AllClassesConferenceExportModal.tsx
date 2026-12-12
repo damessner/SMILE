@@ -441,14 +441,14 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="flex items-start justify-between border-b-2 border-hairline pb-2 mb-2.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base tracking-tight text-on-surface">SMILE</span>
+                        <span className="font-extrabold text-base tracking-tight text-accent">SMILE</span>
                         <span className="text-2xs px-2 py-0.5 rounded bg-surface-1 border border-hairline-strong font-bold text-on-surface-variant">
                           MS Weissenbach
                         </span>
                         <span className="text-2xs text-on-surface-muted font-medium">· Schuljahr 2026/27</span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
-                        <h3 className="text-lg font-black uppercase tracking-tight text-on-surface">
+                        <h3 className="text-lg font-black uppercase tracking-tight text-accent">
                           Klasse {className}
                         </h3>
                         <span className="text-sm px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 border border-amber-300">

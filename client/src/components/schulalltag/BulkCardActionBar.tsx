@@ -120,7 +120,7 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
             {selectedAbsentCount > 0 && (
               <span
                 data-testid="bulk-included-absent-warning"
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-semibold whitespace-nowrap tabular"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-caution text-xs font-semibold whitespace-nowrap tabular"
               >
                 <TriangleAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>

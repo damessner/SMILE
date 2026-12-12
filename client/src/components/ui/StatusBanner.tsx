@@ -111,7 +111,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
         {...liveProps}
         {...rest}
         className={clsx(
-          'inline-flex items-center gap-1 font-bold',
+          'inline-flex items-center gap-1.5 font-bold',
           !hasCustomTextSize && 'text-2xs',
           !hasCustomTextColor && TEXT_TONE_CLASSES[tone],
           className,

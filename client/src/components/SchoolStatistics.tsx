@@ -821,9 +821,17 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   onAvailableClassesChangeRef.current = onAvailableClassesChange;
 
   const isControlled = scope !== undefined;
-  const [localScope, setLocalScope] = useState<'all' | number>(() =>
-    initialClassId != null ? initialClassId : 'all',
-  );
+  const [localScope, setLocalScope] = useState<'all' | number>(() => {
+    if (initialClassId !== undefined) {
+      return initialClassId != null ? initialClassId : 'all';
+    }
+    if (initialUrl.classId === 'all') return 'all';
+    if (initialUrl.classId) {
+      const parsed = Number(initialUrl.classId);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return 'all';
+  });
   const activeScope: 'all' | number = isControlled ? scope : localScope;
   const selectedClassId = activeScope === 'all' ? 'all' : String(activeScope);
   const lastClassSelectVersionRef = useRef(classSelectVersion);

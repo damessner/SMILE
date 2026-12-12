@@ -143,7 +143,7 @@ describe('TimeoutEscalationModal', () => {
     expect(document.body.textContent ?? '').not.toContain('Invalid Date');
 
     // Switch to handled tab
-    await userEvent.click(screen.getByRole('button', { name: /Erledigte Vereinbarungen \(2\)/i }));
+    await userEvent.click(screen.getByRole('tab', { name: /Erledigte Vereinbarungen \(2\)/i }));
 
     expect(screen.getByText('Anna Gruber (3B)')).toBeInTheDocument();
     expect(screen.getByText('MED')).toBeInTheDocument();

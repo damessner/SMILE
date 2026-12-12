@@ -423,7 +423,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       if (isInteractiveBorderedControl(tag, attrs)) {
         const badBorders = findLowContrastControlBorders(attrs);
         if (badBorders.length > 0) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
           );
         }
@@ -537,7 +537,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       if (isInteractiveBorderedControl(tag, attrs)) {
         const badBorders = findLowContrastControlBorders(attrs);
         if (badBorders.length > 0) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
           );
         }

@@ -453,7 +453,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               onChange={(classId) => setSelectedClassId(Number(classId))}
               className="flex items-center gap-1 overflow-x-auto max-w-md px-1"
               itemClassName="px-3 py-1 rounded-xl font-bold text-sm transition flex items-center gap-1"
-              activeItemClassName="bg-amber-500 text-on-accent shadow-md shadow-sm"
+              activeItemClassName="bg-(--btn-primary-bg) text-(--btn-primary-fg) shadow-sm"
               inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
               items={classes.map((cls) => {
                 const isThisClassKv = Boolean(

@@ -142,12 +142,12 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
             <div key={sr.subject.code} className="mb-6">
               {/* Subject Section Title */}
               <div className="flex items-center justify-between mb-2 pb-1 border-b border-hairline-strong">
-                <h2
+                <h4
                   id={`teacher-report-subject-${sr.subject.code}`}
                   className="text-sm font-bold text-on-surface"
                 >
                   {sr.subject.name} ({sr.subject.code})
-                </h2>
+                </h4>
                 <span className="text-2xs text-on-surface-muted">
                   {sr.submittedCount} von {totalPupils} eingereicht
                 </span>

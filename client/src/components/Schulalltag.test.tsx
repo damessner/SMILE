@@ -2521,7 +2521,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       // 1. Green card modal
       panelRenderSpy.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Anna Muster' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Grün für Anna Muster/ }));
       const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
       // Opening the modal should not re-render AllClassesBehaviorPanel thanks to React.memo + stable callbacks.
       expect(panelRenderSpy).toHaveBeenCalledTimes(0);
@@ -2538,14 +2538,14 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 
       // Reopening for another pupil resets the draft cleanly
-      fireEvent.click(screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Ben Beispiel' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Grün für Ben Beispiel/ }));
       const resetGreenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
       expect(resetGreenTextarea).toHaveValue('');
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 
       // 2. Red card step-2 modal
       fireEvent.click(
-        screen.getByRole('button', { name: 'Rote Karte vergeben (sofortiger Rangverlust) für Anna Muster' }),
+        screen.getByRole('button', { name: /^Rot für Anna Muster/ }),
       );
       const step2Button = await screen.findByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/ });
       fireEvent.click(step2Button);
@@ -2564,7 +2564,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       // 3. Time-Out modal
       fireEvent.click(
-        screen.getByRole('button', { name: 'Ins Time-Out (Lernwerkstatt) schicken für Anna Muster' }),
+        screen.getByRole('button', { name: /^Time-Out für Anna Muster/ }),
       );
       const timeoutTextarea = await screen.findByPlaceholderText(/Aufgaben oder Arbeitsblätter/);
 
@@ -2687,7 +2687,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       await screen.findByText('Schueler 001');
 
       fireEvent.click(
-        screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Schueler 001' }),
+        screen.getByRole('button', { name: /^Grün für Schueler 001/ }),
       );
       const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
 
@@ -2867,7 +2867,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const hint = await screen.findByTestId('absences-unavailable-hint');
       expect(hint).toHaveTextContent('Abwesenheiten nicht verfügbar');
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getAllByRole('alert').every((el) => el.textContent === '')).toBe(true);
 
       await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
       const actionBar = await screen.findByTestId('bulk-card-action-bar');

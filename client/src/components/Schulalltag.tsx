@@ -3,7 +3,6 @@ import {
   Clock,
   Search,
   Plus,
-  Check,
   CheckSquare,
   X,
   CheckCircle2,
@@ -45,7 +44,7 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField, LiveRegion } from './ui';
+import { LiveRegion } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';

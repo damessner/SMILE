@@ -50,9 +50,9 @@ export function ModalLoadingFallback({
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2 text-accent">
           <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
         </div>
-        <p id={labelId} className="text-base font-bold text-on-surface">
+        <h2 id={labelId} className="text-base font-bold text-on-surface">
           {label}
-        </p>
+        </h2>
         <Button variant="secondary" size="sm" onClick={onCancel}>
           Schließen
         </Button>
