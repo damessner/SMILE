@@ -86,7 +86,8 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   });
 
   it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
-    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+    vi.mocked(api.getAllClasses).mockResolvedValueOnce([]);
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
       totalClassTeachers: 3,
       isAuthorized: true,
       summary: [
