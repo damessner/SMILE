@@ -686,7 +686,9 @@ describe('App scroll-padding chrome state and skip link', () => {
     const { unmount } = renderApp();
     await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
 
-    expect(document.documentElement.dataset.hasClassNav).toBe('false');
+    await waitFor(() => {
+      expect(document.documentElement.dataset.hasClassNav).toBe('false');
+    });
     const main = document.getElementById('main-content');
     expect(main).not.toBeNull();
     expect(main?.className).toContain(
@@ -717,6 +719,8 @@ describe('App scroll-padding chrome state and skip link', () => {
 
     renderApp();
     await screen.findByRole('navigation', { name: 'Klassenauswahl' });
-    expect(document.documentElement.dataset.hasClassNav).toBe('true');
+    await waitFor(() => {
+      expect(document.documentElement.dataset.hasClassNav).toBe('true');
+    });
   });
 });
