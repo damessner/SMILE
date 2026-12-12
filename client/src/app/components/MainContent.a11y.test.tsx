@@ -21,6 +21,7 @@ vi.mock('../../services/api', () => ({
   resolveTimeout: vi.fn(),
   deleteTimeout: vi.fn(),
   getBehaviorOverview: vi.fn(),
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
 }));
 
 const baseClass: SchoolClass = {
@@ -89,6 +90,8 @@ const mockModals: AppModals = {
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,
   setBehaviorTagManagerOpen: vi.fn(),
+  webUntisConnectOpen: false,
+  setWebUntisConnectOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 

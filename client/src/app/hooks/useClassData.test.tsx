@@ -153,4 +153,62 @@ describe('useClassData', () => {
     expect(result.current.submissionDeadline).toBeNull();
     expect(result.current.officialConferenceDate).toBeNull();
   });
+
+  it('retains loaded criteria on same-class refresh without re-fetching getClassRubric, and fetches on class switch or retry', async () => {
+    const class1Criteria = [
+      { id: 'c1', name: 'Kriterium 1', position: 0, items: [{ key: 'i1', label: 'Item 1' }] },
+    ];
+    const class2Criteria = [
+      { id: 'c2', name: 'Kriterium 2', position: 0, items: [{ key: 'i2', label: 'Item 2' }] },
+    ];
+    vi.mocked(api.getClassRubric).mockImplementation(async (cid: number) => ({
+      criteria: cid === 1 ? class1Criteria : class2Criteria,
+    }));
+
+    const { result } = renderHook(() =>
+      useClassData({
+        refreshYellowCardAlerts: vi.fn().mockResolvedValue(undefined),
+        seedClassSyncState: vi.fn(),
+      }),
+    );
+
+    // Initial load of class 1 fetches both pupils and rubric.
+    await act(async () => {
+      await result.current.loadClassData(1);
+    });
+    expect(api.getClassPupils).toHaveBeenCalledTimes(1);
+    expect(api.getClassRubric).toHaveBeenCalledTimes(1);
+    expect(result.current.criteria).toEqual(class1Criteria);
+
+    // Same-class refresh fetches pupils only and keeps existing criteria.
+    await act(async () => {
+      await result.current.loadClassData(1);
+    });
+    expect(api.getClassPupils).toHaveBeenCalledTimes(2);
+    expect(api.getClassRubric).toHaveBeenCalledTimes(1);
+    expect(result.current.criteria).toEqual(class1Criteria);
+
+    // Switching to class 2 always fetches rubric for class 2.
+    await act(async () => {
+      await result.current.loadClassData(2);
+    });
+    expect(api.getClassPupils).toHaveBeenCalledTimes(3);
+    expect(api.getClassRubric).toHaveBeenCalledTimes(2);
+    expect(api.getClassRubric).toHaveBeenLastCalledWith(2);
+    expect(result.current.criteria).toEqual(class2Criteria);
+
+    // Failed load on class 3 leaves rubric unloaded, so retry fetches rubric again.
+    vi.mocked(api.getClassRubric).mockRejectedValueOnce(new Error('network error'));
+    await act(async () => {
+      await result.current.loadClassData(3);
+    });
+    expect(api.getClassRubric).toHaveBeenCalledTimes(3);
+    expect(result.current.classLoadError).not.toBeNull();
+
+    await act(async () => {
+      await result.current.loadClassData(3);
+    });
+    expect(api.getClassRubric).toHaveBeenCalledTimes(4);
+    expect(api.getClassRubric).toHaveBeenLastCalledWith(3);
+  });
 });

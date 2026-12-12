@@ -25,7 +25,7 @@ def sanitize_excel_cell(value):
 def _resolve_db_uri():
     db_uri = os.environ.get("DATABASE_URL")
     if not db_uri and os.path.exists("/opt/smile/.env"):
-        with open("/opt/smile/.env", "r") as f:
+        with open("/opt/smile/.env") as f:
             for line in f:
                 if line.strip().startswith("DATABASE_URL="):
                     db_uri = line.strip().split("=", 1)[1].strip('"').strip("'")
@@ -33,7 +33,7 @@ def _resolve_db_uri():
 
     if not db_uri and os.path.exists("/etc/smile/backup.env"):
         vals = {}
-        with open("/etc/smile/backup.env", "r") as f:
+        with open("/etc/smile/backup.env") as f:
             for line in f:
                 parts = line.strip().split("=", 1)
                 if len(parts) == 2:
@@ -52,7 +52,7 @@ def _resolve_db_uri():
 def build_workbook(rows1, rows2, rows3_cards, rows3_timeouts):
     """Build the formatted SMILE overview workbook with sanitized string cells."""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
     wb = Workbook()

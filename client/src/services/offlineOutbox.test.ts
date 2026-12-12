@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { offlineOutbox } from './offlineOutbox';
+import {
+  OfflineOutboxService,
+  OUTBOX_REPLAYED_EVENT,
+  offlineOutbox,
+  type OutboxMutationKind,
+  type OutboxReplayedEventDetail,
+} from './offlineOutbox';
 import { SESSION_EXPIRED_EVENT } from './networkErrors';
 
-const apiMocks = vi.hoisted(() => ({
-  issueCard: vi.fn(),
-  issueBulkCards: vi.fn(),
-  updateCardNote: vi.fn(),
-  sendToTimeout: vi.fn(),
-  sendToCooldown: vi.fn(),
-  resolveTimeout: vi.fn(),
-  savePupilBehaviorAction: vi.fn(),
-  batchUpdateItems: vi.fn(),
-}));
+const apiJsonMock = vi.hoisted(() => vi.fn());
 
-vi.mock('./api', () => apiMocks);
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>();
+  return {
+    ...actual,
+    apiJson: apiJsonMock,
+  };
+});
 
 function setNavigatorOnline(value: boolean) {
   Object.defineProperty(navigator, 'onLine', {
@@ -24,342 +27,271 @@ function setNavigatorOnline(value: boolean) {
 }
 
 describe('offlineOutbox', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
+  beforeEach(async () => {
     setNavigatorOnline(true);
-    offlineOutbox.setActiveUser(null);
+    apiJsonMock.mockReset();
+    apiJsonMock.mockResolvedValue({ ok: true });
+    localStorage.clear();
     offlineOutbox.clear();
+    await offlineOutbox.waitForPersistence();
+    await offlineOutbox.activateUser('teacher-1');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     offlineOutbox.clear();
-    offlineOutbox.setActiveUser(null);
+    await offlineOutbox.waitForPersistence();
     localStorage.clear();
     setNavigatorOnline(true);
   });
 
-  it('replays queued card, note, and rating mutations strictly in FIFO order', async () => {
-    const order: string[] = [];
+  it('persists all six classroom actions across a simulated page reload and replays them in FIFO order with Idempotency-Key', async () => {
+    setNavigatorOnline(false);
 
-    offlineOutbox.enqueue({
+    const e1 = offlineOutbox.enqueue({
       kind: 'card',
       label: 'Grüne Karte für Lukas Berger',
+      pupilName: 'Lukas Berger',
+      className: '3a',
+      detail: 'Hilfsbereit',
       classId: 3,
       path: '/cards',
-      execute: async () => {
-        order.push('first-card');
-        return { id: 'c1' };
-      },
-      onSuccess: () => {
-        order.push('first-card-onSuccess');
-      },
+      payload: { pupilId: 1, classId: 3, cardType: 'green', note: 'Hilfsbereit' },
     });
-    offlineOutbox.enqueue({
-      kind: 'note',
-      label: 'Notiz für Sophie Gruber',
+    const e2 = offlineOutbox.enqueue({
+      kind: 'red_card',
+      label: 'Rote Karte für Mia Huber',
+      pupilName: 'Mia Huber',
+      className: '3a',
+      detail: 'Störung im Unterricht',
       classId: 3,
-      path: '/cards/c1/note',
-      execute: async () => {
-        order.push('second-note');
-      },
+      path: '/cards',
+      payload: { pupilId: 2, classId: 3, cardType: 'red', note: 'Störung im Unterricht' },
     });
-    offlineOutbox.enqueue({
-      kind: 'rating',
-      label: 'Bewertung (M)',
+    const e3 = offlineOutbox.enqueue({
+      kind: 'timeout',
+      label: 'Time-Out für Jonas Mayr',
+      pupilName: 'Jonas Mayr',
+      className: '3a',
+      detail: 'Arbeitsblatt S. 42',
       classId: 3,
-      path: '/evaluations/batch-items',
-      execute: async () => {
-        order.push('third-rating');
-      },
+      path: '/timeouts',
+      payload: { pupilId: 3, classId: 3, kind: 'timeout', taskAssignment: 'Arbeitsblatt S. 42' },
+    });
+    const e4 = offlineOutbox.enqueue({
+      kind: 'cooldown',
+      label: 'Cool-Down für Sofia Gruber',
+      pupilName: 'Sofia Gruber',
+      className: '3a',
+      detail: 'Kurze Auszeit',
+      classId: 3,
+      path: '/timeouts',
+      payload: { pupilId: 4, classId: 3, kind: 'cooldown', taskAssignment: 'Kurze Auszeit' },
+    });
+    const e5 = offlineOutbox.enqueue({
+      kind: 'timeout_resolve',
+      label: 'Time-Out für Jonas Mayr beenden',
+      pupilName: 'Jonas Mayr',
+      className: '3a',
+      classId: 3,
+      path: '/timeouts/to-1/resolve',
+      payload: { timeoutId: 'to-1', resolutionNote: 'Erledigt' },
+    });
+    const e6 = offlineOutbox.enqueue({
+      kind: 'card_revoke',
+      label: 'Karte zurückziehen',
+      className: '3a',
+      classId: 3,
+      path: '/cards/card-1/revoke',
+      payload: { cardId: 'card-1' },
     });
 
-    expect(offlineOutbox.getPendingCount()).toBe(3);
+    await offlineOutbox.waitForPersistence();
+
+    // Simulate a full browser reload by creating a fresh service instance.
+    const reloaded = new OfflineOutboxService();
+    try {
+      await reloaded.activateUser('teacher-1');
+      expect(reloaded.getEntries().map((e) => e.id)).toEqual([
+        e1.id,
+        e2.id,
+        e3.id,
+        e4.id,
+        e5.id,
+        e6.id,
+      ]);
+
+      const replayedEvents: OutboxReplayedEventDetail[] = [];
+      const onReplayed = (event: Event) => {
+        replayedEvents.push((event as CustomEvent<OutboxReplayedEventDetail>).detail);
+      };
+      window.addEventListener(OUTBOX_REPLAYED_EVENT, onReplayed);
+
+      setNavigatorOnline(true);
+      const result = await reloaded.flush();
+      await reloaded.waitForPersistence();
+      window.removeEventListener(OUTBOX_REPLAYED_EVENT, onReplayed);
+
+      expect(result).toEqual({
+        sentCount: 6,
+        remainingCount: 0,
+        lockedClassIds: [],
+        failed: [],
+      });
+      expect(apiJsonMock).toHaveBeenCalledTimes(6);
+      expect(
+        apiJsonMock.mock.calls.map((c) => [c[0], c[1]?.method, c[1]?.headers?.['Idempotency-Key']]),
+      ).toEqual([
+        ['/cards', 'POST', e1.id],
+        ['/cards', 'POST', e2.id],
+        ['/timeouts', 'POST', e3.id],
+        ['/timeouts', 'POST', e4.id],
+        ['/timeouts/to-1/resolve', 'POST', e5.id],
+        ['/cards/card-1/revoke', 'POST', e6.id],
+      ]);
+      expect(replayedEvents).toHaveLength(6);
+      expect(replayedEvents[0]?.affectedClassIds).toEqual([3]);
+      expect(reloaded.getTotalCount()).toBe(0);
+    } finally {
+      reloaded.dispose();
+    }
+  });
+
+  it('supports all 11 OutboxMutationKind command descriptors including bulk_card, note, card_note_edit, timeout_delete, and rating', async () => {
+    const cases: Array<{
+      kind: OutboxMutationKind;
+      path: string;
+      expectedMethod: string;
+      payload: Record<string, unknown>;
+    }> = [
+      {
+        kind: 'card',
+        path: '/cards',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, cardType: 'green' },
+      },
+      {
+        kind: 'red_card',
+        path: '/cards',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, cardType: 'red', note: 'Grund' },
+      },
+      {
+        kind: 'bulk_card',
+        path: '/cards/bulk',
+        expectedMethod: 'POST',
+        payload: { items: [{ pupilId: 1, classId: 1 }], cardType: 'green' },
+      },
+      {
+        kind: 'note',
+        path: '/cards',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, cardType: 'green', note: 'Notiz' },
+      },
+      {
+        kind: 'card_note_edit',
+        path: '/cards/c1/note',
+        expectedMethod: 'PUT',
+        payload: { cardId: 'c1', note: 'Neu' },
+      },
+      {
+        kind: 'card_revoke',
+        path: '/cards/c1/revoke',
+        expectedMethod: 'POST',
+        payload: { cardId: 'c1' },
+      },
+      {
+        kind: 'timeout',
+        path: '/timeouts',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, kind: 'timeout', taskAssignment: 'Aufgabe' },
+      },
+      {
+        kind: 'cooldown',
+        path: '/timeouts',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, kind: 'cooldown' },
+      },
+      {
+        kind: 'timeout_resolve',
+        path: '/timeouts/t1/resolve',
+        expectedMethod: 'POST',
+        payload: { timeoutId: 't1', resolutionNote: 'Erledigt' },
+      },
+      {
+        kind: 'timeout_delete',
+        path: '/timeouts/t1',
+        expectedMethod: 'DELETE',
+        payload: { timeoutId: 't1' },
+      },
+      {
+        kind: 'rating',
+        path: '/evaluations/batch-items',
+        expectedMethod: 'POST',
+        payload: { pupilId: 1, classId: 1, subjectCode: 'M', items: [] },
+      },
+    ];
+
+    for (const item of cases) {
+      offlineOutbox.enqueue({
+        kind: item.kind,
+        label: item.kind,
+        classId: 1,
+        path: item.path,
+        payload: item.payload,
+      });
+    }
 
     const result = await offlineOutbox.flush();
-    expect(result).toEqual({
-      sentCount: 3,
-      remainingCount: 0,
-      lockedClassIds: [],
-      failed: [],
-    });
-    expect(order).toEqual([
-      'first-card',
-      'first-card-onSuccess',
-      'second-note',
-      'third-rating',
-    ]);
-    expect(offlineOutbox.getPendingCount()).toBe(0);
+    expect(result.sentCount).toBe(11);
+    expect(apiJsonMock).toHaveBeenCalledTimes(11);
+    for (let i = 0; i < cases.length; i++) {
+      expect(apiJsonMock.mock.calls[i]?.[0]).toBe(cases[i]!.path);
+      expect(apiJsonMock.mock.calls[i]?.[1]?.method).toBe(cases[i]!.expectedMethod);
+      expect(apiJsonMock.mock.calls[i]?.[1]?.headers?.['Idempotency-Key']).toBeTruthy();
+    }
   });
 
-  it('executes all 9 serializable typed commands in FIFO order', async () => {
-    const order: string[] = [];
-    apiMocks.issueCard.mockImplementation(async (...args) => {
-      order.push(`issueCard:${args[2]}`);
-      return { card: { id: 'c1' } };
-    });
-    apiMocks.issueBulkCards.mockImplementation(async () => {
-      order.push('issueBulkCards');
-      return { cards: [] };
-    });
-    apiMocks.updateCardNote.mockImplementation(async () => {
-      order.push('updateCardNote');
-      return { ok: true };
-    });
-    apiMocks.sendToTimeout.mockImplementation(async () => {
-      order.push('sendToTimeout');
-      return { incident: { id: 't1' } };
-    });
-    apiMocks.sendToCooldown.mockImplementation(async () => {
-      order.push('sendToCooldown');
-      return { incident: { id: 't2' } };
-    });
-    apiMocks.resolveTimeout.mockImplementation(async () => {
-      order.push('resolveTimeout');
-      return { ok: true };
-    });
-    apiMocks.savePupilBehaviorAction.mockImplementation(async () => {
-      order.push('savePupilBehaviorAction');
-      return { id: 'a1' };
-    });
-    apiMocks.batchUpdateItems.mockImplementation(async () => {
-      order.push('batchUpdateItems');
-      return { items: [] };
-    });
-
-    offlineOutbox.enqueue({
-      kind: 'card',
-      label: 'Rote Karte für Lukas Berger',
-      classId: 1,
-      path: '/cards',
-      command: { type: 'issue_card', pupilId: 10, classId: 1, cardType: 'red', note: 'Vorfall', tagId: 'tag-1' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'card',
-      label: 'Grüne Karte für 2 Schüler*innen',
-      classId: 1,
-      path: '/cards/bulk',
-      command: {
-        type: 'issue_bulk_cards',
-        items: [{ pupilId: 10, classId: 1 }, { pupilId: 11, classId: 1 }],
-        cardType: 'green',
-        note: 'Super',
-      },
-    });
-    offlineOutbox.enqueue({
-      kind: 'note',
-      label: 'Notiz speichern',
-      classId: 1,
-      path: '/cards',
-      command: { type: 'inline_note', pupilId: 10, classId: 1, note: 'Kurze Notiz' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'note',
-      label: 'Kartennotiz aktualisieren',
-      path: '/cards/c1/note',
-      command: { type: 'update_card_note', cardId: 'c1', note: 'Geändert' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'timeout',
-      label: 'Time-Out für Mia Novak',
-      classId: 1,
-      path: '/timeouts',
-      command: {
-        type: 'send_timeout',
-        pupilId: 12,
-        classId: 1,
-        taskAssignment: 'Seite 14',
-        retroactive: { date: '2026-12-11', period: 2 },
-        tagId: 'tag-2',
-      },
-    });
-    offlineOutbox.enqueue({
-      kind: 'timeout',
-      label: 'Cool-Down für Jonas Weber',
-      classId: 1,
-      path: '/timeouts',
-      command: { type: 'send_cooldown', pupilId: 13, classId: 1, note: 'Kurze Pause' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'timeout',
-      label: 'Rückkehr aus Lernwerkstatt für Mia Novak',
-      path: '/timeouts/t1/resolve',
-      command: { type: 'resolve_timeout', timeoutId: 't1', resolutionNote: 'Erledigt' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'action',
-      label: 'Stufenmaßnahme für Elena Gruber',
-      classId: 1,
-      path: '/pupils/14/behavior-actions',
-      command: {
-        type: 'record_stage_action',
-        pupilId: 14,
-        classId: 1,
-        data: { stageLevel: 2, stageTitle: 'Elterngespräch', notes: 'Terminiert', status: 'completed' },
-      },
-    });
-    offlineOutbox.enqueue({
-      kind: 'rating',
-      label: 'Bewertung (D)',
-      classId: 1,
-      path: '/evaluations/batch-items',
-      command: {
-        type: 'update_rating',
-        pupilId: 10,
-        classId: 1,
-        subjectCode: 'D',
-        criterionId: 'c1',
-        itemKey: 'i1',
-        rating: 'M',
-        expectedVersion: 1,
-      },
-    });
-
-    const result = await offlineOutbox.flush();
-    expect(result.sentCount).toBe(9);
-    expect(result.remainingCount).toBe(0);
-    expect(result.failed).toEqual([]);
-    expect(order).toEqual([
-      'issueCard:red',
-      'issueBulkCards',
-      'issueCard:green',
-      'updateCardNote',
-      'sendToTimeout',
-      'sendToCooldown',
-      'resolveTimeout',
-      'savePupilBehaviorAction',
-      'batchUpdateItems',
-    ]);
-    expect(apiMocks.issueCard).toHaveBeenCalledWith(10, 1, 'red', 'Vorfall', 'tag-1');
-    expect(apiMocks.sendToTimeout).toHaveBeenCalledWith(
-      12,
-      1,
-      'Seite 14',
-      { date: '2026-12-11', period: 2 },
-      'tag-2',
-    );
-    expect(apiMocks.resolveTimeout).toHaveBeenCalledWith('t1', 'Erledigt');
-    expect(apiMocks.savePupilBehaviorAction).toHaveBeenCalledWith(14, {
-      stageLevel: 2,
-      stageTitle: 'Elterngespräch',
-      notes: 'Terminiert',
-      status: 'completed',
-    });
-  });
-
-  it('persists pending and failed entries per user ID and hydrates them for the same teacher after reload', async () => {
-    offlineOutbox.setActiveUser('teacher-42');
-    apiMocks.issueCard.mockRejectedValueOnce(new Error('Konferenzsperre aktiv oder Eintrag ungültig'));
-
-    offlineOutbox.enqueue({
-      kind: 'card',
-      label: 'Rote Karte für Lukas Berger · 3a',
-      classId: 1,
-      path: '/cards',
-      command: { type: 'issue_card', pupilId: 10, classId: 1, cardType: 'red', note: 'Störung' },
-    });
-
-    await offlineOutbox.flush();
-    expect(offlineOutbox.getFailedCount()).toBe(1);
-
-    setNavigatorOnline(false);
-    offlineOutbox.enqueue({
-      kind: 'timeout',
-      label: 'Cool-Down für Jonas Weber · 3a',
-      classId: 1,
-      path: '/timeouts',
-      command: { type: 'send_cooldown', pupilId: 11, classId: 1, note: 'Pause' },
-    });
-    expect(offlineOutbox.getPendingCount()).toBe(1);
-    expect(localStorage.getItem('smile_offline_outbox_v1_teacher-42')).toBeTruthy();
-
-    // Simulate a page reload (in-memory state reset without wiping storage)
-    offlineOutbox.clear({ clearStorage: false });
-    // Force activeUserId reset without clearing storage by simulating fresh boot
-    (offlineOutbox as unknown as { activeUserId: string | null }).activeUserId = null;
-
-    offlineOutbox.setActiveUser('teacher-42');
-    expect(offlineOutbox.getPendingCount()).toBe(1);
-    expect(offlineOutbox.getFailedCount()).toBe(1);
-    expect(offlineOutbox.getEntries()[0]?.label).toBe('Cool-Down für Jonas Weber · 3a');
-    expect(offlineOutbox.getFailedEntries()[0]?.errorMessage).toBe(
-      'Konferenzsperre aktiv oder Eintrag ungültig',
-    );
-  });
-
-  it('clears persisted and in-memory entries immediately on logout, user switch, and SESSION_EXPIRED_EVENT', () => {
-    offlineOutbox.setActiveUser('teacher-42');
+  it('isolates entries per userId and purges persisted entries on user switch or SESSION_EXPIRED_EVENT', async () => {
     offlineOutbox.enqueue({
       kind: 'card',
       label: 'Gelbe Karte',
       classId: 1,
       path: '/cards',
-      command: { type: 'issue_card', pupilId: 1, classId: 1, cardType: 'yellow' },
+      payload: { pupilId: 1, classId: 1, cardType: 'yellow' },
     });
-    expect(localStorage.getItem('smile_offline_outbox_v1_teacher-42')).toBeTruthy();
+    await offlineOutbox.waitForPersistence();
+    expect(offlineOutbox.getTotalCount()).toBe(1);
 
-    // Switch to another user on a shared device
-    offlineOutbox.setActiveUser('teacher-99');
-    expect(offlineOutbox.getPendingCount()).toBe(0);
-    expect(localStorage.getItem('smile_offline_outbox_v1_teacher-42')).toBeNull();
+    // Switching to another user on a shared iPad must not reveal teacher-1's entries.
+    const otherSession = new OfflineOutboxService();
+    try {
+      await otherSession.activateUser('teacher-2');
+      expect(otherSession.getTotalCount()).toBe(0);
+    } finally {
+      otherSession.dispose();
+    }
 
-    // Enqueue for teacher-99 and fire SESSION_EXPIRED_EVENT
+    // Switching the active service to teacher-2 and back to teacher-1 confirms teacher-1's entries were purged.
+    await offlineOutbox.activateUser('teacher-2');
+    expect(offlineOutbox.getTotalCount()).toBe(0);
+    await offlineOutbox.activateUser('teacher-1');
+    expect(offlineOutbox.getTotalCount()).toBe(0);
+
     offlineOutbox.enqueue({
       kind: 'card',
       label: 'Grüne Karte',
-      classId: 2,
+      classId: 1,
       path: '/cards',
-      command: { type: 'issue_card', pupilId: 2, classId: 2, cardType: 'green' },
+      payload: { pupilId: 1, classId: 1, cardType: 'green' },
     });
-    expect(localStorage.getItem('smile_offline_outbox_v1_teacher-99')).toBeTruthy();
+    await offlineOutbox.waitForPersistence();
+    expect(offlineOutbox.getTotalCount()).toBe(1);
 
     window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
-    expect(offlineOutbox.getPendingCount()).toBe(0);
-    expect(localStorage.getItem('smile_offline_outbox_v1_teacher-99')).toBeNull();
-  });
+    await offlineOutbox.waitForPersistence();
 
-  it('retains all failed entries with their exact error messages and supports per-item retry, dismiss, and clearFailed', async () => {
-    apiMocks.issueCard
-      .mockRejectedValueOnce(new Error('Konferenzsperre aktiv oder Eintrag ungültig'))
-      .mockResolvedValueOnce({ card: { id: 'c-retry' } });
-    apiMocks.sendToTimeout.mockRejectedValueOnce(
-      new Error('Schülerin ist bereits in der Lernwerkstatt'),
-    );
-
-    offlineOutbox.enqueue({
-      kind: 'card',
-      label: 'Rote Karte für Lukas Berger · 3a',
-      classId: 1,
-      path: '/cards',
-      command: { type: 'issue_card', pupilId: 10, classId: 1, cardType: 'red', note: 'Vorfall' },
-    });
-    offlineOutbox.enqueue({
-      kind: 'timeout',
-      label: 'Time-Out für Mia Novak · 3a',
-      classId: 1,
-      path: '/timeouts',
-      command: { type: 'send_timeout', pupilId: 11, classId: 1, taskAssignment: 'Aufgabe' },
-    });
-
-    const flushResult = await offlineOutbox.flush();
-    expect(flushResult.sentCount).toBe(0);
-    expect(flushResult.failed).toHaveLength(2);
-    expect(offlineOutbox.getPendingCount()).toBe(0);
-    expect(offlineOutbox.getFailedCount()).toBe(2);
-
-    const [firstFailed, secondFailed] = offlineOutbox.getFailedEntries();
-    expect(firstFailed?.errorMessage).toBe('Konferenzsperre aktiv oder Eintrag ungültig');
-    expect(secondFailed?.errorMessage).toBe('Schülerin ist bereits in der Lernwerkstatt');
-
-    // Retry first failed entry -> succeeds and leaves second failed entry intact
-    const retryResult = await offlineOutbox.retryEntry(firstFailed!.id);
-    expect(retryResult.sentCount).toBe(1);
-    expect(offlineOutbox.getFailedCount()).toBe(1);
-    expect(offlineOutbox.getFailedEntries()[0]?.id).toBe(secondFailed!.id);
-
-    // Clear remaining failed entries
-    offlineOutbox.clearFailed();
-    expect(offlineOutbox.getFailedCount()).toBe(0);
+    expect(offlineOutbox.getTotalCount()).toBe(0);
+    expect(localStorage.getItem('smile:offline-outbox:v1')).toBeNull();
   });
 
   it('refuses to queue authentication or destructive restore endpoints', () => {
@@ -369,109 +301,173 @@ describe('offlineOutbox', () => {
           kind: 'note',
           label: 'Verboten',
           path,
-          execute: vi.fn(),
+          payload: {},
         }),
       ).toThrow(/nicht in die Offline-Warteschlange/);
     }
     expect(offlineOutbox.getPendingCount()).toBe(0);
   });
 
-  it('stops replaying rating mutations for a class locked by conference and reports the classId', async () => {
-    const executed: string[] = [];
+  it('moves permanent 400/403 server errors into a visible failed state with retry and discard controls', async () => {
+    apiJsonMock
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Keine Berechtigung für diese Klasse.'), { status: 403 }),
+      )
+      .mockResolvedValueOnce({ card: { id: 'ok-2' } })
+      .mockResolvedValueOnce({ card: { id: 'ok-1-retry' } });
 
+    const first = offlineOutbox.enqueue({
+      kind: 'red_card',
+      label: 'Rote Karte für Lukas Berger',
+      classId: 3,
+      path: '/cards',
+      payload: { pupilId: 1, classId: 3, cardType: 'red', note: 'Störung' },
+    });
+    offlineOutbox.enqueue({
+      kind: 'card',
+      label: 'Grüne Karte für Sofia Gruber',
+      classId: 3,
+      path: '/cards',
+      payload: { pupilId: 4, classId: 3, cardType: 'green' },
+    });
+
+    const result = await offlineOutbox.flush();
+    expect(result.sentCount).toBe(1);
+    expect(result.failed).toHaveLength(1);
+    expect(offlineOutbox.getFailedCount()).toBe(1);
+    expect(offlineOutbox.getPendingCount()).toBe(0);
+
+    const failedEntry = offlineOutbox.getEntries()[0]!;
+    expect(failedEntry.id).toBe(first.id);
+    expect(failedEntry.status).toBe('failed');
+    expect(failedEntry.retryCount).toBe(1);
+    expect(failedEntry.lastError).toBe('Keine Berechtigung für diese Klasse.');
+
+    // Retrying the failed entry uses the same Idempotency-Key and clears it on success.
+    const retryResult = await offlineOutbox.retry(first.id);
+    expect(retryResult.sentCount).toBe(1);
+    expect(offlineOutbox.getTotalCount()).toBe(0);
+    expect(apiJsonMock.mock.calls[2]?.[1]?.headers?.['Idempotency-Key']).toBe(first.id);
+  });
+
+  it('stops replaying rating mutations for a class locked by conference and reports the classId', async () => {
     offlineOutbox.enqueue({
       kind: 'rating',
       label: 'Bewertung 1 (Klasse 10)',
       classId: 10,
       path: '/evaluations/batch-items',
-      execute: async () => {
-        executed.push('rating-1');
-      },
+      payload: { pupilId: 1, classId: 10, subjectCode: 'M', items: [] },
     });
     offlineOutbox.enqueue({
       kind: 'rating',
       label: 'Bewertung 2 (Klasse 10)',
       classId: 10,
       path: '/evaluations/batch-items',
-      execute: async () => {
-        executed.push('rating-2');
-      },
+      payload: { pupilId: 2, classId: 10, subjectCode: 'M', items: [] },
     });
     offlineOutbox.enqueue({
       kind: 'card',
       label: 'Grüne Karte (Klasse 10)',
       classId: 10,
       path: '/cards',
-      execute: async () => {
-        executed.push('card-1');
-      },
+      payload: { pupilId: 1, classId: 10, cardType: 'green' },
     });
 
     const result = await offlineOutbox.flush({
       isClassLocked: (cid) => cid === 10,
     });
 
-    expect(executed).toEqual(['card-1']);
+    expect(apiJsonMock).toHaveBeenCalledTimes(1);
+    expect(apiJsonMock.mock.calls[0]?.[0]).toBe('/cards');
     expect(result.sentCount).toBe(1);
     expect(result.lockedClassIds).toEqual([10]);
     expect(result.remainingCount).toBe(0);
   });
 
   it('drops remaining ratings for a class when the server rejects a replay with CLASS_CONFERENCE_LOCKED', async () => {
-    const secondRating = vi.fn();
+    apiJsonMock.mockRejectedValueOnce(
+      Object.assign(new Error('Gesperrt'), {
+        status: 423,
+        code: 'CLASS_CONFERENCE_LOCKED',
+      }),
+    );
 
     offlineOutbox.enqueue({
       kind: 'rating',
       label: 'Bewertung 1',
       classId: 5,
       path: '/evaluations/batch-items',
-      execute: async () => {
-        throw Object.assign(new Error('Gesperrt'), {
-          status: 423,
-          code: 'CLASS_CONFERENCE_LOCKED',
-        });
-      },
+      payload: { pupilId: 1, classId: 5, subjectCode: 'D', items: [] },
     });
     offlineOutbox.enqueue({
       kind: 'rating',
       label: 'Bewertung 2',
       classId: 5,
       path: '/evaluations/batch-items',
-      execute: secondRating,
+      payload: { pupilId: 2, classId: 5, subjectCode: 'D', items: [] },
     });
 
     const result = await offlineOutbox.flush();
-    expect(secondRating).not.toHaveBeenCalled();
+    expect(apiJsonMock).toHaveBeenCalledTimes(1);
     expect(result.lockedClassIds).toEqual([5]);
     expect(result.remainingCount).toBe(0);
-    expect(offlineOutbox.getFailedCount()).toBe(0);
   });
 
-  it('preserves FIFO order and keeps entries queued when a transient network error occurs mid-flush', async () => {
-    const secondExecute = vi.fn();
+  it('preserves FIFO order and keeps entries pending when a transient network error occurs mid-flush', async () => {
+    apiJsonMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
     offlineOutbox.enqueue({
       kind: 'card',
       label: 'Karte 1',
       classId: 1,
       path: '/cards',
-      execute: async () => {
-        throw new TypeError('Failed to fetch');
-      },
+      payload: { pupilId: 1, classId: 1, cardType: 'green' },
     });
     offlineOutbox.enqueue({
       kind: 'card',
       label: 'Karte 2',
       classId: 1,
       path: '/cards',
-      execute: secondExecute,
+      payload: { pupilId: 2, classId: 1, cardType: 'green' },
     });
 
     const result = await offlineOutbox.flush();
-    expect(secondExecute).not.toHaveBeenCalled();
+    expect(apiJsonMock).toHaveBeenCalledTimes(1);
     expect(result.sentCount).toBe(0);
     expect(result.remainingCount).toBe(2);
     expect(offlineOutbox.getPendingCount()).toBe(2);
     expect(offlineOutbox.getFailedCount()).toBe(0);
+  });
+
+  it('replays stage_action mutations via POST with Idempotency-Key header', async () => {
+    const entry = offlineOutbox.enqueue({
+      kind: 'stage_action',
+      label: 'Maßnahme „Elterngespräch“ für Lukas Berger',
+      pupilName: 'Lukas Berger',
+      className: '3a',
+      path: '/pupils/7/actions',
+      payload: {
+        stageLevel: 2,
+        stageTitle: 'Elterngespräch',
+        notes: 'Telefonat geführt',
+        status: 'completed',
+      },
+    });
+
+    const result = await offlineOutbox.flush();
+    expect(result.sentCount).toBe(1);
+    expect(apiJsonMock).toHaveBeenCalledWith(
+      '/pupils/7/actions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Idempotency-Key': entry.id },
+        body: JSON.stringify({
+          stageLevel: 2,
+          stageTitle: 'Elterngespräch',
+          notes: 'Telefonat geführt',
+          status: 'completed',
+        }),
+      }),
+    );
   });
 });

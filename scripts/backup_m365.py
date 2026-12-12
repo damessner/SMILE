@@ -45,106 +45,37 @@ import subprocess
 import importlib.util
 import tempfile
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from backup_common import (
+    CONNECTION_URL_RE,
+    ENV_FILE_CANDIDATES,
+    fail_with_log,
+    load_env,
+    log_message,
+    pg_connection,
+    redact_secrets,
+    resolve_setting,
+    warn_with_log,
+)
+
 # ---------------------------------------------------------------------------
 # Configuration resolution
 # ---------------------------------------------------------------------------
 
-ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 SNAPSHOT_RE = re.compile(r"^smile_db_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})\.dump$")
-CONNECTION_URL_RE = re.compile(r"postgres(?:ql)?://[^\s'\"]*", re.IGNORECASE)
-
-def redact_secrets(text, secrets=()):
-    if not text:
-        return ""
-    out = CONNECTION_URL_RE.sub("postgresql://<redacted>", text)
-    for secret in secrets:
-        if secret:
-            out = out.replace(secret, "<redacted>")
-    return out
-
-def pg_connection(db_url):
-    """Split a DATABASE_URL into a password-free URI (for argv) and PGPASSWORD (for env)."""
-    parsed = urllib.parse.urlsplit(db_url)
-    if parsed.scheme.lower() not in ("postgres", "postgresql"):
-        # Do not echo db_url: it may contain credentials.
-        raise ValueError("DATABASE_URL is not a valid PostgreSQL connection URI.")
-
-    userinfo, sep, hostport = parsed.netloc.rpartition("@")
-    password = ""
-    raw_password = ""
-    if sep:
-        raw_user, colon, raw_password = userinfo.partition(":")
-        if colon:
-            password = urllib.parse.unquote(raw_password)
-            sanitized_netloc = f"{raw_user}@{hostport}" if raw_user else hostport
-        else:
-            sanitized_netloc = parsed.netloc
-    else:
-        sanitized_netloc = parsed.netloc
-
-    safe_url = urllib.parse.urlunsplit((
-        parsed.scheme,
-        sanitized_netloc,
-        parsed.path,
-        parsed.query,
-        parsed.fragment,
-    ))
-
-    secrets = []
-    for candidate in (password, raw_password, urllib.parse.quote(password, safe="") if password else ""):
-        if candidate and candidate not in secrets:
-            secrets.append(candidate)
-
-    return {
-        "url": safe_url,
-        "env": {"PGPASSWORD": password} if password else {},
-        "secrets": secrets,
-    }
+setting = resolve_setting
 
 def log(msg):
-    print(f"[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
+    log_message(msg)
 
 def fail(msg):
-    log(f"CRITICAL ERROR: {msg}")
-    sys.exit(1)
+    fail_with_log(msg, log_fn=log)
 
 def warn(msg):
-    log(f"WARNING: {msg}")
-
-def load_env():
-    """Read the first env file that exists. First file wins.
-
-    Deliberately first-found-wins rather than last-writer-wins: precedence that
-    depends on how many files happen to exist on the box is precedence nobody
-    can reason about. Only a real absolute path is honoured — a relative path
-    such as "scripts/backup.env" would silently depend on the working directory
-    and could shadow the production file.
-    """
-    for path in ENV_FILE_CANDIDATES:
-        if os.path.exists(path):
-            values = {}
-            with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        k, v = line.split("=", 1)
-                        v = v.strip().strip('"').strip("'")
-                        if v:
-                            values[k.strip()] = v
-            return values
-    return {}
-
-def setting(loaded, key, default=""):
-    """Resolve a setting. The live environment always wins over the env file.
-
-    systemd EnvironmentFile= already injects the file into the environment, so on
-    a production run this usually returns straight from os.environ. The file is
-    only consulted for manual runs.
-    """
-    value = os.environ.get(key)
-    if value:
-        return value
-    return loaded.get(key, default)
+    warn_with_log(msg, log_fn=log)
 
 # ---------------------------------------------------------------------------
 # Encryption

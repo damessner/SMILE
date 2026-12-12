@@ -106,7 +106,7 @@ export interface ErrorMessage {
 }
 
 /** Broadcasts relayed unchanged to `onRatingUpdated`; the consumer reloads or patches the class. */
-export const PASSTHROUGH_LIVE_SYNC_TYPES = [
+const PASSTHROUGH_LIVE_SYNC_TYPES = [
   'CARD_ISSUED',
   'CARDS_BULK_ISSUED',
   'CARD_REVOKED',
@@ -118,8 +118,12 @@ export const PASSTHROUGH_LIVE_SYNC_TYPES = [
   'PUPIL_RANKING_REOPENED',
   'STATUS_UPDATED',
   'TIMEOUT_ISSUED',
+  'TIMEOUT_CHECKED_IN',
   'TIMEOUT_RESOLVED',
+  'TIMEOUT_NO_SHOW',
+  'TIMEOUT_OVERDUE',
   'TIMEOUT_DELETED',
+  'TIMEOUT_ESCALATION_UPDATED',
   'FINAL_RANK_CONFIRMED',
   'FINAL_RANK_REVOKED',
   'PUPIL_ROSTER_CHANGED',
@@ -655,8 +659,12 @@ export function useLiveSync(
               case 'PUPIL_RANKING_REOPENED':
               case 'STATUS_UPDATED':
               case 'TIMEOUT_ISSUED':
+              case 'TIMEOUT_CHECKED_IN':
               case 'TIMEOUT_RESOLVED':
+              case 'TIMEOUT_NO_SHOW':
+              case 'TIMEOUT_OVERDUE':
               case 'TIMEOUT_DELETED':
+              case 'TIMEOUT_ESCALATION_UPDATED':
               case 'FINAL_RANK_CONFIRMED':
               case 'FINAL_RANK_REVOKED':
               case 'PUPIL_ROSTER_CHANGED': {
@@ -923,54 +931,20 @@ export function useLiveSync(
         });
       }
 
-      const enqueueRating = () => {
+      if (isBrowserOffline()) {
         offlineOutbox.enqueue({
           kind: 'rating',
           label: `Bewertung (${subjectCode})`,
+          detail: `${subjectCode} · ${rating}`,
           classId: primaryClassId,
           path: '/evaluations/batch-items',
-          command: {
-            type: 'update_rating',
+          payload: {
             pupilId,
             classId: primaryClassId,
             subjectCode,
-            criterionId,
-            itemKey,
-            rating,
-            expectedVersion,
-          },
-          onSuccess: (result) => {
-            const items = (result as BatchItemsResponse | undefined)?.items;
-            const updatedItem = Array.isArray(items)
-              ? items.find((item) => item?.itemKey === itemKey)
-              : undefined;
-            if (updatedItem) {
-              onRatingUpdated?.({
-                type: 'RATING_UPDATED',
-                evaluationId: updatedItem.evaluationId,
-                pupilId,
-                classId: primaryClassId,
-                itemId: updatedItem.id,
-                itemKey: updatedItem.itemKey,
-                rating: updatedItem.rating,
-                version: updatedItem.version,
-                updatedAt: updatedItem.updatedAt,
-                subjectCode,
-              });
-            } else {
-              onRatingUpdated?.({
-                type: 'BATCH_ITEMS_UPDATED',
-                classId: primaryClassId,
-                pupilId,
-                subjectCode,
-              });
-            }
+            items: [{ criterionId, itemKey, rating, version: expectedVersion }],
           },
         });
-      };
-
-      if (isBrowserOffline()) {
-        enqueueRating();
         return Promise.resolve();
       }
 

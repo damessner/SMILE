@@ -1,9 +1,8 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
   Search,
   Plus,
-  Check,
   CheckSquare,
   X,
   CheckCircle2,
@@ -11,9 +10,7 @@ import {
   ShieldAlert as ShieldAlertIcon,
   GraduationCap,
   ArrowUpDown,
-  Send,
   User as UserIcon,
-  FileText,
   Crown,
   BadgeCheck,
   TriangleAlert,
@@ -26,6 +23,8 @@ import {
   RefreshCw,
   Trash2,
   Keyboard,
+  CalendarX,
+  Footprints,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
@@ -47,16 +46,33 @@ import {
   isOfflineOrNetworkError,
   isRecoverableMutationError,
 } from '../services/networkErrors';
-import { offlineOutbox } from '../services/offlineOutbox';
+import {
+  offlineOutbox,
+  OUTBOX_REPLAYED_EVENT,
+  type OutboxReplayedEventDetail,
+} from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField } from './ui';
-import { BehaviorTagBadge } from './BehaviorTagPicker';
+import { LiveRegion } from './ui';
+import { BehaviorTagBadge } from './BehaviorTagBadge';
+import { Checkbox } from './ui/Checkbox';
+import { Chip } from './ui/Chip';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
+import { useClassAbsences } from '../hooks/useClassAbsences';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { localDateKey } from './schulalltag/dateHelpers';
-import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
+import { formatElapsedMinutes } from './schulalltag/dateHelpers';
+import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
+import type {
+  ActiveCardModalState,
+  CardConfirmPayload,
+  RedCardConfirmPayload,
+  RedCardTargetState,
+  TimeoutConfirmPayload,
+  TimeoutTargetState,
+} from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
+import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
 import {
   issueCard,
   issueBulkCards,
@@ -65,23 +81,31 @@ import {
   sendToTimeout,
   sendToCooldown,
   resolveTimeout,
+  checkInTimeout,
+  noShowTimeout,
   deleteTimeout,
   getBehaviorOverview,
   type BehaviorOverview,
   type BehaviorOverviewPupil,
 } from '../services/api';
 import type { AllClassesAction } from './AllClassesBehaviorPanel';
+import { ChunkErrorBoundary } from './ChunkErrorBoundary';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-const PupilProfileModal = lazy(() =>
+const PupilProfileModal = lazyWithRetry(() =>
   import('./PupilProfileModal').then((m) => ({ default: m.PupilProfileModal })),
 );
-const SchulalltagActionSheets = lazy(() =>
+const SchulalltagActionSheets = lazyWithRetry(() =>
   import('./schulalltag/SchulalltagActionSheets').then((m) => ({
     default: m.SchulalltagActionSheets,
   })),
 );
-const AllClassesBehaviorPanel = lazy(() =>
+const AllClassesBehaviorPanel = lazyWithRetry(() =>
   import('./AllClassesBehaviorPanel').then((m) => ({ default: m.AllClassesBehaviorPanel })),
+);
+const LernwerkstattPanel = lazyWithRetry(() =>
+  import('./schulalltag/LernwerkstattPanel').then((m) => ({ default: m.LernwerkstattPanel })),
 );
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
@@ -140,15 +164,9 @@ function getInitials(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
-function formatElapsedMinutes(isoDate: string): string {
-  const parsed = Date.parse(isoDate);
-  if (!Number.isFinite(parsed)) return 'aktiv';
-  const mins = Math.max(1, Math.round((Date.now() - parsed) / 60000));
-  return `${mins} min`;
-}
-
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
+  classes,
   pupils,
   currentUser,
   onRefreshClassData,
@@ -186,7 +204,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     selectedClassId: currentClass?.id ?? null,
     onActiveTimeoutCountChange,
     coordinator,
-    isLiveConnected,
+    isLiveConnected: Boolean(isLiveConnected),
     isLwView,
   });
   const {
@@ -201,6 +219,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     loadingTimeouts,
     timeoutsError,
     loadClassCards,
+    loadClassTimeouts,
     loadTimeoutsData,
   } = behaviorData ?? internalBehaviorData;
 
@@ -220,50 +239,36 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [activeInterventionIndex, setActiveInterventionIndex] = useState(0);
   // Modal for standard green or yellow card (single or bulk)
   const [activeCardModal, setActiveCardModal] = useState<ActiveCardModalState | null>(null);
-  const [cardNote, setCardNote] = useState('');
-  const [cardTagId, setCardTagId] = useState<string | null>(null);
   const [submittingCard, setSubmittingCard] = useState(false);
 
   // Roster multi-select state (class view)
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [wholeClassSelectionActive, setWholeClassSelectionActive] = useState(false);
+  const [hideAbsent, setHideAbsent] = useState(false);
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
+  // Daily WebUntis absences (parallel, non-blocking, fail-open)
+  const { activeAbsenceByPupilId, status: absencesStatus } = useClassAbsences(
+    currentClass?.id ?? null,
+  );
+
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
-  const [redCardTarget, setRedCardTarget] = useState<{
-    pupilId: number;
-    pupilName: string;
-    classId: number;
-    className: string;
-    deductions: Array<{
-      label: string;
-      currentRank: 'Lehrling' | 'Geselle' | 'Meister';
-      demotedRank: 'Lehrling' | 'Geselle';
-    }>;
-    pendingNote: string | null;
-  } | null>(null);
-  const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
-  const [redCardNote, setRedCardNote] = useState('');
-  const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
+  const [redCardTarget, setRedCardTarget] = useState<RedCardTargetState | null>(null);
   const [submittingRedCard, setSubmittingRedCard] = useState(false);
 
   // TIMEOUT Modal
-  const [timeoutTarget, setTimeoutTarget] = useState<{
-    pupilId: number;
-    pupilName: string;
-    kind: 'timeout' | 'cooldown';
-    classId: number;
-    className: string;
-  } | null>(null);
-  const [timeoutTask, setTimeoutTask] = useState('');
-  const [timeoutTagId, setTimeoutTagId] = useState<string | null>(null);
-  const [timeoutRetroactive, setTimeoutRetroactive] = useState(false);
-  const [timeoutRetroDate, setTimeoutRetroDate] = useState(localDateKey());
-  const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
+  const [timeoutTarget, setTimeoutTarget] = useState<TimeoutTargetState | null>(null);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
 
-  // Quick inline note state per pupil
-  const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
+  // Resolve Time-Out / Cool-Down modal state
+  const [resolveTarget, setResolveTarget] = useState<TimeoutItem | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [submittingResolve, setSubmittingResolve] = useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+
+  // Quick inline note submission state per pupil
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(readShortcutsPreference);
@@ -302,19 +307,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setActiveInterventionIndex(0);
     setMultiSelectMode(false);
     setSelectedPupilIds(new Set());
+    setWholeClassSelectionActive(false);
+    setHideAbsent(false);
   }, [currentClass?.id]);
 
   useEffect(() => {
     if (activeViewMode !== 'class') {
       setMultiSelectMode(false);
       setSelectedPupilIds(new Set());
+      setWholeClassSelectionActive(false);
     }
   }, [activeViewMode]);
 
   const handleRetryFailedLoads = async () => {
     const tasks: Array<Promise<void>> = [];
     if (cardsError && currentClass?.id) {
-      tasks.push(loadClassCards(currentClass.id, { rerunIfInFlight: true }));
+      tasks.push(
+        loadClassCards(currentClass.id, { rerunIfInFlight: true }),
+        loadClassTimeouts(currentClass.id, { rerunIfInFlight: true }),
+      );
     }
     if (timeoutsError) {
       tasks.push(loadTimeoutsData({ rerunIfInFlight: true }));
@@ -322,29 +333,37 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     if (tasks.length === 0 && currentClass?.id) {
       tasks.push(
         loadClassCards(currentClass.id, { rerunIfInFlight: true }),
+        loadClassTimeouts(currentClass.id, { rerunIfInFlight: true }),
         loadTimeoutsData({ rerunIfInFlight: true }),
       );
     }
     await Promise.all(tasks);
   };
   /** Load the school-wide "Alle Klassen" status model. */
-  const loadAllClasses = async (options?: RunRefreshOptions) => {
-    return coordinator.run(
-      'behaviorOverview',
-      async () => {
-        setAllClassesLoading(true);
-        setAllClassesError(null);
-        try {
-          setAllClassesData(await getBehaviorOverview());
-        } catch (e: any) {
-          setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
-        } finally {
-          setAllClassesLoading(false);
-        }
-      },
-      options,
-    );
-  };
+  const loadAllClasses = useCallback(
+    async (options?: RunRefreshOptions) => {
+      return coordinator.run(
+        'behaviorOverview',
+        async () => {
+          setAllClassesLoading(true);
+          setAllClassesError(null);
+          try {
+            setAllClassesData(await getBehaviorOverview());
+          } catch (e: any) {
+            setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
+          } finally {
+            setAllClassesLoading(false);
+          }
+        },
+        options,
+      );
+    },
+    [coordinator],
+  );
+
+  const handleRefreshAllClasses = useCallback(() => {
+    void loadAllClasses();
+  }, [loadAllClasses]);
 
   // The live-sync listener is registered once; this ref lets it refresh the school-wide
   // panel when that view happens to be open.
@@ -355,15 +374,46 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   }, [isAllClassesView]);
 
   /**
-   * Refresh after a card / Time-Out action. All required refetches run concurrently
-   * in a single wave instead of chaining sequentially.
+   * Refresh after a card / Time-Out / Cool-Down action, scoped to the affected
+   * resource domain so standard card mutations never refetch timeouts and green
+   * card / inline note mutations skip full class-pupil reloads.
    */
-  const refreshAfterBehaviourAction = async (classIds: number | number[]) => {
+  type BehaviourMutationScope =
+    | { domain: 'card'; cardType: 'green' | 'yellow' | 'red' }
+    | { domain: 'timeout' }
+    | { domain: 'cooldown' };
+
+  const refreshAfterBehaviourAction = async (
+    classIds: number | number[],
+    scope: BehaviourMutationScope,
+  ) => {
     const affected = Array.isArray(classIds) ? classIds : [classIds];
-    const tasks: Array<Promise<unknown>> = [loadTimeoutsData()];
-    if (affected.includes(currentClass.id)) {
-      tasks.push(loadClassCards(currentClass.id), Promise.resolve(onRefreshClassData()));
+    const affectsCurrentClass = affected.includes(currentClass.id);
+    const tasks: Array<Promise<unknown>> = [];
+
+    if (scope.domain === 'card') {
+      if (affectsCurrentClass) {
+        tasks.push(loadClassCards(currentClass.id));
+        if (scope.cardType !== 'green') {
+          tasks.push(Promise.resolve(onRefreshClassData()));
+        }
+      }
+    } else if (scope.domain === 'timeout') {
+      tasks.push(loadTimeoutsData());
+      if (affectsCurrentClass) {
+        tasks.push(loadClassTimeouts(currentClass.id), Promise.resolve(onRefreshClassData()));
+      }
+    } else {
+      tasks.push(loadTimeoutsData());
+      if (affectsCurrentClass) {
+        tasks.push(
+          loadClassTimeouts(currentClass.id),
+          loadClassCards(currentClass.id),
+          Promise.resolve(onRefreshClassData()),
+        );
+      }
     }
+
     if (isAllClassesView) {
       tasks.push(loadAllClasses());
     }
@@ -376,13 +426,49 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         void loadAllClasses({ rerunIfInFlight: true });
       }
     };
+    const handleOutboxReplayed = (event: Event) => {
+      const detail = (event as CustomEvent<OutboxReplayedEventDetail>).detail;
+      if (!detail) return;
+      const { entry, affectedClassIds } = detail;
+      if (entry.kind === 'rating') return;
+      if (affectedClassIds.length > 0) {
+        const payloadCardType =
+          typeof entry.payload?.cardType === 'string' ? entry.payload.cardType : undefined;
+        const scope: BehaviourMutationScope =
+          entry.kind === 'timeout' ||
+          entry.kind === 'timeout_resolve' ||
+          entry.kind === 'timeout_delete'
+            ? { domain: 'timeout' }
+            : entry.kind === 'cooldown'
+              ? { domain: 'cooldown' }
+              : {
+                  domain: 'card',
+                  cardType:
+                    entry.kind === 'red_card'
+                      ? 'red'
+                      : entry.kind === 'note' || payloadCardType === 'green'
+                        ? 'green'
+                        : 'yellow',
+                };
+        void refreshAfterBehaviourAction(affectedClassIds, scope);
+      } else {
+        void Promise.all([
+          loadTimeoutsData({ rerunIfInFlight: true }),
+          currentClass?.id ? loadClassCards(currentClass.id, { rerunIfInFlight: true }) : Promise.resolve(),
+          Promise.resolve(onRefreshClassData()),
+          allClassesViewRef.current ? loadAllClasses({ rerunIfInFlight: true }) : Promise.resolve(),
+        ]);
+      }
+    };
     window.addEventListener('smile:timeouts-updated', handleOverviewUpdated);
     window.addEventListener('smile:cards-updated', handleOverviewUpdated);
+    window.addEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     return () => {
       window.removeEventListener('smile:timeouts-updated', handleOverviewUpdated);
       window.removeEventListener('smile:cards-updated', handleOverviewUpdated);
+      window.removeEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     };
-  }, [coordinator]);
+  }, [coordinator, currentClass?.id]);
 
   const rubricItemKeys = useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
@@ -556,51 +642,48 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const enqueueStandardCard = () => {
       if (target.targets.length === 1) {
         const only = target.targets[0]!;
-        const classSuffix = only.className ? ` · ${only.className}` : '';
         offlineOutbox.enqueue({
           kind: 'card',
-          label: `${colour} Karte für ${only.pupilName}${classSuffix}`,
+          label: `${colour} Karte für ${only.pupilName}`,
+          pupilName: only.pupilName,
+          className: only.className,
+          detail: note,
           classId: only.classId,
           path: '/cards',
-          command: {
-            type: 'issue_card',
+          payload: {
             pupilId: only.pupilId,
             classId: only.classId,
             cardType: target.cardType,
             note,
-            ...(tagId ? { tagId } : {}),
-          },
-          onSuccess: async () => {
-            await refreshAfterBehaviourAction(only.classId);
+            ...(tagId !== undefined ? { tagId } : {}),
           },
         });
-        toast.info(`${colour} Karte für ${only.pupilName} in Warteschlange gespeichert.`);
+        toast.info(`${colour} Karte für ${only.pupilName} lokal in Warteschlange gespeichert.`);
       } else {
         offlineOutbox.enqueue({
-          kind: 'card',
+          kind: 'bulk_card',
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
+          className: currentClass.name,
+          detail: note,
           classId: affectedClassIds[0] ?? currentClass.id,
+          affectedClassIds,
           path: '/cards/bulk',
-          command: {
-            type: 'issue_bulk_cards',
+          payload: {
             items: target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
             cardType: target.cardType,
             note,
-          },
-          onSuccess: async () => {
-            await refreshAfterBehaviourAction(affectedClassIds);
+            ...(tagId !== undefined ? { tagId } : {}),
           },
         });
         toast.info(
-          `${colour} Karte für ${target.targets.length} Schüler*innen in Warteschlange gespeichert.`,
+          `${colour} Karte für ${target.targets.length} Schüler*innen lokal in Warteschlange gespeichert.`,
         );
       }
       setActiveCardModal(null);
-      setCardNote('');
-      setCardTagId(null);
       if (multiSelectMode) {
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
+        setWholeClassSelectionActive(false);
       }
       if (isAllClassesView) {
         setAllClassesSelectionResetKey((prev) => prev + 1);
@@ -631,13 +714,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           ? await issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
           : await issueCard(only.pupilId, only.classId, target.cardType, note);
         mutation.recordEntityId(res.card?.id);
-        await refreshAfterBehaviourAction(only.classId);
+        await refreshAfterBehaviourAction(only.classId, {
+          domain: 'card',
+          cardType: target.cardType,
+        });
         setActiveCardModal(null);
-        setCardNote('');
-        setCardTagId(null);
         if (multiSelectMode) {
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
+          setWholeClassSelectionActive(false);
         }
         if (isAllClassesView) {
           setAllClassesSelectionResetKey((prev) => prev + 1);
@@ -656,7 +741,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               });
               try {
                 await revokeCard(res.card.id);
-                await refreshAfterBehaviourAction(only.classId);
+                await refreshAfterBehaviourAction(only.classId, {
+                  domain: 'card',
+                  cardType: target.cardType,
+                });
                 toast.success('Karte zurückgezogen.');
               } catch (e: any) {
                 toast.error(e.message || 'Rückgängig fehlgeschlagen.');
@@ -667,17 +755,22 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           },
         });
       } else {
-        const res = await issueBulkCards(
-          target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-          target.cardType,
-          note,
-        );
+        const bulkTargets = target.targets.map((item) => ({
+          pupilId: item.pupilId,
+          classId: item.classId,
+        }));
+        const res = tagId
+          ? await issueBulkCards(bulkTargets, target.cardType, note, tagId)
+          : await issueBulkCards(bulkTargets, target.cardType, note);
         const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
-        await refreshAfterBehaviourAction(affectedClassIds);
+        await refreshAfterBehaviourAction(affectedClassIds, {
+          domain: 'card',
+          cardType: target.cardType,
+        });
         setActiveCardModal(null);
-        setCardNote('');
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
+        setWholeClassSelectionActive(false);
         if (isAllClassesView) {
           setAllClassesSelectionResetKey((prev) => prev + 1);
         }
@@ -687,12 +780,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Rückgängig',
             onClick: async () => {
+              const undoMutation = coordinator.beginLocalMutation(['CARDS_BULK_REVOKED'], {
+                classId: affectedClassIds.includes(currentClass.id)
+                  ? currentClass.id
+                  : (affectedClassIds[0] ?? currentClass.id),
+                teacherId: currentUser.teacherId,
+              });
               try {
                 await revokeBulkCards(createdIds);
-                await refreshAfterBehaviourAction(affectedClassIds);
+                await refreshAfterBehaviourAction(affectedClassIds, {
+                  domain: 'card',
+                  cardType: target.cardType,
+                });
                 toast.success(`${createdIds.length} Karten zurückgezogen.`);
               } catch (e: any) {
                 toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+              } finally {
+                undoMutation.finish();
               }
             },
           },
@@ -721,32 +825,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  const handleConfirmCard = async () => {
+  const handleConfirmCard = async ({ note: rawNote, tagId: rawTagId }: CardConfirmPayload) => {
     if (!activeCardModal) return;
     const target = activeCardModal;
-    const note = cardNote.trim() || undefined;
-    const tagId = cardTagId || undefined;
+    const note = rawNote.trim() || undefined;
+    const tagId = rawTagId || undefined;
     await submitStandardCard(target, note, tagId);
   };
 
   // Open 2-step Red Card Modal
-  const openRedCardModal = (target: {
-    pupilId: number;
-    pupilName: string;
-    classId: number;
-    className: string;
-    deductions: Array<{
-      label: string;
-      currentRank: 'Lehrling' | 'Geselle' | 'Meister';
-      demotedRank: 'Lehrling' | 'Geselle';
-    }>;
-    pendingNote: string | null;
-  }) => {
+  const openRedCardModal = useCallback((target: RedCardTargetState) => {
     setRedCardTarget(target);
-    setRedCardStep(1);
-    setRedCardNote('');
-    setRedCardTagId(null);
-  };
+  }, []);
 
   /** Class view: compute the per-subject demotion preview from the loaded pupil. */
   const handleOpenRedCardModal = (pupil: PupilWithData) => {
@@ -806,34 +896,39 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  const submitRedCard = async (
-    target: NonNullable<typeof redCardTarget>,
-    note: string | undefined,
-    tagId: string | undefined,
-  ) => {
-    const classSuffix = target.className ? ` · ${target.className}` : '';
+  // Confirm Red Card (Step 2 submit)
+  const handleConfirmRedCard = async ({
+    note: rawNote,
+    tagId: rawTagId,
+  }: RedCardConfirmPayload) => {
+    if (!redCardTarget) return;
+    if (!rawNote.trim() && !rawTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
+      return;
+    }
+
+    const target = redCardTarget;
+    const note = rawNote.trim() || undefined;
+    const tagId = rawTagId || undefined;
     const enqueueRedCard = () => {
       offlineOutbox.enqueue({
-        kind: 'card',
-        label: `Rote Karte für ${target.pupilName}${classSuffix}`,
+        kind: 'red_card',
+        label: `Rote Karte für ${target.pupilName}`,
+        pupilName: target.pupilName,
+        className: target.className,
+        detail: note,
         classId: target.classId,
         path: '/cards',
-        command: {
-          type: 'issue_card',
+        payload: {
           pupilId: target.pupilId,
           classId: target.classId,
           cardType: 'red',
           note,
-          ...(tagId ? { tagId } : {}),
-        },
-        onSuccess: async () => {
-          await refreshAfterBehaviourAction(target.classId);
+          ...(tagId !== undefined ? { tagId } : {}),
         },
       });
       setRedCardTarget(null);
-      setRedCardNote('');
-      setRedCardTagId(null);
-      toast.info(`Rote Karte für ${target.pupilName} in Warteschlange gespeichert.`);
+      toast.info(`Rote Karte für ${target.pupilName} lokal in Warteschlange gespeichert.`);
     };
 
     if (isBrowserOffline()) {
@@ -852,10 +947,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         ? await issueCard(target.pupilId, target.classId, 'red', note, tagId)
         : await issueCard(target.pupilId, target.classId, 'red', note);
       mutation.recordEntityId(res.card?.id);
-      await refreshAfterBehaviourAction(target.classId);
+      await refreshAfterBehaviourAction(target.classId, { domain: 'card', cardType: 'red' });
       setRedCardTarget(null);
-      setRedCardNote('');
-      setRedCardTagId(null);
 
       // A red card costs a rank, so it carries the same undo window as the others.
       const summary =
@@ -874,7 +967,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               });
               try {
                 await revokeCard(res.card.id);
-                await refreshAfterBehaviourAction(target.classId);
+                await refreshAfterBehaviourAction(target.classId, { domain: 'card', cardType: 'red' });
                 toast.success('Rangverlust aufgehoben.');
               } catch (e: any) {
                 toast.error(e.message || 'Rückgängig fehlgeschlagen.');
@@ -890,100 +983,91 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         enqueueRedCard();
         return;
       }
-      const msg = e?.message || 'Fehler beim Vergeben der Roten Karte';
-      if (isRecoverableMutationError(e)) {
-        toast.error(msg, {
-          action: {
-            label: 'Erneut versuchen',
-            icon: 'retry',
-            onClick: () => submitRedCard(target, note, tagId),
-          },
-        });
-      } else {
-        toast.error(msg);
-      }
+      toast.error(e.message || 'Fehler beim Vergeben der Roten Karte');
     } finally {
       mutation.finish();
       setSubmittingRedCard(false);
     }
   };
 
-  // Confirm Red Card (Step 2 submit)
-  const handleConfirmRedCard = async () => {
-    if (!redCardTarget) return;
-    if (!redCardNote.trim() && !redCardTagId) {
-      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
+  // Open Time-Out / Cool-Down Modal
+  const handleOpenTimeoutModal = useCallback(
+    (
+      pupil: { id: number; fullName: string },
+      kind: 'timeout' | 'cooldown' = 'timeout',
+      classInfo: { classId: number; className: string } = {
+        classId: currentClass.id,
+        className: currentClass.name,
+      },
+    ) => {
+      const currentPeriod = Number(timetableData?.period ?? 1);
+      setTimeoutTarget({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        kind,
+        classId: classInfo.classId,
+        className: classInfo.className,
+        defaultRetroPeriod: Math.max(1, Math.min(10, currentPeriod - 1)),
+      });
+    },
+    [currentClass.id, currentClass.name, timetableData?.period],
+  );
+
+  // Confirm sending pupil to Time-Out or Cool-Down
+  const handleConfirmTimeout = async ({
+    task: rawTask,
+    tagId: rawTagId,
+    retroactive,
+    retroDate,
+    retroPeriod,
+  }: TimeoutConfirmPayload) => {
+    if (!timeoutTarget || !currentClass) return;
+    const isCooldown = timeoutTarget.kind === 'cooldown';
+    if (!isCooldown && !rawTask.trim() && !rawTagId) {
+      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
       return;
     }
 
-    await submitRedCard(redCardTarget, redCardNote.trim() || undefined, redCardTagId || undefined);
-  };
-
-  // Open Time-Out / Cool-Down Modal
-  const handleOpenTimeoutModal = (
-    pupil: { id: number; fullName: string },
-    kind: 'timeout' | 'cooldown' = 'timeout',
-    classInfo: { classId: number; className: string } = {
-      classId: currentClass.id,
-      className: currentClass.name,
-    },
-  ) => {
-    setTimeoutTarget({
-      pupilId: pupil.id,
-      pupilName: pupil.fullName,
-      kind,
-      classId: classInfo.classId,
-      className: classInfo.className,
-    });
-    setTimeoutTask('');
-    setTimeoutTagId(null);
-    setTimeoutRetroactive(false);
-    setTimeoutRetroDate(localDateKey());
-    const currentPeriod = Number(timetableData?.period ?? 1);
-    setTimeoutRetroPeriod(Math.max(1, Math.min(10, currentPeriod - 1)));
-  };
-
-  const submitTimeout = async (
-    target: NonNullable<typeof timeoutTarget>,
-    task: string,
-    tagId: string | undefined,
-    retroPayload: { date: string; period: number } | undefined,
-  ) => {
-    const isCooldown = target.kind === 'cooldown';
-    const isRetroactive = !isCooldown && Boolean(retroPayload);
-    const kindLabel = isCooldown ? 'Cool-Down' : 'Time-Out';
-    const classSuffix = target.className ? ` · ${target.className}` : '';
+    const target = timeoutTarget;
+    const task = rawTask.trim();
+    const tagId = rawTagId || undefined;
+    const isRetroactive = !isCooldown && retroactive;
+    const retroPayload = isRetroactive
+      ? { date: retroDate, period: retroPeriod }
+      : undefined;
 
     const enqueueTimeout = () => {
       offlineOutbox.enqueue({
-        kind: 'timeout',
-        label: `${kindLabel} für ${target.pupilName}${classSuffix}`,
+        kind: isCooldown ? 'cooldown' : 'timeout',
+        label: isCooldown
+          ? `Cool-Down für ${target.pupilName}`
+          : `Time-Out für ${target.pupilName}`,
+        pupilName: target.pupilName,
+        className: target.className,
+        detail: task || (isCooldown ? 'Kurze Auszeit' : undefined),
         classId: target.classId,
         path: '/timeouts',
-        command: isCooldown
-          ? {
-              type: 'send_cooldown',
-              pupilId: target.pupilId,
-              classId: target.classId,
-              note: task || undefined,
-              ...(tagId ? { tagId } : {}),
-            }
-          : {
-              type: 'send_timeout',
-              pupilId: target.pupilId,
-              classId: target.classId,
-              taskAssignment: task,
-              ...(retroPayload ? { retroactive: retroPayload } : {}),
-              ...(tagId ? { tagId } : {}),
-            },
-        onSuccess: async () => {
-          await refreshAfterBehaviourAction(target.classId);
+        payload: {
+          pupilId: target.pupilId,
+          classId: target.classId,
+          kind: isCooldown ? 'cooldown' : 'timeout',
+          taskAssignment: isCooldown ? task || undefined : task,
+          ...(tagId !== undefined ? { tagId } : {}),
+          ...(retroPayload
+            ? {
+                retroactive: true,
+                retroactiveDate: retroPayload.date,
+                retroactivePeriod: retroPayload.period,
+              }
+            : {}),
         },
       });
       setTimeoutTarget(null);
-      setTimeoutTask('');
-      setTimeoutTagId(null);
-      toast.info(`${kindLabel} für ${target.pupilName} in Warteschlange gespeichert.`);
+      toast.info(
+        isCooldown
+          ? `Cool-Down für ${target.pupilName} lokal in Warteschlange gespeichert.`
+          : `Time-Out für ${target.pupilName} lokal in Warteschlange gespeichert.`,
+      );
     };
 
     if (isBrowserOffline()) {
@@ -1010,13 +1094,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : await sendToTimeout(target.pupilId, target.classId, task, retroPayload);
       mutation.recordEntityId(res.incident?.id);
       mutation.recordEntityId(res.cooldownCard?.id);
-      await refreshAfterBehaviourAction(target.classId);
+      await refreshAfterBehaviourAction(target.classId, {
+        domain: isCooldown ? 'cooldown' : 'timeout',
+      });
       setTimeoutTarget(null);
-      setTimeoutTask('');
-      setTimeoutTagId(null);
 
-      const toastMessage = isRetroactive && retroPayload
-        ? `${target.pupilName}: Time-Out nachgetragen (${retroPayload.date}, ${retroPayload.period}. Stunde).`
+      const toastMessage = isRetroactive
+        ? `${target.pupilName}: Time-Out nachgetragen (${retroDate}, ${retroPeriod}. Stunde).`
         : isCooldown
         ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
         : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`;
@@ -1047,7 +1131,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     await deleteTimeout(incidentId);
                     if (res.redCard?.id) await revokeCard(res.redCard.id);
                     if (res.cooldownCard?.id) await revokeCard(res.cooldownCard.id);
-                    await refreshAfterBehaviourAction(target.classId);
+                    await refreshAfterBehaviourAction(target.classId, {
+                      domain: isCooldown || res.redCard?.id ? 'cooldown' : 'timeout',
+                    });
                     toast.success(
                       isCooldown
                         ? 'Cool-Down aufgehoben.'
@@ -1070,122 +1156,144 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         enqueueTimeout();
         return;
       }
-      const msg = e?.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs');
-      if (isRecoverableMutationError(e)) {
-        toast.error(msg, {
-          action: {
-            label: 'Erneut versuchen',
-            icon: 'retry',
-            onClick: () => submitTimeout(target, task, tagId, retroPayload),
-          },
-        });
-      } else {
-        toast.error(msg);
-      }
+      toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
     } finally {
       mutation.finish();
       setSubmittingTimeout(false);
     }
   };
 
-  // Confirm sending pupil to Time-Out or Cool-Down
-  const handleConfirmTimeout = async () => {
-    if (!timeoutTarget || !currentClass) return;
-    const isCooldown = timeoutTarget.kind === 'cooldown';
-    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
-      toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
-      return;
-    }
-
-    const retroPayload =
-      !isCooldown && timeoutRetroactive
-        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-        : undefined;
-    await submitTimeout(timeoutTarget, timeoutTask.trim(), timeoutTagId || undefined, retroPayload);
-  };
-
   /** Dispatch an action from the school-wide panel through the same modals. */
-  const handleAllClassesAction = (
-    pupil: BehaviorOverviewPupil,
-    action: AllClassesAction,
-  ) => {
-    const classInfo = { classId: pupil.classId, className: pupil.className };
-    if (action === 'green' || action === 'yellow') {
-      setCardNote('');
-      setCardTagId(null);
-      setActiveCardModal({
-        cardType: action,
-        targets: [
-          {
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            ...classInfo,
-          },
-        ],
-      });
-      return;
-    }
-    if (action === 'red') {
-      // The overview does not carry the per-subject raster, so the school-wide
-      // dialog states the consequence without a subject-by-subject preview.
-      openRedCardModal({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
-        deductions: [],
-        pendingNote: null,
-        ...classInfo,
-      });
-      return;
-    }
-    handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
-  };
+  const handleAllClassesAction = useCallback(
+    (pupil: BehaviorOverviewPupil, action: AllClassesAction) => {
+      const classInfo = { classId: pupil.classId, className: pupil.className };
+      if (action === 'green' || action === 'yellow') {
+        setActiveCardModal({
+          cardType: action,
+          targets: [
+            {
+              pupilId: pupil.id,
+              pupilName: pupil.fullName,
+              ...classInfo,
+            },
+          ],
+        });
+        return;
+      }
+      if (action === 'red') {
+        // The overview does not carry the per-subject raster, so the school-wide
+        // dialog states the consequence without a subject-by-subject preview.
+        openRedCardModal({
+          pupilId: pupil.id,
+          pupilName: pupil.fullName,
+          deductions: [],
+          pendingNote: null,
+          ...classInfo,
+        });
+        return;
+      }
+      handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
+    },
+    [openRedCardModal, handleOpenTimeoutModal],
+  );
 
   /** Dispatch a bulk green/yellow selection from the school-wide panel through the same modal. */
-  const handleAllClassesBulkAction = (
-    selected: BehaviorOverviewPupil[],
-    cardType: 'green' | 'yellow',
-  ) => {
-    if (selected.length === 0) return;
-    setCardNote('');
-    setActiveCardModal({
-      cardType,
-      targets: selected.map((pupil) => ({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
-        classId: pupil.classId,
-        className: pupil.className,
-      })),
-    });
+  const handleAllClassesBulkAction = useCallback(
+    (selected: BehaviorOverviewPupil[], cardType: 'green' | 'yellow') => {
+      if (selected.length === 0) return;
+      setActiveCardModal({
+        cardType,
+        targets: selected.map((pupil) => ({
+          pupilId: pupil.id,
+          pupilName: pupil.fullName,
+          classId: pupil.classId,
+          className: pupil.className,
+        })),
+      });
+    },
+    [],
+  );
+
+  // Open structured resolution modal for an active Time-Out / Cool-Down
+  const handleOpenResolveModal = (item: TimeoutItem) => {
+    setResolveTarget(item);
+    setResolveNote('');
+    setResolveError(null);
   };
 
-  const executeResolveTimeout = async (
-    id: string,
-    pupilName: string,
-    kind: 'timeout' | 'cooldown' = 'timeout',
-  ) => {
-    const isCooldown = kind === 'cooldown';
-    const resolutionNote = isCooldown
-      ? 'Cool-Down beendet'
-      : 'Arbeitsauftrag in Lernwerkstatt erledigt';
+  // Confirm arrival in Lernwerkstatt (one-tap)
+  const handleCheckInTimeout = async (id: string, pupilName: string) => {
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_CHECKED_IN'], {
+      entityId: id,
+    });
+    try {
+      await checkInTimeout(id);
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      toast.success(`${pupilName} ist in der Lernwerkstatt angekommen.`);
+    } catch (e: any) {
+      toast.error(e.message || 'Fehler beim Bestätigen der Ankunft');
+    } finally {
+      mutation.finish();
+    }
+  };
+
+  // Mark active referral as no-show
+  const handleNoShowTimeout = async (id: string, pupilName: string) => {
+    const ok = await confirm({
+      title: `${pupilName} als nicht erschienen markieren?`,
+      message:
+        'Der Eintrag wird mit dem Status „Nicht erschienen“ abgeschlossen und die sendende Lehrkraft wird benachrichtigt.',
+      confirmLabel: 'Nicht erschienen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_NO_SHOW'], {
+      entityId: id,
+    });
+    try {
+      await noShowTimeout(id);
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      toast.info(`${pupilName} wurde als nicht erschienen markiert.`);
+    } catch (e: any) {
+      toast.error(e.message || 'Fehler beim Markieren als nicht erschienen');
+    } finally {
+      mutation.finish();
+    }
+  };
+
+  // Submit resolution modal with optional custom feedback note
+  const handleConfirmResolve = async () => {
+    if (!resolveTarget || submittingResolve) return;
+    const target = resolveTarget;
+    const isCooldown = target.kind === 'cooldown';
+    const trimmedNote = resolveNote.trim();
+    const noteToSend = trimmedNote || (isCooldown ? 'Cool-Down beendet' : undefined);
 
     const enqueueResolve = () => {
       offlineOutbox.enqueue({
-        kind: 'timeout',
-        label: `Rückkehr aus Lernwerkstatt für ${pupilName}`,
-        path: `/timeouts/${id}/resolve`,
-        command: {
-          type: 'resolve_timeout',
-          timeoutId: id,
-          resolutionNote,
-        },
-        onSuccess: async () => {
-          await Promise.all([
-            loadTimeoutsData({ rerunIfInFlight: true }),
-            Promise.resolve(onRefreshClassData()),
-          ]);
-        },
+        kind: 'timeout_resolve',
+        label: isCooldown
+          ? `Cool-Down für ${target.pupil_name} beenden`
+          : `Time-Out für ${target.pupil_name} beenden`,
+        pupilName: target.pupil_name,
+        className: currentClass?.name,
+        detail:
+          noteToSend ??
+          (isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt'),
+        classId: target.class_id ?? currentClass?.id,
+        path: `/timeouts/${target.id}/resolve`,
+        payload: { timeoutId: target.id, resolutionNote: noteToSend },
       });
-      toast.info(`Rückkehr für ${pupilName} in Warteschlange gespeichert.`);
+      setResolveTarget(null);
+      setResolveNote('');
+      toast.info(`Rückkehr für ${target.pupil_name} lokal in Warteschlange gespeichert.`);
     };
 
     if (isBrowserOffline()) {
@@ -1193,56 +1301,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       return;
     }
 
+    setSubmittingResolve(true);
+    setResolveError(null);
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
-      entityId: id,
+      entityId: target.id,
     });
     try {
-      await resolveTimeout(id, resolutionNote);
+      await resolveTimeout(target.id, noteToSend);
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
       ]);
-      toast.success(`${pupilName} ist zurück in der Klasse.`);
+      setHistoryRefreshKey((k) => k + 1);
+      setResolveTarget(null);
+      setResolveNote('');
+      toast.success(`${target.pupil_name} ist zurück in der Klasse.`);
     } catch (e: any) {
       if (isOfflineOrNetworkError(e)) {
         enqueueResolve();
         return;
       }
-      const msg = e?.message || 'Fehler beim Zurückschicken';
-      if (isRecoverableMutationError(e)) {
-        toast.error(msg, {
-          action: {
-            label: 'Erneut versuchen',
-            icon: 'retry',
-            onClick: () => executeResolveTimeout(id, pupilName, kind),
-          },
-        });
-      } else {
-        toast.error(msg);
-      }
+      setResolveError(e?.message || 'Fehler beim Zurückschicken');
     } finally {
+      setSubmittingResolve(false);
       mutation.finish();
     }
-  };
-
-  // Resolve Time-Out / Cool-Down in LW
-  const handleResolveTimeout = async (
-    id: string,
-    pupilName: string,
-    kind: 'timeout' | 'cooldown' = 'timeout',
-  ) => {
-    const isCooldown = kind === 'cooldown';
-    const ok = await confirm({
-      title: `${pupilName} zurück in die Klasse?`,
-      message: isCooldown
-        ? 'Der Cool-Down wird beendet.'
-        : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
-      confirmLabel: 'Zurück schicken',
-      tone: 'default',
-    });
-    if (!ok) return;
-
-    await executeResolveTimeout(id, pupilName, kind);
   };
 
   /** Only the issuing teacher, school leadership or admin may delete a Time-Out entry. */
@@ -1262,6 +1345,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const enqueueDelete = () => {
+      offlineOutbox.enqueue({
+        kind: 'timeout_delete',
+        label: `Time-Out für ${pupilName} löschen`,
+        pupilName,
+        className: currentClass?.name,
+        classId: currentClass?.id,
+        path: `/timeouts/${id}`,
+        payload: { timeoutId: id },
+      });
+      toast.info(`Löschen für ${pupilName} lokal in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueDelete();
+      return;
+    }
+
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_DELETED'], {
       entityId: id,
     });
@@ -1271,10 +1372,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
       ];
-      if (currentClass) tasks.push(loadClassCards(currentClass.id));
+      if (currentClass) tasks.push(loadClassTimeouts(currentClass.id));
       await Promise.all(tasks);
+      setHistoryRefreshKey((k) => k + 1);
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueDelete();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Löschen');
     } finally {
       mutation.finish();
@@ -1294,6 +1400,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const enqueueRevoke = () => {
+      offlineOutbox.enqueue({
+        kind: 'card_revoke',
+        label: isRed ? 'Rote Karte zurückziehen' : 'Karte zurückziehen',
+        className: currentClass?.name,
+        detail: card.note ?? undefined,
+        classId: card.class_id,
+        path: `/cards/${card.id}/revoke`,
+        payload: { cardId: card.id },
+      });
+      toast.info('Zurückziehen der Karte lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueRevoke();
+      return;
+    }
+
     const mutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
       entityId: card.id,
       pupilId: card.pupil_id,
@@ -1301,9 +1425,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     try {
       await revokeCard(card.id);
-      await refreshAfterBehaviourAction(card.class_id);
+      await refreshAfterBehaviourAction(
+        card.class_id,
+        card.card_type === 'cooldown'
+          ? { domain: 'cooldown' }
+          : { domain: 'card', cardType: card.card_type },
+      );
       toast.success('Karte zurückgezogen.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueRevoke();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Zurückziehen');
     } finally {
       mutation.finish();
@@ -1311,31 +1444,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Save quick note as a card record with green or standard note
-  const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
+  const submitInlineNote = async (
+    pupilId: number,
+    classId: number,
+    noteText: string,
+  ): Promise<boolean> => {
+    const pupilName = pupils.find((p) => p.id === pupilId)?.fullName;
     const enqueueInlineNote = () => {
       offlineOutbox.enqueue({
         kind: 'note',
-        label: 'Notiz speichern',
+        label: pupilName ? `Notiz für ${pupilName}` : 'Notiz speichern',
+        pupilName,
+        className: currentClass?.name,
+        detail: noteText,
         classId,
         path: '/cards',
-        command: {
-          type: 'inline_note',
+        payload: {
           pupilId,
           classId,
+          cardType: 'green',
           note: noteText,
         },
-        onSuccess: async () => {
-          await loadClassCards(classId);
-          onRefreshClassData();
-        },
       });
-      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
-      toast.info('Notiz in Warteschlange gespeichert.');
+      toast.info('Notiz lokal in Warteschlange gespeichert.');
     };
 
     if (isBrowserOffline()) {
       enqueueInlineNote();
-      return;
+      return true;
     }
 
     setSavingInlineNote(pupilId);
@@ -1347,11 +1483,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     try {
       const res = await issueCard(pupilId, classId, 'green', noteText);
       mutation.recordEntityId(res.card?.id);
-      await Promise.all([
-        loadClassCards(classId),
-        Promise.resolve(onRefreshClassData()),
-      ]);
-      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
+      await refreshAfterBehaviourAction(classId, { domain: 'card', cardType: 'green' });
       const cardId = res?.card?.id;
       toast.success(
         'Notiz gespeichert.',
@@ -1360,22 +1492,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               action: {
                 label: 'Rückgängig',
                 onClick: async () => {
+                  const undoMutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
+                    entityId: cardId,
+                    pupilId,
+                    classId,
+                    teacherId: currentUser.teacherId,
+                  });
                   try {
                     await revokeCard(cardId);
-                    await refreshAfterBehaviourAction(classId);
+                    await refreshAfterBehaviourAction(classId, {
+                      domain: 'card',
+                      cardType: 'green',
+                    });
                     toast.success('Notiz zurückgezogen.');
                   } catch (e: any) {
                     toast.error(e.message || 'Rückgängig fehlgeschlagen.');
+                  } finally {
+                    undoMutation.finish();
                   }
                 },
               },
             }
           : undefined,
       );
+      return true;
     } catch (e: any) {
       if (isOfflineOrNetworkError(e)) {
         enqueueInlineNote();
-        return;
+        return true;
       }
       const msg = e?.message || 'Fehler beim Speichern der Notiz';
       if (isRecoverableMutationError(e)) {
@@ -1383,22 +1527,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitInlineNote(pupilId, classId, noteText),
+            onClick: () => {
+              void submitInlineNote(pupilId, classId, noteText);
+            },
           },
         });
       } else {
         toast.error(msg);
       }
+      return false;
     } finally {
       mutation.finish();
       setSavingInlineNote(null);
     }
   };
 
-  const handleSaveInlineNote = async (pupilId: number) => {
-    const noteText = inlineNotes[pupilId]?.trim();
-    if (!noteText || !currentClass) return;
-    await submitInlineNote(pupilId, currentClass.id, noteText);
+  const handleSaveInlineNote = async (pupilId: number, rawNoteText: string): Promise<boolean> => {
+    const noteText = rawNoteText.trim();
+    if (!noteText || !currentClass) return false;
+    return submitInlineNote(pupilId, currentClass.id, noteText);
   };
   // The tile shows the pupil-level vote rank. This subject is only the fallback
   // for pupils without submitted votes, and the evidence panel below still shows
@@ -1651,10 +1798,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [pupils.length, classSummary, rankCounts, quickFilter, filterRank],
   );
 
-  // Filtered and sorted pupils list. Sorting is intentionally client-side: the
-  // whole class roster and its card/time-out counters are already loaded, so
-  // changing the order must not refetch or mutate anything.
-  const filteredPupils = useMemo(() => {
+  const absentPupilCount = useMemo(
+    () => pupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
+    [pupils, activeAbsenceByPupilId],
+  );
+
+  // Filtered and sorted pupils list (before the optional "hide absent" toggle).
+  // Sorting is intentionally client-side: the whole class roster and its
+  // card/time-out counters are already loaded, so changing the order must not
+  // refetch or mutate anything.
+  const baseFilteredPupils = useMemo(() => {
     const rankOrder: Record<AssessmentRank | 'Ausstehend', number> = {
       Meister: 3,
       Geselle: 2,
@@ -1731,6 +1884,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     sortMode,
   ]);
 
+  const filteredPupils = useMemo(
+    () =>
+      hideAbsent
+        ? baseFilteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id))
+        : baseFilteredPupils,
+    [baseFilteredPupils, hideAbsent, activeAbsenceByPupilId],
+  );
+
   const classActiveTimeouts = useMemo(
     () => activeTimeouts.filter((ti) => ti.class_id === currentClass.id),
     [activeTimeouts, currentClass.id],
@@ -1798,6 +1959,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           e.preventDefault();
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
+          setWholeClassSelectionActive(false);
         }
         return;
       }
@@ -1890,9 +2052,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [pupils, selectedPupilIds],
   );
 
+  const selectedAbsentCount = useMemo(
+    () => selectedClassPupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
+    [selectedClassPupils, activeAbsenceByPupilId],
+  );
+
+  const skippedAbsentPupils = useMemo(
+    () =>
+      wholeClassSelectionActive
+        ? baseFilteredPupils.filter(
+            (p) => activeAbsenceByPupilId.has(p.id) && !selectedPupilIds.has(p.id),
+          )
+        : [],
+    [wholeClassSelectionActive, baseFilteredPupils, activeAbsenceByPupilId, selectedPupilIds],
+  );
+
   const toggleMultiSelectMode = () => {
     setMultiSelectMode((prev) => {
-      if (prev) setSelectedPupilIds(new Set());
+      if (prev) {
+        setSelectedPupilIds(new Set());
+        setWholeClassSelectionActive(false);
+      }
       return !prev;
     });
   };
@@ -1913,17 +2093,46 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   const handleSelectWholeClass = () => {
     if (filteredPupils.length === 0) return;
+    const presentCandidates = filteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id));
     setMultiSelectMode(true);
-    const capped = filteredPupils.slice(0, MAX_BULK_SELECTION);
+    if (presentCandidates.length === 0) {
+      setSelectedPupilIds(new Set());
+      setWholeClassSelectionActive(false);
+      toast.info('Alle angezeigten Schüler*innen sind aktuell abwesend.');
+      return;
+    }
+    const capped = presentCandidates.slice(0, MAX_BULK_SELECTION);
     setSelectedPupilIds(new Set(capped.map((p) => p.id)));
-    if (filteredPupils.length > MAX_BULK_SELECTION) {
+    setWholeClassSelectionActive(true);
+    if (presentCandidates.length > MAX_BULK_SELECTION) {
       toast.info(`Die ersten ${MAX_BULK_SELECTION} Schüler*innen wurden ausgewählt (Sammel-Limit).`);
+    }
+  };
+
+  const handleIncludeAbsentInBulkSelection = () => {
+    if (skippedAbsentPupils.length === 0) return;
+    let reachedLimit = false;
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      for (const absentPupil of skippedAbsentPupils) {
+        if (next.size >= MAX_BULK_SELECTION) {
+          reachedLimit = true;
+          break;
+        }
+        next.add(absentPupil.id);
+      }
+      return next;
+    });
+    if (hideAbsent) {
+      setHideAbsent(false);
+    }
+    if (reachedLimit) {
+      toast.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
     }
   };
 
   const openBulkClassCardModal = (cardType: 'green' | 'yellow') => {
     if (selectedClassPupils.length === 0) return;
-    setCardNote('');
     setActiveCardModal({
       cardType,
       targets: selectedClassPupils.map((pupil) => ({
@@ -1938,7 +2147,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   return (
     <div
       className={`max-w-5xl mx-auto space-y-2.5 ${
-        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-24' : ''
+        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-36 md:pb-24' : ''
       }`}
     >
       {/* Slim header for the LW / Alle-Klassen views */}
@@ -2095,13 +2304,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleResolveTimeout(
-                          currentClassIntervention.id,
-                          currentClassIntervention.pupil_name,
-                          currentClassIntervention.kind,
-                        )
-                      }
+                      onClick={() => handleOpenResolveModal(currentClassIntervention)}
                       className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
@@ -2203,7 +2406,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
+                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
@@ -2264,7 +2467,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium cursor-pointer transition max-w-[175px]"
+                  className="field h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl hover:bg-surface-3 text-sm font-medium cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -2284,7 +2487,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind aktiv — zum Deaktivieren klicken'
                     : 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind deaktiviert — zum Aktivieren klicken'
                 }
-                className={`pressable focus-ring h-9 px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                className={`pressable focus-ring h-11 min-h-[44px] px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
                   shortcutsEnabled
                     ? 'bg-surface-highest text-on-surface shadow-sm'
                     : 'bg-surface-2 text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
@@ -2301,7 +2504,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 type="button"
                 aria-pressed={multiSelectMode}
                 onClick={toggleMultiSelectMode}
-                className={`pressable focus-ring h-9 px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
+                className={`pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
                   multiSelectMode
                     ? 'bg-accent/15 border-accent text-accent'
                     : 'bg-surface-2 hover:bg-surface-3 border-hairline text-on-surface'
@@ -2315,10 +2518,49 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 type="button"
                 disabled={filteredPupils.length === 0}
                 onClick={handleSelectWholeClass}
-                className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Ganze Klasse
               </button>
+
+              {absentPupilCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={hideAbsent}
+                  data-testid="toggle-hide-absent"
+                  onClick={() => setHideAbsent((prev) => !prev)}
+                  title={
+                    hideAbsent
+                      ? 'Abwesende Schüler*innen wieder einblenden'
+                      : 'Aktuell abwesende Schüler*innen ausblenden'
+                  }
+                  className={`pressable focus-ring min-h-[44px] px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap tabular transition ${
+                    hideAbsent
+                      ? 'bg-surface-highest border-hairline-strong text-on-surface shadow-sm'
+                      : 'bg-surface-1 hover:bg-surface-2 border-hairline text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <CalendarX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {absentPupilCount} abwesend · {hideAbsent ? 'Anzeigen' : 'Ausblenden'}
+                  </span>
+                </button>
+              )}
+
+              {(absencesStatus === 'disconnected' || absencesStatus === 'unavailable') && (
+                <span
+                  data-testid="absences-unavailable-hint"
+                  title={
+                    absencesStatus === 'disconnected'
+                      ? 'Kein WebUntis-Konto verbunden — Abwesenheiten werden nicht angezeigt.'
+                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar.'
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-medium whitespace-nowrap"
+                >
+                  <CalendarX className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  <span>Abwesenheiten nicht verfügbar</span>
+                </span>
+              )}
 
               <button
                 type="button"
@@ -2371,215 +2613,65 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       {/* ===================================================================== */}
       {isLwView ? (
         <div className="space-y-4">
-          <div className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
-                  <h1 className="text-lg font-bold text-on-surface">
-                    Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
-                  </h1>
-                </div>
-                <p className="text-sm text-on-surface-variant mt-0.5">
-                  Disziplinäre Time-Outs und folgenfreie Cool-Downs aus den Klassen.
-                </p>
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-sm text-on-surface-muted">
+                Lernwerkstatt wird geladen...
               </div>
+            }
+          >
+            <LernwerkstattPanel
+              activeTimeouts={activeTimeouts}
+              timeoutHistory={[]}
+              loadingTimeouts={loadingTimeouts}
+              timeoutsError={timeoutsError}
+              onRefresh={(options) => {
+                void loadTimeoutsData(options);
+                setHistoryRefreshKey((k) => k + 1);
+              }}
+              onResolveTimeout={(id) => {
+                const item = activeTimeouts.find((t) => t.id === id);
+                if (item) handleOpenResolveModal(item);
+              }}
+              onCheckInTimeout={(id, pupilName) => void handleCheckInTimeout(id, pupilName)}
+              onNoShowTimeout={(id, pupilName) => void handleNoShowTimeout(id, pupilName)}
+              canDeleteTimeout={canDeleteTimeout}
+              onDeleteTimeout={(id, pupilName) => void handleDeleteTimeout(id, pupilName)}
+            />
+          </Suspense>
 
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full bg-surface-3 text-sm font-semibold text-on-surface tabular">
-                  Aktuell im Raum: <strong className="text-critical">{activeTimeouts.length}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void loadTimeoutsData({ rerunIfInFlight: true })}
-                  className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
-                >
-                  Aktualisieren
-                </button>
-              </div>
-            </div>
-
-            {/* Active Timeouts Grid */}
-            {timeoutsError && (
-              <div
-                role="alert"
-                className="mt-4 rounded-xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
-                  <p className="text-sm text-critical-soft font-medium">{timeoutsError}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void loadTimeoutsData()}
-                  disabled={loadingTimeouts}
-                  className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
-                >
-                  Neu laden
-                </button>
-              </div>
-            )}
-            <div className="pt-4">
-              {loadingTimeouts && activeTimeouts.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant text-sm">
-                  Lade Time-Out Daten...
-                </div>
-              ) : activeTimeouts.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
-                  <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" />
-                  <p className="font-bold text-on-surface text-base">Aktuell keine Schüler im Time-Out oder Cool-Down!</p>
-                  <p className="text-sm text-on-surface-variant mt-0.5">
-                    Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt, erscheint sie/er hier live.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {activeTimeouts.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`bg-surface-2 border ${item.kind === 'cooldown' ? 'border-info/50' : 'border-critical/50'} rounded-2xl p-4 shadow-md flex flex-col justify-between`}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-3 mb-3">
-                          <div>
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}>
-                                {item.kind === 'cooldown' ? (
-                                  <><Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down aktiv</>
-                                ) : (
-                                  <><Clock className="w-3 h-3" aria-hidden="true" /> Time-Out aktiv</>
-                                )}
-                              </span>
-                              <span className="text-sm font-semibold text-on-surface-variant">
-                                Klasse {item.class_name}
-                              </span>
-                            </div>
-                            <h2 className="text-lg font-bold text-on-surface">
-                              {item.pupil_name}
-                            </h2>
-                          </div>
-
-                          <div className="text-right text-2xs text-on-surface-variant tabular">
-                            <div>von <strong className="text-accent">{item.sent_by_short}</strong></div>
-                            <div className="mt-0.5">
-                              {new Date(item.sent_at).toLocaleTimeString('de-AT', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })} Uhr · {formatElapsedMinutes(item.sent_at)}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3 mb-3.5">
-                          <div className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${item.kind === 'cooldown' ? 'text-info' : 'text-accent'}`}>
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{item.kind === 'cooldown' ? 'Notiz / Beobachtung:' : 'Arbeitsauftrag:'}</span>
-                          </div>
-                          <p className="text-sm text-on-surface leading-relaxed selectable">
-                            &bdquo;{item.task_assignment}&ldquo;
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleResolveTimeout(item.id, item.pupil_name, item.kind)}
-                          className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
-                        >
-                          <Check className="w-4 h-4" />
-                          <span>
-                            {item.kind === 'cooldown'
-                              ? 'Cool-Down beenden / Zurück in die Klasse'
-                              : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
-                          </span>
-                        </button>
-                        {canDeleteTimeout(item) && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTimeout(item.id, item.pupil_name)}
-                            className="icon-button pressable focus-ring text-critical-soft shrink-0"
-                            title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
-                            aria-label={`Time-Out von ${item.pupil_name} löschen`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {timeoutHistory.length > 0 && (
-            <div className="bg-surface-1 border border-hairline rounded-2xl p-4 shadow-md">
-              <h2 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-on-surface-variant" />
-                <span>Kürzlich erledigte Lernwerkstatt-Einträge (letzte 48 Stunden)</span>
-              </h2>
-
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {timeoutHistory.map((h) => (
-                  <div
-                    key={h.id}
-                    className="p-3 rounded-xl bg-surface-2 border border-hairline/70 text-sm flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-on-surface">
-                        {h.pupil_name} ({h.class_name})
-                        <span className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}>
-                          {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
-                        </span>
-                        {h.retroactive && (
-                          <span className="ml-1 rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
-                            Nachtrag
-                          </span>
-                        )}
-                        <span className="ml-2 text-on-surface-variant font-normal text-2xs">
-                          von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')} {new Date(h.sent_at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
-                        &bdquo;{h.task_assignment}&ldquo;
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-right text-2xs text-positive font-bold">
-                        {h.status === 'resolved' ? 'Erledigt' : 'Aktiv'}
-                      </span>
-                      {canDeleteTimeout(h) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTimeout(h.id, h.pupil_name)}
-                          className="icon-button pressable focus-ring text-critical-soft"
-                          title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
-                          aria-label={`Time-Out von ${h.pupil_name} löschen`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <LernwerkstattHistoryPanel
+            defaultHistory={timeoutHistory}
+            classes={classes}
+            refreshKey={historyRefreshKey}
+            canDeleteTimeout={canDeleteTimeout}
+            onDeleteTimeout={handleDeleteTimeout}
+          />
         </div>
       ) : isAllClassesView ? (
-        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
-          <AllClassesBehaviorPanel
-            data={allClassesData}
-            loading={allClassesLoading}
-            error={allClassesError}
-            onRefresh={() => void loadAllClasses()}
-            onAction={handleAllClassesAction}
-            onBulkAction={handleAllClassesBulkAction}
-            selectionResetKey={allClassesSelectionResetKey}
-          />
-        </Suspense>
+        <ChunkErrorBoundary
+          variant="panel"
+          headingLevel={2}
+          resetKeys={[activeViewMode, currentClass?.id]}
+        >
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-sm text-on-surface-muted">
+                Übersicht wird geladen...
+              </div>
+            }
+          >
+            <AllClassesBehaviorPanel
+              data={allClassesData}
+              loading={allClassesLoading}
+              error={allClassesError}
+              onRefresh={handleRefreshAllClasses}
+              onAction={handleAllClassesAction}
+              onBulkAction={handleAllClassesBulkAction}
+              selectionResetKey={allClassesSelectionResetKey}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       ) : (
         /* ===================================================================== */
         /* LEDGER: pupil rows with subtle rank frame, dimmed zero counters,      */
@@ -2606,35 +2698,39 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           </div>
 
           <div className="flex flex-col gap-2">
-            {filteredPupils.length === 0 ? (
-              <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
-                <p>Keine Schüler gefunden für diese Auswahl.</p>
-                <div className="flex items-center justify-center gap-2">
-                  {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickFilter('all');
-                        setFilterRank('all');
-                        setSearchQuery('');
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
-                    >
-                      Filter zurücksetzen
-                    </button>
-                  )}
-                  {quickFilter === 'lw' && (
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('lw')}
-                      className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
-                    >
-                      Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
-                    </button>
-                  )}
+            <LiveRegion>
+              {filteredPupils.length === 0 ? (
+                <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
+                  <p>Keine Schüler gefunden für diese Auswahl.</p>
+                  <div className="flex items-center justify-center gap-2">
+                    {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery || hideAbsent) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickFilter('all');
+                          setFilterRank('all');
+                          setSearchQuery('');
+                          setHideAbsent(false);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
+                      >
+                        Filter zurücksetzen
+                      </button>
+                    )}
+                    {quickFilter === 'lw' && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('lw')}
+                        className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
+                      >
+                        Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : (
+              ) : null}
+            </LiveRegion>
+            {filteredPupils.length > 0 && (
               filteredPupils.map((pupil, index) => {
                 const isExpanded = expandedPupilId === pupil.id;
                 const derived = pupilDerivedById.get(pupil.id);
@@ -2676,7 +2772,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     : currentRank === 'Geselle'
                     ? 'bg-blue-600 text-white'
                     : currentRank === 'Lehrling'
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-(--btn-danger-bg) text-(--btn-danger-fg)'
                     : 'bg-surface-3 text-on-surface-variant';
                 const RankIcon =
                   currentRank === 'Meister'
@@ -2686,23 +2782,45 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     : currentRank === 'Lehrling'
                     ? TriangleAlert
                     : CircleDashed;
-                const rankPillClass =
+                const rankChipTone =
                   currentRank === 'Meister'
-                    ? 'border-accent/40 bg-accent/15 text-accent'
+                    ? ('amber' as const)
                     : currentRank === 'Geselle'
-                    ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
+                    ? ('sky' as const)
                     : currentRank === 'Lehrling'
-                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
+                    ? ('rose' as const)
+                    : ('neutral' as const);
 
-                const isKeyboardTarget = !multiSelectMode && targetPupil?.id === pupil.id;
+                const isKeyboardTarget =
+                  shortcutsEnabled && !multiSelectMode && targetPupil?.id === pupil.id;
                 const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+                const activeAbsence = activeAbsenceByPupilId.get(pupil.id);
+                const isAbsent = Boolean(activeAbsence);
+                const absencePillDetails = activeAbsence
+                  ? [
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
+                const absenceTooltip = activeAbsence
+                  ? [
+                      'WebUntis Abwesenheit',
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                      activeAbsence.reason,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : undefined;
 
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
                     data-keyboard-target={isKeyboardTarget ? 'true' : undefined}
+                    data-absent={isAbsent ? 'true' : undefined}
                     className={`rounded-2xl border transition-all ${
                       isSelected
                         ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
@@ -2710,7 +2828,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             isExpanded
                               ? 'bg-surface-2 shadow-md overflow-hidden'
                               : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
-                          }`
+                          } ${isAbsent ? 'opacity-60 hover:opacity-90' : ''}`
                     }`}
                   >
                     {/* Main row */}
@@ -2725,23 +2843,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       {/* Identity: optional checkbox + avatar + rank badge + name + status pills */}
                       <div className="lg:col-span-5 flex items-center gap-3 min-w-0">
                         {multiSelectMode && (
-                          <button
-                            type="button"
-                            role="checkbox"
-                            aria-checked={isSelected}
+                          <Checkbox
+                            checked={isSelected}
                             aria-label={`${pupil.fullName} auswählen`}
                             onClick={(e) => {
                               e.stopPropagation();
                               togglePupilSelection(pupil.id);
                             }}
-                            className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                              isSelected
-                                ? 'bg-emerald-400 border-emerald-400 text-on-accent'
-                                : 'bg-surface-lowest border-hairline-strong text-transparent hover:border-on-surface-variant'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                          </button>
+                          />
                         )}
                         <button
                           type="button"
@@ -2775,11 +2884,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {pupil.fullName}
                             </button>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border text-2xs font-extrabold uppercase tracking-wide ${rankPillClass}`}
+                            <Chip
+                              tone={rankChipTone}
+                              className="rounded-full font-extrabold uppercase tracking-wide"
                             >
                               {rankLabel}
-                            </span>
+                            </Chip>
+                            {activeAbsence && (
+                              <span
+                                data-testid="pupil-absent-badge"
+                                title={absenceTooltip}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
+                              >
+                                <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>
+                                  Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                </span>
+                              </span>
+                            )}
                             {activeTimeoutIncident && (
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
@@ -2840,8 +2962,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -2862,7 +2982,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  greenCount > 0
+                                    ? 'bg-(--card-count-green-bg) text-(--card-count-green-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {greenCount}
@@ -2886,8 +3008,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -2908,7 +3028,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  yellowCount > 0
+                                    ? 'bg-(--card-count-amber-bg) text-(--card-count-amber-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {yellowCount}
@@ -2927,6 +3049,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
                               : `Rote Karte vergeben (sofortiger Rangverlust) — bisher ${redCount}`
                           }
+                          aria-label={`Rote Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2939,7 +3062,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                  redCount > 0
+                                    ? 'bg-(--card-count-rose-bg) text-(--card-count-rose-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {redCount}
@@ -2958,6 +3083,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
                               : `Ins Time-Out (Lernwerkstatt) schicken — bisher ${timeoutCount}`
                           }
+                          aria-label={`Time-Out für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2970,7 +3096,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  timeoutCount > 0
+                                    ? 'bg-(--card-count-orange-bg) text-(--card-count-orange-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {timeoutCount}
@@ -2989,6 +3117,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
                               : `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich) — bisher ${cooldownCount}`
                           }
+                          aria-label={`Cool-Down für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -3001,7 +3130,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  cooldownCount > 0
+                                    ? 'bg-(--card-count-sky-bg) text-(--card-count-sky-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {cooldownCount}
@@ -3045,24 +3176,44 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         {/* Active LW Callout */}
                         {activeTimeoutIncident && (
                           <div className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-2 border border-hairline/60">
-                            {activeTimeoutIncident.kind === 'cooldown' ? (
-                              <Snowflake className="w-4 h-4 text-info shrink-0 mt-0.5" />
+                            {activeTimeoutIncident.arrived_at ? (
+                              <CheckCircle2 className="w-4 h-4 text-positive shrink-0 mt-0.5" aria-hidden="true" />
+                            ) : activeTimeoutIncident.kind === 'cooldown' ? (
+                              <Snowflake className="w-4 h-4 text-info shrink-0 mt-0.5" aria-hidden="true" />
                             ) : (
-                              <Clock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                              <Footprints className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                             )}
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between text-2xs text-on-surface-variant">
-                                <span className="font-semibold text-accent">
-                                  {activeTimeoutIncident.kind === 'cooldown'
-                                    ? 'Aktuell im Cool-Down (Lernwerkstatt)'
-                                    : 'Aktuell im Time-Out (Lernwerkstatt)'}
+                              <div className="flex items-center justify-between gap-2 text-2xs text-on-surface-variant">
+                                <span
+                                  className={`font-semibold ${
+                                    activeTimeoutIncident.arrived_at ? 'text-positive' : 'text-accent'
+                                  }`}
+                                >
+                                  {activeTimeoutIncident.arrived_at
+                                    ? `Im Raum (Lernwerkstatt)${
+                                        activeTimeoutIncident.kind === 'cooldown'
+                                          ? ' · Cool-Down'
+                                          : ' · Time-Out'
+                                      }`
+                                    : `Unterwegs zur Lernwerkstatt${
+                                        activeTimeoutIncident.kind === 'cooldown'
+                                          ? ' · Cool-Down'
+                                          : ' · Time-Out'
+                                      }`}
                                 </span>
-                                <span className="tabular">
-                                  {activeTimeoutIncident.sent_by_short} ·{' '}
-                                  {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString('de-AT', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
+                                <span className="tabular shrink-0">
+                                  {activeTimeoutIncident.arrived_at
+                                    ? `seit ${new Date(activeTimeoutIncident.arrived_at).toLocaleTimeString('de-AT', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`
+                                    : `${activeTimeoutIncident.sent_by_short} · ${new Date(
+                                        activeTimeoutIncident.sent_at,
+                                      ).toLocaleTimeString('de-AT', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`}
                                 </span>
                               </div>
                               <p className="text-2xs text-on-surface mt-0.5 selectable">
@@ -3133,15 +3284,33 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         cardId={c.id}
                                         cardType={c.card_type}
                                         note={c.note}
+                                        tagId={c.tag_id}
+                                        behaviorTags={behaviorTags}
                                         hasTag={Boolean(c.tag_id || c.tag_label)}
                                         canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
                                         isEditing={editingCardId === c.id}
                                         onStartEdit={() => setEditingCardId(c.id)}
                                         onCancelEdit={() => setEditingCardId(null)}
-                                        onSaved={async (updatedNote) => {
+                                        onSaved={async (updatedNote, updatedTagId) => {
+                                          const resolvedTagLabel =
+                                            updatedTagId !== undefined
+                                              ? (updatedTagId
+                                                  ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
+                                                    c.tag_label ??
+                                                    null)
+                                                  : null)
+                                              : c.tag_label;
                                           setCards((prev) =>
                                             prev.map((item) =>
-                                              item.id === c.id ? { ...item, note: updatedNote } : item,
+                                              item.id === c.id
+                                                ? {
+                                                    ...item,
+                                                    note: updatedNote,
+                                                    ...(updatedTagId !== undefined
+                                                      ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
+                                                      : {}),
+                                                  }
+                                                : item,
                                             ),
                                           );
                                           setEditingCardId(null);
@@ -3240,36 +3409,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         )}
 
                         {/* Quick Observation Note Bar */}
-                        <div className="flex items-center gap-1.5">
-                          <FormField
-                            label={`Kurznotiz für ${pupil.fullName} hinzufügen`}
-                            visuallyHiddenLabel
-                            className="flex-1 min-w-0"
-                          >
-                            <input
-                              type="text"
-                              placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
-                              value={inlineNotes[pupil.id] || ''}
-                              onChange={(e) =>
-                                setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
-                              }}
-                              className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
-                            />
-                          </FormField>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveInlineNote(pupil.id)}
-                            disabled={savingInlineNote === pupil.id || !inlineNotes[pupil.id]?.trim()}
-                            aria-label="Kurznotiz speichern"
-                            className="pressable focus-ring h-9 px-3 rounded-xl smile-card-green flex items-center justify-center gap-1.5 transition disabled:opacity-40 text-2xs font-bold"
-                          >
-                            <Send className="w-4 h-4" aria-hidden="true" />
-                            <span>Speichern</span>
-                          </button>
-                        </div>
+                        <QuickInlineNoteBar
+                          pupilId={pupil.id}
+                          pupilName={pupil.fullName}
+                          saving={savingInlineNote === pupil.id}
+                          onSaveNote={handleSaveInlineNote}
+                        />
 
                         {/* Profile Link */}
                         <div className="flex justify-end pt-0.5">
@@ -3326,7 +3471,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           <BulkCardActionBar
             selectedCount={selectedClassPupils.length}
-            onClearSelection={() => setSelectedPupilIds(new Set())}
+            skippedAbsentCount={skippedAbsentPupils.length}
+            selectedAbsentCount={selectedAbsentCount}
+            onIncludeAbsent={
+              skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
+            }
+            onClearSelection={() => {
+              setSelectedPupilIds(new Set());
+              setWholeClassSelectionActive(false);
+            }}
             onIssueGreen={() => openBulkClassCardModal('green')}
             onIssueYellow={() => openBulkClassCardModal('yellow')}
           />
@@ -3334,51 +3487,64 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
       )}
 
-      <Suspense fallback={null}>
+      {resolveTarget && (
+        <ResolveTimeoutModal
+          target={resolveTarget}
+          note={resolveNote}
+          onNoteChange={setResolveNote}
+          submitting={submittingResolve}
+          error={resolveError}
+          onClose={() => {
+            setResolveTarget(null);
+            setResolveNote('');
+            setResolveError(null);
+          }}
+          onSubmit={handleConfirmResolve}
+        />
+      )}
+
+      <ChunkErrorBoundary
+        variant="modal"
+        onClose={() => {
+          setActiveCardModal(null);
+          setRedCardTarget(null);
+          setTimeoutTarget(null);
+          setActiveProfilePupilId(null);
+        }}
+        resetKeys={[
+          Boolean(activeCardModal),
+          Boolean(redCardTarget),
+          Boolean(timeoutTarget),
+          activeProfilePupilId,
+        ]}
+      >
+        <Suspense
+          fallback={
+            <ModalLoadingFallback
+              onCancel={() => {
+                setActiveCardModal(null);
+                setRedCardTarget(null);
+                setTimeoutTarget(null);
+                setActiveProfilePupilId(null);
+              }}
+            />
+          }
+        >
         {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
             canManageTags={canManageBehaviorTags}
             onManageTags={onManageBehaviorTags}
             activeCardModal={activeCardModal}
-            onCloseCardModal={() => {
-              setActiveCardModal(null);
-              setCardTagId(null);
-            }}
-            cardNote={cardNote}
-            onCardNoteChange={setCardNote}
-            cardTagId={cardTagId}
-            onCardTagIdChange={setCardTagId}
+            onCloseCardModal={() => setActiveCardModal(null)}
             submittingCard={submittingCard}
             onConfirmCard={handleConfirmCard}
             redCardTarget={redCardTarget}
-            onCloseRedCard={() => {
-              setRedCardTarget(null);
-              setRedCardTagId(null);
-            }}
-            redCardStep={redCardStep}
-            onRedCardStepChange={setRedCardStep}
-            redCardNote={redCardNote}
-            onRedCardNoteChange={setRedCardNote}
-            redCardTagId={redCardTagId}
-            onRedCardTagIdChange={setRedCardTagId}
+            onCloseRedCard={() => setRedCardTarget(null)}
             submittingRedCard={submittingRedCard}
             onConfirmRedCard={handleConfirmRedCard}
             timeoutTarget={timeoutTarget}
-            onCloseTimeout={() => {
-              setTimeoutTarget(null);
-              setTimeoutTagId(null);
-            }}
-            timeoutTask={timeoutTask}
-            onTimeoutTaskChange={setTimeoutTask}
-            timeoutTagId={timeoutTagId}
-            onTimeoutTagIdChange={setTimeoutTagId}
-            timeoutRetroactive={timeoutRetroactive}
-            onTimeoutRetroactiveChange={setTimeoutRetroactive}
-            timeoutRetroDate={timeoutRetroDate}
-            onTimeoutRetroDateChange={setTimeoutRetroDate}
-            timeoutRetroPeriod={timeoutRetroPeriod}
-            onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
+            onCloseTimeout={() => setTimeoutTarget(null)}
             submittingTimeout={submittingTimeout}
             onConfirmTimeout={handleConfirmTimeout}
           />
@@ -3392,12 +3558,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             isKv={currentClass?.isKv}
             onClose={() => setActiveProfilePupilId(null)}
             onRefreshParent={() => {
-              if (currentClass) loadClassCards(currentClass.id);
+              if (currentClass) {
+                void loadClassCards(currentClass.id);
+                void loadClassTimeouts(currentClass.id);
+              }
               onRefreshClassData();
             }}
           />
         )}
-      </Suspense>
+        </Suspense>
+      </ChunkErrorBoundary>
     </div>
   );
 };

@@ -15,16 +15,16 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
-  Sun,
-  Moon,
   RefreshCw,
   Tag,
   User as UserIcon,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
-import { useMenuA11y } from '../../components/ui';
+import { useMenuA11y } from '../../components/ui/useMenuA11y';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
@@ -46,12 +46,14 @@ export interface AppHeaderProps {
   failedCount?: number;
   isFlushingOutbox?: boolean;
   onReconnect?: () => void;
-  onOpenOutbox?: () => void;
+  onOpenQueueDrawer?: () => void;
   canAccessConference: boolean;
   isSchoolLeadership: boolean;
   isAccountAdministrator: boolean;
   isSystemAdministrator: boolean;
   pendingTimeoutCount: number;
+  webUntisFailedCount?: number;
+  webUntisConnected?: boolean | null;
   modals: AppModals;
   onDownloadBackup: () => void;
   onLogout: () => void;
@@ -72,12 +74,14 @@ export function AppHeader({
   failedCount = 0,
   isFlushingOutbox = false,
   onReconnect,
-  onOpenOutbox,
+  onOpenQueueDrawer,
   canAccessConference,
   isSchoolLeadership,
   isAccountAdministrator,
   isSystemAdministrator,
   pendingTimeoutCount,
+  webUntisFailedCount = 0,
+  webUntisConnected = null,
   modals,
   onDownloadBackup,
   onLogout,
@@ -93,7 +97,9 @@ export function AppHeader({
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
     setBehaviorTagManagerOpen,
+    setWebUntisConnectOpen,
   } = modals;
+  const showWebUntisMenuItem = currentUser.role !== 'pupil' && !currentUser.viewAs;
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
   const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
@@ -222,68 +228,68 @@ export function AppHeader({
 
       {/* Right: LIVE Pill + Leadership Shortcuts + Theme + Help + User Avatar */}
       <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-        {/* Live Sync Status Button (opens Warteschlange drawer when entries exist, or reconnects) */}
+        {/* Live Sync Status Button (clickable to open queue drawer or reconnect) */}
         {(() => {
           const isFault = !isOnline || Boolean(connectionError) || failedCount > 0;
-          const totalOpen = queuedCount + failedCount;
-          const hasEntries = totalOpen > 0;
+          const hasQueued = queuedCount > 0;
           const label = isFault
-            ? hasEntries
-              ? `Störung · ${totalOpen} offen`
+            ? hasQueued
+              ? `Störung · ${queuedCount} offen`
               : 'Störung'
-            : hasEntries
-            ? `Sync · ${totalOpen} offen`
+            : hasQueued
+            ? `Sync · ${queuedCount} offen`
             : isConnected
             ? 'Live'
             : 'Sync';
           const title = !isOnline
-            ? hasEntries
-              ? `Offline – tippen zum erneuten Verbinden (${totalOpen} in Warteschlange)`
+            ? hasQueued
+              ? `Offline · ${queuedCount} Einträge in Warteschlange – tippen zum Anzeigen`
               : 'Offline – tippen zum erneuten Verbinden'
             : connectionError
             ? `${connectionError} – tippen zum erneuten Verbinden`
             : failedCount > 0
-            ? `${failedCount} fehlgeschlagene Einträge – Warteschlange öffnen`
-            : hasEntries
-            ? `${queuedCount} ausstehende Einträge – Warteschlange öffnen`
+            ? `${failedCount} fehlgeschlagene Einträge – tippen für Warteschlange`
+            : hasQueued
+            ? `${queuedCount} ausstehende Einträge – tippen für Warteschlange`
             : isConnected
             ? 'Live Sync aktiv – tippen zum Prüfen'
             : 'Verbinde… – tippen zum erneuten Verbinden';
 
-          const handleSyncPillClick = () => {
-            if (hasEntries && onOpenOutbox) {
-              onOpenOutbox();
-              if (!isOnline || connectionError) {
-                onReconnect?.();
-              }
-              return;
-            }
-            onReconnect?.();
-          };
+          const ariaLabel = title.startsWith(label) ? title : `${label}: ${title}`;
 
           return (
             <button
               type="button"
-              onClick={handleSyncPillClick}
+              onClick={() => {
+                if (hasQueued && onOpenQueueDrawer) {
+                  onOpenQueueDrawer();
+                  if (!isOnline || Boolean(connectionError)) {
+                    onReconnect?.();
+                  }
+                  return;
+                }
+                onReconnect?.();
+              }}
               className={`pressable focus-ring min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-2xs font-semibold tracking-wide transition ${
                 isFault
                   ? 'bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft'
-                  : hasEntries
+                  : hasQueued
                   ? 'bg-accent-dim/20 hover:bg-accent-dim/30 border border-accent/40 text-accent'
                   : isConnected
                   ? 'bg-positive-dim/20 hover:bg-positive-dim/30 text-positive'
                   : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
               }`}
               title={title}
-              aria-label={title}
+              aria-label={ariaLabel}
             >
-              {isFault || hasEntries ? (
+              {isFault || hasQueued ? (
                 <RefreshCw
                   className={`w-3.5 h-3.5 shrink-0 ${isFlushingOutbox ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
               ) : (
                 <span
+                  aria-hidden="true"
                   className={`w-2 h-2 rounded-full shrink-0 ${
                     isConnected ? 'bg-positive animate-pulse-soft' : 'bg-accent animate-pulse-soft'
                   }`}
@@ -310,8 +316,8 @@ export function AppHeader({
             className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
             title="Klassenkonferenz & Notenbeschluss im Vollbildmodus (Schulleitung & Administrator)"
           >
-            <Scale className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline whitespace-nowrap">Konferenz</span>
+            <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="sr-only xl:not-sr-only whitespace-nowrap">Konferenz</span>
           </button>
         )}
 
@@ -323,8 +329,8 @@ export function AppHeader({
             className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
             title="Time-Out Mahnstufen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
           >
-            <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline whitespace-nowrap">Mahnungen</span>
+            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="sr-only xl:not-sr-only whitespace-nowrap">Mahnungen</span>
             {pendingTimeoutCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-critical text-surface-lowest text-2xs font-bold leading-none animate-pulse">
                 {pendingTimeoutCount}
@@ -468,6 +474,47 @@ export function AppHeader({
                 <Bell className="w-4 h-4 text-info" />
                 <span>E-Mail-Benachrichtigungen</span>
               </button>
+
+              {showWebUntisMenuItem && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    setWebUntisConnectOpen(true);
+                  }}
+                  className={`menu-item justify-between ${
+                    webUntisFailedCount > 0 ? 'bg-critical/10' : ''
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${
+                        webUntisFailedCount > 0
+                          ? 'text-critical'
+                          : webUntisConnected
+                            ? 'text-positive'
+                            : 'text-on-surface-variant'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">WebUntis-Konto</span>
+                  </span>
+                  {webUntisFailedCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-critical/20 border border-critical/40 text-critical text-2xs font-bold shrink-0">
+                      {webUntisFailedCount} Fehler
+                    </span>
+                  ) : webUntisConnected === true ? (
+                    <span className="px-2 py-0.5 rounded-full bg-positive/15 border border-positive/30 text-positive text-2xs font-semibold shrink-0">
+                      Verbunden
+                    </span>
+                  ) : webUntisConnected === false ? (
+                    <span className="px-2 py-0.5 rounded-full bg-surface-2 border border-hairline text-on-surface-variant text-2xs font-semibold shrink-0">
+                      Nicht verknüpft
+                    </span>
+                  ) : null}
+                </button>
+              )}
 
               <button
                 type="button"

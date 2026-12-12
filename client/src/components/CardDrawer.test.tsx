@@ -9,8 +9,10 @@ vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
   return {
     ...actual,
+    apiJson: vi.fn().mockResolvedValue({ card: { id: 'queued-card-1' }, alertTriggered: false }),
     issueCard: vi.fn(),
     revokeCard: vi.fn(),
+    getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
   };
 });
 
@@ -38,6 +40,10 @@ describe('CardDrawer dialog shell', () => {
   afterEach(() => {
     vi.useRealTimers();
     offlineOutbox.clear();
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
   });
 
   it('is a modal dialog, owns focus and closes on Escape', async () => {
@@ -46,6 +52,9 @@ describe('CardDrawer dialog shell', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-labelledby', 'card-drawer-title');
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Karte vergeben' }),
+    ).toHaveAttribute('id', 'card-drawer-title');
 
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
@@ -95,22 +104,95 @@ describe('CardDrawer dialog shell', () => {
     expect(noteInput).toHaveAttribute('type', 'text');
   });
 
-  it('automatically enqueues a serializable issue_card command when a lie-fi network error occurs online', async () => {
-    vi.mocked(api.issueCard).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  it('preserves selectedTagId when queuing a card offline and resets selection', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-1',
+          targetType: 'green',
+          label: 'Hilfsbereitschaft',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'offline-1' } } as any);
 
     renderDrawer();
-    fireEvent.click(screen.getByRole('button', { name: /Gelbe Karte/i }));
 
-    expect(
-      await screen.findByText('Gelbe Karte für Anna Muster in Warteschlange gespeichert.'),
-    ).toBeInTheDocument();
-    expect(offlineOutbox.getPendingCount()).toBe(1);
-    expect(offlineOutbox.getEntries()[0]?.command).toEqual({
-      type: 'issue_card',
-      pupilId: 1,
-      classId: 2,
-      cardType: 'yellow',
-      note: '',
+    const tagBtn = await screen.findByRole('button', { name: 'Hilfsbereitschaft' });
+    fireEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+
+    await waitFor(() => {
+      expect(tagBtn).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(offlineOutbox.getSnapshot().pendingCount).toBe(1);
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    await act(async () => {
+      await offlineOutbox.flush();
+    });
+
+    expect(api.apiJson).toHaveBeenCalledWith(
+      '/cards',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+        body: JSON.stringify({
+          pupilId: 1,
+          classId: 2,
+          cardType: 'green',
+          note: '',
+          tagId: 'tag-green-1',
+        }),
+      }),
+    );
+  });
+
+  it('preserves the tag snapshot when retrying after a recoverable error', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-1',
+          targetType: 'green',
+          label: 'Teamarbeit',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    vi.mocked(api.issueCard)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Server vorübergehend nicht erreichbar'), { status: 503 }),
+      )
+      .mockResolvedValueOnce({ card: { id: 'retry-1' } } as any);
+
+    renderDrawer();
+
+    const tagBtn = await screen.findByRole('button', { name: 'Teamarbeit' });
+    fireEvent.click(tagBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+
+    const retryBtn = await screen.findByRole('button', { name: 'Erneut versuchen' });
+    // Deselect tag before retrying to verify retry uses the captured tag snapshot
+    fireEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(api.issueCard).toHaveBeenNthCalledWith(2, 1, 2, 'green', '', 'tag-green-1');
     });
   });
 });
