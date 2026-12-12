@@ -2256,6 +2256,163 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     });
   });
 
+  describe('GET /api/behavior/overview SQL aggregation parity', () => {
+    it('matches tallyBehaviorCounts, effectiveCardDemotionSteps, and isCurrentTimeOut in PostgreSQL across edge cases', async () => {
+      const { tallyBehaviorCounts } = await import('../lib/behavior-counts.js');
+      const { effectiveCardDemotionSteps } = await import('../lib/rank-demotion.js');
+      const { demoteBy, isRank } = await import('../lib/ranking.js');
+      const { isCurrentTimeOut } = await import('../lib/timeout-activity.js');
+      const configModule = await import('../config.js');
+
+      const savedSchoolWide = configModule.config.behaviourSchoolWide;
+      const now = new Date();
+      const todayEarlier = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 15, 0);
+      const todayNewer = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 30, 0);
+      const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 17, 10, 0);
+      const futureExpiry = new Date(now.getTime() + 60 * 60 * 1000);
+      const pastExpiry = new Date(now.getTime() - 60 * 60 * 1000);
+
+      // Dedicated round with explicit start/end boundaries, newer than testRoundId
+      const roundStartsOn = new Date(2026, 9, 1, 0, 0, 0);
+      const roundEndsOn = new Date(2026, 11, 31, 23, 59, 59);
+      const confirmedAt = new Date(2026, 10, 10, 12, 0, 0);
+      const [parityRound] = await db
+        .insert(schema.observationRounds)
+        .values({
+          name: 'Behavior Overview Parity Round',
+          isLocked: false,
+          startsOn: roundStartsOn,
+          endsOn: roundEndsOn,
+          createdAt: new Date(Date.now() + 60_000),
+        })
+        .returning();
+
+      const PARITY_PUPIL_ARCHIVED = 7099;
+      await db.insert(schema.pupils).values({
+        id: PARITY_PUPIL_ARCHIVED,
+        classId: 501,
+        fullName: 'Archived Parity Pupil',
+        isArchived: true,
+      });
+
+      const insertedCardRows = [
+        // Pupil 7001 (confirmedAt != null): pre-confirm red (ignored), 2 pre-confirm yellows,
+        // 4 post-confirm yellows (crosses 2nd threshold -> 1 step), 1 pre-round yellow (ignored),
+        // 1 revoked red (ignored), 1 green, 1 cooldown card (excluded from card totals)
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'green' as const, createdAt: new Date(2026, 10, 5, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'red' as const, createdAt: new Date(2026, 10, 5, 10, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'red' as const, createdAt: new Date(2026, 10, 12, 10, 0, 0), revokedAt: new Date(2026, 10, 12, 11, 0, 0) },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 8, 20, 9, 0, 0), revokedAt: null }, // before round
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 2, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: confirmedAt, revokedAt: null }, // exact boundary = at confirm
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 11, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 12, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 13, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 14, 9, 0, 0), revokedAt: null },
+        { pupilId: 7001, classId: 501, teacherId: 101, cardType: 'cooldown' as const, createdAt: new Date(2026, 10, 14, 10, 0, 0), revokedAt: null },
+        // Pupil 7002 (confirmedAt == null): 1 red + 3 in-round yellows -> 2 steps (Meister -> Lehrling)
+        { pupilId: 7002, classId: 502, teacherId: 102, cardType: 'red' as const, createdAt: new Date(2026, 10, 8, 9, 0, 0), revokedAt: null },
+        { pupilId: 7002, classId: 502, teacherId: 102, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 8, 10, 0, 0), revokedAt: null },
+        { pupilId: 7002, classId: 502, teacherId: 102, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 9, 10, 0, 0), revokedAt: null },
+        { pupilId: 7002, classId: 502, teacherId: 102, cardType: 'yellow' as const, createdAt: new Date(2026, 10, 10, 10, 0, 0), revokedAt: null },
+        // Archived pupil card (must not appear in overview)
+        { pupilId: PARITY_PUPIL_ARCHIVED, classId: 501, teacherId: 101, cardType: 'red' as const, createdAt: new Date(2026, 10, 15, 9, 0, 0), revokedAt: null },
+      ];
+
+      const insertedIncidentRows = [
+        // Pupil 7001: 2 current incidents today (null expiresAt today + future expiresAt newer) -> picks newer; plus 1 resolved cooldown
+        { pupilId: 7001, classId: 501, sentByTeacherId: 101, sentAt: todayEarlier, expiresAt: null, status: 'active' as const, kind: 'timeout' as const, taskAssignment: 'Earlier today manual' },
+        { pupilId: 7001, classId: 501, sentByTeacherId: 101, sentAt: todayNewer, expiresAt: futureExpiry, status: 'active' as const, kind: 'cooldown' as const, taskAssignment: 'Newest current cooldown' },
+        { pupilId: 7001, classId: 501, sentByTeacherId: 101, sentAt: yesterday, expiresAt: null, status: 'resolved' as const, kind: 'cooldown' as const, taskAssignment: 'Resolved cooldown' },
+        // Pupil 7002: 1 stale null-expiry from yesterday + 1 expired active timeout -> activeIncident must be null, timeout count = 2
+        { pupilId: 7002, classId: 502, sentByTeacherId: 102, sentAt: yesterday, expiresAt: null, status: 'active' as const, kind: 'timeout' as const, taskAssignment: 'Stale yesterday' },
+        { pupilId: 7002, classId: 502, sentByTeacherId: 102, sentAt: todayEarlier, expiresAt: pastExpiry, status: 'active' as const, kind: 'timeout' as const, taskAssignment: 'Already expired' },
+      ];
+
+      try {
+        await db.insert(schema.finalRanks).values([
+          { roundId: parityRound.id, pupilId: 7001, classId: 501, rank: 'Meister', confirmedAt },
+          { roundId: parityRound.id, pupilId: 7002, classId: 502, rank: 'Meister', confirmedAt: null },
+        ]);
+        await db.insert(schema.behaviorCards).values(insertedCardRows);
+        await db.insert(schema.timeoutIncidents).values(insertedIncidentRows);
+
+        const adminToken = app!.jwt.sign({
+          id: TEST_USER_IDS.admin,
+          username: 'admin',
+          role: 'admin',
+          mustChangePassword: false,
+          sessionVersion: 0,
+        });
+
+        // 1. School-wide mode: verify full parity against JS reference helpers
+        (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = true;
+        const resWide = await app!.inject({
+          method: 'GET',
+          url: '/api/behavior/overview',
+          headers: { cookie: `smile_session=${adminToken}` },
+        });
+        expect(resWide.statusCode).toBe(200);
+        const bodyWide = resWide.json();
+        expect(bodyWide.pupils.map((p: { id: number }) => p.id)).toEqual([7001, 7002]);
+
+        for (const pupilId of [7001, 7002]) {
+          const apiRow = bodyWide.pupils.find((p: { id: number }) => p.id === pupilId);
+          const pCards = insertedCardRows.filter((c) => c.pupilId === pupilId && c.revokedAt === null);
+          const pIncidents = insertedIncidentRows.filter((i) => i.pupilId === pupilId);
+          const expectedCounts = tallyBehaviorCounts(pCards, pIncidents);
+          expect(apiRow.counts).toEqual(expectedCounts);
+
+          const expectedConfirmedAt = pupilId === 7001 ? confirmedAt : null;
+          const expectedSteps = effectiveCardDemotionSteps(pCards, parityRound, expectedConfirmedAt);
+          const expectedRank = isRank('Meister') ? demoteBy('Meister', expectedSteps) : null;
+          expect(apiRow.rank).toBe(expectedRank);
+
+          const expectedActive =
+            pIncidents
+              .filter((inc) => isCurrentTimeOut(inc, now))
+              .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime())[0] ?? null;
+          if (expectedActive) {
+            expect(apiRow.activeIncident).toMatchObject({
+              kind: expectedActive.kind,
+              taskAssignment: expectedActive.taskAssignment,
+            });
+          } else {
+            expect(apiRow.activeIncident).toBeNull();
+          }
+        }
+
+        // 2. Restricted mode for teacher 101 (teaches class 501 only)
+        (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = false;
+        const teacherToken = app!.jwt.sign({
+          id: TEST_USER_IDS.teacher101,
+          username: 'teacher101',
+          role: 'teacher',
+          teacherId: 101,
+          mustChangePassword: false,
+          sessionVersion: 0,
+        });
+        const resRestricted = await app!.inject({
+          method: 'GET',
+          url: '/api/behavior/overview',
+          headers: { cookie: `smile_session=${teacherToken}` },
+        });
+        expect(resRestricted.statusCode).toBe(200);
+        const bodyRestricted = resRestricted.json();
+        expect(bodyRestricted.classes.map((c: { id: number }) => c.id)).toEqual([501]);
+        expect(bodyRestricted.pupils.map((p: { id: number }) => p.id)).toEqual([7001]);
+        expect(bodyRestricted.pupils[0].canRecord).toBe(true);
+      } finally {
+        (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = savedSchoolWide;
+        await db.delete(schema.timeoutIncidents).where(inArray(schema.timeoutIncidents.pupilId, [7001, 7002, PARITY_PUPIL_ARCHIVED]));
+        await db.delete(schema.behaviorCards).where(inArray(schema.behaviorCards.pupilId, [7001, 7002, PARITY_PUPIL_ARCHIVED]));
+        await db.delete(schema.finalRanks).where(eq(schema.finalRanks.roundId, parityRound.id));
+        await db.delete(schema.pupils).where(eq(schema.pupils.id, PARITY_PUPIL_ARCHIVED));
+        await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, parityRound.id));
+      }
+    });
+  });
+
   describe('Fixture Isolation', () => {
     it('cleans only its own fixture rows', async () => {
       const EXTERNAL_TEACHER_ID = 9998;
