@@ -231,8 +231,9 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassCards).toHaveBeenCalledWith(1);
       expect(api.getClassTimeouts).toHaveBeenCalledWith(1);
       expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
     });
+    // Class view does not eagerly load timeout history.
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
 
     // Finish Hop 2 & Hop 3 so Schulalltag mounts.
     await act(async () => {
@@ -259,7 +260,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     expect(api.getClassCards).toHaveBeenCalledTimes(1);
     expect(api.getClassTimeouts).toHaveBeenCalledTimes(1);
     expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
   });
 
   it('starts class roster and behavior fetches in Hop 2 (2 hops total) when ?class= is present in the URL', async () => {
@@ -289,8 +290,8 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassCards).toHaveBeenCalledWith(2);
       expect(api.getClassTimeouts).toHaveBeenCalledWith(2);
       expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
     });
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
 
     await act(async () => {
       classesDef.resolve([classA, classB]);
@@ -310,7 +311,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     expect(api.getClassCards).toHaveBeenCalledTimes(1);
   });
 
-  it('runs post-mutation refreshes concurrently in 1 wave and suppresses the local WebSocket echo', async () => {
+  it('triggers only 1 GET (getClassCards) on local green card issuance, suppresses local echo, and syncs greenCardCount', async () => {
     renderApp();
     await screen.findByText('Anna Muster');
 
@@ -320,18 +321,15 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     vi.mocked(api.getClassTimeouts).mockClear();
     vi.mocked(api.getActiveTimeouts).mockClear();
     vi.mocked(api.getTimeoutHistory).mockClear();
+    vi.mocked(api.getYellowCardAlerts).mockClear();
 
     const cardsDef = deferred();
-    const pupilsDef = deferred();
-    const activeTimeoutsDef = deferred();
 
     vi.mocked(api.issueCard).mockResolvedValueOnce({
       success: true,
-      card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10 },
+      card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10, cardType: 'green' },
     } as any);
     vi.mocked(api.getClassCards).mockReturnValueOnce(cardsDef.promise);
-    vi.mocked(api.getClassPupils).mockReturnValueOnce(pupilsDef.promise);
-    vi.mocked(api.getActiveTimeouts).mockReturnValueOnce(activeTimeoutsDef.promise);
 
     // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster)
     fireEvent.keyDown(window, { key: '1' });
@@ -342,38 +340,142 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     );
     fireEvent.click(submitBtn);
 
-    // All three refresh families must start concurrently before any of them resolves!
+    // Only getClassCards must be fetched for a green card.
     await waitFor(() => {
       expect(api.getClassCards).toHaveBeenCalledTimes(1);
-      expect(api.getClassPupils).toHaveBeenCalledTimes(1);
-      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
     });
 
     // Server echoes CARD_ISSUED back on WebSocket while the local refresh wave is in flight.
     act(() => {
       latestOnRatingUpdated?.({
         type: 'CARD_ISSUED',
-        card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10 },
+        card: { id: 'card-42', pupilId: 7, classId: 1, teacherId: 10, cardType: 'green' },
       });
     });
 
     await act(async () => {
-      cardsDef.resolve([]);
-      pupilsDef.resolve({
-        pupils: [samplePupil],
-        submissionDeadline: null,
-        isLockedByConference: false,
-        canRate: true,
-      });
-      activeTimeoutsDef.resolve([]);
+      cardsDef.resolve([
+        {
+          id: 'card-42',
+          pupil_id: 7,
+          class_id: 1,
+          teacher_id: 10,
+          teacher_short: 'T1',
+          teacher_name: 'Teacher 1',
+          card_type: 'green',
+          created_at: new Date().toISOString(),
+        },
+      ]);
     });
 
-    // Allow any microtasks to settle and verify 0 duplicate refetches occurred.
+    // Verify exactly 1 GET occurred and zero unrelated endpoints were called.
+    await waitFor(() => {
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+    });
+    expect(api.getClassPupils).not.toHaveBeenCalled();
+    expect(api.getClassRubric).not.toHaveBeenCalled();
+    expect(api.getClassTimeouts).not.toHaveBeenCalled();
+    expect(api.getActiveTimeouts).not.toHaveBeenCalled();
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
+    expect(api.getYellowCardAlerts).not.toHaveBeenCalled();
+  });
+
+  it('triggers only 1 GET on remote green card CARD_ISSUED in class view and loads timeout history only when switching to Lernwerkstatt', async () => {
+    renderApp();
+    await screen.findByText('Anna Muster');
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassRubric).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getClassTimeouts).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutHistory).mockClear();
+    vi.mocked(api.getYellowCardAlerts).mockClear();
+
+    vi.mocked(api.getClassCards).mockResolvedValueOnce([
+      {
+        id: 'remote-green-1',
+        pupil_id: 7,
+        class_id: 1,
+        teacher_id: 99,
+        teacher_short: 'T2',
+        teacher_name: 'Colleague',
+        card_type: 'green',
+        created_at: new Date().toISOString(),
+      },
+    ] as any);
+
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'remote-green-1', pupilId: 7, classId: 1, teacherId: 99, cardType: 'green' },
+      });
+    });
+
+    await waitFor(() => {
+      expect(api.getClassCards).toHaveBeenCalledTimes(1);
+    });
+    expect(api.getClassPupils).not.toHaveBeenCalled();
+    expect(api.getClassRubric).not.toHaveBeenCalled();
+    expect(api.getClassTimeouts).not.toHaveBeenCalled();
+    expect(api.getActiveTimeouts).not.toHaveBeenCalled();
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
+    expect(api.getYellowCardAlerts).not.toHaveBeenCalled();
+
+    // Switching to Lernwerkstatt loads getTimeoutHistory.
+    const lwNavBtn = screen.getByTitle('Lernwerkstatt (LW)');
+    fireEvent.click(lwNavBtn);
+
+    await waitFor(() => {
+      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('refreshes cards, pupils (without rubric), and yellow-card alerts on yellow card issuance without timeout fetches', async () => {
+    renderApp();
+    await screen.findByText('Anna Muster');
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassRubric).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getClassTimeouts).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutHistory).mockClear();
+    vi.mocked(api.getYellowCardAlerts).mockClear();
+
+    vi.mocked(api.issueCard).mockResolvedValueOnce({
+      success: true,
+      card: { id: 'yellow-1', pupilId: 7, classId: 1, teacherId: 10, cardType: 'yellow' },
+    } as any);
+
+    // Keyboard shortcut '2' opens yellow card modal for Anna Muster
+    fireEvent.keyDown(window, { key: '2' });
+    const submitBtn = await screen.findByRole(
+      'button',
+      { name: 'Karte jetzt vergeben' },
+      { timeout: 5000 },
+    );
+    fireEvent.click(submitBtn);
+
     await waitFor(() => {
       expect(api.getClassCards).toHaveBeenCalledTimes(1);
       expect(api.getClassPupils).toHaveBeenCalledTimes(1);
-      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
     });
+
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'CARD_ISSUED',
+        card: { id: 'yellow-1', pupilId: 7, classId: 1, teacherId: 10, cardType: 'yellow' },
+      });
+    });
+
+    await waitFor(() => {
+      expect(api.getYellowCardAlerts).toHaveBeenCalledTimes(1);
+    });
+    expect(api.getClassRubric).not.toHaveBeenCalled();
+    expect(api.getClassTimeouts).not.toHaveBeenCalled();
+    expect(api.getActiveTimeouts).not.toHaveBeenCalled();
+    expect(api.getTimeoutHistory).not.toHaveBeenCalled();
   }, 15000);
 
   it('deduplicates dual-room remote timeout broadcasts and runs a single trailing rerun if a remote broadcast arrives mid-flight', async () => {

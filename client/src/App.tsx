@@ -8,7 +8,7 @@ import { useTheme } from './components/ThemeToggle';
 import { useModuleVisibility } from './app/hooks/useModuleVisibility';
 import { useYellowCardAlerts } from './app/hooks/useYellowCardAlerts';
 import { useClassData } from './app/hooks/useClassData';
-import { useBehaviorData } from './app/hooks/useBehaviorData';
+import { useBehaviorData, type BehaviorCardItem } from './app/hooks/useBehaviorData';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
@@ -114,13 +114,42 @@ export function App() {
       setYellowAlertError,
     });
 
+  const selectedClassIdRef = useRef<number | null>(selectedClassId);
+  selectedClassIdRef.current = selectedClassId;
+
+  const syncPupilGreenCardCounts = useCallback(
+    (classId: number, nextCards: BehaviorCardItem[]) => {
+      if (classId !== selectedClassIdRef.current) return;
+      const greenByPupil = new Map<number, number>();
+      for (const card of nextCards) {
+        if (card.card_type === 'green') {
+          greenByPupil.set(card.pupil_id, (greenByPupil.get(card.pupil_id) ?? 0) + 1);
+        }
+      }
+      classData.setPupils((prevPupils) => {
+        let changed = false;
+        const updated = prevPupils.map((pupil) => {
+          if (pupil.classId !== classId) return pupil;
+          const nextGreen = greenByPupil.get(pupil.id) ?? 0;
+          if (pupil.greenCardCount === nextGreen) return pupil;
+          changed = true;
+          return { ...pupil, greenCardCount: nextGreen };
+        });
+        return changed ? updated : prevPupils;
+      });
+    },
+    [classData.setPupils],
+  );
+
   // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
   // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
   const behaviorData = useBehaviorData({
     enabled: activeTab === 'schulalltag' && Boolean(currentUser && !currentUser.mustChangePassword),
     selectedClassId,
     onActiveTimeoutCountChange: setLwActiveCount,
+    onCardsLoaded: syncPupilGreenCardCounts,
     coordinator: refreshCoordinator,
+    isLwView: schulalltagView === 'lw',
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
 
@@ -164,6 +193,7 @@ export function App() {
     refreshYellowCardAlerts,
     setPupils: classData.setPupils,
     coordinator: refreshCoordinator,
+    isBehaviorViewActive: activeTab === 'schulalltag',
   });
   syncSeedRef.current = live.setClassSyncState;
 

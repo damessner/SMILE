@@ -2159,4 +2159,184 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
     });
   });
+
+  describe('Scoped post-mutation refetch invalidation and undo echo suppression', () => {
+    it('fetches only getClassCards on green card issuance without timeouts or onRefreshClassData', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const onRefreshClassData = vi.fn();
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={onRefreshClassData}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalled();
+      });
+
+      vi.mocked(api.getClassCards).mockClear();
+      vi.mocked(api.getClassTimeouts).mockClear();
+      vi.mocked(api.getActiveTimeouts).mockClear();
+      vi.mocked(api.getTimeoutHistory).mockClear();
+      onRefreshClassData.mockClear();
+
+      fireEvent.keyDown(window, { key: '1' });
+      const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
+      await user.click(submitBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalledTimes(1);
+      });
+      expect(vi.mocked(api.getClassTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getActiveTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getTimeoutHistory)).not.toHaveBeenCalled();
+      expect(onRefreshClassData).not.toHaveBeenCalled();
+    });
+
+    it('refreshes cards and class data on yellow card issuance without fetching timeouts', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const onRefreshClassData = vi.fn();
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={onRefreshClassData}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalled();
+      });
+
+      vi.mocked(api.getClassCards).mockClear();
+      vi.mocked(api.getClassTimeouts).mockClear();
+      vi.mocked(api.getActiveTimeouts).mockClear();
+      vi.mocked(api.getTimeoutHistory).mockClear();
+      onRefreshClassData.mockClear();
+
+      fireEvent.keyDown(window, { key: '2' });
+      const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
+      await user.click(submitBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalledTimes(1);
+        expect(onRefreshClassData).toHaveBeenCalledTimes(1);
+      });
+      expect(vi.mocked(api.getClassTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getActiveTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getTimeoutHistory)).not.toHaveBeenCalled();
+    });
+
+    it('registers CARDS_BULK_REVOKED and CARD_REVOKED local echoes on bulk card undo and inline note undo', async () => {
+      const user = userEvent.setup();
+      const { createRefreshCoordinator } = await import('../app/refreshCoordinator');
+      const coordinator = createRefreshCoordinator();
+      const api = await import('../services/api');
+      vi.mocked(api.issueCard).mockResolvedValue({
+        success: true,
+        card: { id: 'note-card-99', pupilId: 1, classId: CLASS_ID, teacherId: 1, cardType: 'green' },
+      } as any);
+
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              refreshCoordinator={coordinator}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+
+      // 1. Bulk green card + undo -> consumes CARDS_BULK_REVOKED echo
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+      await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      const bulkUndoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await user.click(bulkUndoBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeBulkCards)).toHaveBeenCalled();
+      });
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARDS_BULK_REVOKED',
+          classId: CLASS_ID,
+          cardIds: ['bc-1', 'bc-2'],
+          pupilIds: [1, 2],
+        }),
+      ).toBe(true);
+      // Second identical frame is no longer treated as a local echo
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARDS_BULK_REVOKED',
+          classId: CLASS_ID,
+          cardIds: ['bc-1', 'bc-2'],
+          pupilIds: [1, 2],
+        }),
+      ).toBe(false);
+
+      // 2. Inline note + undo -> consumes CARD_REVOKED echo
+      const annaRow = screen.getByText('Anna Gruber').closest<HTMLElement>('div.cursor-pointer')!;
+      await user.click(annaRow);
+      const noteInput = await screen.findByPlaceholderText(/Kurznotiz hinzufügen/i);
+      await user.type(noteInput, 'Sehr hilfsbereit');
+      await user.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+
+      const undoButtons = await screen.findAllByRole('button', { name: 'Rückgängig' });
+      await user.click(undoButtons[undoButtons.length - 1]!);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeCard)).toHaveBeenCalledWith('note-card-99');
+      });
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARD_REVOKED',
+          cardId: 'note-card-99',
+          pupilId: 1,
+        }),
+      ).toBe(true);
+    });
+  });
 });
