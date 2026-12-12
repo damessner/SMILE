@@ -1,8 +1,11 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Schulalltag } from './Schulalltag';
 import * as pupilItems from '../lib/pupilItems';
+import * as useBehaviorTagsModule from '../hooks/useBehaviorTags';
+import * as bulkCardActionBarModule from './schulalltag/BulkCardActionBar';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
 import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
@@ -2338,5 +2341,263 @@ describe('Schulalltag single-key shortcuts toggle', () => {
         }),
       ).toBe(true);
     });
+  });
+});
+
+describe('Schulalltag colocated note state and memoized school panel', () => {
+  it('triggers zero re-renders of Schulalltag and AllClassesBehaviorPanel when typing 20 characters in green, red step-2, or Time-Out modals', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [{ id: 3, name: '3a', grade: 3 }],
+      pupils: [
+        {
+          id: 11,
+          fullName: 'Anna Muster',
+          classId: 3,
+          className: '3a',
+          grade: 3,
+          rank: 'Meister',
+          stage: null,
+          counts: { green: 1, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
+          activeIncident: null,
+          canRecord: true,
+        },
+        {
+          id: 12,
+          fullName: 'Ben Beispiel',
+          classId: 3,
+          className: '3a',
+          grade: 3,
+          rank: 'Geselle',
+          stage: null,
+          counts: { green: 0, yellow: 1, red: 0, timeout: 0, cooldown: 0 },
+          activeIncident: null,
+          canRecord: true,
+        },
+      ],
+    });
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    const panelRenderSpy = vi.spyOn(bulkCardActionBarModule, 'BulkCardActionBar');
+
+    try {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Lokal')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              viewMode="all"
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Muster');
+      await screen.findByText(/Stand /);
+
+      // 1. Green card modal
+      panelRenderSpy.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Anna Muster' }));
+      const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+      // Opening the modal should not re-render AllClassesBehaviorPanel thanks to React.memo + stable callbacks.
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(greenTextarea, { target: { value: 'a'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(greenTextarea).toHaveValue('a'.repeat(20));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // Reopening for another pupil resets the draft cleanly
+      fireEvent.click(screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Ben Beispiel' }));
+      const resetGreenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+      expect(resetGreenTextarea).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // 2. Red card step-2 modal
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Rote Karte vergeben (sofortiger Rangverlust) für Anna Muster' }),
+      );
+      const step2Button = await screen.findByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/ });
+      fireEvent.click(step2Button);
+      const redTextarea = await screen.findByPlaceholderText(/Beschreiben Sie präzise/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(redTextarea, { target: { value: 'b'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(redTextarea).toHaveValue('b'.repeat(20));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // 3. Time-Out modal
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Ins Time-Out (Lernwerkstatt) schicken für Anna Muster' }),
+      );
+      const timeoutTextarea = await screen.findByPlaceholderText(/Aufgaben oder Arbeitsblätter/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(timeoutTextarea, { target: { value: 'c'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(timeoutTextarea).toHaveValue('c'.repeat(20));
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+      panelRenderSpy.mockRestore();
+    }
+  });
+
+  it('triggers zero re-renders of Schulalltag when typing 20 characters in QuickInlineNoteBar and preserves draft on save error', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.issueCard).mockClear();
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    try {
+      renderSchulalltag([pupil(1, 'Anna Inline'), pupil(2, 'Ben Sibling')]);
+      await screen.findByText('Anna Inline');
+
+      const firstRow = screen.getByText('Anna Inline').closest<HTMLElement>('div.cursor-pointer')!;
+      fireEvent.click(firstRow);
+
+      const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
+      schulalltagRenderSpy.mockClear();
+
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(noteInput, { target: { value: 'n'.repeat(i) } });
+      }
+
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(noteInput).toHaveValue('n'.repeat(20));
+
+      // Failing save preserves the local draft
+      vi.mocked(api.issueCard).mockRejectedValueOnce(new Error('Server nicht erreichbar'));
+      fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.issueCard)).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'n'.repeat(20));
+      });
+      expect(noteInput).toHaveValue('n'.repeat(20));
+
+      // Successful save clears the local draft
+      vi.mocked(api.issueCard).mockResolvedValueOnce({ success: true, card: { id: 'c-ok' } } as any);
+      fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+      await waitFor(() => {
+        expect(noteInput).toHaveValue('');
+      });
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+    }
+  });
+
+  it('React Profiler benchmark: 20 keystrokes on a 300-pupil AllClasses dataset causes zero Schulalltag/panel commits', async () => {
+    const api = await import('../services/api');
+    const classesList = Array.from({ length: 12 }, (_, idx) => ({
+      id: idx + 1,
+      name: `${Math.floor(idx / 3) + 1}${['a', 'b', 'c'][idx % 3]}`,
+      grade: Math.floor(idx / 3) + 1,
+    }));
+    const pupils300 = Array.from({ length: 300 }, (_, idx) => {
+      const cls = classesList[idx % classesList.length]!;
+      return {
+        id: idx + 1,
+        fullName: `Schueler ${String(idx + 1).padStart(3, '0')}`,
+        classId: cls.id,
+        className: cls.name,
+        grade: cls.grade,
+        rank: (['Meister', 'Geselle', 'Lehrling'] as const)[idx % 3]!,
+        stage: null,
+        counts: { green: idx % 5, yellow: idx % 3, red: 0, timeout: 0, cooldown: 0 },
+        activeIncident: null,
+        canRecord: true,
+      };
+    });
+
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: classesList,
+      pupils: pupils300,
+    });
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    const panelRenderSpy = vi.spyOn(bulkCardActionBarModule, 'BulkCardActionBar');
+    const profilerDurations: number[] = [];
+
+    try {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Profiler
+              id="schulalltag-300"
+              onRender={(_id, _phase, actualDuration) => {
+                profilerDurations.push(actualDuration);
+              }}
+            >
+              <Schulalltag
+                currentClass={currentClass}
+                classes={[currentClass]}
+                pupils={[pupil(1, 'Anna Lokal')]}
+                currentUser={currentUser}
+                criteria={CRITERIA}
+                viewMode="all"
+                onSelectClass={vi.fn()}
+                onRefreshClassData={vi.fn()}
+              />
+            </Profiler>
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Schueler 001');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Grüne Karte vergeben (Lob) für Schueler 001' }),
+      );
+      const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      profilerDurations.length = 0;
+
+      const start = performance.now();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(greenTextarea, { target: { value: 'k'.repeat(i) } });
+      }
+      const elapsedMs = performance.now() - start;
+      const totalCommitMs = profilerDurations.reduce((sum, d) => sum + d, 0);
+
+      // eslint-disable-next-line no-console
+      console.info(
+        `[Schulalltag 300-pupil profiler] 20 modal keystrokes: elapsed=${elapsedMs.toFixed(1)}ms, profilerCommitTotal=${totalCommitMs.toFixed(1)}ms, schulalltagRenders=${schulalltagRenderSpy.mock.calls.length}, panelRenders=${panelRenderSpy.mock.calls.length}`,
+      );
+
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+      panelRenderSpy.mockRestore();
+    }
   });
 });

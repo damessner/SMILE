@@ -155,4 +155,45 @@ describe('school-wide class selection', () => {
       'green',
     );
   });
+
+  it('is wrapped in React.memo and skips re-rendering when parent re-renders with identical props', async () => {
+    const bulkBarModule = await import('./schulalltag/BulkCardActionBar');
+    const spy = vi.spyOn(bulkBarModule, 'BulkCardActionBar');
+    try {
+      const onRefresh = vi.fn();
+      const onAction = vi.fn();
+      const onBulkAction = vi.fn();
+
+      const { rerender } = render(
+        <AllClassesBehaviorPanel
+          data={overview}
+          loading={false}
+          error={null}
+          onRefresh={onRefresh}
+          onAction={onAction}
+          onBulkAction={onBulkAction}
+          selectionResetKey={0}
+        />,
+      );
+
+      expect(spy).toHaveBeenCalled();
+      spy.mockClear();
+
+      rerender(
+        <AllClassesBehaviorPanel
+          data={overview}
+          loading={false}
+          error={null}
+          onRefresh={onRefresh}
+          onAction={onAction}
+          onBulkAction={onBulkAction}
+          selectionResetKey={0}
+        />,
+      );
+
+      expect(spy).toHaveBeenCalledTimes(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

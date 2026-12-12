@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
   Search,
@@ -11,7 +11,6 @@ import {
   ShieldAlert as ShieldAlertIcon,
   GraduationCap,
   ArrowUpDown,
-  Send,
   User as UserIcon,
   Crown,
   BadgeCheck,
@@ -50,6 +49,7 @@ import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { formatElapsedMinutes, localDateKey } from './schulalltag/dateHelpers';
+import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
 import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import {
@@ -215,8 +215,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [activeInterventionIndex, setActiveInterventionIndex] = useState(0);
   // Modal for standard green or yellow card (single or bulk)
   const [activeCardModal, setActiveCardModal] = useState<ActiveCardModalState | null>(null);
-  const [cardNote, setCardNote] = useState('');
-  const [cardTagId, setCardTagId] = useState<string | null>(null);
   const [submittingCard, setSubmittingCard] = useState(false);
 
   // Roster multi-select state (class view)
@@ -225,40 +223,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
-  const [redCardTarget, setRedCardTarget] = useState<{
-    pupilId: number;
-    pupilName: string;
-    classId: number;
-    className: string;
-    deductions: Array<{
-      label: string;
-      currentRank: 'Lehrling' | 'Geselle' | 'Meister';
-      demotedRank: 'Lehrling' | 'Geselle';
-    }>;
-    pendingNote: string | null;
-  } | null>(null);
-  const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
-  const [redCardNote, setRedCardNote] = useState('');
-  const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
+  const [redCardTarget, setRedCardTarget] = useState<RedCardTargetState | null>(null);
   const [submittingRedCard, setSubmittingRedCard] = useState(false);
 
   // TIMEOUT Modal
-  const [timeoutTarget, setTimeoutTarget] = useState<{
-    pupilId: number;
-    pupilName: string;
-    kind: 'timeout' | 'cooldown';
-    classId: number;
-    className: string;
-  } | null>(null);
-  const [timeoutTask, setTimeoutTask] = useState('');
-  const [timeoutTagId, setTimeoutTagId] = useState<string | null>(null);
-  const [timeoutRetroactive, setTimeoutRetroactive] = useState(false);
-  const [timeoutRetroDate, setTimeoutRetroDate] = useState(localDateKey());
-  const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
+  const [timeoutTarget, setTimeoutTarget] = useState<TimeoutTargetState | null>(null);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
 
-  // Quick inline note state per pupil
-  const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
+  // Quick inline note submission state per pupil
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(readShortcutsPreference);
@@ -327,23 +299,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     await Promise.all(tasks);
   };
   /** Load the school-wide "Alle Klassen" status model. */
-  const loadAllClasses = async (options?: RunRefreshOptions) => {
-    return coordinator.run(
-      'behaviorOverview',
-      async () => {
-        setAllClassesLoading(true);
-        setAllClassesError(null);
-        try {
-          setAllClassesData(await getBehaviorOverview());
-        } catch (e: any) {
-          setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
-        } finally {
-          setAllClassesLoading(false);
-        }
-      },
-      options,
-    );
-  };
+  const loadAllClasses = useCallback(
+    async (options?: RunRefreshOptions) => {
+      return coordinator.run(
+        'behaviorOverview',
+        async () => {
+          setAllClassesLoading(true);
+          setAllClassesError(null);
+          try {
+            setAllClassesData(await getBehaviorOverview());
+          } catch (e: any) {
+            setAllClassesError(e.message || 'Klassenübersicht konnte nicht geladen werden.');
+          } finally {
+            setAllClassesLoading(false);
+          }
+        },
+        options,
+      );
+    },
+    [coordinator],
+  );
+
+  const handleRefreshAllClasses = useCallback(() => {
+    void loadAllClasses();
+  }, [loadAllClasses]);
 
   // The live-sync listener is registered once; this ref lets it refresh the school-wide
   // panel when that view happens to be open.
@@ -627,8 +606,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         );
       }
       setActiveCardModal(null);
-      setCardNote('');
-      setCardTagId(null);
       if (multiSelectMode) {
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
@@ -663,8 +640,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           cardType: target.cardType,
         });
         setActiveCardModal(null);
-        setCardNote('');
-        setCardTagId(null);
         if (multiSelectMode) {
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
@@ -711,7 +686,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           cardType: target.cardType,
         });
         setActiveCardModal(null);
-        setCardNote('');
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
         if (isAllClassesView) {
@@ -764,32 +738,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  const handleConfirmCard = async () => {
+  const handleConfirmCard = async ({ note: rawNote, tagId: rawTagId }: CardConfirmPayload) => {
     if (!activeCardModal) return;
     const target = activeCardModal;
-    const note = cardNote.trim() || undefined;
-    const tagId = cardTagId || undefined;
+    const note = rawNote.trim() || undefined;
+    const tagId = rawTagId || undefined;
     await submitStandardCard(target, note, tagId);
   };
 
   // Open 2-step Red Card Modal
-  const openRedCardModal = (target: {
-    pupilId: number;
-    pupilName: string;
-    classId: number;
-    className: string;
-    deductions: Array<{
-      label: string;
-      currentRank: 'Lehrling' | 'Geselle' | 'Meister';
-      demotedRank: 'Lehrling' | 'Geselle';
-    }>;
-    pendingNote: string | null;
-  }) => {
+  const openRedCardModal = useCallback((target: RedCardTargetState) => {
     setRedCardTarget(target);
-    setRedCardStep(1);
-    setRedCardNote('');
-    setRedCardTagId(null);
-  };
+  }, []);
 
   /** Class view: compute the per-subject demotion preview from the loaded pupil. */
   const handleOpenRedCardModal = (pupil: PupilWithData) => {
@@ -850,17 +810,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Confirm Red Card (Step 2 submit)
-  const handleConfirmRedCard = async () => {
+  const handleConfirmRedCard = async ({
+    note: rawNote,
+    tagId: rawTagId,
+  }: RedCardConfirmPayload) => {
     if (!redCardTarget) return;
-    if (!redCardNote.trim() && !redCardTagId) {
+    if (!rawNote.trim() && !rawTagId) {
       toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.');
       return;
     }
 
     setSubmittingRedCard(true);
     const target = redCardTarget;
-    const note = redCardNote.trim() || undefined;
-    const tagId = redCardTagId || undefined;
+    const note = rawNote.trim() || undefined;
+    const tagId = rawTagId || undefined;
     const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
       pupilId: target.pupilId,
       classId: target.classId,
@@ -873,8 +836,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       mutation.recordEntityId(res.card?.id);
       await refreshAfterBehaviourAction(target.classId, { domain: 'card', cardType: 'red' });
       setRedCardTarget(null);
-      setRedCardNote('');
-      setRedCardTagId(null);
 
       // A red card costs a rank, so it carries the same undo window as the others.
       const summary =
@@ -913,43 +874,48 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Open Time-Out / Cool-Down Modal
-  const handleOpenTimeoutModal = (
-    pupil: { id: number; fullName: string },
-    kind: 'timeout' | 'cooldown' = 'timeout',
-    classInfo: { classId: number; className: string } = {
-      classId: currentClass.id,
-      className: currentClass.name,
+  const handleOpenTimeoutModal = useCallback(
+    (
+      pupil: { id: number; fullName: string },
+      kind: 'timeout' | 'cooldown' = 'timeout',
+      classInfo: { classId: number; className: string } = {
+        classId: currentClass.id,
+        className: currentClass.name,
+      },
+    ) => {
+      const currentPeriod = Number(timetableData?.period ?? 1);
+      setTimeoutTarget({
+        pupilId: pupil.id,
+        pupilName: pupil.fullName,
+        kind,
+        classId: classInfo.classId,
+        className: classInfo.className,
+        defaultRetroPeriod: Math.max(1, Math.min(10, currentPeriod - 1)),
+      });
     },
-  ) => {
-    setTimeoutTarget({
-      pupilId: pupil.id,
-      pupilName: pupil.fullName,
-      kind,
-      classId: classInfo.classId,
-      className: classInfo.className,
-    });
-    setTimeoutTask('');
-    setTimeoutTagId(null);
-    setTimeoutRetroactive(false);
-    setTimeoutRetroDate(localDateKey());
-    const currentPeriod = Number(timetableData?.period ?? 1);
-    setTimeoutRetroPeriod(Math.max(1, Math.min(10, currentPeriod - 1)));
-  };
+    [currentClass.id, currentClass.name, timetableData?.period],
+  );
 
   // Confirm sending pupil to Time-Out or Cool-Down
-  const handleConfirmTimeout = async () => {
+  const handleConfirmTimeout = async ({
+    task: rawTask,
+    tagId: rawTagId,
+    retroactive,
+    retroDate,
+    retroPeriod,
+  }: TimeoutConfirmPayload) => {
     if (!timeoutTarget || !currentClass) return;
     const isCooldown = timeoutTarget.kind === 'cooldown';
-    if (!isCooldown && !timeoutTask.trim() && !timeoutTagId) {
+    if (!isCooldown && !rawTask.trim() && !rawTagId) {
       toast.error('Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag für die Lernwerkstatt an.');
       return;
     }
 
     setSubmittingTimeout(true);
     const target = timeoutTarget;
-    const task = timeoutTask.trim();
-    const tagId = timeoutTagId || undefined;
-    const isRetroactive = !isCooldown && timeoutRetroactive;
+    const task = rawTask.trim();
+    const tagId = rawTagId || undefined;
+    const isRetroactive = !isCooldown && retroactive;
     const mutation = coordinator.beginLocalMutation(
       isCooldown ? ['TIMEOUT_ISSUED', 'CARD_ISSUED'] : ['TIMEOUT_ISSUED'],
       {
@@ -960,7 +926,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     );
     try {
       const retroPayload = isRetroactive
-        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
+        ? { date: retroDate, period: retroPeriod }
         : undefined;
       const res = isCooldown
         ? tagId
@@ -975,11 +941,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         domain: isCooldown ? 'cooldown' : 'timeout',
       });
       setTimeoutTarget(null);
-      setTimeoutTask('');
-      setTimeoutTagId(null);
 
       const toastMessage = isRetroactive
-        ? `${target.pupilName}: Time-Out nachgetragen (${timeoutRetroDate}, ${timeoutRetroPeriod}. Stunde).`
+        ? `${target.pupilName}: Time-Out nachgetragen (${retroDate}, ${retroPeriod}. Stunde).`
         : isCooldown
         ? `${target.pupilName} ist im Cool-Down (Lernwerkstatt), kein Rangverlust.`
         : `${target.pupilName} ist im Time-Out. Keine Rote Karte, kein Rangverlust.`;
@@ -1039,58 +1003,55 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   /** Dispatch an action from the school-wide panel through the same modals. */
-  const handleAllClassesAction = (
-    pupil: BehaviorOverviewPupil,
-    action: AllClassesAction,
-  ) => {
-    const classInfo = { classId: pupil.classId, className: pupil.className };
-    if (action === 'green' || action === 'yellow') {
-      setCardNote('');
-      setCardTagId(null);
-      setActiveCardModal({
-        cardType: action,
-        targets: [
-          {
-            pupilId: pupil.id,
-            pupilName: pupil.fullName,
-            ...classInfo,
-          },
-        ],
-      });
-      return;
-    }
-    if (action === 'red') {
-      // The overview does not carry the per-subject raster, so the school-wide
-      // dialog states the consequence without a subject-by-subject preview.
-      openRedCardModal({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
-        deductions: [],
-        pendingNote: null,
-        ...classInfo,
-      });
-      return;
-    }
-    handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
-  };
+  const handleAllClassesAction = useCallback(
+    (pupil: BehaviorOverviewPupil, action: AllClassesAction) => {
+      const classInfo = { classId: pupil.classId, className: pupil.className };
+      if (action === 'green' || action === 'yellow') {
+        setActiveCardModal({
+          cardType: action,
+          targets: [
+            {
+              pupilId: pupil.id,
+              pupilName: pupil.fullName,
+              ...classInfo,
+            },
+          ],
+        });
+        return;
+      }
+      if (action === 'red') {
+        // The overview does not carry the per-subject raster, so the school-wide
+        // dialog states the consequence without a subject-by-subject preview.
+        openRedCardModal({
+          pupilId: pupil.id,
+          pupilName: pupil.fullName,
+          deductions: [],
+          pendingNote: null,
+          ...classInfo,
+        });
+        return;
+      }
+      handleOpenTimeoutModal({ id: pupil.id, fullName: pupil.fullName }, action, classInfo);
+    },
+    [openRedCardModal, handleOpenTimeoutModal],
+  );
 
   /** Dispatch a bulk green/yellow selection from the school-wide panel through the same modal. */
-  const handleAllClassesBulkAction = (
-    selected: BehaviorOverviewPupil[],
-    cardType: 'green' | 'yellow',
-  ) => {
-    if (selected.length === 0) return;
-    setCardNote('');
-    setActiveCardModal({
-      cardType,
-      targets: selected.map((pupil) => ({
-        pupilId: pupil.id,
-        pupilName: pupil.fullName,
-        classId: pupil.classId,
-        className: pupil.className,
-      })),
-    });
-  };
+  const handleAllClassesBulkAction = useCallback(
+    (selected: BehaviorOverviewPupil[], cardType: 'green' | 'yellow') => {
+      if (selected.length === 0) return;
+      setActiveCardModal({
+        cardType,
+        targets: selected.map((pupil) => ({
+          pupilId: pupil.id,
+          pupilName: pupil.fullName,
+          classId: pupil.classId,
+          className: pupil.className,
+        })),
+      });
+    },
+    [],
+  );
 
   // Resolve Time-Out / Cool-Down in LW
   const handleResolveTimeout = async (
@@ -1200,7 +1161,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   };
 
   // Save quick note as a card record with green or standard note
-  const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
+  const submitInlineNote = async (
+    pupilId: number,
+    classId: number,
+    noteText: string,
+  ): Promise<boolean> => {
     if (isBrowserOffline()) {
       offlineOutbox.enqueue({
         kind: 'note',
@@ -1212,9 +1177,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           await refreshAfterBehaviourAction(classId, { domain: 'card', cardType: 'green' });
         },
       });
-      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
       toast.info('Notiz in Warteschlange gespeichert.');
-      return;
+      return true;
     }
 
     setSavingInlineNote(pupilId);
@@ -1227,7 +1191,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       const res = await issueCard(pupilId, classId, 'green', noteText);
       mutation.recordEntityId(res.card?.id);
       await refreshAfterBehaviourAction(classId, { domain: 'card', cardType: 'green' });
-      setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
       const cardId = res?.card?.id;
       toast.success(
         'Notiz gespeichert.',
@@ -1259,6 +1222,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             }
           : undefined,
       );
+      return true;
     } catch (e: any) {
       const msg = e?.message || 'Fehler beim Speichern der Notiz';
       if (isRecoverableMutationError(e)) {
@@ -1266,22 +1230,25 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitInlineNote(pupilId, classId, noteText),
+            onClick: () => {
+              void submitInlineNote(pupilId, classId, noteText);
+            },
           },
         });
       } else {
         toast.error(msg);
       }
+      return false;
     } finally {
       mutation.finish();
       setSavingInlineNote(null);
     }
   };
 
-  const handleSaveInlineNote = async (pupilId: number) => {
-    const noteText = inlineNotes[pupilId]?.trim();
-    if (!noteText || !currentClass) return;
-    await submitInlineNote(pupilId, currentClass.id, noteText);
+  const handleSaveInlineNote = async (pupilId: number, rawNoteText: string): Promise<boolean> => {
+    const noteText = rawNoteText.trim();
+    if (!noteText || !currentClass) return false;
+    return submitInlineNote(pupilId, currentClass.id, noteText);
   };
   // The tile shows the pupil-level vote rank. This subject is only the fallback
   // for pupils without submitted votes, and the evidence panel below still shows
@@ -1806,7 +1773,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   const openBulkClassCardModal = (cardType: 'green' | 'yellow') => {
     if (selectedClassPupils.length === 0) return;
-    setCardNote('');
     setActiveCardModal({
       cardType,
       targets: selectedClassPupils.map((pupil) => ({
@@ -2557,8 +2523,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -2603,8 +2567,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -2957,36 +2919,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         )}
 
                         {/* Quick Observation Note Bar */}
-                        <div className="flex items-center gap-1.5">
-                          <FormField
-                            label={`Kurznotiz für ${pupil.fullName} hinzufügen`}
-                            visuallyHiddenLabel
-                            className="flex-1 min-w-0"
-                          >
-                            <input
-                              type="text"
-                              placeholder="Kurznotiz hinzufügen (als grüne Karte)..."
-                              value={inlineNotes[pupil.id] || ''}
-                              onChange={(e) =>
-                                setInlineNotes((prev) => ({ ...prev, [pupil.id]: e.target.value }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
-                              }}
-                              className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
-                            />
-                          </FormField>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveInlineNote(pupil.id)}
-                            disabled={savingInlineNote === pupil.id || !inlineNotes[pupil.id]?.trim()}
-                            aria-label="Kurznotiz speichern"
-                            className="pressable focus-ring h-9 px-3 rounded-xl smile-card-green flex items-center justify-center gap-1.5 transition disabled:opacity-40 text-2xs font-bold"
-                          >
-                            <Send className="w-4 h-4" aria-hidden="true" />
-                            <span>Speichern</span>
-                          </button>
-                        </div>
+                        <QuickInlineNoteBar
+                          pupilId={pupil.id}
+                          pupilName={pupil.fullName}
+                          saving={savingInlineNote === pupil.id}
+                          onSaveNote={handleSaveInlineNote}
+                        />
 
                         {/* Profile Link */}
                         <div className="flex justify-end pt-0.5">
@@ -3090,44 +3028,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             canManageTags={canManageBehaviorTags}
             onManageTags={onManageBehaviorTags}
             activeCardModal={activeCardModal}
-            onCloseCardModal={() => {
-              setActiveCardModal(null);
-              setCardTagId(null);
-            }}
-            cardNote={cardNote}
-            onCardNoteChange={setCardNote}
-            cardTagId={cardTagId}
-            onCardTagIdChange={setCardTagId}
+            onCloseCardModal={() => setActiveCardModal(null)}
             submittingCard={submittingCard}
             onConfirmCard={handleConfirmCard}
             redCardTarget={redCardTarget}
-            onCloseRedCard={() => {
-              setRedCardTarget(null);
-              setRedCardTagId(null);
-            }}
-            redCardStep={redCardStep}
-            onRedCardStepChange={setRedCardStep}
-            redCardNote={redCardNote}
-            onRedCardNoteChange={setRedCardNote}
-            redCardTagId={redCardTagId}
-            onRedCardTagIdChange={setRedCardTagId}
+            onCloseRedCard={() => setRedCardTarget(null)}
             submittingRedCard={submittingRedCard}
             onConfirmRedCard={handleConfirmRedCard}
             timeoutTarget={timeoutTarget}
-            onCloseTimeout={() => {
-              setTimeoutTarget(null);
-              setTimeoutTagId(null);
-            }}
-            timeoutTask={timeoutTask}
-            onTimeoutTaskChange={setTimeoutTask}
-            timeoutTagId={timeoutTagId}
-            onTimeoutTagIdChange={setTimeoutTagId}
-            timeoutRetroactive={timeoutRetroactive}
-            onTimeoutRetroactiveChange={setTimeoutRetroactive}
-            timeoutRetroDate={timeoutRetroDate}
-            onTimeoutRetroDateChange={setTimeoutRetroDate}
-            timeoutRetroPeriod={timeoutRetroPeriod}
-            onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
+            onCloseTimeout={() => setTimeoutTarget(null)}
             submittingTimeout={submittingTimeout}
             onConfirmTimeout={handleConfirmTimeout}
           />
