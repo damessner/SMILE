@@ -50,10 +50,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ssh_utils import (
     ProxmoxConfig,
     SSHConfigurationError,
+    build_pct_command,
     build_pct_exec_command,
     connect_proxmox_ssh,
     exec_ssh_command,
     load_proxmox_config,
+    validate_container_id,
 )
 
 _CONFIG = load_proxmox_config()
@@ -611,7 +613,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             f"|| {{ rm -f '{tmp_host}'; echo 'ABORT: bundle SHA-256 mismatch on Proxmox host' >&2; exit 1; }}",
             label='2a. verify bundle sha256 on Proxmox host',
         )
-        remote.host(f'pct push {CID} {tmp_host} {tmp_host}', label='2. push bundle into container')
+        remote.host(build_pct_command('push', CID, tmp_host, tmp_host), label='2. push bundle into container')
         remote.ex(render(EXTRACT_SH, STAMP=stamp, SHA256=bundle_sha256), label='2. extract into new release')
         remote.ex(render(NPM_SH, STAMP=stamp), timeout=900, label='3. npm ci --omit=dev (in release)')
 
@@ -649,10 +651,13 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
         # Host-level key escrow. This must run on the Proxmox host, not inside
         # the container script: if LXC 115 is lost, a key that only exists in the
         # container's /etc/smile/backup.env is lost with it.
+        escrow_grep_cmd = build_pct_command(
+            'exec', CID, '--', 'grep', '-E', '^BACKUP_ENCRYPTION_PASSPHRASE=', '/etc/smile/backup.env'
+        )
         remote.host(
             'mkdir -p /etc/smile-security && chmod 700 /etc/smile-security; '
             'if [ ! -f /etc/smile-security/m365-backup-passphrase ]; then '
-            f'KEY=$(pct exec {CID} -- grep -E "^BACKUP_ENCRYPTION_PASSPHRASE=" /etc/smile/backup.env | cut -d= -f2- | tr -d \'"\'); '
+            f'KEY=$({escrow_grep_cmd} | cut -d= -f2- | tr -d \'"\'); '
             'if [ -n "$KEY" ]; then printf "%s\\n" "$KEY" > /etc/smile-security/m365-backup-passphrase; '
             'chmod 600 /etc/smile-security/m365-backup-passphrase; '
             'echo "NOTICE: M365 backup passphrase escrowed on host at /etc/smile-security/m365-backup-passphrase."; fi; fi',
@@ -669,7 +674,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             # Best-effort cleanup: host tarball, container tarball, partial extraction
             # dir, then the deploy lock (only if this run acquired it).
             for cmd in (f'rm -f {tmp_host}',
-                        f'pct exec {CID} -- rm -f {tmp_host}',
+                        build_pct_command('exec', CID, '--', 'rm', '-f', tmp_host),
                         f'rm -rf {RELEASES}/.incoming-{stamp}'):
                 try:
                     remote.host(cmd, check=False)
@@ -694,9 +699,11 @@ def parse_args(argv):
 
 def main(argv):
     args = parse_args(argv)
-    if not CID.isdigit():
-        print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be all digits - it is interpolated into '
-              'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur Ziffern enthalten).')
+    try:
+        validate_container_id(CID)
+    except ValueError:
+        print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be ASCII digits only - it is interpolated into '
+              'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur ASCII-Ziffern enthalten).')
         return 1
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')
 
