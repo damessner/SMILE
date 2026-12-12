@@ -269,7 +269,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           {/* Modal Header */}
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
             <div className="flex items-center gap-2.5 text-rose-400">
-              <ShieldAlert className="w-5 h-5 flex-shrink-0 animate-bounce" />
+              <ShieldAlert className="w-5 h-5 shrink-0 animate-bounce" />
               <h3 id="schulalltag-redcard-modal-title" className="font-bold text-on-surface text-base">
                 {redCardStep === 1
                   ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
@@ -433,9 +433,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <div className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}>
               <div className={`flex items-center gap-2 ${isCooldown ? 'text-sky-300' : 'text-amber-400'}`}>
                 {isCooldown ? (
-                  <Snowflake className="w-5 h-5 flex-shrink-0" />
+                  <Snowflake className="w-5 h-5 shrink-0" />
                 ) : (
-                  <Clock className="w-5 h-5 flex-shrink-0 animate-pulse" />
+                  <Clock className="w-5 h-5 shrink-0 animate-pulse" />
                 )}
                 <h3 id="schulalltag-timeout-modal-title" className="font-bold text-on-surface text-base">
                   {isCooldown
@@ -583,7 +583,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     (!isCooldown && !timeoutTask.trim() && !timeoutTagId) ||
                     (!isCooldown && timeoutRetroactive && (!timeoutRetroDate || !timeoutRetroPeriod))
                   }
-                  className={`px-5 py-2.5 rounded-xl ${isCooldown ? 'bg-sky-500 hover:bg-sky-400 text-on-accent' : 'bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-on-accent'} font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40`}
+                  className={`px-5 py-2.5 rounded-xl ${isCooldown ? 'bg-sky-500 hover:bg-sky-400 text-on-accent' : 'bg-linear-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-on-accent'} font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40`}
                 >
                   {isCooldown ? <Snowflake className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                   <span>

@@ -305,7 +305,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
               {/* Quick Hero Button for the Most Recent Backup */}
               {latestBackup && (
-                <div className="p-4 bg-gradient-to-r from-rose-950/40 to-surface-1 border border-rose-500/30 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="p-4 bg-linear-to-r from-rose-950/40 to-surface-1 border border-rose-500/30 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold text-2xs uppercase tracking-wider">

@@ -100,7 +100,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
       panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-lg overflow-hidden"
     >
         {/* Top Header */}
-        <div className="p-5 px-6 border-b border-hairline bg-surface-1/90 flex items-center justify-between gap-4 flex-shrink-0">
+        <div className="p-5 px-6 border-b border-hairline bg-surface-1/90 flex items-center justify-between gap-4 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
@@ -130,7 +130,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         </div>
 
         {/* Tabs Bar */}
-        <div className="p-3 px-6 bg-surface-0/60 border-b border-hairline flex items-center justify-between gap-3 flex-shrink-0">
+        <div className="p-3 px-6 bg-surface-0/60 border-b border-hairline flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActiveTab('pending')}
@@ -177,7 +177,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                 Erneut versuchen
               </button>
             }
-            className="rounded-none border-x-0 border-t-0 border-b border-critical/30 bg-critical/15 px-6 py-2.5 text-critical-soft flex-shrink-0"
+            className="rounded-none border-x-0 border-t-0 border-b border-critical/30 bg-critical/15 px-6 py-2.5 text-critical-soft shrink-0"
           >
             {error}
           </StatusBanner>
@@ -319,7 +319,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                       <button
                         onClick={() => handleAcknowledge(item)}
                         disabled={isSubmitting}
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent font-bold text-sm flex items-center gap-2 shadow-lg shadow-sm transition active:scale-95 flex-shrink-0"
+                        className="px-5 py-2.5 rounded-xl bg-linear-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent font-bold text-sm flex items-center gap-2 shadow-lg shadow-sm transition active:scale-95 shrink-0"
                       >
                         <PhoneCall className="w-4 h-4" />
                         <span>
@@ -358,7 +358,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                       </p>
                     </div>
 
-                    <div className="text-right text-2xs text-on-surface-muted flex-shrink-0">
+                    <div className="text-right text-2xs text-on-surface-muted shrink-0">
                       <div>Bearbeitet von <strong className="text-on-surface-variant">{h.handledByShort}</strong></div>
                       <div>
                         {new Date(h.handledAt).toLocaleDateString('de-AT', {
@@ -378,7 +378,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex items-center justify-end flex-shrink-0">
+        <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex items-center justify-end shrink-0">
           <button
             onClick={onClose}
             className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface font-bold text-sm transition"

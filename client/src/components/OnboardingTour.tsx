@@ -599,7 +599,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           {/* Thin Amber-to-Positive Progress Bar */}
           <div className="w-full h-1 bg-surface-highest overflow-hidden">
             <Meter
-              className="h-full bg-gradient-to-r from-accent-dim to-positive transition-all duration-300"
+              className="h-full bg-linear-to-r from-accent-dim to-positive transition-all duration-300"
               value={((safeStepIndex + 1) / steps.length) * 100}
               label="Einführungstour Fortschritt"
               valueText={`Schritt ${safeStepIndex + 1} von ${steps.length}`}

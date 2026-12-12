@@ -119,7 +119,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
               isSubmitted
                 ? 'bg-surface-2 text-on-surface-muted border border-hairline-strong'
-                : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-sm'
+                : 'bg-linear-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-on-accent shadow-sm'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />

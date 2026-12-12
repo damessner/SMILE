@@ -729,7 +729,7 @@ export function WebUntisView({
       <div className="p-4 md:p-6 rounded-2xl bg-surface-1 border border-hairline shadow-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-linear-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
               <BookOpen className="w-6 h-6" />
             </div>
             <div>
@@ -767,7 +767,7 @@ export function WebUntisView({
               className={`px-3 py-1.5 rounded-xl text-sm font-bold border transition flex items-center gap-2 shadow-sm ${
                 accountStatus?.connected
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
-                  : 'bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent border-transparent shadow-sky-500/20 font-extrabold'
+                  : 'bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent border-transparent shadow-sky-500/20 font-extrabold'
               }`}
               title={
                 accountStatus?.connected
@@ -960,7 +960,7 @@ export function WebUntisView({
 
       {/* Banner if personal account not connected */}
       {accountStatus && !accountStatus.connected && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-950/40 via-surface-1 to-indigo-950/40 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+        <div className="p-4 rounded-2xl bg-linear-to-r from-sky-950/40 via-surface-1 to-indigo-950/40 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
               <Sparkles className="w-5 h-5" />
@@ -979,7 +979,7 @@ export function WebUntisView({
           </div>
           <button
             onClick={() => setIsConnectModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
+            className="px-4 py-2 rounded-xl bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Jetzt verknüpfen</span>
@@ -1786,7 +1786,7 @@ export function WebUntisView({
               {/* Action: Neuer Klassenbucheintrag */}
               <button
                 onClick={() => setIsNewEventModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
+                className="px-3 py-1.5 rounded-xl bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Neuer Eintrag</span>
