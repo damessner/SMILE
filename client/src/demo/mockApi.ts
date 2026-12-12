@@ -713,6 +713,11 @@ export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+export const getPasswordResetStatus = async (): Promise<{ enabled: boolean }> => ({
+  enabled: false,
+});
+export const requestSelfServicePasswordReset = stub('requestSelfServicePasswordReset');
+export const confirmPasswordReset = stub('confirmPasswordReset');
 
 // ---------------------------------------------------------------------------
 // Compile-time export parity check against `services/api`

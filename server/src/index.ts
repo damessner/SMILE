@@ -76,6 +76,7 @@ export async function buildServer(
           'req.body.password',
           'req.body.currentPassword',
           'req.body.newPassword',
+          'req.body.token',
         ],
         remove: true,
       },

@@ -1,20 +1,43 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginModal } from './LoginModal';
-import * as api from '../services/api';
+import {
+  confirmPasswordReset,
+  getPasswordResetStatus,
+  login,
+  requestSelfServicePasswordReset,
+} from '../services/api';
 
 vi.mock('../services/api', () => ({
   login: vi.fn(),
+  getPasswordResetStatus: vi.fn(),
+  requestSelfServicePasswordReset: vi.fn(),
+  confirmPasswordReset: vi.fn(),
 }));
 
 describe('LoginModal', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    window.history.replaceState(null, '', '/');
+    vi.mocked(getPasswordResetStatus).mockResolvedValue({ enabled: true });
+    vi.mocked(requestSelfServicePasswordReset).mockResolvedValue({
+      success: true,
+      notice:
+        'Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet.',
+    });
+    vi.mocked(confirmPasswordReset).mockResolvedValue({
+      success: true,
+      notice: 'Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden.',
+    });
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
   });
 
   it('renders inside a main landmark and links credential errors to both inputs', async () => {
-    vi.mocked(api.login).mockRejectedValueOnce(new Error('Ungültige Zugangsdaten'));
+    vi.mocked(login).mockRejectedValueOnce(new Error('Ungültige Zugangsdaten'));
 
     render(<LoginModal onSuccess={vi.fn()} />);
 
@@ -42,7 +65,7 @@ describe('LoginModal', () => {
     let resolveLogin:
       | ((value: { user: { id: string; username: string; role: 'teacher' } }) => void)
       | undefined;
-    vi.mocked(api.login).mockImplementationOnce(
+    vi.mocked(login).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveLogin = resolve as typeof resolveLogin;
@@ -62,5 +85,138 @@ describe('LoginModal', () => {
 
     resolveLogin?.({ user: { id: 'u1', username: 'ofj', role: 'teacher' } });
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+  });
+
+  it('shows the Passwort vergessen? trigger when SMTP recovery is enabled and switches to the forgot view', async () => {
+    const user = userEvent.setup();
+    render(<LoginModal onSuccess={vi.fn()} />);
+
+    const trigger = await screen.findByRole('button', { name: /passwort vergessen\?/i });
+    await user.click(trigger);
+
+    expect(
+      screen.getByRole('heading', { name: /passwort zurücksetzen/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/keine e-mail-adresse hinterlegt\? bitte die schulleitung kontaktieren\./i),
+    ).toBeInTheDocument();
+
+    const input = screen.getByLabelText(/benutzername oder e-mail-adresse/i);
+    await user.type(input, 'ofj');
+    await user.click(screen.getByRole('button', { name: /link zum zurücksetzen senden/i }));
+
+    await waitFor(() =>
+      expect(requestSelfServicePasswordReset).toHaveBeenCalledWith('ofj'),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /falls ein passendes konto mit hinterlegter e-mail-adresse existiert/i,
+    );
+
+    await user.click(screen.getByRole('button', { name: /zurück zur anmeldung/i }));
+    expect(screen.getByRole('button', { name: /anmelden/i })).toBeInTheDocument();
+  });
+
+  it('shows the static school-leadership fallback notice when SMTP recovery is disabled', async () => {
+    vi.mocked(getPasswordResetStatus).mockResolvedValue({ enabled: false });
+    render(<LoginModal onSuccess={vi.fn()} />);
+
+    await waitFor(() => expect(getPasswordResetStatus).toHaveBeenCalled());
+    expect(
+      screen.queryByRole('button', { name: /passwort vergessen\?/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/passwort vergessen\? bitte die schulleitung kontaktieren\./i),
+    ).toBeInTheDocument();
+  });
+
+  it('extracts #resetToken from the URL hash, clears the fragment via replaceState, validates policy, and resets the password', async () => {
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    window.location.hash = '#resetToken=raw-secret-token-1234567890';
+
+    const user = userEvent.setup();
+    render(<LoginModal onSuccess={vi.fn()} />);
+
+    expect(
+      screen.getByRole('heading', { name: /neues passwort festlegen/i }),
+    ).toBeInTheDocument();
+    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/');
+    expect(window.location.hash).toBe('');
+
+    const newPwInput = screen.getByLabelText(/^neues passwort$/i);
+    const confirmPwInput = screen.getByLabelText(/neues passwort bestätigen/i);
+    const submitBtn = screen.getByRole('button', { name: /passwort speichern/i });
+
+    // Mismatched passwords are rejected client-side
+    await user.type(newPwInput, 'ValidPasswort2026');
+    await user.type(confirmPwInput, 'DifferentPass2026');
+    await user.click(submitBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent(/stimmen nicht überein/i);
+    expect(confirmPasswordReset).not.toHaveBeenCalled();
+
+    // Weak password rejected client-side
+    await user.clear(newPwInput);
+    await user.clear(confirmPwInput);
+    await user.type(newPwInput, 'short1A');
+    await user.type(confirmPwInput, 'short1A');
+    await user.click(submitBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent(/mindestens 12 zeichen/i);
+    expect(confirmPasswordReset).not.toHaveBeenCalled();
+
+    // Valid password succeeds and returns to login with confirmation banner
+    await user.clear(newPwInput);
+    await user.clear(confirmPwInput);
+    await user.type(newPwInput, 'SicheresPasswort2026');
+    await user.type(confirmPwInput, 'SicheresPasswort2026');
+    await user.click(submitBtn);
+
+    await waitFor(() =>
+      expect(confirmPasswordReset).toHaveBeenCalledWith(
+        'raw-secret-token-1234567890',
+        'SicheresPasswort2026',
+      ),
+    );
+    expect(screen.getByRole('button', { name: /anmelden/i })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/erfolgreich geändert/i);
+    replaceSpy.mockRestore();
+  });
+
+  it('surfaces server errors for expired or invalid reset tokens and offers a link to request a new one', async () => {
+    window.location.hash = '#resetToken=expired-token-1234567890';
+    vi.mocked(confirmPasswordReset).mockRejectedValue(
+      new Error('Der Link zum Zurücksetzen ist ungültig oder abgelaufen.'),
+    );
+
+    const user = userEvent.setup();
+    render(<LoginModal onSuccess={vi.fn()} />);
+
+    await user.type(screen.getByLabelText(/^neues passwort$/i), 'SicheresPasswort2026');
+    await user.type(screen.getByLabelText(/neues passwort bestätigen/i), 'SicheresPasswort2026');
+    await user.click(screen.getByRole('button', { name: /passwort speichern/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/ungültig oder abgelaufen/i),
+    );
+
+    const newLinkBtn = await screen.findByRole('button', { name: /neuen link anfordern/i });
+    await user.click(newLinkBtn);
+    expect(
+      screen.getByRole('heading', { name: /passwort zurücksetzen/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('submits normal login credentials and calls onSuccess', async () => {
+    const onSuccess = vi.fn();
+    vi.mocked(login).mockResolvedValue({
+      user: { id: 'u1', username: 'ofj', role: 'teacher', mustChangePassword: false },
+    });
+
+    const user = userEvent.setup();
+    render(<LoginModal onSuccess={onSuccess} />);
+
+    await user.type(screen.getByLabelText(/benutzername/i), 'ofj');
+    await user.type(screen.getByLabelText(/passwort/i), 'MyPassword1234');
+    await user.click(screen.getByRole('button', { name: /anmelden/i }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ username: 'ofj' })));
   });
 });
