@@ -8,13 +8,13 @@ Provides canonical implementations of:
   - Timestamped logging and fatal exit helpers with optional component prefix
 """
 
-from collections.abc import Callable, Iterable, Mapping
 import datetime
 import os
 import re
 import sys
-from typing import Any, NoReturn
 import urllib.parse
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, NoReturn
 
 ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
 CONNECTION_URL_RE = re.compile(r"postgres(?:ql)?://[^\s'\"]*", re.IGNORECASE)
