@@ -146,6 +146,97 @@ class TestDeployHardening(unittest.TestCase):
         self.assertIn('package-lock.json', deploy.BUNDLE_TRACKED)
         self.assertIn('package-lock.json', deploy.REQUIRED_IN_BUNDLE)
 
+    def test_backup_sh_uses_hyphenated_dump_name(self):
+        rendered = deploy.render(deploy.BACKUP_SH, STAMP='20261209-120000')
+        self.assertIn('f=/var/backups/smile/smile_db-$STAMP.dump', rendered)
+        self.assertNotIn('smile_db_$STAMP.dump', rendered)
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
+        proc_syntax = subprocess.run(
+            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True
+        )
+        self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_mtime = 1700000000
+            deploy_dumps = []
+            for idx in range(12):
+                name = f'smile_db-20261209-1200{idx:02d}.dump'
+                path = os.path.join(tmpdir, name)
+                with open(path, 'wb') as f:
+                    f.write(b'dump')
+                mtime = base_mtime + idx * 60
+                os.utime(path, (mtime, mtime))
+                deploy_dumps.append(name)
+
+            scheduled_dumps = [
+                'smile_db_2026-12-09_1200.dump',
+                'smile_db_2026-12-09_1210.dump',
+            ]
+            for idx, name in enumerate(scheduled_dumps):
+                path = os.path.join(tmpdir, name)
+                with open(path, 'wb') as f:
+                    f.write(b'scheduled')
+                mtime = base_mtime - (idx + 1) * 600
+                os.utime(path, (mtime, mtime))
+
+            safety_dump = 'pre-restore-safety-20261209-120000.dump'
+            safety_path = os.path.join(tmpdir, safety_dump)
+            with open(safety_path, 'wb') as f:
+                f.write(b'safety')
+            os.utime(safety_path, (base_mtime - 3600, base_mtime - 3600))
+
+            script = deploy.PRUNE_BACKUPS_SH.replace('/var/backups/smile', tmpdir)
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            remaining = set(os.listdir(tmpdir))
+            for old_name in deploy_dumps[:2]:
+                self.assertNotIn(old_name, remaining, f'expected {old_name} to be pruned')
+            for kept_name in deploy_dumps[2:]:
+                self.assertIn(kept_name, remaining, f'expected {kept_name} to be kept')
+            for sched_name in scheduled_dumps:
+                self.assertIn(sched_name, remaining, f'scheduled backup {sched_name} must not be pruned')
+            self.assertIn(safety_dump, remaining, 'pre-restore safety dump must not be pruned')
+
+    def test_deploy_finally_cleans_up_incoming_dir_inside_container(self):
+        stamp = '20261209-120003'
+        fake_sha = 'c' * 64
+        host_commands = []
+
+        mock_remote = MagicMock()
+        mock_remote.ssh = MagicMock()
+        mock_remote.ssh.open_sftp.return_value = MagicMock()
+
+        def fake_host(cmd, timeout=300, label=None, check=True):
+            host_commands.append((cmd, label))
+            return 0, '', ''
+
+        def fake_ex(script, timeout=300, label=None, check=True):
+            if label and 'extract' in label:
+                raise deploy.DeployError('3. extract bundle failed (exit 1)')
+            return 0, '0\n', ''
+
+        mock_remote.host.side_effect = fake_host
+        mock_remote.ex.side_effect = fake_ex
+
+        with patch.object(deploy, 'Remote', return_value=mock_remote):
+            with self.assertRaises(deploy.DeployError):
+                deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
+
+        expected_container_cleanup = (
+            f'pct exec {deploy.CID} -- rm -rf {deploy.RELEASES}/.incoming-{stamp}'
+        )
+        bare_host_cleanup = f'rm -rf {deploy.RELEASES}/.incoming-{stamp}'
+        cmds = [cmd for cmd, _ in host_commands]
+        self.assertIn(expected_container_cleanup, cmds)
+        self.assertNotIn(bare_host_cleanup, cmds)
+        self.assertIn(f'pct exec {deploy.CID} -- rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
+        self.assertIn(f'rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
+        self.assertIn(f'rmdir {deploy.RELEASES}/.deploy.lock', cmds)
+
 
 if __name__ == '__main__':
     unittest.main()
