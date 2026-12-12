@@ -414,6 +414,35 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     }
   }
 
+  const jsTsFiles = existingFiles.filter(
+    (f) => f.endsWith('.ts') || f.endsWith('.tsx') || f.endsWith('.js') || f.endsWith('.mjs'),
+  );
+  const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+
+  if (jsTsFiles.length > 0 && existsSync(join(cwd, 'node_modules'))) {
+    try {
+      execFileSync(
+        npxCmd,
+        [
+          '--no-install',
+          'biome',
+          'lint',
+          '--only=style/useNodejsImportProtocol',
+          '--no-errors-on-unmatched',
+          ...jsTsFiles,
+        ],
+        npmExecOpts,
+      );
+    } catch (err) {
+      const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
+      failures.push({
+        check: 'biome-nodejs-import-protocol',
+        file: jsTsFiles.join(', '),
+        message: output || 'Node.js built-in imports must use the node: protocol.',
+      });
+    }
+  }
+
   return failures;
 }
 

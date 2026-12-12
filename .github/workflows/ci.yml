@@ -70,6 +70,8 @@ jobs:
       - name: Guard script unit tests
         run: node --test scripts/test/pre-commit-check.test.mjs
       - run: npm run lint:design --workspace=client
+      - name: 'Enforce node: import protocol'
+        run: npx biome lint --only=style/useNodejsImportProtocol .
       - run: npm run typecheck
       - name: Shell syntax
         run: |
