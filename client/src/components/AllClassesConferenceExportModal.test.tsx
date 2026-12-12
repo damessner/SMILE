@@ -66,6 +66,14 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     expect(backdrop?.className).toContain('print:static');
     expect(backdrop?.className).toContain('print:bg-white');
 
+    const portalRoot = document.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    expect(portalRoot?.contains(backdrop)).toBe(true);
+    expect(dialog.querySelector('style')?.textContent ?? '').not.toContain(
+      'div#root > div > *:not(#all-classes-export-modal-backdrop)',
+    );
+
     const closeBtn = screen.getByRole('button', { name: 'Schließen' });
     expect(closeBtn).toBeInTheDocument();
 
@@ -86,7 +94,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   });
 
   it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
-    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
       totalClassTeachers: 3,
       isAuthorized: true,
       summary: [
@@ -111,7 +119,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
       ],
     } as never);
 
-    const { container } = render(
+    const { baseElement } = render(
       <AllClassesConferenceExportModal
         classes={[{ id: 1, name: '3a', grade: 3 } as SchoolClass]}
         currentUser={{
@@ -125,15 +133,36 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByRole('button', { name: /HTML herunterladen/i })).toBeEnabled();
       expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+      expect(baseElement.querySelectorAll('.meter-fill').length).toBeGreaterThanOrEqual(4);
     });
 
+    const classPage = baseElement.querySelector('.print-class-page');
+    expect(classPage).not.toBeNull();
+    expect(classPage?.className).toContain('print-paper');
+    const smileHeading = screen.getByText('SMILE');
+    expect(smileHeading.className).toContain('text-accent');
+    expect(smileHeading.className).not.toContain('text-on-accent');
+    const classTitle = screen.getByRole('heading', { name: /Klasse 1A/i });
+    expect(classTitle.className).toContain('text-accent');
+    expect(classTitle.className).not.toContain('text-on-accent');
+
     expect(screen.queryByRole('progressbar')).toBeNull();
-    const fills = container.querySelectorAll('.meter-fill');
+    const fills = baseElement.querySelectorAll('.meter-fill');
     expect(fills.length).toBeGreaterThanOrEqual(4);
     for (const fill of fills) {
       expect(fill).toHaveAttribute('aria-hidden', 'true');
       expect(fill).not.toHaveAttribute('role');
     }
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /Gesamtexport Konferenz \(Alle Klassen\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Klasse 1A' })).toBeInTheDocument();
   });
 });

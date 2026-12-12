@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { config, jwtSecret } from '../../config.js';
 
 const ALGORITHM = 'aes-256-gcm';

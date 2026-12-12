@@ -70,6 +70,8 @@ export interface EmailCardOptions {
   note?: string;
   noteHighlight?: boolean;
   extraHtml?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
 }
 
 const TONE_BADGE_STYLE: Record<EmailTone, { bg: string; border: string; text: string }> = {
@@ -104,8 +106,10 @@ export function renderEmailCard(options: EmailCardOptions): string {
     ? `<div style="font-size:14px;font-weight:700;color:#334155;margin:4px 0 0">${escapeHtml(options.subtitle)}</div>`
     : '';
 
-  const ctaBlock = config.teams.appUrl
-    ? `<div style="margin:16px 0 0"><a href="${escapeHtml(config.teams.appUrl)}" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#0f172a;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">In SMILE öffnen &rarr;</a></div>`
+  const ctaHref = options.ctaUrl ?? config.teams.appUrl;
+  const ctaLabel = options.ctaLabel ?? 'In SMILE öffnen';
+  const ctaBlock = ctaHref
+    ? `<div style="margin:16px 0 0"><a href="${escapeHtml(ctaHref)}" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#0f172a;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">${escapeHtml(ctaLabel)} &rarr;</a></div>`
     : '';
 
   return `
@@ -158,6 +162,54 @@ export function buildRedCardEmail(message: RedCardMessage): EmailContent {
     subtitle: `Rangänderung: ${message.rankChange.from} ---> ${message.rankChange.to}`,
     noteLabel: 'Begründung / Notiz',
     note,
+  });
+
+  return { subject, text: textLines.join('\n'), html };
+}
+
+export interface PasswordResetEmailOptions {
+  displayName: string;
+  resetUrl: string;
+  expiresInMinutes?: number;
+}
+
+/**
+ * Builds the password reset link using `config.teams.appUrl` and a `#resetToken=`
+ * URL fragment so proxies and HTTP access logs do not capture the reset secret.
+ */
+export function buildPasswordResetUrl(token: string, baseUrl: string = config.teams.appUrl): string {
+  const cleanBase = baseUrl.split('#', 1)[0].replace(/\/+$/, '');
+  return `${cleanBase}/#resetToken=${encodeURIComponent(token)}`;
+}
+
+export function buildPasswordResetEmail(options: PasswordResetEmailOptions): EmailContent {
+  const minutes = options.expiresInMinutes ?? 30;
+  const subject = 'SMILE · Passwort zurücksetzen';
+  const textLines = [
+    `Guten Tag ${options.displayName},`,
+    '',
+    'für Ihr SMILE-Konto wurde ein Link zum Zurücksetzen des Passworts angefordert.',
+    `Der Link ist ${minutes} Minuten gültig und kann nur einmal verwendet werden:`,
+    '',
+    options.resetUrl,
+    '',
+    'Falls Sie diese Anfrage nicht gestellt haben, können Sie diese E-Mail ignorieren. Ihr bisheriges Passwort bleibt unverändert.',
+    '',
+    'Automatisch gesendet von SMILE · MS Weissenbach',
+  ];
+
+  const html = renderEmailCard({
+    badge: 'Passwort zurücksetzen',
+    tone: 'neutral',
+    meta: `Gültig für ${minutes} Minuten · Einmalig verwendbar`,
+    title: `Guten Tag ${options.displayName}`,
+    subtitle: 'Für Ihr SMILE-Konto wurde das Zurücksetzen des Passworts angefordert.',
+    noteLabel: 'Hinweis zur Sicherheit',
+    note: `Dieser Link ist ${minutes} Minuten gültig und verliert nach einmaliger Verwendung seine Gültigkeit. Falls Sie diese Anfrage nicht gestellt haben, können Sie diese E-Mail einfach ignorieren.`,
+    noteHighlight: true,
+    ctaLabel: 'Neues Passwort festlegen',
+    ctaUrl: options.resetUrl,
+    extraHtml: `<div style="margin:12px 0 0;font-size:12px;color:#64748b;word-break:break-all">Falls die Schaltfläche nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br/>${escapeHtml(options.resetUrl)}</div>`,
   });
 
   return { subject, text: textLines.join('\n'), html };

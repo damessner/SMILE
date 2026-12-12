@@ -424,8 +424,9 @@ class TestCaptureGuideAssets(unittest.TestCase):
     def test_capture_screenshots_rejects_insecure_env_before_ssh(self):
         with patch.dict(os.environ, {'SMILE_BASE_URL': 'http://172.16.1.11:3000'}):
             with patch.object(mod, 'get_real_token') as mock_token:
-                with self.assertRaises(ValueError):
-                    mod.capture_screenshots()
+                with patch.object(mod, 'sync_playwright', return_value=MagicMock()):
+                    with self.assertRaises(ValueError):
+                        mod.capture_screenshots()
                 mock_token.assert_not_called()
 
 

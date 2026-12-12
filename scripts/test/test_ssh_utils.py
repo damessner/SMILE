@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import io
 import os
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -10,7 +11,8 @@ from unittest.mock import MagicMock, mock_open, patch
 import paramiko
 
 # Add parent directory (scripts) to sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, SCRIPTS_DIR)
 
 import deploy
 import ssh_utils
@@ -51,6 +53,26 @@ class TestProxmoxConfig(unittest.TestCase):
         self.assertEqual(cfg.password, 'secret')
         self.assertEqual(cfg.container_id, '205')
         self.assertEqual(cfg.key_file, '/tmp/custom_key')
+
+    def test_import_ssh_utils_and_deploy_without_paramiko(self):
+        script_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        code = (
+            'import sys\n'
+            'sys.modules["paramiko"] = None\n'
+            f'sys.path.insert(0, {script_dir!r})\n'
+            'import ssh_utils\n'
+            'import deploy\n'
+            'cfg = ssh_utils.load_proxmox_config(env={})\n'
+            'assert cfg.container_id == "115"\n'
+            'assert deploy.HOST == cfg.host\n'
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
 
 
 class TestConnectProxmoxSsh(unittest.TestCase):
@@ -118,6 +140,12 @@ class TestConnectProxmoxSsh(unittest.TestCase):
 
         self.assertIsInstance(ctx.exception, ValueError)
         mock_factory.assert_not_called()
+
+    def test_create_ssh_client_raises_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            with self.assertRaises(ModuleNotFoundError) as ctx:
+                ssh_utils.create_ssh_client()
+        self.assertIn('paramiko', str(ctx.exception))
 
     @patch('ssh_utils.os.path.exists', return_value=True)
     @patch('ssh_utils.create_ssh_client')
@@ -311,6 +339,170 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_create_ssh_client_raises_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            with self.assertRaises(ModuleNotFoundError) as ctx:
+                ssh_utils.create_ssh_client()
+        self.assertIn('paramiko', str(ctx.exception))
+
+
+class TestContainerIdValidation(unittest.TestCase):
+    INVALID_IDS = [
+        '',
+        '   ',
+        '115 ',
+        ' 115',
+        '115\n',
+        '-115',
+        'abc',
+        '115; echo CANARY_MARKER #',
+        '115 && id',
+        '$(id)',
+        '115|cat /etc/shadow',
+        '²',
+        '115²',
+        '١١٥',
+        '１１５',
+    ]
+
+    def test_validate_container_id_accepts_ascii_digits(self):
+        for valid_id in ('0', '115', '205', '999999'):
+            with self.subTest(container_id=valid_id):
+                self.assertEqual(ssh_utils.validate_container_id(valid_id), valid_id)
+
+    def test_validate_container_id_rejects_invalid_strings_and_non_strings(self):
+        for bad_id in [*self.INVALID_IDS, None, 115]:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.validate_container_id(bad_id)  # type: ignore[arg-type]
+
+    def test_proxmox_config_post_init_rejects_invalid_container_id(self):
+        for bad_id in self.INVALID_IDS:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.ProxmoxConfig(
+                        host='172.16.1.54',
+                        user='root',
+                        password='pw',
+                        container_id=bad_id,
+                        key_file='/nonexistent/id_ed25519',
+                    )
+
+    def test_load_proxmox_config_rejects_invalid_container_id(self):
+        for bad_id in self.INVALID_IDS:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.load_proxmox_config(env={'LXC_CONTAINER_ID': bad_id})
+
+    def test_build_pct_command_validates_container_id_and_subcommand(self):
+        self.assertEqual(
+            ssh_utils.build_pct_command('status', '115'),
+            'pct status 115',
+        )
+        self.assertEqual(
+            ssh_utils.build_pct_command('push', '205', '/tmp/a.tar.gz', '/tmp/b.tar.gz'),
+            'pct push 205 /tmp/a.tar.gz /tmp/b.tar.gz',
+        )
+        self.assertEqual(
+            ssh_utils.build_pct_command('exec', '115', '--', 'systemctl', 'is-active', 'smile.service'),
+            'pct exec 115 -- systemctl is-active smile.service',
+        )
+
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('status', '115; echo CANARY_MARKER #')
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('status; id', '115')
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('', '115')
+
+    def test_build_pct_exec_command_and_exec_lxc_script_fail_closed(self):
+        inert_input = '115; echo CANARY_MARKER #'
+        mock_client = MagicMock()
+
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_exec_command(inert_input, 'true')
+
+        with self.assertRaises(ValueError):
+            ssh_utils.exec_lxc_script(mock_client, inert_input, 'true')
+
+        mock_client.exec_command.assert_not_called()
+
+    def test_deploy_main_rejects_unicode_digits_and_injection(self):
+        for bad_id in ('²', '115; echo CANARY_MARKER #', ''):
+            with self.subTest(container_id=bad_id):
+                with patch.object(deploy, 'CID', bad_id):
+                    rc = deploy.main(['--dry-run'])
+                    self.assertEqual(rc, 1)
+
+    def test_all_operational_scripts_fail_closed_on_invalid_container_id(self):
+        scripts = [
+            'setup_independent_keys.py',
+            'reset_lxc_defaults.py',
+            'lxc-inspect.py',
+            'lxc-migration-check.py',
+            'lxc-predeploy.py',
+            'run-preflight.py',
+            'deploy.py',
+        ]
+        for script_name in scripts:
+            script_path = os.path.join(SCRIPTS_DIR, script_name)
+            for bad_id in ('115; echo CANARY_MARKER #', '²', ''):
+                with self.subTest(script=script_name, container_id=bad_id):
+                    env = dict(os.environ)
+                    env['LXC_CONTAINER_ID'] = bad_id
+                    env['PROXMOX_PASSWORD'] = 'dummy'
+                    args = [sys.executable, script_path]
+                    if script_name == 'deploy.py':
+                        args.append('--dry-run')
+                    elif script_name == 'reset_lxc_defaults.py':
+                        args.append('--yes')
+                    proc = subprocess.run(
+                        args,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    self.assertNotEqual(
+                        proc.returncode,
+                        0,
+                        f'{script_name} unexpectedly succeeded for {bad_id!r}',
+                    )
+                    combined = proc.stdout + proc.stderr
+                    self.assertIn('ValueError', combined)
+                    self.assertIn('Invalid LXC_CONTAINER_ID', combined)
+
+
+class TestLazyParamikoImport(unittest.TestCase):
+    def test_ssh_utils_imports_without_paramiko_and_fails_only_when_connecting(self):
+        import builtins
+        import importlib
+
+        original_import = builtins.__import__
+
+        def block_paramiko(name, *args, **kwargs):
+            if name == 'paramiko' or name.startswith('paramiko.'):
+                raise ModuleNotFoundError("No module named 'paramiko'")
+            return original_import(name, *args, **kwargs)
+
+        saved_paramiko = sys.modules.pop('paramiko', None)
+        saved_ssh_utils = sys.modules.pop('ssh_utils', None)
+        try:
+            with patch.object(builtins, '__import__', side_effect=block_paramiko):
+                mod = importlib.import_module('ssh_utils')
+                self.assertIsNone(mod.paramiko)
+                cfg = mod.load_proxmox_config(env={})
+                self.assertEqual(cfg.container_id, '115')
+                with self.assertRaises(ModuleNotFoundError):
+                    mod.create_ssh_client()
+        finally:
+            if saved_paramiko is not None:
+                sys.modules['paramiko'] = saved_paramiko
+            if saved_ssh_utils is not None:
+                sys.modules['ssh_utils'] = saved_ssh_utils
+            else:
+                sys.modules.pop('ssh_utils', None)
+
 
 def _load_script_module(name: str, filename: str):
     scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -337,9 +529,9 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         mock_ssh = MagicMock()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
-            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
-            patch('ssh_utils.exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
+            patch.object(mod, 'load_proxmox_config', return_value=cfg) as mock_load,
+            patch.object(mod, 'connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch.object(mod, 'exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
             patch('builtins.open', mock_open(read_data='SELECT 1;\n')),
             redirect_stdout(io.StringIO()) as stdout_buf,
         ):
@@ -362,9 +554,10 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         cfg = self._sample_config()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg),
-            patch(
-                'ssh_utils.connect_proxmox_ssh',
+            patch.object(mod, 'load_proxmox_config', return_value=cfg),
+            patch.object(
+                mod,
+                'connect_proxmox_ssh',
                 side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
             ),
             redirect_stderr(io.StringIO()) as stderr_buf,
@@ -381,9 +574,9 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         mock_ssh = MagicMock()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
-            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
-            patch('ssh_utils.exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
+            patch.object(mod, 'load_proxmox_config', return_value=cfg) as mock_load,
+            patch.object(mod, 'connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch.object(mod, 'exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
             redirect_stdout(io.StringIO()),
         ):
             mod.main()
@@ -402,9 +595,10 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         cfg = self._sample_config()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg),
-            patch(
-                'ssh_utils.connect_proxmox_ssh',
+            patch.object(mod, 'load_proxmox_config', return_value=cfg),
+            patch.object(
+                mod,
+                'connect_proxmox_ssh',
                 side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
             ),
             redirect_stderr(io.StringIO()) as stderr_buf,
@@ -421,26 +615,20 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         mock_ssh = MagicMock()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
-            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
-            patch('ssh_utils.exec_lxc_script', return_value=(0, 'script-ok\n', '')) as mock_lxc,
-            patch('ssh_utils.exec_ssh_command', return_value=(0, 'cmd-ok\n', '')) as mock_cmd,
+            patch.object(mod, 'load_proxmox_config', return_value=cfg) as mock_load,
+            patch.object(mod, 'connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch.object(mod, 'exec_ssh_command', return_value=(0, 'cmd-ok\n', '')) as mock_cmd,
             redirect_stdout(io.StringIO()),
         ):
             mod.main()
 
         mock_load.assert_called_once_with()
         mock_connect.assert_called_once_with(cfg)
-        self.assertEqual(mock_lxc.call_count, 3)
-        for call in mock_lxc.call_args_list:
-            self.assertIs(call.args[0], mock_ssh)
-            self.assertEqual(call.args[1], '205')
-            self.assertEqual(call.kwargs, {'timeout': 180})
-
-        self.assertEqual(mock_cmd.call_count, 3)
+        self.assertEqual(mock_cmd.call_count, 6)
         for call in mock_cmd.call_args_list:
             self.assertIs(call.args[0], mock_ssh)
-            self.assertIn('pct exec 205 --', call.args[1])
+            self.assertTrue(call.args[1].startswith('pct exec 205 -- bash -c "echo '))
+            self.assertTrue(call.args[1].endswith(' | base64 -d | bash"'))
             self.assertEqual(call.kwargs, {'timeout': 180})
 
         mock_ssh.close.assert_called_once_with()
@@ -450,9 +638,10 @@ class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
         cfg = self._sample_config()
 
         with (
-            patch('ssh_utils.load_proxmox_config', return_value=cfg),
-            patch(
-                'ssh_utils.connect_proxmox_ssh',
+            patch.object(mod, 'load_proxmox_config', return_value=cfg),
+            patch.object(
+                mod,
+                'connect_proxmox_ssh',
                 side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
             ),
             redirect_stderr(io.StringIO()) as stderr_buf,

@@ -9,8 +9,6 @@ interface MeterBaseProps {
   track?: boolean;
   className?: string;
   title?: string;
-  /** Optional label rendered inside the fill (e.g. the count on a bar chart). */
-  children?: React.ReactNode;
 }
 
 type MeterSemanticProps =
@@ -21,6 +19,8 @@ type MeterSemanticProps =
       labelledBy?: string;
       /** Human-readable progress text rendered as aria-valuetext. */
       valueText?: string;
+      /** Optional label rendered inside the fill. */
+      children?: React.ReactNode;
     }
   | {
       decorative?: false;
@@ -29,6 +29,8 @@ type MeterSemanticProps =
       labelledBy: string;
       /** Human-readable progress text rendered as aria-valuetext. */
       valueText?: string;
+      /** Optional label rendered inside the fill. */
+      children?: React.ReactNode;
     };
 
 type MeterDecorativeProps = {
@@ -37,6 +39,8 @@ type MeterDecorativeProps = {
   label?: never;
   labelledBy?: never;
   valueText?: never;
+  /** Decorative fills are aria-hidden="true" and must not wrap text or numeric children. */
+  children?: never;
 };
 
 export type MeterProps = MeterBaseProps & (MeterSemanticProps | MeterDecorativeProps);
@@ -64,7 +68,6 @@ export const Meter: React.FC<MeterProps> = (props) => {
     track = false,
     className = '',
     title,
-    children,
   } = props;
   const clampedValue = Math.max(0, Math.min(100, value));
   const ariaProps = props.decorative
@@ -85,7 +88,7 @@ export const Meter: React.FC<MeterProps> = (props) => {
       title={title}
       {...ariaProps}
     >
-      {children}
+      {props.decorative ? null : props.children}
     </div>
   );
   if (!track) return fill;

@@ -11,6 +11,12 @@ if sys.platform == "win32":
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pg_env_helper import pg_env_prelude
+from ssh_utils import (
+    SSHConfigurationError,
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    load_proxmox_config,
+)
 
 
 def build_preflight_script(sql_content):
@@ -26,13 +32,6 @@ def build_preflight_script(sql_content):
 
 
 def main():
-    from ssh_utils import (
-        SSHConfigurationError,
-        connect_proxmox_ssh,
-        exec_lxc_script,
-        load_proxmox_config,
-    )
-
     config = load_proxmox_config()
     try:
         ssh = connect_proxmox_ssh(config)

@@ -1,7 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +20,7 @@ import {
   matchForbiddenPath,
   parseUnifiedDiffAddedLines,
   runGuard,
+  runQualityChecks,
   scanAddedLineForSecrets,
 } from '../pre-commit-check.mjs';
 import { installHooks, shouldSkipHookInstall } from '../install-hooks.mjs';
@@ -364,6 +374,101 @@ describe('end-to-end git hook and CI guard behavior', () => {
         encoding: 'utf8',
       });
       assert.equal(commit.status, 0, commit.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('client accessibility lint quality guard', () => {
+  const REAL_LINT_A11Y = join(REPO_ROOT, 'client', 'scripts', 'lint-a11y.mjs');
+  const REPO_NODE_MODULES = join(REPO_ROOT, 'node_modules');
+
+  function makeTempClientWorkspace({ withNodeModules }) {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-a11y-guard-test-'));
+    mkdirSync(join(dir, 'client', 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'client', 'src'), { recursive: true });
+
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'tmp-smile', private: true, workspaces: ['client'] }, null, 2),
+    );
+    writeFileSync(
+      join(dir, 'client', 'package.json'),
+      JSON.stringify(
+        {
+          name: 'tmp-smile-client',
+          private: true,
+          type: 'module',
+          scripts: {
+            'lint:a11y': 'node scripts/lint-a11y.mjs',
+            typecheck: 'node -e ""',
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    if (withNodeModules && existsSync(REPO_NODE_MODULES)) {
+      symlinkSync(REPO_NODE_MODULES, join(dir, 'node_modules'), 'junction');
+      copyFileSync(REAL_LINT_A11Y, join(dir, 'client', 'scripts', 'lint-a11y.mjs'));
+    } else {
+      if (withNodeModules) {
+        mkdirSync(join(dir, 'node_modules'), { recursive: true });
+      }
+      writeFileSync(
+        join(dir, 'client', 'scripts', 'lint-a11y.mjs'),
+        [
+          "import { readFileSync } from 'node:fs';",
+          "const src = readFileSync(new URL('../src/Fixture.tsx', import.meta.url), 'utf8');",
+          "if (!src.includes('aria-label')) {",
+          "  console.error('lint:a11y violation: unlabeled input');",
+          '  process.exit(1);',
+          '}',
+          "console.log('lint:a11y — clean.');",
+        ].join('\n'),
+      );
+    }
+
+    return dir;
+  }
+
+  it('skips client-lint-a11y cleanly when node_modules is absent', () => {
+    const dir = makeTempClientWorkspace({ withNodeModules: false });
+    try {
+      writeFileSync(
+        join(dir, 'client', 'src', 'Fixture.tsx'),
+        'export function Fixture() {\n  return <input type="text" />;\n}\n',
+      );
+      const failures = runQualityChecks(['client/src/Fixture.tsx'], dir);
+      assert.deepEqual(failures, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks staged client accessibility violations when node_modules is present and passes once fixed', () => {
+    const dir = makeTempClientWorkspace({ withNodeModules: true });
+    try {
+      const fixturePath = join(dir, 'client', 'src', 'Fixture.tsx');
+      writeFileSync(
+        fixturePath,
+        'export function Fixture() {\n  return <input type="text" />;\n}\n',
+      );
+
+      const failures = runQualityChecks(['client/src/Fixture.tsx'], dir);
+      assert.equal(failures.length, 1);
+      assert.equal(failures[0].check, 'client-lint-a11y');
+      assert.equal(failures[0].file, 'client/');
+      assert.ok(failures[0].message.length > 0);
+
+      writeFileSync(
+        fixturePath,
+        'export function Fixture() {\n  return <input type="text" aria-label="Search" />;\n}\n',
+      );
+      const cleanFailures = runQualityChecks(['client/src/Fixture.tsx'], dir);
+      assert.deepEqual(cleanFailures, []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

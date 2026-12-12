@@ -20,6 +20,13 @@ STAMP = time.strftime('%Y%m%d-%H%M%S')
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pg_env_helper import pg_env_prelude
+from ssh_utils import (
+    SSHConfigurationError,
+    build_pct_exec_command,
+    connect_proxmox_ssh,
+    exec_ssh_command,
+    load_proxmox_config,
+)
 
 
 def build_migration_state_script():
@@ -60,23 +67,16 @@ ls -la "$f"
 
 
 def main():
-    from ssh_utils import (
-        SSHConfigurationError,
-        connect_proxmox_ssh,
-        exec_lxc_script,
-        exec_ssh_command,
-        load_proxmox_config,
-    )
-
     config = load_proxmox_config()
-    cid = config.container_id
     try:
         ssh = connect_proxmox_ssh(config)
     except SSHConfigurationError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
 
-    def _print_result(rc, raw_out, raw_err):
+    def run(label, cmd, timeout=180):
+        print(f'\n=== {label} ===')
+        rc, raw_out, raw_err = exec_ssh_command(ssh, cmd, timeout=timeout)
         out = raw_out.strip()
         err = raw_err.strip()
         if out:
@@ -86,27 +86,23 @@ def main():
         print(f'[exit {rc}]')
         return rc, out
 
-    def run(label, cmd, timeout=180):
-        print(f'\n=== {label} ===')
-        rc, raw_out, raw_err = exec_ssh_command(ssh, cmd, timeout=timeout)
-        return _print_result(rc, raw_out, raw_err)
-
     def run_script(label, script, timeout=180):
-        print(f'\n=== {label} ===')
-        rc, raw_out, raw_err = exec_lxc_script(ssh, cid, script, timeout=timeout)
-        return _print_result(rc, raw_out, raw_err)
+        return run(label, build_pct_exec_command(config.container_id, script), timeout=timeout)
 
     try:
         run_script('1. migration state', build_migration_state_script())
 
-        run('2. migration files shipped locally',
-            f'pct exec {cid} -- bash -c "ls -la /opt/smile/server/drizzle/ 2>&1 | head"')
+        run_script(
+            '2. migration files shipped locally',
+            'ls -la /opt/smile/server/drizzle/ 2>&1 | head',
+        )
 
-        run('3. npm registry reachable from container? (deploy runs npm install)',
-            f"""pct exec {cid} -- bash -c '
-              timeout 20 npm ping 2>&1 | tail -3
-              echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{{http_code}}" https://registry.npmjs.org/ 2>&1)"
-            '""")
+        run_script(
+            '3. npm registry reachable from container? (deploy runs npm install)',
+            """timeout 20 npm ping 2>&1 | tail -3
+echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{http_code}" https://registry.npmjs.org/ 2>&1)"
+""",
+        )
 
         run_script('4. duplicate check for the new UNIQUE indexes (blocks migration if violated)',
                    build_duplicate_check_script())
@@ -114,13 +110,14 @@ def main():
         # --- Backups -------------------------------------------------------
         run_script('5. take pg_dump backup', build_pg_dump_script(STAMP))
 
-        run('6. snapshot /opt/smile for rollback',
-            f"""pct exec {cid} -- bash -c '
-              mkdir -p /var/backups/smile
-              tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
-                -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
-              ls -la /var/backups/smile/
-            '""")
+        run_script(
+            '6. snapshot /opt/smile for rollback',
+            f"""mkdir -p /var/backups/smile
+tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
+  -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
+ls -la /var/backups/smile/
+""",
+        )
 
     finally:
         ssh.close()
