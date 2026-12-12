@@ -65,9 +65,62 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ios/build/DerivedData
-          key: ${{ runner.os }}-xcode-deriveddata-${{ hashFiles('ios/project.yml', 'ios/SMILE/**/*.swift') }}
+          key: ${{ runner.os }}-xcode-deriveddata-${{ hashFiles('ios/project.yml', 'ios/SMILE/**/*.swift', 'ios/SMILETests/**/*.swift') }}
           restore-keys: |
             ${{ runner.os }}-xcode-deriveddata-
+
+      - name: Run iOS unit tests
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+
+          devices_raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              text=True,
+          )
+          devices_data = json.loads(devices_raw)["devices"]
+
+          selected = None
+          for runtime, devs in sorted(devices_data.items(), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for d in devs:
+                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                      selected = (d["udid"], d["name"], runtime)
+                      break
+              if selected:
+                  break
+
+          if not selected:
+              raise RuntimeError("No available iPhone simulator found")
+
+          iphone_udid, iphone_name, runtime = selected
+          print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]")
+
+          subprocess.run(
+              [
+                  "xcodebuild",
+                  "test",
+                  "-project",
+                  "SMILE.xcodeproj",
+                  "-scheme",
+                  "SMILE",
+                  "-destination",
+                  f"id={iphone_udid}",
+                  "-configuration",
+                  "Debug",
+                  "-derivedDataPath",
+                  "build/DerivedData",
+                  "-only-testing:SMILETests",
+                  "CODE_SIGNING_ALLOWED=NO",
+                  "CODE_SIGNING_REQUIRED=NO",
+                  "CODE_SIGN_IDENTITY=",
+                  "CODE_SIGN_STYLE=Automatic",
+              ],
+              check=True,
+          )
+          PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
         run: |
