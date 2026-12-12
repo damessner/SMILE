@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -30,6 +30,7 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   ),
   canActOnTimeout: vi.fn<(user: unknown, classId: number) => Promise<boolean>>(async () => false),
   dbSelectMock: vi.fn<() => any[]>(() => []),
+  dbLeftJoinMock: vi.fn((_table?: unknown, _on?: unknown) => undefined),
   dbUpdateReturningMock: vi.fn<() => any[]>(() => []),
   dbInsertValuesMock: vi.fn((_row?: unknown) => undefined),
   classAccessMock: vi.fn(async () => ({ exists: true, canRecord: true })),
@@ -40,6 +41,10 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
 function makeChain(result: any) {
   const p: any = Promise.resolve(result);
   p.from = () => p;
+  p.leftJoin = (table: unknown, on: unknown) => {
+    dbLeftJoinMock(table, on);
+    return p;
+  };
   p.where = () => p;
   p.limit = () => p;
   p.orderBy = () => p;
@@ -452,5 +457,151 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain('2 Time-Outs');
+  });
+
+  it('joins teachers via leftJoin and returns camelCase timeoutsHistory and handledEscalations metadata', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin' };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 101,
+          pupil_name: 'Maximilian Huber',
+          class_id: 12,
+          class_name: '2A',
+          total_timeouts: 6,
+        },
+      ],
+    });
+    // First db.select: allEscalations (milestone 3 already handled, milestone 6 still pending)
+    dbSelectMock
+      .mockReturnValueOnce([
+        {
+          pupilId: 101,
+          milestoneCount: 3,
+          handledAt: '2026-12-01T10:00:00.000Z',
+          handledByShort: 'SLC',
+          handledByName: 'Schulleitung (SLC)',
+          notes: 'Eltern telefonisch verständigt',
+        },
+      ])
+      // Second db.select: allTimeouts
+      .mockReturnValueOnce([
+        {
+          id: 'to-1',
+          pupilId: 101,
+          sentAt: '2026-12-10T08:15:00.000Z',
+          taskAssignment: 'Arbeitsblatt Bruchrechnen S. 14 fertigstellen',
+          status: 'resolved',
+          resolvedAt: '2026-12-10T09:00:00.000Z',
+          sentByShort: 'ZIA',
+        },
+        {
+          id: 'to-2',
+          pupilId: 101,
+          sentAt: '2026-12-04T10:30:00.000Z',
+          taskAssignment: 'Lesetext zusammenfassen',
+          status: 'resolved',
+          resolvedAt: null,
+          sentByShort: null,
+        },
+      ]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+
+    // Both allEscalations and allTimeouts must leftJoin teachers so missing teacher rows never hide escalations.
+    expect(dbLeftJoinMock).toHaveBeenCalledTimes(2);
+
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(1);
+
+    expect(body.handledEscalations).toEqual([
+      {
+        pupilId: 101,
+        pupilName: 'Maximilian Huber',
+        className: '2A',
+        milestoneCount: 3,
+        handledAt: '2026-12-01T10:00:00.000Z',
+        handledByShort: 'SLC',
+        handledByName: 'Schulleitung (SLC)',
+        notes: 'Eltern telefonisch verständigt',
+        totalTimeouts: 6,
+      },
+    ]);
+
+    expect(body.pendingEscalations).toHaveLength(1);
+    expect(body.pendingEscalations[0]).toMatchObject({
+      pupilId: 101,
+      pupilName: 'Maximilian Huber',
+      classId: 12,
+      className: '2A',
+      milestoneCount: 6,
+      totalTimeouts: 6,
+    });
+    expect(body.pendingEscalations[0].timeoutsHistory).toEqual([
+      {
+        id: 'to-1',
+        pupilId: 101,
+        sentAt: '2026-12-10T08:15:00.000Z',
+        taskAssignment: 'Arbeitsblatt Bruchrechnen S. 14 fertigstellen',
+        status: 'resolved',
+        resolvedAt: '2026-12-10T09:00:00.000Z',
+        sentByShort: 'ZIA',
+      },
+      {
+        id: 'to-2',
+        pupilId: 101,
+        sentAt: '2026-12-04T10:30:00.000Z',
+        taskAssignment: 'Lesetext zusammenfassen',
+        status: 'resolved',
+        resolvedAt: null,
+        sentByShort: null,
+      },
+    ]);
+  });
+
+  it('preserves handled escalation with null teacher metadata when leftJoin finds no teacher', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin' };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 202,
+          pupil_name: 'Anna Gruber',
+          class_id: 14,
+          class_name: '3B',
+          total_timeouts: 3,
+        },
+      ],
+    });
+    dbSelectMock
+      .mockReturnValueOnce([
+        {
+          pupilId: 202,
+          milestoneCount: 3,
+          handledAt: '2026-12-02T11:00:00.000Z',
+          handledByShort: null,
+          handledByName: null,
+          notes: 'Gespräch geführt',
+        },
+      ])
+      .mockReturnValueOnce([]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(0);
+    expect(body.handledEscalations).toEqual([
+      {
+        pupilId: 202,
+        pupilName: 'Anna Gruber',
+        className: '3B',
+        milestoneCount: 3,
+        handledAt: '2026-12-02T11:00:00.000Z',
+        handledByShort: null,
+        handledByName: null,
+        notes: 'Gespräch geführt',
+        totalTimeouts: 3,
+      },
+    ]);
   });
 });

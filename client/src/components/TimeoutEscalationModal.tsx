@@ -8,36 +8,29 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { getTimeoutEscalations, acknowledgeTimeoutEscalation } from '../services/api';
+import {
+  getTimeoutEscalations,
+  acknowledgeTimeoutEscalation,
+  type PendingEscalation,
+  type HandledEscalation,
+} from '../services/api';
 import { Dialog, FormField, IconButton, StatusBanner } from './ui';
 
-interface PendingEscalation {
-  pupilId: number;
-  pupilName: string;
-  classId: number;
-  className: string;
-  milestoneCount: number;
-  totalTimeouts: number;
-  timeoutsHistory: Array<{
-    id: string;
-    sent_at: string;
-    task_assignment: string;
-    status: string;
-    resolved_at?: string;
-    sent_by_short: string;
-  }>;
+function milestoneKey(pupilId: number, milestoneCount: number): string {
+  return `${pupilId}-${milestoneCount}`;
 }
 
-interface HandledEscalation {
-  pupilId: number;
-  pupilName: string;
-  className: string;
-  milestoneCount: number;
-  handledAt: string;
-  handledByShort: string;
-  handledByName: string;
-  notes?: string;
-  totalTimeouts: number;
+function formatEscalationDate(value: string | null | undefined): string {
+  if (!value) return '–';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '–';
+  return date.toLocaleDateString('de-AT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 interface TimeoutEscalationModalProps {
@@ -53,9 +46,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   const [pending, setPending] = useState<PendingEscalation[]>([]);
   const [handled, setHandled] = useState<HandledEscalation[]>([]);
   const [activeTab, setActiveTab] = useState<'pending' | 'handled'>('pending');
-  const [expandedPupilId, setExpandedPupilId] = useState<number | null>(null);
-  const [notesInput, setNotesInput] = useState<Record<number, string>>({});
-  const [submittingId, setSubmittingId] = useState<number | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [notesInput, setNotesInput] = useState<Record<string, string>>({});
+  const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
 
@@ -79,17 +72,24 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   }, []);
 
   const handleAcknowledge = async (item: PendingEscalation) => {
-    const note = notesInput[item.pupilId]?.trim() || 'Eltern verständigt & Nachholtermin am Nachmittag vereinbart';
-    setSubmittingId(item.pupilId);
+    const key = milestoneKey(item.pupilId, item.milestoneCount);
+    const note = notesInput[key]?.trim() || 'Eltern verständigt & Nachholtermin am Nachmittag vereinbart';
+    setSubmittingKey(key);
     setError(null);
     try {
       await acknowledgeTimeoutEscalation(item.pupilId, item.milestoneCount, note);
+      setNotesInput((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setExpandedKey((prev) => (prev === key ? null : prev));
       await loadData();
       if (onUpdated) onUpdated();
     } catch (e: any) {
       setError(e.message || 'Fehler beim Bestätigen der Time-Out-Eskalation');
     } finally {
-      setSubmittingId(null);
+      setSubmittingKey(null);
     }
   };
 
@@ -226,12 +226,13 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               </div>
             ) : (
               pending.map((item) => {
-                const isExpanded = expandedPupilId === item.pupilId;
-                const isSubmitting = submittingId === item.pupilId;
+                const key = milestoneKey(item.pupilId, item.milestoneCount);
+                const isExpanded = expandedKey === key;
+                const isSubmitting = submittingKey === key;
 
                 return (
                   <div
-                    key={`${item.pupilId}-${item.milestoneCount}`}
+                    key={key}
                     className="bg-surface-1 border-2 border-rose-500/40 rounded-3xl p-5 shadow-lg hover:border-rose-500/60 transition"
                   >
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-4 border-b border-hairline">
@@ -254,7 +255,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
                       {/* Toggle History Details */}
                       <button
-                        onClick={() => setExpandedPupilId(isExpanded ? null : item.pupilId)}
+                        onClick={() => setExpandedKey(isExpanded ? null : key)}
                         className="px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-sm font-bold text-on-surface-variant hover:text-on-surface flex items-center gap-1.5 transition self-start"
                       >
                         <FileText className="w-3.5 h-3.5 text-amber-400" />
@@ -277,20 +278,14 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                             >
                               <div className="flex items-center justify-between text-2xs">
                                 <span className="font-bold text-amber-300">
-                                  #{idx + 1} Time-Out · von {th.sent_by_short}
+                                  #{idx + 1} Time-Out · von {th.sentByShort || 'Unbekannt'}
                                 </span>
                                 <span className="text-on-surface-muted">
-                                  {new Date(th.sent_at).toLocaleDateString('de-AT', {
-                                    day: '2-digit',
-                                    month: '2-digit',
-                                    year: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
+                                  {formatEscalationDate(th.sentAt)}
                                 </span>
                               </div>
                               <p className="text-on-surface-variant italic text-2xs">
-                                Auftrag: &bdquo;{th.task_assignment}&ldquo;
+                                Auftrag: &bdquo;{th.taskAssignment || '–'}&ldquo;
                               </p>
                             </div>
                           ))}
@@ -307,9 +302,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                       >
                         <input
                           type="text"
-                          value={notesInput[item.pupilId] || ''}
+                          value={notesInput[key] || ''}
                           onChange={(e) =>
-                            setNotesInput((prev) => ({ ...prev, [item.pupilId]: e.target.value }))
+                            setNotesInput((prev) => ({ ...prev, [key]: e.target.value }))
                           }
                           placeholder="z.B. Nachholtermin Freitag 14:00 Uhr mit Mutter vereinbart..."
                           className="w-full px-3 py-2 rounded-xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
@@ -341,9 +336,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {handled.map((h, i) => (
+                {handled.map((h) => (
                   <div
-                    key={i}
+                    key={milestoneKey(h.pupilId, h.milestoneCount)}
                     className="p-4 rounded-2xl bg-surface-0/70 border border-hairline flex flex-col md:flex-row md:items-center justify-between gap-3 text-sm"
                   >
                     <div>
@@ -354,21 +349,18 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                         </span>
                       </div>
                       <p className="text-on-surface-muted text-sm mt-0.5">
-                        Notiz: <span className="text-on-surface">{h.notes}</span>
+                        Notiz: <span className="text-on-surface">{h.notes || '–'}</span>
                       </p>
                     </div>
 
                     <div className="text-right text-2xs text-on-surface-muted flex-shrink-0">
-                      <div>Bearbeitet von <strong className="text-on-surface-variant">{h.handledByShort}</strong></div>
                       <div>
-                        {new Date(h.handledAt).toLocaleDateString('de-AT', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        Bearbeitet von{' '}
+                        <strong className="text-on-surface-variant">
+                          {h.handledByShort || 'Unbekannt'}
+                        </strong>
                       </div>
+                      <div>{formatEscalationDate(h.handledAt)}</div>
                     </div>
                   </div>
                 ))}

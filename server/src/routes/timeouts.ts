@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, behaviorCards, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
+import { auditLogs, behaviorCards, teachers, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { config } from '../config.js';
 import {
@@ -768,9 +768,12 @@ error:
             pupilId: timeoutEscalations.pupilId,
             milestoneCount: timeoutEscalations.milestoneCount,
             handledAt: timeoutEscalations.handledAt,
+            handledByShort: teachers.shortName,
+            handledByName: teachers.fullName,
             notes: timeoutEscalations.notes,
           })
           .from(timeoutEscalations)
+          .leftJoin(teachers, eq(timeoutEscalations.handledBy, teachers.id))
           .where(inArray(timeoutEscalations.pupilId, candidatePupilIds));
 
     // Only disciplinary Time-Outs belong in the history a milestone is about; a Cool-Down
@@ -785,8 +788,10 @@ error:
             taskAssignment: timeoutIncidents.taskAssignment,
             status: timeoutIncidents.status,
             resolvedAt: timeoutIncidents.resolvedAt,
+            sentByShort: teachers.shortName,
           })
           .from(timeoutIncidents)
+          .leftJoin(teachers, eq(timeoutIncidents.sentByTeacherId, teachers.id))
           .where(
             and(
               inArray(timeoutIncidents.pupilId, candidatePupilIds),
@@ -812,6 +817,8 @@ error:
             className: cand.class_name,
             milestoneCount: m,
             handledAt: handled.handledAt,
+            handledByShort: handled.handledByShort ?? null,
+            handledByName: handled.handledByName ?? null,
             notes: handled.notes,
             totalTimeouts: total,
           });
