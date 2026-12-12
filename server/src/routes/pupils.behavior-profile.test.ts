@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
     11: { id: 11, fullName: 'Max Muster', classId: 10, isArchived: false },
   } as Record<number, { id: number; fullName: string; classId: number; isArchived: boolean }>,
   behaviorActions: [] as Array<Record<string, unknown>>,
+  insertedBehaviorActions: [] as Array<Record<string, unknown>>,
+  classAccessOverride: null as Record<string, unknown> | null,
   cards: [] as Array<Record<string, unknown>>,
   timeouts: [] as Array<Record<string, unknown>>,
   finalRanks: [] as Array<{ pupil_id: number; round_id: string; rank: string; confirmed_at: Date }>,
@@ -52,6 +54,7 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
       isKv: true,
       isHeadmaster: false,
       isAdmin: false,
+      ...(state.classAccessOverride ?? {}),
     })),
   };
 });
@@ -111,12 +114,14 @@ vi.mock('../db/index.js', async (importOriginal) => {
           }
           if (name === 'pupil_behavior_actions') {
             return {
-              returning: async () => [
-                {
+              returning: async () => {
+                const row = {
                   id: state.createdActionId,
                   ...vals,
-                },
-              ],
+                };
+                state.insertedBehaviorActions.push(row);
+                return [row];
+              },
             };
           }
           return { returning: async () => [] };
@@ -252,6 +257,8 @@ afterEach(() => {
     11: { id: 11, fullName: 'Max Muster', classId: 10, isArchived: false },
   };
   state.behaviorActions = [];
+  state.insertedBehaviorActions = [];
+  state.classAccessOverride = null;
   state.cards = [];
   state.timeouts = [];
   state.finalRanks = [];
@@ -501,6 +508,73 @@ describe('PUPIL_ROSTER_CHANGED broadcasts on pupil mutations', () => {
       type: 'PUPIL_ROSTER_CHANGED',
       classId: 10,
       pupilId: 11,
+    });
+  });
+});
+
+describe('POST /api/pupils/:id/behavior-actions archived guard', () => {
+  it('rejects new behavior actions for an archived pupil with 400, zero inserts, and zero broadcasts', async () => {
+    state.pupilsById[12] = { id: 12, fullName: 'Archiviert Kind', classId: 10, isArchived: true };
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/pupils/12/behavior-actions',
+      headers: { cookie: cookieHeader() },
+      payload: { stageLevel: 1, stageTitle: 'Elterngespräch', notes: 'Notiz' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(state.insertedBehaviorActions).toHaveLength(0);
+    expect(mocks.broadcastToClass).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 before the archived check for an unauthorized teacher targeting an archived pupil', async () => {
+    state.pupilsById[12] = { id: 12, fullName: 'Archiviert Kind', classId: 10, isArchived: true };
+    state.classAccessOverride = {
+      canRead: false,
+      canRecord: false,
+      canManagePupils: false,
+      canRunConference: false,
+      isKv: false,
+      isHeadmaster: false,
+      isAdmin: false,
+    };
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/pupils/12/behavior-actions',
+      headers: { cookie: cookieHeader() },
+      payload: { stageLevel: 1, stageTitle: 'Elterngespräch' },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(state.insertedBehaviorActions).toHaveLength(0);
+    expect(mocks.broadcastToClass).not.toHaveBeenCalled();
+  });
+
+  it('still allows DELETE /api/pupils/:id/behavior-actions/:actionId for an archived pupil', async () => {
+    state.pupilsById[12] = { id: 12, fullName: 'Archiviert Kind', classId: 10, isArchived: true };
+    state.behaviorActions = [
+      {
+        id: '11111111-1111-1111-1111-111111111111',
+        pupilId: 12,
+        teacherId: 101,
+        stageLevel: 1,
+        stageTitle: 'Elterngespräch',
+      },
+    ];
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: '/api/pupils/12/behavior-actions/11111111-1111-1111-1111-111111111111',
+      headers: { cookie: cookieHeader() },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.broadcastToClass).toHaveBeenCalledWith(10, {
+      type: 'PUPIL_ROSTER_CHANGED',
+      classId: 10,
+      pupilId: 12,
     });
   });
 });

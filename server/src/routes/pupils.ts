@@ -427,6 +427,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
     if (!access.canRecord && !access.isKv && !access.isHeadmaster && !access.isAdmin) {
       return forbid(reply, 'Keine Berechtigung zum Dokumentieren von Verhaltensmaßnahmen für diese Klasse.');
     }
+    if (pupil.isArchived) {
+      return badRequest(
+        reply,
+        'Für archivierte Schüler*innen können keine Verhaltensmaßnahmen dokumentiert werden.',
+      );
+    }
 
     const { stageLevel, stageTitle, notes, tagId, status } = (request.body ?? {}) as {
       stageLevel?: number;
