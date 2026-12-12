@@ -44,7 +44,7 @@ import { parsePageParams } from '../lib/pagination.js';
  * Raised when a restore fails before the live database is modified (tools missing,
  * safety dump failed). Nothing is rolled back in that case.
  */
-export class PreRestoreError extends Error {
+class PreRestoreError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PreRestoreError';
@@ -61,7 +61,7 @@ export type RestoreRunner = (
 /** Rollback operation: replaces the live database with the pre-restore safety dump. */
 export type RollbackRunner = (dbUrl: string, safetyPath: string) => Promise<void>;
 
-export const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, safetyPath) => {
+const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, safetyPath) => {
   // Pre-flight: verify required PostgreSQL client binaries exist
   try {
     await runTool('pg_dump', ['--version']);

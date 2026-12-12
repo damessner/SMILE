@@ -60,7 +60,7 @@ type TimetableMode = 'calendar' | 'list';
  * Format a Date object to 'YYYY-MM-DD' using local calendar components.
  * Prevents UTC timezone off-by-one errors (e.g. midnight CET -> previous day UTC).
  */
-export function formatLocalDateIso(d: Date): string {
+function formatLocalDateIso(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -70,7 +70,7 @@ export function formatLocalDateIso(d: Date): string {
 /**
  * Format a Date object to YYYYMMDD integer using local calendar components.
  */
-export function formatLocalDateInt(d: Date): number {
+function formatLocalDateInt(d: Date): number {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -78,7 +78,7 @@ export function formatLocalDateInt(d: Date): number {
 }
 
 /** Convert a WebUntis YYYYMMDD integer into `YYYY-MM-DD` (no Date round-trip). */
-export function dateIntToIso(value: number): string {
+function dateIntToIso(value: number): string {
   const s = String(value);
   if (!/^\d{8}$/.test(s)) return '';
   return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
@@ -107,7 +107,7 @@ export interface DutyBadgeInfo {
   border: string;
 }
 
-export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
+function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
   const isLunch =
     lesson.dutyType === 'lunch' ||
     lesson.subjects.some((s) => /^MITTAGSBETREUUNG$/i.test(s.name?.trim() || ''));
@@ -156,7 +156,7 @@ export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
   return null;
 }
 
-export function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonItem[] {
+function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonItem[] {
   const result: WebUntisLessonItem[] = [];
   const dutyGroups = new Map<string, WebUntisLessonItem>();
 

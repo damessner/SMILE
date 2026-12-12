@@ -8,7 +8,7 @@ import { parsePageParams } from '../lib/pagination.js';
 // same clock, and two copies of the timetable would eventually disagree about the period.
 import { PERIOD_TIMES, currentPeriod } from '../lib/period-times.js';
 
-export function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
+function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
 if (customDay && customPeriod) {
 const pInfo = PERIOD_TIMES.find((p) => p.period === customPeriod) || PERIOD_TIMES[0]!;
 return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchoolHours: true };

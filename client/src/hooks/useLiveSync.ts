@@ -106,7 +106,7 @@ export interface ErrorMessage {
 }
 
 /** Broadcasts relayed unchanged to `onRatingUpdated`; the consumer reloads or patches the class. */
-export const PASSTHROUGH_LIVE_SYNC_TYPES = [
+const PASSTHROUGH_LIVE_SYNC_TYPES = [
   'CARD_ISSUED',
   'CARDS_BULK_ISSUED',
   'CARD_REVOKED',

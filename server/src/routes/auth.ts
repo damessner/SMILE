@@ -68,7 +68,7 @@ const MIN_PASSWORD_LENGTH = 12;
  * suffix could defeat. Reject the input instead of accepting a password the hash cannot
  * represent.
  */
-export const MAX_PASSWORD_BYTES = 72;
+const MAX_PASSWORD_BYTES = 72;
 
 function validateNewPassword(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
@@ -85,10 +85,10 @@ function validateNewPassword(password: string): string | null {
 
 /**
  * A start password (`mustChangePassword` still true) stops working 14 days after it was
- * issued. Exported so tests can build a password exactly at, or past, the boundary.
+ * issued.
  */
-export const START_PASSWORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-export const START_PASSWORD_EXPIRED_MESSAGE =
+const START_PASSWORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const START_PASSWORD_EXPIRED_MESSAGE =
   'Das Start-Passwort ist abgelaufen. Bitte wenden Sie sich an die Schulleitung, damit ein neues Passwort vergeben wird.';
 
 /** Lifetime of a self-service e-mail password reset token (30 minutes). */
@@ -104,7 +104,7 @@ export function hashPasswordResetToken(token: string): string {
 }
 
 /** Failed logins per username before further attempts are refused. */
-export const LOGIN_MAX_FAILURES = 5;
+const LOGIN_MAX_FAILURES = 5;
 /**
  * Failed logins per source IP (across all usernames) before further wrong
  * passwords from that IP are refused. The per-username lock alone does not
@@ -115,8 +115,8 @@ export const LOGIN_MAX_FAILURES = 5;
  */
 export const LOGIN_IP_MAX_FAILURES = 50;
 /** Window in which failures are counted; the lock lasts until it closes. */
-export const LOGIN_LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
-export const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';
+const LOGIN_LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';
 
 /**
  * Per-username failure counter for POST /api/auth/login.
