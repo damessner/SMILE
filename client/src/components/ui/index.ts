@@ -1,4 +1,5 @@
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
+export { Checkbox, type CheckboxProps } from './Checkbox';
 export {
   FormField,
   type FormFieldControlProps,
@@ -12,6 +13,11 @@ export {
 } from './IconButton';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { Meter, type MeterProps } from './Meter';
+export {
+  StackedBar,
+  type StackedBarProps,
+  type StackedBarSegment,
+} from './StackedBar';
 export { Skeleton, SkeletonText } from './Skeleton';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Dialog, type DialogProps } from './Dialog';
@@ -21,11 +27,14 @@ export { SortableHeader, type SortableHeaderProps, type SortDirection } from './
 export { Listbox, ListboxOption, type ListboxProps, type ListboxOptionProps } from './Listbox';
 export {
   SegmentedTabs,
+  TabPanel,
   type SegmentedTabsProps,
   type SegmentedTabItem,
   type SegmentedTabsMode,
   type SegmentedTabsVariant,
+  type TabPanelProps,
 } from './SegmentedTabs';
+export { ToggleGroup, type ToggleGroupProps } from './ToggleGroup';
 export {
   StatusBanner,
   type StatusBannerProps,
@@ -33,3 +42,8 @@ export {
   type StatusBannerDensity,
   type StatusBannerLiveMode,
 } from './StatusBanner';
+export {
+  LiveRegion,
+  type LiveRegionProps,
+  type LiveRegionPoliteness,
+} from './LiveRegion';

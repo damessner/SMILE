@@ -69,7 +69,7 @@ export interface RatingGroups {
  * applies on the client. Items without an `itemKey` cannot be identified as
  * duplicates and are all kept.
  */
-export function dedupeRatingsByItemKey(items: RatingLike[]): RatingLike[] {
+function dedupeRatingsByItemKey(items: RatingLike[]): RatingLike[] {
   const byKey = new Map<string, RatingLike>();
   const withoutKey: RatingLike[] = [];
 

@@ -64,6 +64,7 @@ export function useClassData({
   const [classLoadError, setClassLoadError] = useState<string | null>(null);
   const [timetableSnapshot, setTimetableSnapshot] = useState<TimetableSnapshot | null>(null);
   const loadedClassIdRef = useRef<number | null>(null);
+  const rubricLoadedForClassIdRef = useRef<number | null>(null);
   const seedClassSyncStateRef = useRef(seedClassSyncState);
   seedClassSyncStateRef.current = seedClassSyncState;
   const userSelectedClassRef = useRef(false);
@@ -93,6 +94,7 @@ export function useClassData({
       // A live-sync refresh of the same class keeps the grid visible; a switch to a
       // different class clears it immediately.
       if (loadedClassIdRef.current !== cid) {
+        rubricLoadedForClassIdRef.current = null;
         setPupils([]);
         setCriteria([]);
         setSubmissionDeadline(null);
@@ -109,15 +111,19 @@ export function useClassData({
 
           setLoadingClass(true);
           try {
+            const shouldFetchRubric = rubricLoadedForClassIdRef.current !== cid;
             const [pupilData, rubricData] = await Promise.all([
               getClassPupils(cid),
-              getClassRubric(cid),
+              shouldFetchRubric ? getClassRubric(cid) : Promise.resolve(null),
             ]);
             if (!isCurrent()) return;
             loadedClassIdRef.current = cid;
             setClassLoadError(null);
             setPupils(pupilData.pupils);
-            setCriteria(rubricData.criteria);
+            if (shouldFetchRubric && rubricData) {
+              rubricLoadedForClassIdRef.current = cid;
+              setCriteria(rubricData.criteria);
+            }
             setSubmissionDeadline(
               typeof pupilData.submissionDeadline === 'string' ? pupilData.submissionDeadline : null,
             );
@@ -246,6 +252,7 @@ export function useClassData({
     classesLoadGenerationRef.current += 1;
     classLoadGenerationRef.current += 1;
     loadedClassIdRef.current = null;
+    rubricLoadedForClassIdRef.current = null;
     userSelectedClassRef.current = false;
     manualSelectionRef.current = false;
     setClasses([]);

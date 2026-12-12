@@ -78,7 +78,7 @@ export function toUntisDateInt(date: Date | string | number): number {
   return dateIntFromDate(parsed);
 }
 
-export function toUntisDateStr(date: Date | string | number): string {
+function toUntisDateStr(date: Date | string | number): string {
   const intValue = toUntisDateInt(date);
   const s = String(intValue);
   return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
@@ -1435,4 +1435,4 @@ export function invalidateWebUntisUserCache(userId: string): void {
 }
 
 /** Service-account singleton. Never used as a fallback for a teacher. */
-export const serviceWebUntis = new WebUntisClient({ serviceAccount: true });
+const serviceWebUntis = new WebUntisClient({ serviceAccount: true });

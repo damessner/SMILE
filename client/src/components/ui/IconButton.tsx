@@ -2,7 +2,7 @@ import React from 'react';
 import type { ButtonVariant } from './Button';
 
 export type IconButtonVariant = ButtonVariant;
-export type IconButtonSize = 'sm' | 'md' | 'lg';
+export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 /*
   Reuses the --btn-* component tokens from index.css so light/dark/beamer
@@ -19,6 +19,7 @@ const VARIANT: Record<IconButtonVariant, string> = {
 };
 
 const SIZE: Record<IconButtonSize, string> = {
+  xs: 'min-h-6 min-w-6 p-1 rounded-md',
   sm: 'min-h-[32px] min-w-[32px] p-1.5 rounded-lg',
   md: 'min-h-[36px] min-w-[36px] p-2 rounded-xl',
   lg: 'min-h-[44px] min-w-[44px] p-2.5 rounded-xl',
@@ -34,6 +35,7 @@ export interface IconButtonProps
   size?: IconButtonSize;
   /** Decorative icon element (automatically marked `aria-hidden="true"`). */
   children: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 function decorateIcon(node: React.ReactNode): React.ReactNode {
@@ -47,20 +49,18 @@ function decorateIcon(node: React.ReactNode): React.ReactNode {
 }
 
 /** Accessible icon-only button primitive: requires `label` (`aria-label`) and hides decorative icon SVG. */
-export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  {
-    label,
-    tooltip = false,
-    variant = 'ghost',
-    size = 'md',
-    className = '',
-    type = 'button',
-    title,
-    children,
-    ...rest
-  },
+export function IconButton({
+  label,
+  tooltip = false,
+  variant = 'ghost',
+  size = 'md',
+  className = '',
+  type = 'button',
+  title,
+  children,
   ref,
-) {
+  ...rest
+}: IconButtonProps) {
   return (
     <button
       ref={ref}
@@ -73,4 +73,4 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       {React.Children.map(children, decorateIcon)}
     </button>
   );
-});
+}

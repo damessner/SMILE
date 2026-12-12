@@ -185,7 +185,7 @@ def main(argv=None) -> int:
                             "Please open the authorization URL above manually.",
                             flush=True,
                         )
-                except Exception as e:
+                except (webbrowser.Error, OSError) as e:
                     print(
                         f"Could not open browser automatically ({e}). "
                         "Please open the authorization URL above manually.",
@@ -232,7 +232,7 @@ def main(argv=None) -> int:
     try:
         token_data = json.loads(token_blob)
         access_token = token_data.get("access_token")
-    except Exception as e:
+    except (json.JSONDecodeError, AttributeError, ValueError) as e:
         print(f"Failed to parse token JSON: {e}", file=sys.stderr, flush=True)
         return 1
 
@@ -248,7 +248,7 @@ def main(argv=None) -> int:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             drive_info = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
+    except (urllib.error.URLError, json.JSONDecodeError, ValueError, OSError) as e:
         print(
             f"Warning: Failed to query /me/drive via Graph API: {e}",
             file=sys.stderr,
@@ -283,6 +283,7 @@ drive_type = {drive_type}
         [rclone_bin, "lsd", "m365:", "--config", out_config_path, "--timeout", "30s"],
         capture_output=True,
         text=True,
+        check=False,
     )
 
     if test_res.returncode == 0:

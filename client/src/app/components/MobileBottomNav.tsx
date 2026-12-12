@@ -74,7 +74,7 @@ export function MobileBottomNav({
     <nav
       aria-label="Mobile Hauptnavigation"
       data-tour="mobile-nav-tabs"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 material-bottom-bar safe-bottom no-print"
+      className="mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 material-bottom-bar safe-bottom no-print"
     >
       <div className="flex items-center justify-around h-16 px-1">
         {items.map(({ key, label, tab, subView, active, badge, Icon }) => (

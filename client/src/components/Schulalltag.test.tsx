@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { Profiler, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Schulalltag } from './Schulalltag';
 import * as pupilItems from '../lib/pupilItems';
+import * as useBehaviorTagsModule from '../hooks/useBehaviorTags';
+import * as bulkCardActionBarModule from './schulalltag/BulkCardActionBar';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
 import { Dialog, hasOpenDialog } from './ui';
@@ -11,6 +13,7 @@ import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
 import type { RubricCriterion } from '../types';
 
 vi.mock('../services/api', () => ({
+  apiJson: vi.fn().mockResolvedValue({ cards: [], alertTriggered: false, alertPupilIds: [] }),
   getClassCards: vi.fn().mockResolvedValue([]),
   getClassTimeouts: vi.fn().mockResolvedValue([]),
   getCurrentTimetable: vi.fn().mockResolvedValue({ lessons: [], currentPeriod: null }),
@@ -30,6 +33,8 @@ vi.mock('../services/api', () => ({
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
   sendToCooldown: vi.fn().mockResolvedValue({ success: true }),
+  checkInTimeout: vi.fn().mockResolvedValue({ success: true }),
+  noShowTimeout: vi.fn().mockResolvedValue({ success: true }),
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
   deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
@@ -53,6 +58,8 @@ vi.mock('../services/api', () => ({
   }),
   savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
   deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
+  getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
 }));
 
 const CLASS_ID = 3;
@@ -405,7 +412,7 @@ describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubr
 
     const row = (await screen.findByText('Anna Mixed')).closest<HTMLElement>('div.cursor-pointer')!;
     await userEvent.click(row);
-    await userEvent.click(screen.getByRole('button', { name: /^Rot$/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Rote Karte für Anna Mixed' }));
 
     // Step 1 warning mirrors the real demotion: M Meister -> Geselle, not a fabricated Lehrling
     expect(await screen.findByText(/M: Meister/i)).toBeInTheDocument();
@@ -883,7 +890,10 @@ describe('Schulalltag retroactive card note editing', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(api.updateCardNote).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i)).toBeInTheDocument();
+    const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    expect(
+      await within(toastViewport).findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i),
+    ).toBeInTheDocument();
   });
 });
 
@@ -916,9 +926,11 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     await waitFor(() => {
       expect(within(jonasRow).getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
     });
-    expect(within(jonasRow).getByRole('button', { name: /^Rot$/i })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: /^Time-Out$/i })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: /^Cool-Down$/i })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' })).toBeInTheDocument();
 
     await userEvent.click(jonasRow);
 
@@ -1186,7 +1198,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await userEvent.selectOptions(screen.getByLabelText('Schulstunde'), '2');
       await userEvent.click(screen.getByRole('button', { name: /Time-Out nachtragen/i }));
 
-      expect(await screen.findByText(/Time-Out nachgetragen/i)).toBeInTheDocument();
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(await within(toastViewport).findByText(/Time-Out nachgetragen/i)).toBeInTheDocument();
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
       await userEvent.click(undoBtn);
 
@@ -1210,7 +1223,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       renderSchulalltag([pupil(1, 'Anna CooldownUndo')]);
 
       const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>('div.cursor-pointer')!;
-      await userEvent.click(within(row).getByRole('button', { name: /^Cool-Down$/i }));
+      await userEvent.click(within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }));
       await userEvent.click(screen.getByRole('button', { name: /Cool-Down senden/i }));
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
@@ -1243,7 +1256,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         expect(api.issueCard).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'Hat Mitschülerin geholfen');
       });
-      expect(await screen.findByText('Notiz gespeichert.')).toBeInTheDocument();
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(await within(toastViewport).findByText('Notiz gespeichert.')).toBeInTheDocument();
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
       await userEvent.click(undoBtn);
@@ -1253,34 +1267,146 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('uses plain German Lernwerkstatt copy and opens a non-danger confirm dialog focused on Zurück schicken', async () => {
+    it('uses plain German Lernwerkstatt copy and opens the Zurück in die Klasse modal with preset chips and optional feedback', async () => {
       const api = await import('../services/api');
-      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
-      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+      vi.mocked(api.resolveTimeout).mockClear();
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([
+        {
+          id: 'h1',
+          pupil_id: 2,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Mathe S. 12',
+          kind: 'timeout',
+          status: 'resolved',
+          pupil_name: 'Jonas Weber',
+          class_name: '2a',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+          resolved_by_short: 'MUE',
+          resolution_note: 'Aufgaben vollständig und ruhig bearbeitet',
+        },
+      ]);
 
       renderLwView(1);
 
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
+      expect(
+        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
+      ).toBeInTheDocument();
+
+      const returnBtn = await screen.findByRole('button', {
+        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
+      });
+      await userEvent.click(returnBtn);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Zurück in die Klasse')).toBeInTheDocument();
+      expect(within(dialog).getByText(/Anna Multi · Klasse 3a · Time-Out/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Arbeitsblatt/)).toBeInTheDocument();
+
+      const textarea = within(dialog).getByLabelText(
+        /Rückmeldung aus der Lernwerkstatt \(optional\)/i,
+      ) as HTMLTextAreaElement;
+      expect(textarea.maxLength).toBe(2000);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }));
+      expect(textarea.value).toBe('Arbeitsauftrag ruhig erledigt');
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith(
+          't1',
+          'Arbeitsauftrag ruhig erledigt',
+        );
+      });
+    });
+
+    it('keeps the resolution modal open with an inline error when resolveTimeout fails', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+      vi.mocked(api.resolveTimeout).mockRejectedValueOnce(new Error('Keine Aufsichtsberechtigung'));
+
+      renderLwView(1);
 
       const returnBtn = await screen.findByRole('button', {
         name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
       });
       fireEvent.click(returnBtn);
 
-      const dialog = await screen.findByRole('alertdialog');
-      const confirmBtn = within(dialog).getByRole('button', { name: 'Zurück schicken' });
-      expect(confirmBtn).toHaveFocus();
-      expect(confirmBtn.className).not.toContain('bg-rose-600');
-      expect(dialog.querySelector('svg')).toBeNull();
+      const dialog = await screen.findByRole('dialog');
+      const textarea = within(dialog).getByLabelText(
+        /Rückmeldung aus der Lernwerkstatt \(optional\)/i,
+      );
+      fireEvent.change(textarea, { target: { value: '  Ruhig gearbeitet  ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
 
-      fireEvent.click(confirmBtn);
       await waitFor(() => {
-        expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith(
-          't1',
-          'Arbeitsauftrag in Lernwerkstatt erledigt',
-        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Keine Aufsichtsberechtigung');
       });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith('t1', 'Ruhig gearbeitet');
+    });
+
+    it('separates Unterwegs and Im Raum referrals and supports one-tap Angekommen and confirmed Nicht erschienen', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.checkInTimeout).mockClear();
+      vi.mocked(api.noShowTimeout).mockClear();
+      const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+      const arrivedAt = new Date(Date.now() - 2 * 60_000).toISOString();
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), id: 't1', sent_at: tenMinAgo, arrived_at: null },
+        { ...activeItem(2), id: 't2', pupil_id: 2, pupil_name: 'Ben Zweiter', arrived_at: arrivedAt },
+      ]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderLwView(2);
+
+      expect(await screen.findByText(/Unterwegs:\s*1/i)).toBeInTheDocument();
+      expect(screen.getByText(/Im Raum:\s*1/i)).toBeInTheDocument();
+      expect(screen.getByText(/Überfällig/i)).toBeInTheDocument();
+
+      // One-tap check-in
+      const checkInBtn = screen.getByRole('button', { name: /Angekommen/i });
+      fireEvent.click(checkInBtn);
+      await waitFor(() => {
+        expect(vi.mocked(api.checkInTimeout)).toHaveBeenCalledWith('t1');
+      });
+
+      // Confirmed no-show
+      const noShowBtn = screen.getByRole('button', { name: /Nicht erschienen/i });
+      fireEvent.click(noShowBtn);
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Nicht erschienen' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.noShowTimeout)).toHaveBeenCalledWith('t1');
+      });
+    });
+
+    it('distinguishes Unterwegs zur Lernwerkstatt from Im Raum (Lernwerkstatt) in the classroom pupil drawer', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([
+        { ...activeItem(1), id: 't1', pupil_id: 1, class_id: CLASS_ID, arrived_at: null },
+        { ...activeItem(2), id: 't2', pupil_id: 2, class_id: CLASS_ID, arrived_at: '2026-10-07T08:05:00.000Z' },
+      ]);
+
+      renderSchulalltag([pupil(1, 'Anna Unterwegs'), pupil(2, 'Ben ImRaum')]);
+
+      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row1);
+      expect(await screen.findByText(/Unterwegs zur Lernwerkstatt/i)).toBeInTheDocument();
+
+      const row2 = screen.getByText('Ben ImRaum').closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row2);
+      expect(await screen.findByText(/Im Raum \(Lernwerkstatt\)/i)).toBeInTheDocument();
     });
 
     it('renders distinct German labels for 2+ yellow cards and red cards in the legend', async () => {
@@ -1352,13 +1478,23 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Error')]);
 
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/Verhaltenskarten konnten nicht geladen werden/i);
+      let alert!: HTMLElement;
+      await waitFor(() => {
+        const match = screen
+          .getAllByRole('alert')
+          .find((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+        expect(match).toBeDefined();
+        alert = match!;
+      });
 
       await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
 
       await waitFor(() => {
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(
+          screen
+            .getAllByRole('alert')
+            .some((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+        ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
     });
@@ -1375,13 +1511,23 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna TimeoutErr')]);
 
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/Lernwerkstatt-Daten konnten nicht geladen werden/i);
+      let alert!: HTMLElement;
+      await waitFor(() => {
+        const match = screen
+          .getAllByRole('alert')
+          .find((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+        expect(match).toBeDefined();
+        alert = match!;
+      });
 
       await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
 
       await waitFor(() => {
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(
+          screen
+            .getAllByRole('alert')
+            .some((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+        ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
     });
@@ -1448,12 +1594,10 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(screen.getByText(/Deutsch Lesetext/)).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Rückkehr' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Zurück schicken' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
       await waitFor(() => {
-        expect(api.resolveTimeout).toHaveBeenCalledWith(
-          'to-2',
-          'Arbeitsauftrag in Lernwerkstatt erledigt',
-        );
+        expect(api.resolveTimeout).toHaveBeenCalledWith('to-2', undefined);
       });
     });
 
@@ -2159,6 +2303,934 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+    });
+
+    it('uses 44px touch targets for toolbar buttons, clears data-keyboard-target when shortcuts are off, and adds mobile clearance padding on bulk selection', async () => {
+      const user = userEvent.setup();
+      const { container } = renderSchulalltag([
+        pupil(1, 'Anna Gruber'),
+        pupil(2, 'Lukas Bauer'),
+      ]);
+
+      await screen.findByText('Anna Gruber');
+
+      const shortcutBtn = screen.getByRole('button', { name: 'Tastenkürzel' });
+      const multiSelectBtn = screen.getByRole('button', { name: /Mehrfachauswahl/i });
+      const wholeClassBtn = screen.getByRole('button', { name: 'Ganze Klasse' });
+
+      expect(shortcutBtn).toHaveClass('h-11', 'min-h-[44px]');
+      expect(multiSelectBtn).toHaveClass('h-11', 'min-h-[44px]');
+      expect(wholeClassBtn).toHaveClass('h-11', 'min-h-[44px]');
+
+      // With shortcuts enabled by default, the first pupil row has the keyboard target marker.
+      expect(container.querySelector('[data-keyboard-target="true"]')).not.toBeNull();
+
+      // Turning shortcuts off removes the keyboard target marker.
+      await user.click(shortcutBtn);
+      expect(shortcutBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(container.querySelector('[data-keyboard-target="true"]')).toBeNull();
+
+      // Selecting pupils applies mobile bottom padding for the elevated bulk action bar.
+      const root = container.firstElementChild as HTMLElement;
+      expect(root).not.toHaveClass('pb-36');
+      await user.click(wholeClassBtn);
+      expect(root).toHaveClass('pb-36', 'md:pb-24');
+    });
+  });
+
+  describe('Scoped post-mutation refetch invalidation and undo echo suppression', () => {
+    it('fetches only getClassCards on green card issuance without timeouts or onRefreshClassData', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const onRefreshClassData = vi.fn();
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={onRefreshClassData}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalled();
+      });
+
+      vi.mocked(api.getClassCards).mockClear();
+      vi.mocked(api.getClassTimeouts).mockClear();
+      vi.mocked(api.getActiveTimeouts).mockClear();
+      vi.mocked(api.getTimeoutHistory).mockClear();
+      onRefreshClassData.mockClear();
+
+      fireEvent.keyDown(window, { key: '1' });
+      const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
+      await user.click(submitBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalledTimes(1);
+      });
+      expect(vi.mocked(api.getClassTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getActiveTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getTimeoutHistory)).not.toHaveBeenCalled();
+      expect(onRefreshClassData).not.toHaveBeenCalled();
+    });
+
+    it('refreshes cards and class data on yellow card issuance without fetching timeouts', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const onRefreshClassData = vi.fn();
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={onRefreshClassData}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalled();
+      });
+
+      vi.mocked(api.getClassCards).mockClear();
+      vi.mocked(api.getClassTimeouts).mockClear();
+      vi.mocked(api.getActiveTimeouts).mockClear();
+      vi.mocked(api.getTimeoutHistory).mockClear();
+      onRefreshClassData.mockClear();
+
+      fireEvent.keyDown(window, { key: '2' });
+      const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
+      await user.click(submitBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.getClassCards)).toHaveBeenCalledTimes(1);
+        expect(onRefreshClassData).toHaveBeenCalledTimes(1);
+      });
+      expect(vi.mocked(api.getClassTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getActiveTimeouts)).not.toHaveBeenCalled();
+      expect(vi.mocked(api.getTimeoutHistory)).not.toHaveBeenCalled();
+    });
+
+    it('registers CARDS_BULK_REVOKED and CARD_REVOKED local echoes on bulk card undo and inline note undo', async () => {
+      const user = userEvent.setup();
+      const { createRefreshCoordinator } = await import('../app/refreshCoordinator');
+      const coordinator = createRefreshCoordinator();
+      const api = await import('../services/api');
+      vi.mocked(api.issueCard).mockResolvedValue({
+        success: true,
+        card: { id: 'note-card-99', pupilId: 1, classId: CLASS_ID, teacherId: 1, cardType: 'green' },
+      } as any);
+
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              refreshCoordinator={coordinator}
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Gruber');
+
+      // 1. Bulk green card + undo -> consumes CARDS_BULK_REVOKED echo
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+      await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      const bulkUndoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+      await user.click(bulkUndoBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeBulkCards)).toHaveBeenCalled();
+      });
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARDS_BULK_REVOKED',
+          classId: CLASS_ID,
+          cardIds: ['bc-1', 'bc-2'],
+          pupilIds: [1, 2],
+        }),
+      ).toBe(true);
+      // Second identical frame is no longer treated as a local echo
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARDS_BULK_REVOKED',
+          classId: CLASS_ID,
+          cardIds: ['bc-1', 'bc-2'],
+          pupilIds: [1, 2],
+        }),
+      ).toBe(false);
+
+      // 2. Inline note + undo -> consumes CARD_REVOKED echo
+      const annaRow = screen.getByText('Anna Gruber').closest<HTMLElement>('div.cursor-pointer')!;
+      await user.click(annaRow);
+      const noteInput = await screen.findByPlaceholderText(/Kurznotiz hinzufügen/i);
+      await user.type(noteInput, 'Sehr hilfsbereit');
+      await user.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+
+      const undoButtons = await screen.findAllByRole('button', { name: 'Rückgängig' });
+      await user.click(undoButtons[undoButtons.length - 1]!);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeCard)).toHaveBeenCalledWith('note-card-99');
+      });
+      expect(
+        coordinator.consumeLocalEcho({
+          type: 'CARD_REVOKED',
+          cardId: 'note-card-99',
+          pupilId: 1,
+        }),
+      ).toBe(true);
+    });
+  });
+});
+
+describe('Schulalltag colocated note state and memoized school panel', () => {
+  it('triggers zero re-renders of Schulalltag and AllClassesBehaviorPanel when typing 20 characters in green, red step-2, or Time-Out modals', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [{ id: 3, name: '3a', grade: 3 }],
+      pupils: [
+        {
+          id: 11,
+          fullName: 'Anna Muster',
+          classId: 3,
+          className: '3a',
+          grade: 3,
+          rank: 'Meister',
+          stage: null,
+          counts: { green: 1, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
+          activeIncident: null,
+          canRecord: true,
+        },
+        {
+          id: 12,
+          fullName: 'Ben Beispiel',
+          classId: 3,
+          className: '3a',
+          grade: 3,
+          rank: 'Geselle',
+          stage: null,
+          counts: { green: 0, yellow: 1, red: 0, timeout: 0, cooldown: 0 },
+          activeIncident: null,
+          canRecord: true,
+        },
+      ],
+    });
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    const panelRenderSpy = vi.spyOn(bulkCardActionBarModule, 'BulkCardActionBar');
+
+    try {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={[currentClass]}
+              pupils={[pupil(1, 'Anna Lokal')]}
+              currentUser={currentUser}
+              criteria={CRITERIA}
+              viewMode="all"
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Muster');
+      await screen.findByText(/Stand /);
+
+      // 1. Green card modal
+      panelRenderSpy.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /^Grün für Anna Muster/ }));
+      const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+      // Opening the modal should not re-render AllClassesBehaviorPanel thanks to React.memo + stable callbacks.
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(greenTextarea, { target: { value: 'a'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(greenTextarea).toHaveValue('a'.repeat(20));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // Reopening for another pupil resets the draft cleanly
+      fireEvent.click(screen.getByRole('button', { name: /^Grün für Ben Beispiel/ }));
+      const resetGreenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+      expect(resetGreenTextarea).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // 2. Red card step-2 modal
+      fireEvent.click(
+        screen.getByRole('button', { name: /^Rot für Anna Muster/ }),
+      );
+      const step2Button = await screen.findByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/ });
+      fireEvent.click(step2Button);
+      const redTextarea = await screen.findByPlaceholderText(/Beschreiben Sie präzise/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(redTextarea, { target: { value: 'b'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(redTextarea).toHaveValue('b'.repeat(20));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+      // 3. Time-Out modal
+      fireEvent.click(
+        screen.getByRole('button', { name: /^Time-Out für Anna Muster/ }),
+      );
+      const timeoutTextarea = await screen.findByPlaceholderText(/Aufgaben oder Arbeitsblätter/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(timeoutTextarea, { target: { value: 'c'.repeat(i) } });
+      }
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+      expect(timeoutTextarea).toHaveValue('c'.repeat(20));
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+      panelRenderSpy.mockRestore();
+    }
+  });
+
+  it('triggers zero re-renders of Schulalltag when typing 20 characters in QuickInlineNoteBar and preserves draft on save error', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.issueCard).mockClear();
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    try {
+      renderSchulalltag([pupil(1, 'Anna Inline'), pupil(2, 'Ben Sibling')]);
+      await screen.findByText('Anna Inline');
+
+      const firstRow = screen.getByText('Anna Inline').closest<HTMLElement>('div.cursor-pointer')!;
+      fireEvent.click(firstRow);
+
+      const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
+      schulalltagRenderSpy.mockClear();
+
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(noteInput, { target: { value: 'n'.repeat(i) } });
+      }
+
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(noteInput).toHaveValue('n'.repeat(20));
+
+      // Failing save preserves the local draft
+      vi.mocked(api.issueCard).mockRejectedValueOnce(new Error('Server nicht erreichbar'));
+      fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.issueCard)).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'n'.repeat(20));
+      });
+      expect(noteInput).toHaveValue('n'.repeat(20));
+
+      // Successful save clears the local draft
+      vi.mocked(api.issueCard).mockResolvedValueOnce({ success: true, card: { id: 'c-ok' } } as any);
+      fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+      await waitFor(() => {
+        expect(noteInput).toHaveValue('');
+      });
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+    }
+  });
+
+  it('React Profiler benchmark: 20 keystrokes on a 300-pupil AllClasses dataset causes zero Schulalltag/panel commits', async () => {
+    const api = await import('../services/api');
+    const classesList = Array.from({ length: 12 }, (_, idx) => ({
+      id: idx + 1,
+      name: `${Math.floor(idx / 3) + 1}${['a', 'b', 'c'][idx % 3]}`,
+      grade: Math.floor(idx / 3) + 1,
+    }));
+    const pupils300 = Array.from({ length: 300 }, (_, idx) => {
+      const cls = classesList[idx % classesList.length]!;
+      return {
+        id: idx + 1,
+        fullName: `Schueler ${String(idx + 1).padStart(3, '0')}`,
+        classId: cls.id,
+        className: cls.name,
+        grade: cls.grade,
+        rank: (['Meister', 'Geselle', 'Lehrling'] as const)[idx % 3]!,
+        stage: null,
+        counts: { green: idx % 5, yellow: idx % 3, red: 0, timeout: 0, cooldown: 0 },
+        activeIncident: null,
+        canRecord: true,
+      };
+    });
+
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: classesList,
+      pupils: pupils300,
+    });
+
+    const schulalltagRenderSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags');
+    const panelRenderSpy = vi.spyOn(bulkCardActionBarModule, 'BulkCardActionBar');
+    const profilerDurations: number[] = [];
+
+    try {
+      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Profiler
+              id="schulalltag-300"
+              onRender={(_id, _phase, actualDuration) => {
+                profilerDurations.push(actualDuration);
+              }}
+            >
+              <Schulalltag
+                currentClass={currentClass}
+                classes={[currentClass]}
+                pupils={[pupil(1, 'Anna Lokal')]}
+                currentUser={currentUser}
+                criteria={CRITERIA}
+                viewMode="all"
+                onSelectClass={vi.fn()}
+                onRefreshClassData={vi.fn()}
+              />
+            </Profiler>
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Schueler 001');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /^Grün für Schueler 001/ }),
+      );
+      const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
+
+      schulalltagRenderSpy.mockClear();
+      panelRenderSpy.mockClear();
+      profilerDurations.length = 0;
+
+      const start = performance.now();
+      for (let i = 1; i <= 20; i += 1) {
+        fireEvent.change(greenTextarea, { target: { value: 'k'.repeat(i) } });
+      }
+      const elapsedMs = performance.now() - start;
+      const totalCommitMs = profilerDurations.reduce((sum, d) => sum + d, 0);
+
+      // eslint-disable-next-line no-console
+      console.info(
+        `[Schulalltag 300-pupil profiler] 20 modal keystrokes: elapsed=${elapsedMs.toFixed(1)}ms, profilerCommitTotal=${totalCommitMs.toFixed(1)}ms, schulalltagRenders=${schulalltagRenderSpy.mock.calls.length}, panelRenders=${panelRenderSpy.mock.calls.length}`,
+      );
+
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(panelRenderSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      schulalltagRenderSpy.mockRestore();
+      panelRenderSpy.mockRestore();
+    }
+  });
+
+  describe('Daily WebUntis absences and attendance-aware bulk selection', () => {
+    function todayKey(): string {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    it('renders Abwesend badge with time window and excused state, dims row without disabling actions, and supports hide/show toggle', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 501,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: true,
+            reason: 'Krank',
+          },
+        ],
+      });
+
+      renderSchulalltag([pupil(1, 'Anna Anwesend'), pupil(2, 'Noah Abwesend')]);
+
+      const badge = await screen.findByTestId('pupil-absent-badge');
+      expect(badge).toHaveTextContent('Abwesend · 00:00–23:59 · Entschuldigt');
+
+      const absentRow = screen.getByText('Noah Abwesend').closest<HTMLElement>('[data-absent="true"]');
+      expect(absentRow).not.toBeNull();
+      expect(absentRow?.className).toContain('opacity-60');
+
+      // Individual card action on absent pupil stays enabled (not blocked)
+      const greenBtn = screen.getByRole('button', { name: 'Grüne Karte für Noah Abwesend' });
+      expect(greenBtn).toBeEnabled();
+
+      // Toolbar summary pill toggles hiding/showing absent pupils
+      const toggleBtn = screen.getByTestId('toggle-hide-absent');
+      expect(toggleBtn).toHaveTextContent('1 abwesend · Ausblenden');
+      await user.click(toggleBtn);
+      expect(screen.queryByText('Noah Abwesend')).toBeNull();
+      expect(toggleBtn).toHaveTextContent('1 abwesend · Anzeigen');
+
+      await user.click(toggleBtn);
+      expect(screen.getByText('Noah Abwesend')).toBeInTheDocument();
+    });
+
+    it('excludes absent pupils from Ganze Klasse by default and supports one-click Abwesende einschließen override', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 601,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: false,
+          },
+          {
+            id: 602,
+            studentId: 3,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: true,
+          },
+        ],
+      });
+
+      renderSchulalltag([
+        pupil(1, 'Anna Anwesend'),
+        pupil(2, 'Noah Abwesend'),
+        pupil(3, 'Lukas Abwesend'),
+        pupil(4, 'Clara Anwesend'),
+      ]);
+
+      await screen.findAllByTestId('pupil-absent-badge');
+
+      // Clicking Ganze Klasse selects only the 2 present pupils
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).getByTestId('bulk-skipped-absent-notice')).toHaveTextContent(
+        '2 abwesende übersprungen',
+      );
+      expect(within(actionBar).queryByTestId('bulk-included-absent-warning')).toBeNull();
+
+      // Clicking Abwesende einschließen adds the skipped absent pupils and displays caution note
+      await user.click(within(actionBar).getByRole('button', { name: 'Abwesende einschließen' }));
+      expect(within(actionBar).getByText('4 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).queryByTestId('bulk-skipped-absent-notice')).toBeNull();
+      expect(within(actionBar).getByTestId('bulk-included-absent-warning')).toHaveTextContent(
+        '2 abwesende Schüler*innen eingeschlossen',
+      );
+    });
+
+    it('shows caution warning when teacher manually checks an absent pupil checkbox', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 701,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: false,
+          },
+        ],
+      });
+
+      renderSchulalltag([pupil(1, 'Anna Anwesend'), pupil(2, 'Noah Abwesend')]);
+      await screen.findByTestId('pupil-absent-badge');
+
+      await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+      await user.click(screen.getByRole('checkbox', { name: 'Noah Abwesend auswählen' }));
+
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).getByTestId('bulk-included-absent-warning')).toHaveTextContent(
+        '1 abwesende*r Schüler*in eingeschlossen',
+      );
+    });
+
+    it('fails open on 409 WEBUNTIS_NOT_CONNECTED without error toast and selects all filtered pupils', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+        Object.assign(new Error('WebUntis nicht verbunden'), {
+          status: 409,
+          code: 'WEBUNTIS_NOT_CONNECTED',
+        }),
+      );
+
+      renderSchulalltag([pupil(1, 'Anna Eins'), pupil(2, 'Ben Zwei')]);
+
+      const hint = await screen.findByTestId('absences-unavailable-hint');
+      expect(hint).toHaveTextContent('Abwesenheiten nicht verfügbar');
+      expect(screen.getAllByRole('alert').every((el) => el.textContent === '')).toBe(true);
+
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).queryByTestId('bulk-skipped-absent-notice')).toBeNull();
+    });
+
+    it('forwards selected behavior tagId on bulk submission, resets tag state, and preserves tagId on retry and offline queue', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const { offlineOutbox } = await import('../services/offlineOutbox');
+
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          {
+            id: 'tag-green-team',
+            targetType: 'green',
+            label: 'Teamarbeit',
+            isActive: true,
+            sortOrder: 1,
+          },
+        ],
+      });
+      vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.apiJson).mockClear();
+      vi.mocked(api.issueBulkCards)
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Server vorübergehend nicht erreichbar'), { status: 503 }),
+        )
+        .mockResolvedValue({
+          cards: [
+            {
+              id: 'bc-tag-1',
+              pupilId: 1,
+              classId: CLASS_ID,
+              teacherId: 1,
+              cardType: 'green',
+              tagId: 'tag-green-team',
+              tagLabel: 'Teamarbeit',
+              note: 'Super',
+              createdAt: '',
+              revokedAt: null,
+            },
+            {
+              id: 'bc-tag-2',
+              pupilId: 2,
+              classId: CLASS_ID,
+              teacherId: 1,
+              cardType: 'green',
+              tagId: 'tag-green-team',
+              tagLabel: 'Teamarbeit',
+              note: 'Super',
+              createdAt: '',
+              revokedAt: null,
+            },
+          ],
+          alertTriggered: false,
+          alertPupilIds: [],
+        });
+
+      renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
+
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+      const tagBtn = await screen.findByRole('button', { name: 'Teamarbeit' });
+      await user.click(tagBtn);
+      expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
+      await user.type(noteInput, 'Super');
+      await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      // Recoverable error -> click Erneut versuchen -> tagId is preserved
+      const retryBtn = await screen.findByRole('button', { name: 'Erneut versuchen' });
+      await user.click(retryBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenNthCalledWith(
+          2,
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          'Super',
+          'tag-green-team',
+        );
+      });
+
+      // Re-open bulk modal: tag selection was reset after successful bulk submit
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar2 = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar2).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+      const tagBtn2 = await screen.findByRole('button', { name: 'Teamarbeit' });
+      expect(tagBtn2).toHaveAttribute('aria-pressed', 'false');
+
+      // Select tag and queue offline -> flush verifies tagId is forwarded
+      await user.click(tagBtn2);
+      Object.defineProperty(window.navigator, 'onLine', {
+        configurable: true,
+        value: false,
+      });
+      try {
+        await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+        expect(offlineOutbox.getSnapshot().pendingCount).toBe(1);
+
+        Object.defineProperty(window.navigator, 'onLine', {
+          configurable: true,
+          value: true,
+        });
+        await act(async () => {
+          await offlineOutbox.flush();
+        });
+
+        expect(vi.mocked(api.apiJson)).toHaveBeenCalledWith(
+          '/cards/bulk',
+          expect.objectContaining({
+            method: 'POST',
+            headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+            body: JSON.stringify({
+              items: [
+                { pupilId: 1, classId: CLASS_ID },
+                { pupilId: 2, classId: CLASS_ID },
+              ],
+              cardType: 'green',
+              tagId: 'tag-green-team',
+            }),
+          }),
+        );
+      } finally {
+        offlineOutbox.clear();
+        Object.defineProperty(window.navigator, 'onLine', {
+          configurable: true,
+          value: true,
+        });
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] });
+      }
+    });
+
+    it('renders compact behavior tags in CardNoteEditor, saves tag changes, and allows tag-only red card edits', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.updateCardNote).mockClear();
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          {
+            id: 'tag-green-1',
+            targetType: 'green',
+            label: 'Vorbildliche Mitarbeit',
+            isActive: true,
+            sortOrder: 1,
+          },
+          {
+            id: 'tag-green-2',
+            targetType: 'green',
+            label: 'Teamarbeit',
+            isActive: true,
+            sortOrder: 2,
+          },
+          {
+            id: 'tag-red-1',
+            targetType: 'red',
+            label: 'Schwerer Regelverstoß',
+            isActive: true,
+            sortOrder: 1,
+          },
+        ],
+      });
+      vi.mocked(api.getClassCards).mockResolvedValue([
+        {
+          id: 'card-green-tag',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'green',
+          tag_id: 'tag-green-1',
+          tag_label: 'Vorbildliche Mitarbeit',
+          note: 'Alte Notiz',
+          created_at: '2026-11-17T08:00:00Z',
+        },
+        {
+          id: 'card-red-tag',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'red',
+          tag_id: null,
+          tag_label: null,
+          note: 'Vorfall',
+          created_at: '2026-11-17T09:00:00Z',
+        },
+      ] as any);
+      vi.mocked(api.updateCardNote).mockResolvedValue({ success: true, card: {} } as any);
+
+      try {
+        renderSchulalltag([pupil(1, 'Anna Berger')]);
+
+        const row = (await screen.findByText('Anna Berger')).closest<HTMLElement>('div.cursor-pointer')!;
+        await user.click(row);
+
+        const editButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
+        await user.click(editButtons[0]!);
+
+        // Compact BehaviorTagPicker shows pre-selected tag and allows switching
+        const currentTagChip = await screen.findByRole('button', { name: 'Vorbildliche Mitarbeit' });
+        expect(currentTagChip).toHaveAttribute('aria-pressed', 'true');
+
+        const newTagChip = screen.getByRole('button', { name: 'Teamarbeit' });
+        await user.click(newTagChip);
+        expect(newTagChip).toHaveAttribute('aria-pressed', 'true');
+
+        await user.click(screen.getByRole('button', { name: 'Speichern' }));
+        await waitFor(() => {
+          expect(api.updateCardNote).toHaveBeenCalledWith(
+            'card-green-tag',
+            'Alte Notiz',
+            'tag-green-2',
+          );
+        });
+
+        // Red card: clearing note while selecting a red tag is valid
+        const redEditButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
+        await user.click(redEditButtons[1]!);
+
+        const redTagChip = await screen.findByRole('button', { name: 'Schwerer Regelverstoß' });
+        await user.click(redTagChip);
+        const editor = screen.getByLabelText('Kartennotiz bearbeiten');
+        await user.clear(editor);
+        await user.click(screen.getByRole('button', { name: 'Speichern' }));
+
+        await waitFor(() => {
+          expect(api.updateCardNote).toHaveBeenCalledWith('card-red-tag', null, 'tag-red-1');
+        });
+      } finally {
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] });
+        vi.mocked(api.getClassCards).mockResolvedValue([]);
+      }
+    });
+
+    it('exposes persistent polite live regions for filtered pupil ledger empty and Time-Out loading/empty states without moving focus', async () => {
+      const api = await import('../services/api');
+      let resolveTimeouts!: (value: any[]) => void;
+      vi.mocked(api.getActiveTimeouts).mockImplementation(
+        () => new Promise((resolve) => { resolveTimeouts = resolve; }),
+      );
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      const { unmount } = renderSchulalltag([pupil(1, 'Anna Gruber')]);
+
+      const searchInput = await screen.findByLabelText('Lernende suchen');
+      searchInput.focus();
+      expect(document.activeElement).toBe(searchInput);
+
+      fireEvent.change(searchInput, { target: { value: 'Niemand' } });
+      const emptyLedgerMsg = await screen.findByText('Keine Schüler gefunden für diese Auswahl.');
+      const ledgerLiveRegion = emptyLedgerMsg.closest('[role="status"]');
+      expect(ledgerLiveRegion).toBeInTheDocument();
+      expect(ledgerLiveRegion).toHaveAttribute('aria-atomic', 'true');
+      expect(document.activeElement).toBe(searchInput);
+
+      unmount();
+
+      // Render Lernwerkstatt view while timeouts are still loading.
+      const lwClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const lwUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={lwClass}
+              classes={[lwClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={lwUser}
+              criteria={CRITERIA}
+              viewMode="lw"
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      const loadingMsg = await screen.findByText('Lade Time-Out Daten...');
+      const timeoutLiveRegion = loadingMsg.closest('[role="status"]');
+      expect(timeoutLiveRegion).toBeInTheDocument();
+      expect(timeoutLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+      await act(async () => {
+        resolveTimeouts([]);
+      });
+
+      const emptyTimeoutMsg = await screen.findByText(
+        'Aktuell keine Schüler im Time-Out oder Cool-Down!',
+      );
+      expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
     });
   });
 

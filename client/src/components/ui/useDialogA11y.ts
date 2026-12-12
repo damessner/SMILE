@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect as useEffectFn, useRef } from 'react';
+import { isTopDialog, registerDialog, type DialogStackEntry } from './dialogStack';
 
 /**
  * Keyboard and focus behaviour shared by every modal surface.
  *
- * The app has ~20 hand-rolled overlays. Each one needs the same four things: the
- * overlay must be a dialog to assistive technology, focus must move into it, Tab must
- * not walk into the page behind it, and closing must put focus back where it was.
- * Putting that in one hook keeps the behaviour identical and testable.
+ * The app has ~20 hand-rolled overlays. Each one needs the same five things: the
+ * overlay must be a dialog to assistive technology, the page behind it must be
+ * inert, focus must move into it, Tab must not walk into the page behind it, and
+ * closing must put focus back where it was. Putting that in one hook keeps the
+ * behaviour identical and testable.
  *
  * Usage:
  *   const { dialogRef, handleKeyDown, initialFocusRef } = useDialogA11y({
@@ -66,6 +68,10 @@ export function useDialogA11y({
   if (dialogTokenRef.current === null) {
     dialogTokenRef.current = Symbol('dialog');
   }
+  const onCloseRef = useRef(onClose);
+  const stackEntryRef = useRef<DialogStackEntry | null>(null);
+
+  onCloseRef.current = onClose;
 
   useEffectFn(() => {
     if (!open) return;
@@ -75,6 +81,14 @@ export function useDialogA11y({
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const entry: DialogStackEntry = {
+      getContainer: () => dialogRef.current,
+      onClose: () => onCloseRef.current(),
+    };
+    stackEntryRef.current = entry;
+    const unregister = registerDialog(entry);
+
     // Prefer the caller's explicit target, then the nested ref it attached, then the
     // first focusable element, and finally the dialog container itself so focus never
     // stays on the page behind an overlay.
@@ -86,7 +100,7 @@ export function useDialogA11y({
     let observer: MutationObserver | null = null;
     if (root && typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(() => {
-        if (!document.contains(root)) return;
+        if (!document.contains(root) || !isTopDialog(entry)) return;
         const active = document.activeElement;
         const focusLostToDocument =
           active === null || active === document.body || active === document.documentElement;
@@ -110,6 +124,8 @@ export function useDialogA11y({
     return () => {
       openDialogs.delete(dialogToken);
       observer?.disconnect();
+      stackEntryRef.current = null;
+      unregister();
       const previous = previousFocusRef.current;
       previousFocusRef.current = null;
       if (previous && document.contains(previous)) previous.focus();
@@ -118,42 +134,35 @@ export function useDialogA11y({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const root = dialogRef.current;
-      if (!root) return;
-      const focusable = getVisibleFocusable(root);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        root.focus();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      if (!root.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-        return;
-      }
-      if (
-        event.shiftKey &&
-        (document.activeElement === first || document.activeElement === root)
-      ) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    },
-    [onClose],
-  );
+  const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab') return;
+    if (!isTopDialog(stackEntryRef.current)) return;
+    const root = dialogRef.current;
+    if (!root) return;
+    const focusable = getVisibleFocusable(root);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      root.focus();
+      return;
+    }
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    if (!root.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (
+      event.shiftKey &&
+      (document.activeElement === first || document.activeElement === root)
+    ) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }, []);
 
   return { dialogRef, handleKeyDown, initialFocusRef: fallbackFocusRef, labelledBy };
 }
