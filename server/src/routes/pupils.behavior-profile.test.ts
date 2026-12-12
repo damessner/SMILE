@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
 
 const mocks = vi.hoisted(() => ({
   broadcastToClass: vi.fn(),
+  dbTransaction: vi.fn(),
 }));
 
 vi.mock('../ws/live-sync.js', async (importOriginal) => {
@@ -44,18 +45,34 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   return {
     ...actual,
     getPupil: vi.fn(async (pid: number) => state.pupilsById[pid] ?? null),
-    getClassAccess: vi.fn(async (_user: unknown, classId: number) => ({
-      exists: classId === 10 || classId === 20,
-      classId,
-      canRead: true,
-      canRecord: true,
-      canManagePupils: true,
-      canRunConference: true,
-      isKv: true,
-      isHeadmaster: false,
-      isAdmin: false,
-      ...(state.classAccessOverride ?? {}),
-    })),
+    getClassAccess: vi.fn(async (user: { role?: string } | null | undefined, classId: number) => {
+      const exists = classId === 10 || classId === 20;
+      if (!exists || user?.role === 'pupil') {
+        return {
+          exists,
+          classId,
+          canRead: false,
+          canRecord: false,
+          canManagePupils: false,
+          canRunConference: false,
+          isKv: false,
+          isHeadmaster: false,
+          isAdmin: false,
+        };
+      }
+      return {
+        exists,
+        classId,
+        canRead: true,
+        canRecord: true,
+        canManagePupils: true,
+        canRunConference: true,
+        isKv: true,
+        isHeadmaster: false,
+        isAdmin: false,
+        ...(state.classAccessOverride ?? {}),
+      };
+    }),
   };
 });
 
@@ -155,7 +172,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
     ...actual,
     db: {
       select: () => makeSelectBuilder(),
-      transaction: async <T>(fn: (tx: ReturnType<typeof makeTx>) => Promise<T>) => fn(makeTx()),
+      transaction: async <T>(fn: (tx: ReturnType<typeof makeTx>) => Promise<T>) => {
+        mocks.dbTransaction();
+        return fn(makeTx());
+      },
     },
     getPool: () => ({
       query: async (sqlText: string, params: unknown[] = []) => {
@@ -247,6 +267,7 @@ afterAll(async () => {
 
 afterEach(() => {
   mocks.broadcastToClass.mockClear();
+  mocks.dbTransaction.mockClear();
   state.round = {
     id: 'round-2',
     startsOn: new Date('2026-09-01T00:00:00.000Z'),
@@ -509,6 +530,41 @@ describe('PUPIL_ROSTER_CHANGED broadcasts on pupil mutations', () => {
       classId: 10,
       pupilId: 11,
     });
+  });
+
+  it('refuses DELETE /api/pupils/:id/behavior-actions/:actionId for a pupil-role account with matching teacherId', async () => {
+    const actionId = '11111111-1111-1111-1111-111111111111';
+    state.behaviorActions = [
+      {
+        id: actionId,
+        pupilId: 11,
+        teacherId: 42,
+        stageLevel: 1,
+        stageTitle: 'Elterngespräch',
+      },
+    ];
+    const pupilToken = app.jwt.sign({
+      id: 'pupil-user-1',
+      username: 'pupil_linked',
+      role: 'pupil',
+      teacherId: 42,
+      pupilId: 11,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    });
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/api/pupils/11/behavior-actions/${actionId}`,
+      headers: {
+        cookie: `smile_session=${pupilToken}`,
+        origin: 'http://localhost:3000',
+      },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(mocks.dbTransaction).not.toHaveBeenCalled();
+    expect(mocks.broadcastToClass).not.toHaveBeenCalled();
   });
 });
 

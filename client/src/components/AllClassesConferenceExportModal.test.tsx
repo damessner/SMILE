@@ -126,6 +126,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+      expect(container.querySelectorAll('.meter-fill').length).toBeGreaterThanOrEqual(4);
     });
 
     expect(screen.queryByRole('progressbar')).toBeNull();

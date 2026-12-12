@@ -492,18 +492,20 @@ return reply.send(rows.rows);
     if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
     if (existing.status !== 'active') return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
 
-// The issuing teacher may always release the pupil they sent. Without this, a
-// teacher using the school-wide "Alle Klassen" view could send a pupil to the
-// Lernwerkstatt from a class they do not teach and then be unable to undo it: the
-// duty/leadership rule below does not include them, so the undo toast would fail.
-const isIssuer =
-  hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
-if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-return reply.status(403).send({
-error:
-'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-});
-}
+    // The issuing teacher may always release the pupil they sent. Without this, a
+    // teacher using the school-wide "Alle Klassen" view could send a pupil to the
+    // Lernwerkstatt from a class they do not teach and then be unable to undo it: the
+    // duty/leadership rule below does not include them, so the undo toast would fail.
+    const isIssuer =
+      user.role !== 'pupil' &&
+      hasPersistedTeacherActor(user.teacherId) &&
+      existing.sentByTeacherId === user.teacherId;
+    if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+      return reply.status(403).send({
+        error:
+          'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+      });
+    }
 
     // Closing the pupil's time-out and recording who closed it are one write: a release
     // with no audit row would let a pupil appear in the room without a trace of who

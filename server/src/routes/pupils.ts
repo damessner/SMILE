@@ -541,7 +541,10 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
     if (!existing) return reply.status(404).send({ error: 'Maßnahme nicht gefunden' });
 
     const access = await getClassAccess(user, pupil.classId);
-    const isAuthor = user.teacherId != null && existing.teacherId === user.teacherId;
+    const isAuthor =
+      user.role !== 'pupil' &&
+      hasPersistedTeacherActor(user.teacherId) &&
+      existing.teacherId === user.teacherId;
     if (!isAuthor && !access.isKv && !access.isHeadmaster && !access.isAdmin) {
       return forbid(reply, 'Nur der Ersteller, KV oder Schulleitung darf diese Maßnahme löschen.');
     }
