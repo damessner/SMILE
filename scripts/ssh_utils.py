@@ -73,7 +73,7 @@ def load_proxmox_config(
 
 def _require_paramiko():
     if paramiko is None:
-        raise ImportError('paramiko is required for SSH operations')
+        raise ModuleNotFoundError('paramiko is required for SSH operations', name='paramiko')
     return paramiko
 
 
