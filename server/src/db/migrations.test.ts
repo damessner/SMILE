@@ -133,4 +133,30 @@ describe('schema is owned by the committed migrations', () => {
       expect(schemaSource, indexName).toContain(`index('${indexName}').on(t.tagId)`);
     }
   });
+
+  it('migration history and schema.ts both declare the four hot-path indexes', () => {
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timetable_lessons_class_day_period_idx"?\s+ON\s+"?timetable_lessons"?\s*\(\s*"?class_id"?\s*,\s*"?day_of_week"?\s*,\s*"?period"?\s*\)/i,
+    );
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_recorded_sent_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?recorded_at"?\s+DESC\s*,\s*"?sent_at"?\s+DESC\s*\)/i,
+    );
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_sent_at_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?sent_at"?\s*\)/i,
+    );
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?behavior_cards_active_type_created_idx"?\s+ON\s+"?behavior_cards"?\s*\(\s*"?card_type"?\s*,\s*"?created_at"?\s*\)\s+WHERE\s+revoked_at\s+IS\s+NULL/i,
+    );
+
+    expect(schemaSource).toMatch(
+      /index\('timetable_lessons_class_day_period_idx'\)\.on\(\s*t\.classId,\s*t\.dayOfWeek,\s*t\.period,?\s*\)/,
+    );
+    expect(schemaSource).toMatch(
+      /index\('timeout_incidents_recorded_sent_idx'\)\.on\(\s*t\.recordedAt\.desc\(\),\s*t\.sentAt\.desc\(\),?\s*\)/,
+    );
+    expect(schemaSource).toContain("index('timeout_incidents_sent_at_idx').on(t.sentAt)");
+    expect(schemaSource).toMatch(
+      /index\('behavior_cards_active_type_created_idx'\)\s*\.on\(\s*t\.cardType,\s*t\.createdAt,?\s*\)\s*\.where\(sql`revoked_at IS NULL`\)/,
+    );
+  });
 });
