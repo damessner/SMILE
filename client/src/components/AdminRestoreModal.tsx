@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   RotateCcw,
   AlertTriangle,
@@ -50,6 +50,10 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
     message: string;
     preRestoreBackup?: string;
   } | null>(null);
+  const heroRestoreButtonRef = useRef<HTMLButtonElement>(null);
+  const backupButtonRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const lastTriggerKeyRef = useRef<string | null>(null);
+  const shouldRestoreListFocusRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,7 +74,8 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
     void load();
   }, [load]);
 
-  const handleStartRestore = (backup: BackupFileItem) => {
+  const handleStartRestore = (backup: BackupFileItem, triggerKey: string) => {
+    lastTriggerKeyRef.current = triggerKey;
     setSelectedBackup(backup);
     setConfirmInput('');
     setRestoreError(null);
@@ -78,10 +83,24 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
   const handleCancelConfirmation = () => {
     if (restoring) return;
+    shouldRestoreListFocusRef.current = true;
     setSelectedBackup(null);
     setConfirmInput('');
     setRestoreError(null);
   };
+
+  useLayoutEffect(() => {
+    if (selectedBackup !== null || !shouldRestoreListFocusRef.current) return;
+    shouldRestoreListFocusRef.current = false;
+    const triggerKey = lastTriggerKeyRef.current;
+    const target =
+      triggerKey === 'hero'
+        ? heroRestoreButtonRef.current
+        : triggerKey
+          ? backupButtonRefs.current.get(triggerKey) ?? heroRestoreButtonRef.current
+          : heroRestoreButtonRef.current;
+    target?.focus();
+  }, [selectedBackup]);
 
   const handleExecuteRestore = async () => {
     if (!selectedBackup || confirmInput !== 'WIEDERHERSTELLEN') return;
@@ -112,9 +131,18 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
   const latestBackup = backups.length > 0 ? backups[0] : null;
 
+  const handleDialogClose = () => {
+    if (restoring) return;
+    if (selectedBackup && !restoreSuccess) {
+      handleCancelConfirmation();
+      return;
+    }
+    onClose();
+  };
+
   return (
     <Dialog
-      onClose={restoring ? () => {} : onClose}
+      onClose={handleDialogClose}
       labelledBy="restore-modal-title"
       panelClassName="relative w-full max-w-4xl bg-surface-1 border border-hairline rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
@@ -322,8 +350,9 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                     </p>
                   </div>
                   <Button
+                    ref={heroRestoreButtonRef}
                     variant="danger"
-                    onClick={() => handleStartRestore(latestBackup)}
+                    onClick={() => handleStartRestore(latestBackup, 'hero')}
                     className="px-4 py-2.5 shrink-0"
                   >
                     <Zap className="w-4 h-4" />
@@ -390,7 +419,14 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                           </div>
 
                           <button
-                            onClick={() => handleStartRestore(b)}
+                            ref={(el) => {
+                              if (el) {
+                                backupButtonRefs.current.set(b.id, el);
+                              } else {
+                                backupButtonRefs.current.delete(b.id);
+                              }
+                            }}
+                            onClick={() => handleStartRestore(b, b.id)}
                             className="pressable px-3 py-1.5 rounded-lg border border-rose-500/40 text-critical hover:bg-rose-500/20 text-sm font-semibold transition shrink-0 flex items-center gap-1.5"
                             title={`Backup ${b.filename} einspielen`}
                           >

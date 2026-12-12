@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { UserPlus, Edit2, Archive, X, Check } from 'lucide-react';
 import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
@@ -24,8 +24,30 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
   const [newFullName, setNewFullName] = useState('');
   const [editingPupil, setEditingPupil] = useState<{ id: number; fullName: string; classId: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const editNameInputRef = useRef<HTMLInputElement>(null);
+  const editButtonRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const pendingFocusPupilIdRef = useRef<number | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
+
+  const cancelEdit = useCallback((pupilId: number) => {
+    pendingFocusPupilIdRef.current = pupilId;
+    setEditingPupil(null);
+  }, []);
+
+  const editingPupilId = editingPupil?.id ?? null;
+
+  useLayoutEffect(() => {
+    if (editingPupilId !== null) {
+      editNameInputRef.current?.focus();
+      return;
+    }
+    if (pendingFocusPupilIdRef.current !== null) {
+      const pupilId = pendingFocusPupilIdRef.current;
+      pendingFocusPupilIdRef.current = null;
+      editButtonRefs.current.get(pupilId)?.focus();
+    }
+  }, [editingPupilId]);
 
   const handleAdd = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -150,13 +172,23 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                 className="flex items-center justify-between p-3 rounded-2xl bg-surface-2/60 border border-hairline-strong/60 text-sm"
               >
                 {isEditing ? (
-                  <div className="flex items-center gap-2 flex-1 mr-2">
+                  <div
+                    className="flex items-center gap-2 flex-1 mr-2"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        cancelEdit(p.id);
+                      }
+                    }}
+                  >
                     <FormField
                       label="Schülername"
                       visuallyHiddenLabel
                       className="flex-1"
                     >
                       <input
+                        ref={editNameInputRef}
                         type="text"
                         value={editingPupil.fullName}
                         onChange={(e) => setEditingPupil({ ...editingPupil, fullName: e.target.value })}
@@ -188,7 +220,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       label="Abbrechen"
                       variant="secondary"
                       size="sm"
-                      onClick={() => setEditingPupil(null)}
+                      onClick={() => cancelEdit(p.id)}
                       className="bg-surface-3 text-on-surface-variant hover:bg-surface-highest border-transparent"
                     >
                       <X className="w-4 h-4" />
@@ -199,6 +231,13 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                     <span className="font-semibold text-on-surface">{p.fullName}</span>
                     <div className="flex items-center gap-2">
                       <IconButton
+                        ref={(el) => {
+                          if (el) {
+                            editButtonRefs.current.set(p.id, el);
+                          } else {
+                            editButtonRefs.current.delete(p.id);
+                          }
+                        }}
                         label="Bearbeiten / Klasse wechseln"
                         tooltip
                         size="sm"

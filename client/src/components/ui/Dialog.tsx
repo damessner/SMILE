@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { useDialogA11y } from './useDialogA11y';
 
@@ -49,7 +50,7 @@ export const Dialog: React.FC<DialogProps> = ({
     backdropClassName && /(?:^|\s)p[xytrbl]?-/.test(backdropClassName),
   );
 
-  return (
+  const content = (
     <div
       id={backdropId}
       className={clsx(
@@ -75,4 +76,6 @@ export const Dialog: React.FC<DialogProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

@@ -227,7 +227,7 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
       teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
     };
 
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <TeacherClassReportModal
         currentClass={currentClass}
         pupils={[anna]}
@@ -247,8 +247,8 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.queryByText(/30\.10\.2026/)).toBeNull();
 
     // Shared print shell classes
-    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
-    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
 
     // Comment cell overrides truncation for print media
     const commentCell = screen.getByText(longComment).closest('td');

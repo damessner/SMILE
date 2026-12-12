@@ -111,7 +111,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
       ],
     } as never);
 
-    const { container } = render(
+    const { baseElement } = render(
       <AllClassesConferenceExportModal
         classes={[{ id: 1, name: '3a', grade: 3 } as SchoolClass]}
         currentUser={{
@@ -131,7 +131,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     });
 
     expect(screen.queryByRole('progressbar')).toBeNull();
-    const fills = container.querySelectorAll('.meter-fill');
+    const fills = baseElement.querySelectorAll('.meter-fill');
     expect(fills.length).toBeGreaterThanOrEqual(4);
     for (const fill of fills) {
       expect(fill).toHaveAttribute('aria-hidden', 'true');

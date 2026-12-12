@@ -7,7 +7,9 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, X, Undo2 } from 'lucide-react';
+import { DIALOG_INERT_EXEMPT_ATTR } from './ui/dialogStack';
 
 /**
  * Toast system.
@@ -138,7 +140,7 @@ function ToastViewport({
   toasts: Toast[];
   onDismiss: (id: number) => void;
 }) {
-  return (
+  const viewport = (
     <div
       // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
       // so toasts are reachable with a thumb and never overlap bottom navigation.
@@ -147,12 +149,15 @@ function ToastViewport({
       role="region"
       aria-label="Benachrichtigungen"
       aria-live="off"
+      {...{ [DIALOG_INERT_EXEMPT_ATTR]: 'true' }}
     >
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} onDismiss={onDismiss} />
       ))}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(viewport, document.body) : viewport;
 }
 
 function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {

@@ -128,6 +128,8 @@ describe('Toast', () => {
     expect(viewport).toHaveClass('bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]');
     expect(viewport).toHaveClass('md:bottom-4');
     expect(viewport).not.toHaveClass('bottom-4');
+    expect(viewport.parentElement).toBe(document.body);
+    expect(viewport).toHaveAttribute('data-dialog-inert-exempt', 'true');
   });
 
   it('renders an inline Erneut versuchen button on error toasts, stays visible, and invokes onClick', () => {

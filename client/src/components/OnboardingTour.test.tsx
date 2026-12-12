@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OnboardingTour } from './OnboardingTour';
 import { setTabVisibilityOverrideForTests } from '../app/types';
@@ -31,6 +31,7 @@ function renderTour(
 }
 
 afterEach(() => {
+  cleanup();
   setTabVisibilityOverrideForTests(null);
   window.localStorage.clear();
   document.body.innerHTML = '';
@@ -413,5 +414,64 @@ describe('OnboardingTour replay reset and spotlight fallback guards', () => {
       />,
     );
     expect(screen.getByText('Schritt 6 von 6')).toBeInTheDocument();
+  });
+
+  it('portals to document.body, marks #root inert behind the spotlight, and preserves focus at step boundaries', async () => {
+    const keyboardUser = userEvent.setup();
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    const { unmount } = render(
+      <>
+        <nav
+          data-tour="mobile-nav-tabs"
+          ref={(el) => {
+            if (el) {
+              el.getBoundingClientRect = () => new DOMRect(0, 780, 390, 64);
+            }
+          }}
+        />
+        <OnboardingTour
+          isOpen
+          onClose={vi.fn()}
+          currentUser={user}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          canAccessConference={false}
+        />
+      </>,
+      { container: rootEl },
+    );
+
+    // #root is inert and aria-hidden while the tour is open
+    expect(rootEl).toHaveAttribute('inert');
+    expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+    const dialog = screen.getByRole('dialog');
+    expect(rootEl.contains(dialog)).toBe(false);
+
+    // Move to step 2 (which displays the spotlight over the anchor inside #root)
+    await keyboardUser.click(screen.getByRole('button', { name: /Weiter/i }));
+    expect(screen.getByTestId('tour-spotlight')).toBeInTheDocument();
+    expect(rootEl).toHaveAttribute('inert');
+    expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+
+    // Step back from step 2 -> step 1 via Zurück: focus moves to Weiter (not dialog container)
+    const backBtn = screen.getByRole('button', { name: /Zurück/i });
+    await keyboardUser.click(backBtn);
+    expect(screen.getByText('Schritt 1 von 6')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Weiter/i })).toHaveFocus();
+
+    // Advance to the final step via Weiter: focus moves to SMILE starten (not dialog container)
+    for (let i = 0; i < 5; i++) {
+      await keyboardUser.click(screen.getByRole('button', { name: /Weiter/i }));
+    }
+    expect(screen.getByText('Schritt 6 von 6')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SMILE starten/i })).toHaveFocus();
+
+    // Closing/unmounting restores #root
+    unmount();
+    expect(rootEl).not.toHaveAttribute('inert');
+    expect(rootEl).not.toHaveAttribute('aria-hidden');
   });
 });
