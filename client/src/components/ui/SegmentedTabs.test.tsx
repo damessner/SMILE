@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { SegmentedTabs } from './SegmentedTabs';
+import { SegmentedTabs, TabPanel } from './SegmentedTabs';
+import { ToggleGroup } from './ToggleGroup';
 
 type TabKey = 'one' | 'two' | 'three';
 
@@ -46,6 +47,55 @@ function ToggleHarness() {
         { value: 'b', label: 'Modus B' },
       ]}
     />
+  );
+}
+
+function NullableToggleHarness() {
+  const [selected, setSelected] = useState<'low' | 'high' | null>(null);
+  return (
+    <ToggleGroup<'low' | 'high'>
+      aria-label="Bewertung"
+      value={selected}
+      onChange={setSelected}
+      items={[
+        {
+          value: 'low',
+          ariaLabel: 'Niedrige Stufe wählen',
+          content: (
+            <div>
+              <strong>Niedrig</strong>
+            </div>
+          ),
+        },
+        {
+          value: 'high',
+          label: 'Hoch',
+        },
+      ]}
+    />
+  );
+}
+
+function PrefixedTabsHarness() {
+  const [active, setActive] = useState<'alpha' | 'beta'>('alpha');
+  return (
+    <div>
+      <SegmentedTabs<'alpha' | 'beta'>
+        mode="tabs"
+        variant="custom"
+        idPrefix="demo"
+        aria-label="Bereiche"
+        value={active}
+        onChange={setActive}
+        items={[
+          { value: 'alpha', label: 'Alpha' },
+          { value: 'beta', label: 'Beta' },
+        ]}
+      />
+      <TabPanel idPrefix="demo" value={active}>
+        Inhalt {active}
+      </TabPanel>
+    </div>
   );
 }
 
@@ -135,6 +185,46 @@ describe('SegmentedTabs', () => {
       fireEvent.click(btnB);
       expect(btnA).toHaveAttribute('aria-pressed', 'false');
       expect(btnB).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('supports nullable value and item-level ariaLabel and custom content', () => {
+      render(<NullableToggleHarness />);
+
+      const group = screen.getByRole('group', { name: 'Bewertung' });
+      expect(group).toBeInTheDocument();
+
+      const lowBtn = screen.getByRole('button', { name: 'Niedrige Stufe wählen' });
+      const highBtn = screen.getByRole('button', { name: 'Hoch' });
+      expect(lowBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(highBtn).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(lowBtn);
+      expect(lowBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(highBtn).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  describe('idPrefix and TabPanel helper', () => {
+    it('automatically pairs tab id/aria-controls with TabPanel id/aria-labelledby', () => {
+      render(<PrefixedTabsHarness />);
+
+      const alphaTab = screen.getByRole('tab', { name: 'Alpha' });
+      const betaTab = screen.getByRole('tab', { name: 'Beta' });
+      expect(alphaTab).toHaveAttribute('id', 'demo-tab-alpha');
+      expect(alphaTab).toHaveAttribute('aria-controls', 'demo-panel-alpha');
+      expect(betaTab).toHaveAttribute('id', 'demo-tab-beta');
+      expect(betaTab).toHaveAttribute('aria-controls', 'demo-panel-beta');
+
+      const panel = screen.getByRole('tabpanel');
+      expect(panel).toHaveAttribute('id', 'demo-panel-alpha');
+      expect(panel).toHaveAttribute('aria-labelledby', 'demo-tab-alpha');
+      expect(panel).toHaveTextContent('Inhalt alpha');
+
+      fireEvent.click(betaTab);
+      const updatedPanel = screen.getByRole('tabpanel');
+      expect(updatedPanel).toHaveAttribute('id', 'demo-panel-beta');
+      expect(updatedPanel).toHaveAttribute('aria-labelledby', 'demo-tab-beta');
+      expect(updatedPanel).toHaveTextContent('Inhalt beta');
     });
   });
 });

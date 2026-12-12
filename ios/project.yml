@@ -26,6 +26,9 @@ targets:
     resources:
       - path: SMILE/Resources/Assets.xcassets
       - path: SMILE/Resources/smile-internal-ca.cer
+    scheme:
+      testTargets:
+        - SMILETests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: at.ac.ms-telfs.smile

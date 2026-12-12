@@ -29,6 +29,7 @@ function hasAnyFlag(row: NotificationClassSubscription): boolean {
 export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
   const toast = useToast();
   const [email, setEmail] = useState('');
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [classes, setClasses] = useState<NotificationClassSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -71,6 +72,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
 
+  useEffect(() => {
+    if (selectedCount === 0 && emailError) {
+      setEmailError(null);
+    }
+  }, [selectedCount, emailError]);
+
   const setFlag = (classId: number, key: FlagKey, value: boolean) => {
     setClasses((prev) =>
       prev.map((row) => (row.classId === classId ? { ...row, [key]: value } : row)),
@@ -87,9 +94,10 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
 
     const active = classes.filter(hasAnyFlag);
     if (active.length > 0 && !EMAIL_RE.test(email.trim())) {
-      toast.error('Bitte eine gültige E-Mail-Adresse eingeben.');
+      setEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
       return;
     }
+    setEmailError(null);
 
     setSaving(true);
     try {
@@ -154,7 +162,9 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             label="Empfängeradresse"
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
             hint="Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben."
-            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90"
+            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-caution"
+            error={emailError ?? undefined}
+            errorClassName="mt-1.5 text-2xs text-critical"
             className=""
           >
             {(fieldProps) => (
@@ -167,10 +177,13 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                   {...fieldProps}
                   type="email"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    if (emailError) setEmailError(null);
+                  }}
                   disabled={loading || loadFailed}
                   placeholder="lehrkraft@schule.at"
-                  className="min-h-[44px] w-full rounded-xl border border-hairline-strong bg-surface-0 pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="field min-h-[44px] w-full rounded-xl bg-surface-0 pl-9 pr-3 text-sm focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
                   autoComplete="email"
                 />
               </div>
@@ -184,7 +197,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
               role="alert"
               className="mt-5 flex items-start gap-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5"
             >
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-rose-300">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-critical">
                 <AlertCircle className="h-5 w-5" />
               </div>
               <div className="flex-1 space-y-3">
@@ -211,11 +224,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+                <caption className="sr-only">E-Mail-Benachrichtigungen pro Klasse</caption>
                 <thead className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted">
                   <tr>
-                    <th className="px-3 py-2.5 font-bold">Klasse</th>
+                    <th scope="col" className="px-3 py-2.5 font-bold">Klasse</th>
                     {FLAGS.map((flag) => (
-                      <th key={flag.key} className="px-2 py-2.5 text-center font-bold">
+                      <th key={flag.key} scope="col" className="px-2 py-2.5 text-center font-bold">
                         <button
                           type="button"
                           onClick={() => toggleAll(flag.key)}
@@ -237,16 +251,19 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                       key={row.classId}
                       className={hasAnyFlag(row) ? 'bg-surface-2/30' : 'hover:bg-surface-2/20'}
                     >
-                      <td className="whitespace-nowrap px-3 py-2 font-bold text-on-surface">
+                      <th
+                        scope="row"
+                        className="whitespace-nowrap px-3 py-2 text-left font-bold text-on-surface"
+                      >
                         {row.className}
-                      </td>
+                      </th>
                       {FLAGS.map((flag) => (
                         <td key={flag.key} className="px-2 py-2 text-center">
                           <input
                             type="checkbox"
                             checked={row[flag.key]}
                             onChange={(event) => setFlag(row.classId, flag.key, event.target.checked)}
-                            className={`h-5 w-5 cursor-pointer rounded border-hairline-strong bg-surface-1 ${flag.className}`}
+                            className={`h-5 w-5 cursor-pointer rounded border-(--field-border) bg-surface-1 ${flag.className}`}
                             aria-label={`${row.className}: ${flag.label}`}
                           />
                         </td>
@@ -281,7 +298,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             <button
               onClick={handleSave}
               disabled={saving || loading || loadFailed}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Speichere…' : 'Speichern'}

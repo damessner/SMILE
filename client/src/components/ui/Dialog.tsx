@@ -1,5 +1,6 @@
 import React from 'react';
-import { twMerge } from 'tailwind-merge';
+import { createPortal } from 'react-dom';
+import clsx from 'clsx';
 import { useDialogA11y } from './useDialogA11y';
 
 export interface DialogProps {
@@ -18,6 +19,12 @@ export interface DialogProps {
   panelClassName?: string;
   panelId?: string;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * Mount the dialog via a top-level portal under `document.body` marked with
+   * `data-print-modal-root="true"` so `@media print` hides `#root` and isolates
+   * the printable modal from background page content.
+   */
+  printIsolated?: boolean;
 }
 
 /**
@@ -37,6 +44,7 @@ export const Dialog: React.FC<DialogProps> = ({
   panelClassName = '',
   panelId,
   initialFocusRef,
+  printIsolated = false,
 }) => {
   const { dialogRef, handleKeyDown } = useDialogA11y({
     onClose,
@@ -44,11 +52,18 @@ export const Dialog: React.FC<DialogProps> = ({
     initialFocusRef,
   });
 
-  return (
+  const hasCustomZ = Boolean(backdropClassName && /(?:^|\s)z-/.test(backdropClassName));
+  const hasCustomPadding = Boolean(
+    backdropClassName && /(?:^|\s)p[xytrbl]?-/.test(backdropClassName),
+  );
+
+  const content = (
     <div
       id={backdropId}
-      className={twMerge(
-        'fixed inset-0 z-50 scrim flex justify-center p-4',
+      className={clsx(
+        'fixed inset-0 scrim flex justify-center',
+        !hasCustomZ && 'z-50',
+        !hasCustomPadding && 'p-4',
         align === 'sheet' ? 'items-end sm:items-center' : 'items-center',
         backdropClassName,
       )}
@@ -68,4 +83,13 @@ export const Dialog: React.FC<DialogProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(
+      printIsolated ? <div data-print-modal-root="true">{content}</div> : content,
+      document.body,
+    );
+  }
+
+  return printIsolated ? <div data-print-modal-root="true">{content}</div> : content;
 };

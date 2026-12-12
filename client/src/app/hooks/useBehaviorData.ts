@@ -35,7 +35,10 @@ export interface TimeoutItem {
   retroactive?: boolean;
   task_assignment: string;
   kind?: 'timeout' | 'cooldown';
-  status: 'active' | 'resolved';
+  status: 'active' | 'resolved' | 'no_show';
+  arrived_at?: string | null;
+  checked_in_by?: number | null;
+  checked_in_by_short?: string | null;
   red_card_id?: string;
   pupil_name: string;
   class_name: string;
@@ -43,6 +46,7 @@ export interface TimeoutItem {
   sent_by_name: string;
   resolved_at?: string;
   resolved_by?: number;
+  resolved_by_short?: string | null;
   resolution_note?: string;
   tag_id?: string | null;
   tag_label?: string | null;
@@ -52,9 +56,10 @@ export interface UseBehaviorDataOptions {
   enabled: boolean;
   selectedClassId: number | null;
   onActiveTimeoutCountChange?: (count: number) => void;
+  onCardsLoaded?: (classId: number, cards: BehaviorCardItem[]) => void;
   coordinator?: RefreshCoordinator;
-  isLiveConnected?: boolean;
-  isLwView?: boolean;
+  isLiveConnected: boolean;
+  isLwView: boolean;
 }
 
 export interface UseBehaviorDataResult {
@@ -69,6 +74,7 @@ export interface UseBehaviorDataResult {
   loadingTimeouts: boolean;
   timeoutsError: string | null;
   loadClassCards: (cid: number, options?: RunRefreshOptions) => Promise<void>;
+  loadClassTimeouts: (cid: number, options?: RunRefreshOptions) => Promise<void>;
   loadTimeoutsData: (options?: RunRefreshOptions) => Promise<void>;
   clearBehaviorState: () => void;
 }
@@ -82,9 +88,10 @@ export function useBehaviorData({
   enabled,
   selectedClassId,
   onActiveTimeoutCountChange,
+  onCardsLoaded,
   coordinator: providedCoordinator,
-  isLiveConnected = false,
-  isLwView = true,
+  isLiveConnected,
+  isLwView,
 }: UseBehaviorDataOptions): UseBehaviorDataResult {
   const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
   const coordinator = providedCoordinator ?? fallbackCoordinator;
@@ -100,12 +107,17 @@ export function useBehaviorData({
   const [timeoutsError, setTimeoutsError] = useState<string | null>(null);
 
   const loadedClassIdRef = useRef<number | null>(null);
+  const loadedTimeoutsClassIdRef = useRef<number | null>(null);
   const classCardsGenerationRef = useRef(0);
+  const classTimeoutsGenerationRef = useRef(0);
   const selectedClassIdRef = useRef<number | null>(selectedClassId);
   selectedClassIdRef.current = selectedClassId;
 
   const onActiveTimeoutCountChangeRef = useRef(onActiveTimeoutCountChange);
   onActiveTimeoutCountChangeRef.current = onActiveTimeoutCountChange;
+
+  const onCardsLoadedRef = useRef(onCardsLoaded);
+  onCardsLoadedRef.current = onCardsLoaded;
 
   const isLwViewRef = useRef(isLwView);
   isLwViewRef.current = isLwView;
@@ -114,7 +126,6 @@ export function useBehaviorData({
     async (cid: number, options?: RunRefreshOptions) => {
       if (loadedClassIdRef.current !== cid) {
         setCards((prev) => (prev.length === 0 ? prev : []));
-        setClassTimeouts((prev) => (prev.length === 0 ? prev : []));
         setCardsError(null);
       }
 
@@ -126,28 +137,56 @@ export function useBehaviorData({
 
           setLoadingCards(true);
           try {
-            const [cardsRes, timeoutsRes] = await Promise.all([
-              getClassCards(cid),
-              getClassTimeouts(cid),
-            ]);
+            const cardsRes = await getClassCards(cid);
             if (!isCurrent()) return;
             loadedClassIdRef.current = cid;
             setLoadedClassId(cid);
             const nextCards = Array.isArray(cardsRes) ? cardsRes : [];
-            const nextTimeouts = Array.isArray(timeoutsRes) ? timeoutsRes : [];
             setCards((prev) => (prev.length === 0 && nextCards.length === 0 ? prev : nextCards));
-            setClassTimeouts((prev) =>
-              prev.length === 0 && nextTimeouts.length === 0 ? prev : nextTimeouts,
-            );
+            onCardsLoadedRef.current?.(cid, nextCards);
             setCardsError(null);
           } catch (e) {
             if (!isCurrent()) return;
-            console.error('Error fetching cards/timeouts:', e);
+            console.error('Error fetching class cards:', e);
             setCardsError(
               'Aktuelle Verhaltenskarten konnten nicht geladen werden. Angezeigte Zähler sind möglicherweise veraltet.',
             );
           } finally {
             if (isCurrent()) setLoadingCards(false);
+          }
+        },
+        options,
+      );
+    },
+    [coordinator],
+  );
+
+  const loadClassTimeouts = useCallback(
+    async (cid: number, options?: RunRefreshOptions) => {
+      if (loadedTimeoutsClassIdRef.current !== cid) {
+        setClassTimeouts((prev) => (prev.length === 0 ? prev : []));
+      }
+
+      return coordinator.run(
+        `classTimeouts:${cid}`,
+        async () => {
+          const generation = ++classTimeoutsGenerationRef.current;
+          const isCurrent = () => classTimeoutsGenerationRef.current === generation;
+
+          try {
+            const timeoutsRes = await getClassTimeouts(cid);
+            if (!isCurrent()) return;
+            loadedTimeoutsClassIdRef.current = cid;
+            const nextTimeouts = Array.isArray(timeoutsRes) ? timeoutsRes : [];
+            setClassTimeouts((prev) =>
+              prev.length === 0 && nextTimeouts.length === 0 ? prev : nextTimeouts,
+            );
+          } catch (e) {
+            if (!isCurrent()) return;
+            console.error('Error fetching class timeouts:', e);
+            setCardsError(
+              'Aktuelle Verhaltenskarten konnten nicht geladen werden. Angezeigte Zähler sind möglicherweise veraltet.',
+            );
           }
         },
         options,
@@ -203,7 +242,8 @@ export function useBehaviorData({
   useEffect(() => {
     if (!enabled || !selectedClassId) return;
     void loadClassCards(selectedClassId);
-  }, [enabled, selectedClassId, loadClassCards]);
+    void loadClassTimeouts(selectedClassId);
+  }, [enabled, selectedClassId, loadClassCards, loadClassTimeouts]);
 
   const hasSelectedClass = selectedClassId !== null;
   useEffect(() => {
@@ -212,7 +252,10 @@ export function useBehaviorData({
     const handleTimeoutsUpdated = () => {
       void loadTimeoutsData({ rerunIfInFlight: true });
       const classId = selectedClassIdRef.current;
-      if (classId) void loadClassCards(classId, { rerunIfInFlight: true });
+      if (classId) {
+        void loadClassTimeouts(classId, { rerunIfInFlight: true });
+        void loadClassCards(classId, { rerunIfInFlight: true });
+      }
     };
     const handleCardsUpdated = () => {
       const classId = selectedClassIdRef.current;
@@ -231,7 +274,7 @@ export function useBehaviorData({
       window.removeEventListener('smile:cards-updated', handleCardsUpdated);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [enabled, hasSelectedClass, loadClassCards, loadTimeoutsData]);
+  }, [enabled, hasSelectedClass, loadClassCards, loadClassTimeouts, loadTimeoutsData]);
 
   const prevIsLiveConnectedRef = useRef(isLiveConnected);
   useEffect(() => {
@@ -261,7 +304,9 @@ export function useBehaviorData({
 
   const clearBehaviorState = useCallback(() => {
     classCardsGenerationRef.current += 1;
+    classTimeoutsGenerationRef.current += 1;
     loadedClassIdRef.current = null;
+    loadedTimeoutsClassIdRef.current = null;
     setLoadedClassId(null);
     setCards([]);
     setClassTimeouts([]);
@@ -286,6 +331,7 @@ export function useBehaviorData({
     loadingTimeouts,
     timeoutsError,
     loadClassCards,
+    loadClassTimeouts,
     loadTimeoutsData,
     clearBehaviorState,
   };

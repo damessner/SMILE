@@ -64,7 +64,7 @@ describe('demo harness (fixture API)', () => {
   it('opens the Lernwerkstatt view with the active time-outs', async () => {
     await renderAndReachClassView();
     await userEvent.click(screen.getByTitle('Lernwerkstatt (LW)'));
-    await screen.findByText(/Aktuell im Raum:/, {}, { timeout: 10_000 });
+    await screen.findByText(/Im Raum:/, {}, { timeout: 10_000 });
     await screen.findByText(/Anna Hofer/, {}, { timeout: 10_000 });
   });
 });

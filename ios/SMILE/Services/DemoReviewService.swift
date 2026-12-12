@@ -76,6 +76,25 @@ final class DemoReviewService {
     private var evaluations: [Evaluation] = []
     private var nextIdCounter = 100
 
+    private let behaviorTags: [BehaviorTag] = [
+        BehaviorTag(id: "demo-tag-g1", targetType: "green", label: "Vorbildliche Mitarbeit", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-g2", targetType: "green", label: "Hilfsbereitschaft", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-g3", targetType: "green", label: "Tolle Gruppenarbeit", isActive: true, sortOrder: 3),
+        BehaviorTag(id: "demo-tag-g4", targetType: "green", label: "Verantwortungsbewusst", isActive: true, sortOrder: 4),
+        BehaviorTag(id: "demo-tag-y1", targetType: "yellow", label: "Unterrichtsstörung", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-y2", targetType: "yellow", label: "Arbeitsmaterial vergessen", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-y3", targetType: "yellow", label: "Regelverstoß", isActive: true, sortOrder: 3),
+        BehaviorTag(id: "demo-tag-y4", targetType: "yellow", label: "Handy im Unterricht", isActive: true, sortOrder: 4),
+        BehaviorTag(id: "demo-tag-r1", targetType: "red", label: "Schwere Unterrichtsstörung", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-r2", targetType: "red", label: "Respektloses Verhalten", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-r3", targetType: "red", label: "Gefährdung anderer", isActive: true, sortOrder: 3),
+        BehaviorTag(id: "demo-tag-t1", targetType: "timeout", label: "Wiederholte Störung", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-t2", targetType: "timeout", label: "Arbeitsverweigerung", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-t3", targetType: "timeout", label: "Konflikt in der Klasse", isActive: true, sortOrder: 3),
+        BehaviorTag(id: "demo-tag-c1", targetType: "cooldown", label: "Kurze Auszeit benötigt", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-c2", targetType: "cooldown", label: "Überforderung / Unruhe", isActive: true, sortOrder: 2),
+    ]
+
     init() {
         reset()
     }
@@ -94,6 +113,8 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: "green",
+                tag_id: "demo-tag-g2",
+                tag_label: "Hilfsbereitschaft",
                 note: "Sehr hilfsbereit in der Gruppenarbeit",
                 created_at: yesterday
             ),
@@ -105,6 +126,8 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: "green",
+                tag_id: "demo-tag-g1",
+                tag_label: "Vorbildliche Mitarbeit",
                 note: "Vorbildliche Mitarbeit im Unterricht",
                 created_at: earlier
             ),
@@ -116,7 +139,9 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: "yellow",
-                note: "Arbeitsmaterial vergessen",
+                tag_id: "demo-tag-y2",
+                tag_label: "Arbeitsmaterial vergessen",
+                note: "Mathebuch vergessen",
                 created_at: yesterday
             ),
             ClassCardItem(
@@ -127,6 +152,8 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: "green",
+                tag_id: nil,
+                tag_label: nil,
                 note: "Referat sauber vorbereitet",
                 created_at: now
             )
@@ -142,8 +169,13 @@ final class DemoReviewService {
                 recorded_at: nil,
                 retroactive: false,
                 task_assignment: "Arbeitsauftrag S. 42 Nr. 1–4 selbstständig fertigstellen",
+                tag_id: "demo-tag-t1",
+                tag_label: "Wiederholte Störung",
                 kind: "timeout",
                 status: "active",
+                arrived_at: nil,
+                checked_in_by: nil,
+                checked_in_by_short: nil,
                 pupil_name: "Probe Noah",
                 class_name: "3a",
                 sent_by_short: "MES",
@@ -160,8 +192,13 @@ final class DemoReviewService {
                 recorded_at: nil,
                 retroactive: false,
                 task_assignment: "Reflexionsbogen ausgefüllt",
+                tag_id: "demo-tag-t2",
+                tag_label: "Arbeitsverweigerung",
                 kind: "timeout",
                 status: "resolved",
+                arrived_at: yesterday,
+                checked_in_by: 1,
+                checked_in_by_short: "MES",
                 pupil_name: "Test Jonas",
                 class_name: "3b",
                 sent_by_short: "MES",
@@ -231,6 +268,13 @@ final class DemoReviewService {
         )
     }
 
+    func getBehaviorTags(targetType: String? = nil) -> [BehaviorTag] {
+        guard let targetType = targetType, !targetType.isEmpty else {
+            return behaviorTags
+        }
+        return behaviorTags.filter { $0.targetType == targetType || $0.targetType == "all" }
+    }
+
     func getClassCards(classId: Int) -> [ClassCardItem] {
         cards.filter { $0.class_id == classId }
     }
@@ -247,10 +291,13 @@ final class DemoReviewService {
         timeouts.filter { $0.status == "resolved" }
     }
 
-    func getStatistics(classId: String) -> StatisticsResponse {
+    func getStatistics(classId: String, startDate: String? = nil, endDate: String? = nil) -> StatisticsResponse {
         let filterClassId = Int(classId)
-        let scopedCards = filterClassId == nil ? cards : cards.filter { $0.class_id == filterClassId }
-        let scopedTimeouts = filterClassId == nil ? timeouts : timeouts.filter { $0.class_id == filterClassId }
+        let dateCards = cards.filter { isInDateRange($0.created_at, startDate: startDate, endDate: endDate) }
+        let dateTimeouts = timeouts.filter { isInDateRange($0.sent_at, startDate: startDate, endDate: endDate) }
+
+        let scopedCards = filterClassId == nil ? dateCards : dateCards.filter { $0.class_id == filterClassId }
+        let scopedTimeouts = filterClassId == nil ? dateTimeouts : dateTimeouts.filter { $0.class_id == filterClassId }
 
         let green = scopedCards.filter { $0.card_type == "green" }.count
         let yellow = scopedCards.filter { $0.card_type == "yellow" }.count
@@ -268,22 +315,22 @@ final class DemoReviewService {
                 total: green + yellow + red + cooldown + timeout
             ),
             incidentsByDayOfWeek: [
-                IncidentByDayOfWeek(day: 1, dayName: "Mo", count: max(1, yellow)),
-                IncidentByDayOfWeek(day: 2, dayName: "Di", count: max(1, timeout)),
-                IncidentByDayOfWeek(day: 3, dayName: "Mi", count: max(1, green / 2)),
-                IncidentByDayOfWeek(day: 4, dayName: "Do", count: 1),
-                IncidentByDayOfWeek(day: 5, dayName: "Fr", count: 1)
+                IncidentByDayOfWeek(day: 1, dayName: "Mo", count: max(0, yellow)),
+                IncidentByDayOfWeek(day: 2, dayName: "Di", count: max(0, timeout)),
+                IncidentByDayOfWeek(day: 3, dayName: "Mi", count: max(0, green / 2)),
+                IncidentByDayOfWeek(day: 4, dayName: "Do", count: scopedCards.isEmpty ? 0 : 1),
+                IncidentByDayOfWeek(day: 5, dayName: "Fr", count: scopedCards.isEmpty ? 0 : 1)
             ],
             incidentsByPeriod: [
-                IncidentByPeriod(period: 1, label: "1. Std", time: "07:50", count: 1),
-                IncidentByPeriod(period: 2, label: "2. Std", time: "08:45", count: 2),
-                IncidentByPeriod(period: 3, label: "3. Std", time: "09:50", count: max(1, timeout))
+                IncidentByPeriod(period: 1, label: "1. Std", time: "07:50", count: scopedCards.isEmpty ? 0 : 1),
+                IncidentByPeriod(period: 2, label: "2. Std", time: "08:45", count: scopedCards.isEmpty ? 0 : 2),
+                IncidentByPeriod(period: 3, label: "3. Std", time: "09:50", count: max(0, timeout))
             ]
         )
 
         let breakdown: [ClassBreakdownItem] = classes.map { cls in
-            let cCards = cards.filter { $0.class_id == cls.id }
-            let cTos = timeouts.filter { $0.class_id == cls.id }
+            let cCards = dateCards.filter { $0.class_id == cls.id }
+            let cTos = dateTimeouts.filter { $0.class_id == cls.id }
             let g = cCards.filter { $0.card_type == "green" }.count
             let y = cCards.filter { $0.card_type == "yellow" }.count
             let r = cCards.filter { $0.card_type == "red" }.count
@@ -307,8 +354,8 @@ final class DemoReviewService {
         let pupilStats: [PupilCardStat] = pupilSeeds
             .filter { filterClassId == nil || $0.classId == filterClassId }
             .map { seed in
-                let pCards = cards.filter { $0.pupil_id == seed.id }
-                let pTos = timeouts.filter { $0.pupil_id == seed.id }
+                let pCards = dateCards.filter { $0.pupil_id == seed.id }
+                let pTos = dateTimeouts.filter { $0.pupil_id == seed.id }
                 let cls = classes.first(where: { $0.id == seed.classId })
                 let g = pCards.filter { $0.card_type == "green" }.count
                 let y = pCards.filter { $0.card_type == "yellow" }.count
@@ -430,8 +477,9 @@ final class DemoReviewService {
 
     // MARK: - Mutations
 
-    func issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+    func issueCard(pupilId: Int, classId: Int, cardType: String, note: String?, tagId: String? = nil) {
         nextIdCounter += 1
+        let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
         cards.insert(
             ClassCardItem(
                 id: "demo-c-\(nextIdCounter)",
@@ -441,21 +489,113 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: cardType,
-                note: note,
+                tag_id: resolvedTag?.id,
+                tag_label: resolvedTag?.label,
+                note: (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? note?.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
                 created_at: isoString(Date())
             ),
             at: 0
         )
     }
 
+    func issueBulkCards(
+        items: [BulkCardTarget],
+        cardType: String,
+        note: String?,
+        tagId: String? = nil
+    ) -> BulkCardsResponse {
+        guard cardType == "green" || cardType == "yellow" else {
+            return BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: [])
+        }
+        let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
+        let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let storedNote = (cleanNote?.isEmpty == false) ? cleanNote : nil
+        let now = isoString(Date())
+        var created: [BulkCreatedCard] = []
+
+        for item in items.prefix(60) {
+            nextIdCounter += 1
+            let cardId = "demo-c-\(nextIdCounter)"
+            cards.insert(
+                ClassCardItem(
+                    id: cardId,
+                    pupil_id: item.pupilId,
+                    class_id: item.classId,
+                    teacher_id: 1,
+                    teacher_short: "MES",
+                    teacher_name: "Demo Lehrperson",
+                    card_type: cardType,
+                    tag_id: resolvedTag?.id,
+                    tag_label: resolvedTag?.label,
+                    note: storedNote,
+                    created_at: now
+                ),
+                at: 0
+            )
+            created.append(
+                BulkCreatedCard(
+                    id: cardId,
+                    pupilId: item.pupilId,
+                    classId: item.classId,
+                    cardType: cardType,
+                    tagId: resolvedTag?.id,
+                    tagLabel: resolvedTag?.label,
+                    note: storedNote
+                )
+            )
+        }
+
+        return BulkCardsResponse(cards: created, alertTriggered: false, alertPupilIds: [])
+    }
+
+    func revokeBulkCards(cardIds: [String]) {
+        let idSet = Set(cardIds)
+        cards.removeAll { idSet.contains($0.id) }
+    }
+
+    @discardableResult
+    func updateCardNote(cardId: String, note: String?, tagId: String? = nil, updateTag: Bool = false) -> ClassCardItem? {
+        guard let idx = cards.firstIndex(where: { $0.id == cardId }) else { return nil }
+        let old = cards[idx]
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalNote = (trimmed?.isEmpty == false) ? trimmed : nil
+        let nextTagId: String?
+        let nextTagLabel: String?
+        if updateTag {
+            let resolved = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
+            nextTagId = resolved?.id
+            nextTagLabel = resolved?.label
+        } else {
+            nextTagId = old.tag_id
+            nextTagLabel = old.tag_label
+        }
+        let updated = ClassCardItem(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            teacher_id: old.teacher_id,
+            teacher_short: old.teacher_short,
+            teacher_name: old.teacher_name,
+            card_type: old.card_type,
+            tag_id: nextTagId,
+            tag_label: nextTagLabel,
+            note: finalNote,
+            created_at: old.created_at
+        )
+        cards[idx] = updated
+        return updated
+
     func revokeCard(cardId: String) {
         cards.removeAll { $0.id == cardId }
     }
 
-    func sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String) {
+    func sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String, tagId: String? = nil) {
         nextIdCounter += 1
         let seed = pupilSeeds.first(where: { $0.id == pupilId })
         let cls = classes.first(where: { $0.id == classId })
+        let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
+        let cleanTask = taskAssignment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let storedTask = cleanTask.isEmpty ? (resolvedTag?.label ?? (kind == "cooldown" ? "Cool-Down" : "")) : cleanTask
         timeouts.insert(
             TimeoutIncident(
                 id: "demo-to-\(nextIdCounter)",
@@ -465,9 +605,14 @@ final class DemoReviewService {
                 sent_at: isoString(Date()),
                 recorded_at: nil,
                 retroactive: false,
-                task_assignment: taskAssignment,
+                task_assignment: storedTask,
+                tag_id: resolvedTag?.id,
+                tag_label: resolvedTag?.label,
                 kind: kind,
                 status: "active",
+                arrived_at: nil,
+                checked_in_by: nil,
+                checked_in_by_short: nil,
                 pupil_name: seed?.fullName ?? "Schüler*in",
                 class_name: cls?.name ?? "3a",
                 sent_by_short: "MES",
@@ -477,6 +622,10 @@ final class DemoReviewService {
             ),
             at: 0
         )
+    }
+
+    func deleteTimeout(id: String) {
+        timeouts.removeAll { $0.id == id }
     }
 
     func resolveTimeout(id: String, resolutionNote: String?) {
@@ -491,8 +640,13 @@ final class DemoReviewService {
             recorded_at: old.recorded_at,
             retroactive: old.retroactive,
             task_assignment: old.task_assignment,
+            tag_id: old.tag_id,
+            tag_label: old.tag_label,
             kind: old.kind,
             status: "resolved",
+            arrived_at: old.arrived_at,
+            checked_in_by: old.checked_in_by,
+            checked_in_by_short: old.checked_in_by_short,
             pupil_name: old.pupil_name,
             class_name: old.class_name,
             sent_by_short: old.sent_by_short,
@@ -502,6 +656,115 @@ final class DemoReviewService {
         )
     }
 
+    func checkInTimeout(id: String) {
+        guard let idx = timeouts.firstIndex(where: { $0.id == id }) else { return }
+        let old = timeouts[idx]
+        timeouts[idx] = TimeoutIncident(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            sent_by_teacher_id: old.sent_by_teacher_id,
+            sent_at: old.sent_at,
+            recorded_at: old.recorded_at,
+            retroactive: old.retroactive,
+            task_assignment: old.task_assignment,
+            kind: old.kind,
+            status: old.status,
+            arrived_at: isoString(Date()),
+            checked_in_by: 1,
+            checked_in_by_short: "MES",
+            pupil_name: old.pupil_name,
+            class_name: old.class_name,
+            sent_by_short: old.sent_by_short,
+            sent_by_name: old.sent_by_name,
+            resolved_at: old.resolved_at,
+            resolution_note: old.resolution_note
+        )
+    }
+
+    func markTimeoutNoShow(id: String, resolutionNote: String?) {
+        guard let idx = timeouts.firstIndex(where: { $0.id == id }) else { return }
+        let old = timeouts[idx]
+        timeouts[idx] = TimeoutIncident(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            sent_by_teacher_id: old.sent_by_teacher_id,
+            sent_at: old.sent_at,
+            recorded_at: old.recorded_at,
+            retroactive: old.retroactive,
+            task_assignment: old.task_assignment,
+            kind: old.kind,
+            status: "no_show",
+            arrived_at: old.arrived_at,
+            checked_in_by: old.checked_in_by,
+            checked_in_by_short: old.checked_in_by_short,
+            pupil_name: old.pupil_name,
+            class_name: old.class_name,
+            sent_by_short: old.sent_by_short,
+            sent_by_name: old.sent_by_name,
+            resolved_at: isoString(Date()),
+            resolution_note: resolutionNote ?? "Nicht in der Lernwerkstatt erschienen"
+        )
+    }
+
+    func saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Bool) {
+        if let idx = evaluations.firstIndex(where: {
+            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
+        }) {
+            let old = evaluations[idx]
+            evaluations[idx] = Evaluation(
+                id: old.id,
+                roundId: old.roundId,
+                pupilId: pupilId,
+                classId: classId,
+                subjectCode: old.subjectCode,
+                teacherId: 1,
+                proposedStatus: rank,
+                nextStep: old.nextStep,
+                comment: old.comment,
+                isSubmitted: submit ? true : old.isSubmitted,
+                items: old.items
+            )
+        } else {
+            nextIdCounter += 1
+            evaluations.append(
+                Evaluation(
+                    id: "demo-e-\(nextIdCounter)",
+                    roundId: "demo-r1",
+                    pupilId: pupilId,
+                    classId: classId,
+                    subjectCode: subjectCode,
+                    teacherId: 1,
+                    proposedStatus: rank,
+                    nextStep: nil,
+                    comment: nil,
+                    isSubmitted: submit,
+                    items: []
+                )
+            )
+        }
+    }
+
+    func reopenEvaluation(pupilId: Int, subjectCode: String) {
+        guard let idx = evaluations.firstIndex(where: {
+            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
+        }) else { return }
+        let old = evaluations[idx]
+        evaluations[idx] = Evaluation(
+            id: old.id,
+            roundId: old.roundId,
+            pupilId: old.pupilId,
+            classId: old.classId,
+            subjectCode: old.subjectCode,
+            teacherId: old.teacherId,
+            proposedStatus: old.proposedStatus,
+            nextStep: old.nextStep,
+            comment: old.comment,
+            isSubmitted: false,
+            items: old.items
+        )
+    }
     // MARK: - Helpers
 
     private func buildPupilWithData(_ seed: DemoPupilSeed) -> PupilWithData {
@@ -553,6 +816,17 @@ final class DemoReviewService {
                 timeoutCount: timeout
             )
         )
+    }
+
+    private func isInDateRange(_ isoTimestamp: String, startDate: String?, endDate: String?) -> Bool {
+        let dayKey = String(isoTimestamp.prefix(10))
+        if let start = startDate, !start.isEmpty, dayKey < start {
+            return false
+        }
+        if let end = endDate, !end.isEmpty, dayKey > end {
+            return false
+        }
+        return true
     }
 
     private func isoString(_ date: Date) -> String {
