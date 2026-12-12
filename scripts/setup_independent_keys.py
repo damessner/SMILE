@@ -35,8 +35,8 @@ def run_host(client, cmd):
         raise RuntimeError(f"Host command failed ({rc}): {cmd}\n{err or out}")
     return out
 
-def run_lxc(client, script):
-    rc, raw_out, raw_err = exec_lxc_script(client, CID, script, timeout=30)
+def run_lxc(client, script, container_id=CID):
+    rc, raw_out, raw_err = exec_lxc_script(client, container_id, script, timeout=30)
     out = raw_out.strip()
     err = raw_err.strip()
     if rc != 0:
@@ -44,8 +44,9 @@ def run_lxc(client, script):
     return out
 
 def main():
+    active_config = load_proxmox_config()
     print("Setting up asymmetric key isolation for independent backups...")
-    client = connect_proxmox_ssh(config)
+    client = connect_proxmox_ssh(active_config)
 
     try:
         # Step 1: Ensure directory on Proxmox host
@@ -81,8 +82,8 @@ def main():
         chown smile:smile /var/backups/smile-independent
         chmod 700 /var/backups/smile-independent
         """
-        run_lxc(client, install_cert_script)
-        print("✓ Public certificate installed inside LXC 115 at /etc/smile/independent_backup.cert.pem")
+        run_lxc(client, install_cert_script, container_id=active_config.container_id)
+        print(f"✓ Public certificate installed inside LXC {active_config.container_id} at /etc/smile/independent_backup.cert.pem")
         print("✓ Private key securely isolated on Proxmox host at /etc/smile-security/independent_backup_private.key (NOT inside LXC)")
 
         # Step 4: Verify roundtrip encryption between LXC (public key) and Proxmox Host (private key)
@@ -92,7 +93,7 @@ def main():
         cat /tmp/test_boundary.enc
         rm -f /tmp/test_boundary.enc
         """
-        enc_output = run_lxc(client, test_enc)
+        enc_output = run_lxc(client, test_enc, container_id=active_config.container_id)
         enc_b64 = base64.b64encode(enc_output.encode()).decode()
 
         decrypt_test_host = f"""

@@ -1,5 +1,6 @@
 import base64
 import os
+import subprocess
 import sys
 import unittest
 from unittest.mock import MagicMock, patch
@@ -7,7 +8,8 @@ from unittest.mock import MagicMock, patch
 import paramiko
 
 # Add parent directory (scripts) to sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, SCRIPTS_DIR)
 
 import deploy
 import ssh_utils
@@ -307,6 +309,133 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         second_call_config = mock_connect.call_args_list[1].args[0]
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
+
+
+class TestContainerIdValidation(unittest.TestCase):
+    INVALID_IDS = [
+        '',
+        '   ',
+        '115 ',
+        ' 115',
+        '115\n',
+        '-115',
+        'abc',
+        '115; echo CANARY_MARKER #',
+        '115 && id',
+        '$(id)',
+        '115|cat /etc/shadow',
+        '²',
+        '115²',
+        '١١٥',
+        '１１５',
+    ]
+
+    def test_validate_container_id_accepts_ascii_digits(self):
+        for valid_id in ('0', '115', '205', '999999'):
+            with self.subTest(container_id=valid_id):
+                self.assertEqual(ssh_utils.validate_container_id(valid_id), valid_id)
+
+    def test_validate_container_id_rejects_invalid_strings_and_non_strings(self):
+        for bad_id in [*self.INVALID_IDS, None, 115]:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.validate_container_id(bad_id)  # type: ignore[arg-type]
+
+    def test_proxmox_config_post_init_rejects_invalid_container_id(self):
+        for bad_id in self.INVALID_IDS:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.ProxmoxConfig(
+                        host='172.16.1.54',
+                        user='root',
+                        password='pw',
+                        container_id=bad_id,
+                        key_file='/nonexistent/id_ed25519',
+                    )
+
+    def test_load_proxmox_config_rejects_invalid_container_id(self):
+        for bad_id in self.INVALID_IDS:
+            with self.subTest(container_id=bad_id):
+                with self.assertRaises(ValueError):
+                    ssh_utils.load_proxmox_config(env={'LXC_CONTAINER_ID': bad_id})
+
+    def test_build_pct_command_validates_container_id_and_subcommand(self):
+        self.assertEqual(
+            ssh_utils.build_pct_command('status', '115'),
+            'pct status 115',
+        )
+        self.assertEqual(
+            ssh_utils.build_pct_command('push', '205', '/tmp/a.tar.gz', '/tmp/b.tar.gz'),
+            'pct push 205 /tmp/a.tar.gz /tmp/b.tar.gz',
+        )
+        self.assertEqual(
+            ssh_utils.build_pct_command('exec', '115', '--', 'systemctl', 'is-active', 'smile.service'),
+            'pct exec 115 -- systemctl is-active smile.service',
+        )
+
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('status', '115; echo CANARY_MARKER #')
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('status; id', '115')
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_command('', '115')
+
+    def test_build_pct_exec_command_and_exec_lxc_script_fail_closed(self):
+        inert_input = '115; echo CANARY_MARKER #'
+        mock_client = MagicMock()
+
+        with self.assertRaises(ValueError):
+            ssh_utils.build_pct_exec_command(inert_input, 'true')
+
+        with self.assertRaises(ValueError):
+            ssh_utils.exec_lxc_script(mock_client, inert_input, 'true')
+
+        mock_client.exec_command.assert_not_called()
+
+    def test_deploy_main_rejects_unicode_digits_and_injection(self):
+        for bad_id in ('²', '115; echo CANARY_MARKER #', ''):
+            with self.subTest(container_id=bad_id):
+                with patch.object(deploy, 'CID', bad_id):
+                    rc = deploy.main(['--dry-run'])
+                    self.assertEqual(rc, 1)
+
+    def test_all_operational_scripts_fail_closed_on_invalid_container_id(self):
+        scripts = [
+            'setup_independent_keys.py',
+            'reset_lxc_defaults.py',
+            'lxc-inspect.py',
+            'lxc-migration-check.py',
+            'lxc-predeploy.py',
+            'run-preflight.py',
+            'deploy.py',
+        ]
+        for script_name in scripts:
+            script_path = os.path.join(SCRIPTS_DIR, script_name)
+            for bad_id in ('115; echo CANARY_MARKER #', '²', ''):
+                with self.subTest(script=script_name, container_id=bad_id):
+                    env = dict(os.environ)
+                    env['LXC_CONTAINER_ID'] = bad_id
+                    env['PROXMOX_PASSWORD'] = 'dummy'
+                    args = [sys.executable, script_path]
+                    if script_name == 'deploy.py':
+                        args.append('--dry-run')
+                    elif script_name == 'reset_lxc_defaults.py':
+                        args.append('--yes')
+                    proc = subprocess.run(
+                        args,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    self.assertNotEqual(
+                        proc.returncode,
+                        0,
+                        f'{script_name} unexpectedly succeeded for {bad_id!r}',
+                    )
+                    combined = proc.stdout + proc.stderr
+                    self.assertIn('ValueError', combined)
+                    self.assertIn('Invalid LXC_CONTAINER_ID', combined)
 
 
 if __name__ == '__main__':

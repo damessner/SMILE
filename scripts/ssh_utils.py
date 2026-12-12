@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import getpass
 import os
+import re
+import shlex
 import paramiko
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
@@ -14,9 +16,22 @@ DEFAULT_LXC_CONTAINER_ID = '115'
 DEFAULT_SSH_KEY_PATH = '~/.ssh/id_ed25519'
 DEFAULT_SSH_TIMEOUT = 20
 
+_CONTAINER_ID_RE = re.compile(r'[0-9]+', re.ASCII)
+_PCT_SUBCOMMAND_RE = re.compile(r'[a-z][a-z0-9-]*', re.ASCII)
+
 
 class SSHConfigurationError(ValueError):
     """Raised when required Proxmox SSH authentication credentials are missing."""
+
+
+def validate_container_id(container_id: str) -> str:
+    """Validate that ``container_id`` is a non-empty ASCII-digit LXC container ID."""
+    if not isinstance(container_id, str) or _CONTAINER_ID_RE.fullmatch(container_id) is None:
+        raise ValueError(
+            f'Invalid LXC_CONTAINER_ID {container_id!r}: '
+            'must be a non-empty ASCII integer (digits 0-9 only)'
+        )
+    return container_id
 
 
 @dataclass(frozen=True)
@@ -27,6 +42,9 @@ class ProxmoxConfig:
     container_id: str
     key_file: str
 
+    def __post_init__(self) -> None:
+        validate_container_id(self.container_id)
+
 
 def load_proxmox_config(
     env: Mapping[str, str] | None = None,
@@ -35,11 +53,14 @@ def load_proxmox_config(
 ) -> ProxmoxConfig:
     """Load Proxmox host, user, password, container ID, and SSH key path defaults."""
     source = os.environ if env is None else env
+    container_id = validate_container_id(
+        source.get('LXC_CONTAINER_ID', DEFAULT_LXC_CONTAINER_ID)
+    )
     return ProxmoxConfig(
         host=source.get('PROXMOX_HOST', DEFAULT_PROXMOX_HOST),
         user=source.get('PROXMOX_USER', DEFAULT_PROXMOX_USER),
         password=source.get('PROXMOX_PASSWORD'),
-        container_id=source.get('LXC_CONTAINER_ID', DEFAULT_LXC_CONTAINER_ID),
+        container_id=container_id,
         key_file=os.path.expanduser(key_file or DEFAULT_SSH_KEY_PATH),
     )
 
@@ -135,10 +156,22 @@ def exec_ssh_command(
     return rc, out, err
 
 
+def build_pct_command(subcommand: str, container_id: str, *args: str) -> str:
+    """Build a safely quoted ``pct <subcommand> <container_id> [args...]`` command."""
+    if not isinstance(subcommand, str) or _PCT_SUBCOMMAND_RE.fullmatch(subcommand) is None:
+        raise ValueError(
+            f'Invalid pct subcommand {subcommand!r}: '
+            'must be a lowercase ASCII subcommand name'
+        )
+    validated_id = validate_container_id(container_id)
+    return shlex.join(['pct', subcommand, validated_id, *args])
+
+
 def build_pct_exec_command(container_id: str, script: str) -> str:
     """Build a base64-encoded ``pct exec`` command that runs ``script`` via bash."""
+    validated_id = validate_container_id(container_id)
     b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
-    return f'pct exec {container_id} -- bash -c "echo {b64} | base64 -d | bash"'
+    return f'pct exec {validated_id} -- bash -c "echo {b64} | base64 -d | bash"'
 
 
 def exec_lxc_script(
