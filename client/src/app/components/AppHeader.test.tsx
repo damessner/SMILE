@@ -186,7 +186,10 @@ function createMobileModals(): AppModals {
     setOnboardingOpen: vi.fn(),
     webUntisConnectOpen: false,
     setWebUntisConnectOpen: vi.fn(),
+    behaviorTagManagerOpen: false,
+    setBehaviorTagManagerOpen: vi.fn(),
     closeAll: vi.fn(),
+    resetModals: vi.fn(),
   } as unknown as AppModals;
 }
 
@@ -249,6 +252,8 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
 
     fireEvent.click(lightItem);
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(localStorage.getItem('smile_theme')).toBe('light');
+    expect(screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' })).not.toBeInTheDocument();
 
     // Re-open menu and switch back to dark mode.
     fireEvent.click(avatarBtn);
@@ -257,6 +262,7 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
 
     fireEvent.click(darkItem);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(localStorage.getItem('smile_theme')).toBe('dark');
   });
 
   it('sizes leadership shortcut buttons at 44px minimum touch targets', () => {
@@ -322,5 +328,50 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     );
 
     expect(screen.queryByRole('menuitem', { name: /WebUntis-Konto/ })).toBeNull();
+  });
+
+  it('shows the pending escalation badge on the mobile avatar trigger for school leadership', () => {
+    renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 2 });
+
+    const trigger = screen.getByRole('button', {
+      name: 'Konto und Werkzeuge (2 offene Time-Out-Eskalationen)',
+    });
+    const badge = trigger.querySelector('span.bg-critical.text-surface-lowest');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent('2');
+    expect(badge).toHaveClass('sm:hidden');
+  });
+
+  it('uses singular wording when there is exactly one pending escalation', () => {
+    renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 1 });
+
+    const trigger = screen.getByRole('button', {
+      name: 'Konto und Werkzeuge (1 offene Time-Out-Eskalation)',
+    });
+    const badge = trigger.querySelector('span.bg-critical.text-surface-lowest');
+    expect(badge).toHaveTextContent('1');
+  });
+
+  it('omits the mobile escalation badge when pendingTimeoutCount is 0 or user is not school leadership', () => {
+    const { unmount } = renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 0 });
+    let trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    expect(trigger.querySelector('span.bg-critical')).toBeNull();
+    unmount();
+
+    renderMobileHeader({
+      currentUser: {
+        id: 'u2',
+        username: 'teacher',
+        role: 'teacher',
+        mustChangePassword: false,
+        teacher: { id: 2, shortName: 'TH', fullName: 'Test Teacher' },
+      } as AppHeaderProps['currentUser'],
+      canAccessConference: false,
+      isSchoolLeadership: false,
+      pendingTimeoutCount: 3,
+    });
+
+    trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    expect(trigger.querySelector('span.bg-critical')).toBeNull();
   });
 });

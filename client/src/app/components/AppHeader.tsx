@@ -15,11 +15,11 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
-  Sun,
-  Moon,
   RefreshCw,
   Tag,
   User as UserIcon,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
