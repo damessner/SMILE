@@ -14,6 +14,7 @@ import { buildAuthenticate, buildRequireAccountAdministrator, buildRequireRole, 
 import type { PersistedUserSessionState } from './lib/session.js';
 import { rateLimitKey } from './lib/rate-limit.js';
 import { safeErrorLogFields } from './lib/log-safety.js';
+import { shutdownPasswordHashPool } from './lib/password-hash.js';
 import { securityPlugin } from './plugins/security.js';
 import { runMigrations, closePool } from './db/index.js';
 
@@ -389,6 +390,7 @@ export async function start() {
     closeAllWebSockets();
     try {
       await fastify.close();
+      await shutdownPasswordHashPool();
       await closePool();
     } finally {
       process.exit(0);

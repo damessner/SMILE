@@ -563,7 +563,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     expect(source).toMatch(
       /import \{ generateTemporaryPassword \} from '\.\.\/lib\/temporary-credential\.js';/,
     );
-    expect(block).toContain('passwordHash: await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS)');
+    const hashAt = block.indexOf('await hashPassword(temporaryPassword, BCRYPT_ROUNDS)');
+    const txAt = block.indexOf('await db.transaction(');
+    expect(hashAt).toBeGreaterThan(-1);
+    expect(txAt).toBeGreaterThan(hashAt);
+    expect(block).toContain('passwordHash: temporaryPasswordHash');
     expect(block).toContain('mustChangePassword: true');
     expect(block).toContain('sessionVersion: sql`${users.sessionVersion} + 1`');
     expect(block).toContain('closeUserWebSockets(user.id)');
@@ -572,7 +576,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('rejects keeping the one-time credential as the new password', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \);/.exec(source);
+    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \}\);/.exec(source);
     expect(passwordRoute).toBeTruthy();
     const block = passwordRoute![0];
 
@@ -581,8 +585,37 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // one-time credential would otherwise keep knowing an active password.
     const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n    \} else \{/.exec(block);
     expect(mustChangeBranch).toBeTruthy();
-    expect(mustChangeBranch![1]).toContain('bcrypt.compare(newPassword, user.passwordHash)');
+    expect(mustChangeBranch![1]).toContain('verifyPassword(newPassword, user.passwordHash)');
     expect(mustChangeBranch![1]).toContain('muss sich vom bisherigen unterscheiden');
+  });
+
+  it('offloads all password hashing in auth.ts to the worker pool and never hashes inside db.transaction', () => {
+    const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
+
+    // auth.ts must not import bcryptjs directly; all hash/compare work goes through password-hash.ts.
+    expect(source).not.toMatch(/from\s+['"]bcryptjs['"]/);
+    expect(source).toMatch(
+      /import \{ hashPassword, verifyPassword \} from '\.\.\/lib\/password-hash\.js';/,
+    );
+
+    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \}\);/.exec(source);
+    expect(passwordRoute).toBeTruthy();
+    const passwordBlock = passwordRoute![0];
+    const passwordHashAt = passwordBlock.indexOf('await hashPassword(newPassword, BCRYPT_ROUNDS)');
+    const passwordTxAt = passwordBlock.indexOf('await db.transaction(');
+    expect(passwordHashAt).toBeGreaterThan(-1);
+    expect(passwordTxAt).toBeGreaterThan(passwordHashAt);
+
+    // Every db.transaction callback in auth.ts must contain zero password hashing/comparison calls.
+    const txBlocks = source.matchAll(
+      /(?:^|\n)( +)(?:const \[[^\]]+\] = )?await db\.transaction\(async \(tx\) => \{([\s\S]*?)\n\1\}\);/g,
+    );
+    let txCount = 0;
+    for (const match of txBlocks) {
+      txCount += 1;
+      expect(match[2]).not.toMatch(/\b(hashPassword|verifyPassword|bcrypt\.(hash|compare))\b/);
+    }
+    expect(txCount).toBe(3);
   });
 
   it('never logs the issued credential', () => {
