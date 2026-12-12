@@ -31,6 +31,7 @@ except ImportError:
     fake_paramiko = types.ModuleType('paramiko')
     fake_paramiko.SSHClient = MagicMock
     fake_paramiko.RejectPolicy = MagicMock
+    fake_paramiko.AuthenticationException = type('AuthenticationException', (Exception,), {})
     sys.modules['paramiko'] = fake_paramiko
 
 import capture_guide_assets as mod
@@ -138,7 +139,7 @@ class FakeStream:
 
 class TestCaptureGuideAssets(unittest.TestCase):
     def test_get_real_token_rejects_injection_username_before_ssh(self):
-        with patch.object(mod, 'create_ssh_client') as mock_ssh:
+        with patch.object(mod, 'connect_proxmox_ssh') as mock_ssh:
             with self.assertRaises(ValueError):
                 mod.get_real_token("ofj')#INERT_CANARY")
             mock_ssh.assert_not_called()
@@ -163,7 +164,7 @@ class TestCaptureGuideAssets(unittest.TestCase):
             def connect(self, *args, **kwargs):
                 pass
 
-            def exec_command(self, cmd):
+            def exec_command(self, cmd, timeout=None):
                 captured_cmds.append(cmd)
                 remote_bash = _extract_remote_script(cmd)
                 exported_username, python_source = _extract_env_and_python(remote_bash)
@@ -181,7 +182,7 @@ class TestCaptureGuideAssets(unittest.TestCase):
                 pass
 
         with patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}):
-            with patch.object(mod, 'create_ssh_client', return_value=FakeSSH()):
+            with patch('ssh_utils.create_ssh_client', return_value=FakeSSH()):
                 token = mod.get_real_token('ofj')
 
         self.assertEqual(len(captured_cmds), 1)
@@ -224,7 +225,7 @@ class TestCaptureGuideAssets(unittest.TestCase):
             def connect(self, *args, **kwargs):
                 pass
 
-            def exec_command(self, cmd):
+            def exec_command(self, cmd, timeout=None):
                 remote_bash = _extract_remote_script(cmd)
                 exported_username, python_source = _extract_env_and_python(remote_bash)
                 exit_code, out, err, queries, commits = _run_remote_python_with_stub_db(
@@ -240,7 +241,7 @@ class TestCaptureGuideAssets(unittest.TestCase):
                 pass
 
         with patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}):
-            with patch.object(mod, 'create_ssh_client', return_value=FakeSSH()):
+            with patch('ssh_utils.create_ssh_client', return_value=FakeSSH()):
                 with self.assertRaises(RuntimeError) as ctx:
                     mod.get_real_token('ofj')
 
@@ -249,6 +250,45 @@ class TestCaptureGuideAssets(unittest.TestCase):
         self.assertIn('client/demo.html', msg)
         self.assertFalse(any('UPDATE' in q['sql'].upper() for q in db_queries_holder))
         self.assertEqual(commit_holder, [0])
+
+    def test_get_real_token_honors_lxc_container_id(self):
+        recorded = {'cmds': [], 'timeouts': [], 'closed': False}
+
+        class FakeSSH:
+            def connect(self, *args, **kwargs):
+                pass
+
+            def exec_command(self, cmd, timeout=None):
+                recorded['cmds'].append(cmd)
+                recorded['timeouts'].append(timeout)
+                return None, FakeStream('hdr.pay.sig\n', exit_status=0), FakeStream('', exit_status=0)
+
+            def close(self):
+                recorded['closed'] = True
+
+        env_overrides = {'PROXMOX_PASSWORD': 'test-password', 'LXC_CONTAINER_ID': '205'}
+        with (
+            patch.dict(os.environ, env_overrides),
+            patch('ssh_utils.create_ssh_client', return_value=FakeSSH()),
+        ):
+            token = mod.get_real_token('ofj')
+
+        self.assertEqual(token, 'hdr.pay.sig')
+        self.assertEqual(len(recorded['cmds']), 1)
+        self.assertTrue(recorded['cmds'][0].startswith('pct exec 205 -- bash -c "echo '))
+        self.assertEqual(recorded['timeouts'], [60])
+        self.assertTrue(recorded['closed'])
+
+    def test_get_real_token_raises_value_error_when_credentials_missing(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('PROXMOX_PASSWORD', None)
+            with (
+                patch('ssh_utils.os.path.exists', return_value=False),
+                patch('ssh_utils.create_ssh_client') as mock_factory,
+            ):
+                with self.assertRaises(ValueError):
+                    mod.get_real_token('ofj')
+                mock_factory.assert_not_called()
 
     def test_resolve_target_url_enforces_https_and_allows_loopback_http(self):
         with patch.dict(os.environ, {}, clear=False):
