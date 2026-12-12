@@ -631,58 +631,6 @@ class ApiClient(private val appContext: Context) {
         return request("/pupils/$pupilId/behavior-profile")
     }
 
-    // MARK: - Bewertung / Einstufung
-
-    /// Saves the teacher's proposed rank for one pupil and subject (no submission).
-    suspend fun saveProposedRank(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
-        if (isDemoMode.value) {
-            demoService.saveEvaluation(pupilId, classId, subjectCode, rank, submit = false)
-            return
-        }
-        performNoContent(
-            "/evaluations/status",
-            bodyJson = jsonBody {
-                put("pupilId", pupilId)
-                put("classId", classId)
-                put("subjectCode", subjectCode)
-                put("proposedStatus", rank)
-            },
-        )
-    }
-
-    /// Submits the ballot for one pupil and subject; the server treats it as final.
-    suspend fun submitEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
-        if (isDemoMode.value) {
-            demoService.saveEvaluation(pupilId, classId, subjectCode, rank, submit = true)
-            return
-        }
-        performNoContent(
-            "/evaluations/submit",
-            bodyJson = jsonBody {
-                put("pupilId", pupilId)
-                put("classId", classId)
-                put("subjectCode", subjectCode)
-                put("proposedStatus", rank)
-            },
-        )
-    }
-
-    /// Withdraws a submitted ballot before the deadline so it can be edited again.
-    suspend fun reopenEvaluation(pupilId: Int, classId: Int, subjectCode: String) {
-        if (isDemoMode.value) {
-            demoService.reopenEvaluation(pupilId, subjectCode)
-            return
-        }
-        performNoContent(
-            "/evaluations/reopen",
-            bodyJson = jsonBody {
-                put("pupilId", pupilId)
-                put("classId", classId)
-                put("subjectCode", subjectCode)
-            },
-        )
-    }
-
     // MARK: - Health (server pre-check from the login form)
 
     suspend fun checkHealth(): Boolean {
