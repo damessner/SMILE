@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronRight,
   Clock,
@@ -50,6 +50,25 @@ export interface TimeoutTargetState {
   kind: 'timeout' | 'cooldown';
   classId: number;
   className: string;
+  defaultRetroPeriod?: number;
+}
+
+export interface CardConfirmPayload {
+  note: string;
+  tagId: string | null;
+}
+
+export interface RedCardConfirmPayload {
+  note: string;
+  tagId: string | null;
+}
+
+export interface TimeoutConfirmPayload {
+  task: string;
+  tagId: string | null;
+  retroactive: boolean;
+  retroDate: string;
+  retroPeriod: number;
 }
 
 interface SchulalltagActionSheetsProps {
@@ -58,36 +77,16 @@ interface SchulalltagActionSheetsProps {
   onManageTags?: () => void;
   activeCardModal: ActiveCardModalState | null;
   onCloseCardModal: () => void;
-  cardNote: string;
-  onCardNoteChange: (value: string) => void;
-  cardTagId?: string | null;
-  onCardTagIdChange?: (tagId: string | null) => void;
   submittingCard: boolean;
-  onConfirmCard: () => void;
+  onConfirmCard: (payload: CardConfirmPayload) => void;
   redCardTarget: RedCardTargetState | null;
   onCloseRedCard: () => void;
-  redCardStep: 1 | 2;
-  onRedCardStepChange: (step: 1 | 2) => void;
-  redCardNote: string;
-  onRedCardNoteChange: (value: string) => void;
-  redCardTagId?: string | null;
-  onRedCardTagIdChange?: (tagId: string | null) => void;
   submittingRedCard: boolean;
-  onConfirmRedCard: () => void;
+  onConfirmRedCard: (payload: RedCardConfirmPayload) => void;
   timeoutTarget: TimeoutTargetState | null;
   onCloseTimeout: () => void;
-  timeoutTask: string;
-  onTimeoutTaskChange: (value: string) => void;
-  timeoutTagId?: string | null;
-  onTimeoutTagIdChange?: (tagId: string | null) => void;
-  timeoutRetroactive: boolean;
-  onTimeoutRetroactiveChange: (value: boolean) => void;
-  timeoutRetroDate: string;
-  onTimeoutRetroDateChange: (value: string) => void;
-  timeoutRetroPeriod: number;
-  onTimeoutRetroPeriodChange: (value: number) => void;
   submittingTimeout: boolean;
-  onConfirmTimeout: () => void;
+  onConfirmTimeout: (payload: TimeoutConfirmPayload) => void;
 }
 
 /**
@@ -100,37 +99,56 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   onManageTags,
   activeCardModal,
   onCloseCardModal,
-  cardNote,
-  onCardNoteChange,
-  cardTagId = null,
-  onCardTagIdChange,
   submittingCard,
   onConfirmCard,
   redCardTarget,
   onCloseRedCard,
-  redCardStep,
-  onRedCardStepChange,
-  redCardNote,
-  onRedCardNoteChange,
-  redCardTagId = null,
-  onRedCardTagIdChange,
   submittingRedCard,
   onConfirmRedCard,
   timeoutTarget,
   onCloseTimeout,
-  timeoutTask,
-  onTimeoutTaskChange,
-  timeoutTagId = null,
-  onTimeoutTagIdChange,
-  timeoutRetroactive,
-  onTimeoutRetroactiveChange,
-  timeoutRetroDate,
-  onTimeoutRetroDateChange,
-  timeoutRetroPeriod,
-  onTimeoutRetroPeriodChange,
   submittingTimeout,
   onConfirmTimeout,
 }) => {
+  // Local draft state for green/yellow card modal
+  const [cardNote, setCardNote] = useState('');
+  const [cardTagId, setCardTagId] = useState<string | null>(null);
+
+  // Local draft state for 2-step red card modal
+  const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
+  const [redCardNote, setRedCardNote] = useState('');
+  const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
+
+  // Local draft state for Time-Out / Cool-Down modal
+  const [timeoutTask, setTimeoutTask] = useState('');
+  const [timeoutTagId, setTimeoutTagId] = useState<string | null>(null);
+  const [timeoutRetroactive, setTimeoutRetroactive] = useState(false);
+  const [timeoutRetroDate, setTimeoutRetroDate] = useState(() => localDateKey());
+  const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(
+    () => timeoutTarget?.defaultRetroPeriod ?? 1,
+  );
+
+  useEffect(() => {
+    if (!activeCardModal) return;
+    setCardNote('');
+    setCardTagId(null);
+  }, [activeCardModal]);
+
+  useEffect(() => {
+    if (!redCardTarget) return;
+    setRedCardStep(1);
+    setRedCardNote('');
+    setRedCardTagId(null);
+  }, [redCardTarget]);
+
+  useEffect(() => {
+    if (!timeoutTarget) return;
+    setTimeoutTask('');
+    setTimeoutTagId(null);
+    setTimeoutRetroactive(false);
+    setTimeoutRetroDate(localDateKey());
+    setTimeoutRetroPeriod(timeoutTarget.defaultRetroPeriod ?? 1);
+  }, [timeoutTarget]);
   return (
     <>
       {/* Modal: Standard Card Issue with Note (Green or Yellow) */}
@@ -197,18 +215,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             </div>
           )}
 
-          {onCardTagIdChange && (
-            <div className="mb-4">
-              <BehaviorTagPicker
-                targetType={activeCardModal.cardType}
-                tags={behaviorTags}
-                selectedTagId={cardTagId}
-                onSelectTag={onCardTagIdChange}
-                canManage={canManageTags}
-                onManageTags={onManageTags}
-              />
-            </div>
-          )}
+          <div className="mb-4">
+            <BehaviorTagPicker
+              targetType={activeCardModal.cardType}
+              tags={behaviorTags}
+              selectedTagId={cardTagId}
+              onSelectTag={setCardTagId}
+              canManage={canManageTags}
+              onManageTags={onManageTags}
+            />
+          </div>
 
           <FormField
             label={
@@ -222,7 +238,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <textarea
               rows={3}
               value={cardNote}
-              onChange={(e) => onCardNoteChange(e.target.value)}
+              onChange={(e) => setCardNote(e.target.value)}
               placeholder={
                 activeCardModal.cardType === 'green'
                   ? 'z.B. Vorbildliches Engagement, herausragende Mitarbeit...'
@@ -240,7 +256,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               Abbrechen
             </button>
             <button
-              onClick={onConfirmCard}
+              onClick={() => onConfirmCard({ note: cardNote, tagId: cardTagId })}
               disabled={submittingCard}
               className={`px-4 py-2 rounded-xl text-on-accent font-bold text-sm transition shadow-md ${
                 activeCardModal.cardType === 'green'
@@ -333,7 +349,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Abbrechen
                 </button>
                 <button
-                  onClick={() => onRedCardStepChange(2)}
+                  onClick={() => setRedCardStep(2)}
                   className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-on-surface font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5"
                 >
                   <span>Ja, weiter zur Vorfallsbeschreibung</span>
@@ -365,16 +381,14 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 )}
               </div>
 
-              {onRedCardTagIdChange && (
-                <BehaviorTagPicker
-                  targetType="red"
-                  tags={behaviorTags}
-                  selectedTagId={redCardTagId}
-                  onSelectTag={onRedCardTagIdChange}
-                  canManage={canManageTags}
-                  onManageTags={onManageTags}
-                />
-              )}
+              <BehaviorTagPicker
+                targetType="red"
+                tags={behaviorTags}
+                selectedTagId={redCardTagId}
+                onSelectTag={setRedCardTagId}
+                canManage={canManageTags}
+                onManageTags={onManageTags}
+              />
 
               <FormField
                 label={`Was ist passiert? Vorfallsbeschreibung ${redCardTagId ? '(optional bei gewähltem Tag)' : '(zwingend erforderlich)'}:`}
@@ -384,7 +398,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 <textarea
                   rows={4}
                   value={redCardNote}
-                  onChange={(e) => onRedCardNoteChange(e.target.value)}
+                  onChange={(e) => setRedCardNote(e.target.value)}
                   placeholder="Beschreiben Sie präzise und sachlich den Vorfall..."
                   className="w-full p-3.5 rounded-2xl bg-surface-0 border border-rose-500/40 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-rose-400 focus-ring"
                 />
@@ -392,7 +406,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
               <div className="flex items-center justify-between pt-2">
                 <button
-                  onClick={() => onRedCardStepChange(1)}
+                  onClick={() => setRedCardStep(1)}
                   className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                 >
                   Zurück
@@ -406,7 +420,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     Abbrechen
                   </button>
                   <button
-                    onClick={onConfirmRedCard}
+                    onClick={() => onConfirmRedCard({ note: redCardNote, tagId: redCardTagId })}
                     disabled={submittingRedCard || (!redCardNote.trim() && !redCardTagId)}
                     className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-on-surface font-bold text-sm transition shadow-lg shadow-sm flex items-center gap-1.5 disabled:opacity-40"
                   >
@@ -478,7 +492,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     <input
                       type="checkbox"
                       checked={timeoutRetroactive}
-                      onChange={(event) => onTimeoutRetroactiveChange(event.target.checked)}
+                      onChange={(event) => setTimeoutRetroactive(event.target.checked)}
                       className="h-4 w-4 accent-amber-500"
                     />
                     Time-Out nachträglich erfassen (vergangene Stunde)
@@ -496,7 +510,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                             value={timeoutRetroDate}
                             min={earliestRetroactiveDateKey()}
                             max={localDateKey()}
-                            onChange={(event) => onTimeoutRetroDateChange(event.target.value)}
+                            onChange={(event) => setTimeoutRetroDate(event.target.value)}
                             className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
                           />
                         </FormField>
@@ -507,7 +521,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                         >
                           <select
                             value={timeoutRetroPeriod}
-                            onChange={(event) => onTimeoutRetroPeriodChange(Number(event.target.value))}
+                            onChange={(event) => setTimeoutRetroPeriod(Number(event.target.value))}
                             className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
                           >
                             {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
@@ -528,16 +542,14 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
               )}
 
-              {onTimeoutTagIdChange && (
-                <BehaviorTagPicker
-                  targetType={isCooldown ? 'cooldown' : 'timeout'}
-                  tags={behaviorTags}
-                  selectedTagId={timeoutTagId}
-                  onSelectTag={onTimeoutTagIdChange}
-                  canManage={canManageTags}
-                  onManageTags={onManageTags}
-                />
-              )}
+              <BehaviorTagPicker
+                targetType={isCooldown ? 'cooldown' : 'timeout'}
+                tags={behaviorTags}
+                selectedTagId={timeoutTagId}
+                onSelectTag={setTimeoutTagId}
+                canManage={canManageTags}
+                onManageTags={onManageTags}
+              />
 
               <FormField
                 label={
@@ -559,7 +571,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 <textarea
                   rows={4}
                   value={timeoutTask}
-                  onChange={(e) => onTimeoutTaskChange(e.target.value)}
+                  onChange={(e) => setTimeoutTask(e.target.value)}
                   placeholder={
                     isCooldown
                       ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
@@ -577,7 +589,15 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Abbrechen
                 </button>
                 <button
-                  onClick={onConfirmTimeout}
+                  onClick={() =>
+                    onConfirmTimeout({
+                      task: timeoutTask,
+                      tagId: timeoutTagId,
+                      retroactive: timeoutRetroactive,
+                      retroDate: timeoutRetroDate,
+                      retroPeriod: timeoutRetroPeriod,
+                    })
+                  }
                   disabled={
                     submittingTimeout ||
                     (!isCooldown && !timeoutTask.trim() && !timeoutTagId) ||

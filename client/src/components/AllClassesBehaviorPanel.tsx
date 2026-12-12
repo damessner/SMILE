@@ -113,7 +113,7 @@ const TILE_TONE: Record<SummaryTile['tone'], { ring: string; value: string; dot:
  * actions the class view offers. The header is a compact status board rather than a
  * second toolbar: a teacher glancing over the school wants totals first, pupils second.
  */
-export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = ({
+const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> = ({
   data,
   loading,
   error,
@@ -204,16 +204,33 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
     );
   }, [data, query, classFilter]);
 
-  const scopedPupils =
-    classFilter === 'all'
-      ? data?.pupils ?? []
-      : (data?.pupils ?? []).filter((pupil) => pupil.classId === classFilter);
-  const selectedClass =
-    classFilter === 'all'
-      ? null
-      : (data?.classes ?? []).find((cls) => cls.id === classFilter) ?? null;
+  const scopedPupils = useMemo(
+    () =>
+      classFilter === 'all'
+        ? data?.pupils ?? []
+        : (data?.pupils ?? []).filter((pupil) => pupil.classId === classFilter),
+    [data, classFilter],
+  );
+  const selectedClass = useMemo(
+    () =>
+      classFilter === 'all'
+        ? null
+        : (data?.classes ?? []).find((cls) => cls.id === classFilter) ?? null,
+    [data, classFilter],
+  );
   const total = scopedPupils.length;
-  const visible = grouped.reduce((sum, group) => sum + group.pupils.length, 0);
+  const visible = useMemo(
+    () => grouped.reduce((sum, group) => sum + group.pupils.length, 0),
+    [grouped],
+  );
+  const groupedWithRecordable = useMemo(
+    () =>
+      grouped.map((group) => ({
+        ...group,
+        recordableInGroup: group.pupils.filter((p) => p.canRecord),
+      })),
+    [grouped],
+  );
   const statusText =
     loading && !data
       ? 'Lade Schülerstatus…'
@@ -460,8 +477,8 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
         />
       )}
 
-      {grouped.map((group) => {
-        const recordableInGroup = group.pupils.filter((p) => p.canRecord);
+      {groupedWithRecordable.map((group) => {
+        const { recordableInGroup } = group;
         return (
           <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
             <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-surface-0/60 border-b border-hairline">
@@ -620,3 +637,6 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
     </div>
   );
 };
+
+export const AllClassesBehaviorPanel = React.memo(AllClassesBehaviorPanelComponent);
+AllClassesBehaviorPanel.displayName = 'AllClassesBehaviorPanel';
