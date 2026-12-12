@@ -5,11 +5,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ThemeProvider, applyStoredTheme } from './components/ThemeToggle';
+import { registerVitePreloadErrorHandler } from './lib/vitePreloadError';
 import './index.css';
 
 // Belt-and-braces with the inline script in index.html: guarantees the attribute
 // is set even if the inline script was blocked.
 applyStoredTheme();
+registerVitePreloadErrorHandler();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

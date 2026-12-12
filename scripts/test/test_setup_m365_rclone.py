@@ -10,12 +10,12 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 SCRIPT_PATH = os.path.join(SCRIPTS_DIR, "setup_m365_rclone.py")
 
 sys.path.insert(0, SCRIPTS_DIR)
-import setup_m365_rclone  # noqa: E402
+import setup_m365_rclone
 
 
 class TestSetupM365RcloneSecurity(unittest.TestCase):
     def test_no_os_system_in_script(self):
-        with open(SCRIPT_PATH, "r", encoding="utf-8") as f:
+        with open(SCRIPT_PATH, encoding="utf-8") as f:
             source = f.read()
         self.assertNotIn("os.system", source)
 
@@ -152,7 +152,7 @@ class TestSetupM365RcloneSecurity(unittest.TestCase):
             self.assertIn("[REDACTED OAuth token output]", res.stdout)
             self.assertIn(expected_conf, res.stdout)
 
-            with open(expected_conf, "r", encoding="utf-8") as f:
+            with open(expected_conf, encoding="utf-8") as f:
                 saved_content = f.read()
             self.assertIn("canary_refresh_token_value", saved_content)
 

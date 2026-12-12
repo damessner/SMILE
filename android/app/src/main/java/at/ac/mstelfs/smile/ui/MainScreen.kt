@@ -13,10 +13,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -39,9 +41,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -60,9 +66,12 @@ import kotlinx.coroutines.launch
 
 private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
-    Lernwerkstatt("Lernwerkstatt", Icons.Default.CleaningServices),
+    Lernwerkstatt("Lernwerkstatt", Icons.Default.Schedule),
     Statistik("Schulstatistik", Icons.Default.BarChart),
 }
+
+internal fun buildSessionKey(user: User, baseURL: String): String =
+    "${user.username}|${user.actUsername.orEmpty()}|$baseURL"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,13 +79,41 @@ fun MainScreen(api: ApiClient, user: User) {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val viewModelStoreOwner = LocalViewModelStoreOwner.current
 
-    var selectedTab by remember { mutableStateOf(AppTab.Schulalltag) }
+    val sessionKey = buildSessionKey(user, api.baseURL)
+    val schulalltagViewModel: SchulalltagViewModel = viewModel(
+        key = "schulalltag:$sessionKey",
+        factory = remember(api) { SchulalltagViewModel.factory(api) },
+    )
+    val lernwerkstattViewModel: LernwerkstattViewModel = viewModel(
+        key = "lernwerkstatt:$sessionKey",
+        factory = remember(api) { LernwerkstattViewModel.factory(api) },
+    )
+    val statisticsViewModel: StatisticsViewModel = viewModel(
+        key = "statistics:$sessionKey",
+        factory = remember(api) { StatisticsViewModel.factory(api) },
+    )
+
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.Schulalltag) }
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    val outboxSnapshot by api.outbox.snapshot.collectAsState()
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
+
+    LaunchedEffect(schulalltagViewModel) {
+        schulalltagViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
+    LaunchedEffect(lernwerkstattViewModel) {
+        lernwerkstattViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
 
     suspend fun refreshActiveBadge() {
         try {
@@ -107,8 +144,37 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { scope.launch { refreshActiveBadge() } }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                    if (outboxSnapshot.pendingCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .background(Color(0xFFCA8100).copy(alpha = 0.22f), CircleShape)
+                                .clickable { scope.launch { api.outbox.flush() } }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.CloudSync,
+                                contentDescription = "Ausstehende Synchronisation",
+                                tint = Color(0xFFFFB95F),
+                                modifier = Modifier.padding(0.dp),
+                            )
+                            Text(
+                                if (outboxSnapshot.isFlushing) "Synchronisiere…"
+                                else "${outboxSnapshot.pendingCount} ausstehend",
+                                color = Color(0xFFFFB95F),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            refreshTrigger++
+                            scope.launch { refreshActiveBadge() }
+                        }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                        }
                     }
                 },
                 actions = {
@@ -116,7 +182,9 @@ fun MainScreen(api: ApiClient, user: User) {
                     Row(
                         modifier = Modifier
                             .padding(end = 8.dp)
+                            .clip(CircleShape)
                             .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                            .clickable { showAccountSheet = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -134,9 +202,7 @@ fun MainScreen(api: ApiClient, user: User) {
                                 color = Color(0xFF60A5FA),
                             )
                         }
-                        Box(modifier = Modifier.clickable { showAccountSheet = true }) {
-                            Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 },
             )
@@ -189,10 +255,11 @@ fun MainScreen(api: ApiClient, user: User) {
                     )
                 }
             }
+            val isReadOnly = user.viewAs == true
             when (selectedTab) {
-                AppTab.Schulalltag -> SchulalltagScreen(api, user, onActiveCountChanged)
-                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, onActiveCountChanged)
-                AppTab.Statistik -> StatisticsScreen(api, user)
+                AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
+                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
+                AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
         }
     }
@@ -210,6 +277,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 onLogout = {
                     scope.launch {
                         api.logout()
+                        viewModelStoreOwner?.viewModelStore?.clear()
                         showAccountSheet = false
                     }
                 },
@@ -238,6 +306,7 @@ private fun AccountSheetContent(
     val context = LocalContext.current
     val view = LocalView.current
     var showHistory by remember { mutableStateOf(false) }
+    var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
 
     if (showHistory) {
         ReleaseHistoryContent(onBack = { showHistory = false })
@@ -261,9 +330,10 @@ private fun AccountSheetContent(
             Icon(Icons.Default.Refresh, contentDescription = null)
             Text("Versionsverlauf")
         }
-        if (CredentialsStore.hasSavedCredentials(context)) {
+        if (hasSavedCredentials) {
             androidx.compose.material3.TextButton(onClick = {
                 CredentialsStore.clear(context)
+                hasSavedCredentials = false
                 Haptics.run { view.notify(false) }
             }) {
                 Icon(Icons.Default.Face, contentDescription = null)

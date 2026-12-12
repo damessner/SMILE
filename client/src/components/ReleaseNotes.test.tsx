@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReleaseHistoryModal, WhatsNewDialog } from './ReleaseNotes';
 import {
+  CURRENT_APP_VERSION,
   LATEST_RELEASE,
   RELEASES,
   hasSeenLatestRelease,
@@ -22,6 +23,7 @@ describe('release data', () => {
   it('lists the newest release first with unique versions in date order', () => {
     expect(RELEASES.length).toBeGreaterThanOrEqual(2);
     expect(RELEASES[0]).toBe(LATEST_RELEASE);
+    expect(CURRENT_APP_VERSION).toBe(LATEST_RELEASE.version);
     expect(new Set(RELEASES.map((release) => release.version)).size).toBe(RELEASES.length);
 
     const dates = RELEASES.map((release) => Date.parse(`${release.date}T12:00:00`));

@@ -1,6 +1,31 @@
-import { readFileSync } from 'fs';
-import { describe, expect, it, vi } from 'vitest';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SQL } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
+
+const { logoutMockState, closeUserWebSocketsMock, invalidateSessionStateCacheSpy } = vi.hoisted(
+  () => ({
+    logoutMockState: {
+      active: false,
+      users: new Map<string, { id: string; sessionVersion: number }>(),
+      updateCalls: 0,
+    },
+    closeUserWebSocketsMock: vi.fn(),
+    invalidateSessionStateCacheSpy: vi.fn(),
+  }),
+);
+
+vi.mock('../lib/session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/session.js')>();
+  return {
+    ...actual,
+    invalidateSessionStateCache: (userId: string) => {
+      invalidateSessionStateCacheSpy(userId);
+      actual.invalidateSessionStateCache(userId);
+    },
+  };
+});
 import {
   assertPasswordCurrent,
   buildAuthenticate,
@@ -12,6 +37,218 @@ import {
 } from '../lib/guards.js';
 import * as guardModule from '../lib/guards.js';
 import type { AuthUser } from '../lib/guards.js';
+
+const { mockState, emailMocks, wsMocks } = vi.hoisted(() => ({
+  mockState: {
+    users: [] as Array<Record<string, any>>,
+    teachers: [] as Array<Record<string, any>>,
+    notification_preferences: [] as Array<Record<string, any>>,
+    password_resets: [] as Array<Record<string, any>>,
+    audit_logs: [] as Array<Record<string, any>>,
+  },
+  emailMocks: {
+    smtpConfigured: true,
+    sentMails: [] as Array<{ to: string[]; subject: string; text: string; html: string }>,
+  },
+  wsMocks: {
+    closeUserWebSockets: vi.fn(),
+  },
+}));
+
+vi.mock('../lib/email.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/email.js')>();
+  return {
+    ...actual,
+    isSmtpConfigured: () => emailMocks.smtpConfigured,
+    sendMail: vi.fn(async (mail: { to: string[]; subject: string; text: string; html: string }) => {
+      if (!emailMocks.smtpConfigured || mail.to.length === 0) return false;
+      emailMocks.sentMails.push(mail);
+      return true;
+    }),
+  };
+});
+
+vi.mock('../ws/live-sync.js', () => ({
+  closeUserWebSockets: (...args: unknown[]) => {
+    closeUserWebSocketsMock(...args);
+    return wsMocks.closeUserWebSockets(...args);
+  },
+}));
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  const { getTableName } = await import('drizzle-orm');
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const dialect = new PgDialect();
+
+  function flattenSqlChunks(expr: any, out: Array<{ col?: string; val?: unknown; raw?: string }> = []) {
+    if (!expr) return out;
+    if (Array.isArray(expr.queryChunks)) {
+      for (const chunk of expr.queryChunks) {
+        if (!chunk) continue;
+        if (Array.isArray(chunk.queryChunks)) {
+          flattenSqlChunks(chunk, out);
+        } else if (typeof chunk === 'object' && 'name' in chunk && 'table' in chunk) {
+          out.push({ col: String(chunk.name) });
+        } else if (typeof chunk === 'object' && 'value' in chunk) {
+          if (Array.isArray(chunk.value)) {
+            out.push({ raw: chunk.value.join('') });
+          } else {
+            out.push({ val: chunk.value });
+          }
+        } else if (typeof chunk === 'string' || typeof chunk === 'number' || chunk instanceof Date) {
+          out.push({ val: chunk });
+        }
+      }
+    }
+    return out;
+  }
+
+  function matchRows(tableName: string, whereExpr: any): Array<Record<string, any>> {
+    const rows = (mockState as Record<string, Array<Record<string, any>>>)[tableName] ?? [];
+    if (!whereExpr) return [...rows];
+    const chunks = flattenSqlChunks(whereExpr);
+    const cols = chunks.filter((c) => c.col !== undefined).map((c) => c.col!);
+    const vals = chunks.filter((c) => c.val !== undefined).map((c) => c.val);
+
+    return rows.filter((row) => {
+      if (tableName === 'users') {
+        if (cols.includes('username')) return row.username === vals[0];
+        if (cols.includes('email')) return typeof row.email === 'string' && row.email.toLowerCase() === String(vals[0]).toLowerCase();
+        if (cols.includes('id')) return row.id === vals[0];
+      }
+      if (tableName === 'teachers') {
+        if (cols.includes('id')) return row.id === vals[0];
+      }
+      if (tableName === 'notification_preferences') {
+        if (cols.includes('email')) return typeof row.email === 'string' && row.email.toLowerCase() === String(vals[0]).toLowerCase();
+        if (cols.includes('user_id')) return row.userId === vals[0];
+      }
+      if (tableName === 'password_resets') {
+        if (cols.includes('token_hash')) {
+          const hashVal = vals.find((v) => typeof v === 'string');
+          const nowVal = vals.find((v) => v instanceof Date) as Date | undefined;
+          if (row.tokenHash !== hashVal) return false;
+          if (row.completedAt !== null && row.completedAt !== undefined) return false;
+          if (nowVal && (!(row.expiresAt instanceof Date) || row.expiresAt.getTime() <= nowVal.getTime())) {
+            return false;
+          }
+          return true;
+        }
+        if (cols.includes('user_id')) {
+          return row.userId === vals[0] && (row.completedAt === null || row.completedAt === undefined);
+        }
+      }
+      return true;
+    });
+  }
+
+  const dbMock: any = {
+    select() {
+      let tableName = '';
+      let whereExpr: any = null;
+      const chain: any = {
+        from(table: unknown) {
+          tableName = getTableName(table as never);
+          return chain;
+        },
+        where(expr: any) {
+          whereExpr = expr;
+          return chain;
+        },
+        limit(count: number) {
+          return Promise.resolve(matchRows(tableName, whereExpr).slice(0, count));
+        },
+      };
+      return chain;
+    },
+    update(table: unknown) {
+      const tableName = getTableName(table as never);
+      if (logoutMockState.active && tableName === 'users') {
+        return {
+          set: () => ({
+            where: (condition: SQL) => ({
+              returning: async () => {
+                logoutMockState.updateCalls += 1;
+                const { sql: querySql, params } = dialect.sqlToQuery(condition);
+                // Require both id and session_version predicates in the WHERE clause.
+                const hasIdCheck = /"users"\."id"\s*=\s*\$\d+/.test(querySql);
+                const hasVersionCheck = /"users"\."session_version"\s*=\s*\$\d+/.test(querySql);
+                if (!hasIdCheck || !hasVersionCheck || params.length < 2) {
+                  throw new Error(`Expected id and session_version predicates, got: ${querySql}`);
+                }
+                const [userId, expectedVersion] = params as [string, number];
+                const user = logoutMockState.users.get(userId);
+                if (!user || user.sessionVersion !== expectedVersion) {
+                  return [];
+                }
+                user.sessionVersion += 1;
+                return [{ id: user.id }];
+              },
+            }),
+          }),
+        };
+      }
+      let patch: Record<string, any> = {};
+      let whereExpr: any = null;
+      const applyUpdate = () => {
+        const matched = matchRows(tableName, whereExpr);
+        for (const row of matched) {
+          for (const [k, v] of Object.entries(patch)) {
+            if (k === 'sessionVersion' && typeof v === 'object' && v !== null) {
+              row.sessionVersion = (row.sessionVersion ?? 0) + 1;
+            } else if (k === 'completedAt' && typeof v === 'object' && v !== null && !(v instanceof Date)) {
+              row.completedAt = new Date(Date.now());
+            } else {
+              row[k] = v;
+            }
+          }
+        }
+        return matched;
+      };
+      const chain: any = {
+        set(values: Record<string, any>) {
+          patch = values;
+          return chain;
+        },
+        where(expr: any) {
+          whereExpr = expr;
+          return {
+            returning: () => Promise.resolve(applyUpdate()),
+            then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
+              Promise.resolve(applyUpdate()).then(resolve, reject),
+          };
+        },
+      };
+      return chain;
+    },
+    insert(table: unknown) {
+      const tableName = getTableName(table as never);
+      return {
+        values(values: Record<string, any>) {
+          const record = {
+            id: `row-${Math.random().toString(36).slice(2)}`,
+            requestedAt: new Date(Date.now()),
+            completedAt: null,
+            ...values,
+          };
+          const bucket = (mockState as Record<string, Array<Record<string, any>>>)[tableName];
+          if (bucket) bucket.push(record);
+          return {
+            returning: () => Promise.resolve([record]),
+            then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
+              Promise.resolve([record]).then(resolve, reject),
+          };
+        },
+      };
+    },
+    async transaction(fn: (tx: any) => Promise<any>) {
+      return fn(dbMock);
+    },
+  };
+
+  return { ...actual, db: dbMock };
+});
 
 describe('Auth session and password reset immediate revocation (Task 2.5)', () => {
   const userId = '11111111-2222-3333-4444-555555555555';
@@ -541,6 +778,214 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
   });
 
+  it('buildRequireAccountAdministrator does not invoke lookupTeacher or send a second response on 401', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+    const lookup = vi.fn<typeof guardModule.getTeacher>();
+
+    const handler = buildRequireAccountAdministrator(async () => {
+      throw new Error('bad token');
+    }, lookup) as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildAuthenticate returns 401 and leaves authUser unset when JWT verification fails', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildAuthenticate(async () => {
+      throw new Error('invalid token');
+    }) as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildRequireRole returns a single 401 response without sending 403 when JWT verification fails', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildRequireRole(async () => {
+      throw new Error('expired token');
+    })('admin') as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildRequireRole returns 403 when authenticated user does not hold an allowed role', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildRequireRole(async () => ({
+      id: 'teacher-403',
+      username: 'lehrer',
+      role: 'teacher',
+      teacherId: 12,
+    }))('admin', 'head_teacher') as unknown as (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser?.role).toBe('teacher');
+    expect(calls).toEqual([
+      { status: 403 },
+      { body: { error: 'Für diese Aktion fehlt Ihnen die Berechtigung.' } },
+    ]);
+  });
+
+  it('hydrates all AuthUser fields identically across all three guard factories', async () => {
+    type GuardHook = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    const createReply = () => {
+      const calls: Array<{ status?: number; body?: unknown }> = [];
+      const reply = {
+        status: (code: number) => {
+          calls.push({ status: code });
+          return reply;
+        },
+        send: (body: unknown) => {
+          calls.push({ body });
+          return reply;
+        },
+      } as unknown as FastifyReply;
+      return { reply, calls };
+    };
+
+    const fullPayload = {
+      id: 987,
+      username: 'admin-view',
+      role: 'admin' as const,
+      teacherId: 15,
+      pupilId: 204,
+      mustChangePassword: false,
+      sessionVersion: 7,
+      viewAs: true,
+      act: 'actor-id-1',
+      actUsername: 'slc-actor',
+      actSessionVersion: 3,
+    };
+
+    const expectedFull: AuthUser = {
+      id: '987',
+      username: 'admin-view',
+      role: 'admin',
+      teacherId: 15,
+      pupilId: 204,
+      mustChangePassword: false,
+      sessionVersion: 7,
+      viewAs: true,
+      act: 'actor-id-1',
+      actUsername: 'slc-actor',
+      actSessionVersion: 3,
+    };
+
+    const runAllThree = async (payload: unknown) => {
+      const jwtVerify = async () => payload;
+      const reqAuth = {} as FastifyRequest;
+      const reqRole = {} as FastifyRequest;
+      const reqAdmin = {} as FastifyRequest;
+
+      const r1 = createReply();
+      const r2 = createReply();
+      const r3 = createReply();
+
+      await (buildAuthenticate(jwtVerify) as unknown as GuardHook)(reqAuth, r1.reply);
+      await (buildRequireRole(jwtVerify)('admin') as unknown as GuardHook)(reqRole, r2.reply);
+      await (buildRequireAccountAdministrator(jwtVerify) as unknown as GuardHook)(
+        reqAdmin,
+        r3.reply,
+      );
+
+      expect(r1.calls).toEqual([]);
+      expect(r2.calls).toEqual([]);
+      expect(r3.calls).toEqual([]);
+
+      return { auth: reqAuth.authUser, role: reqRole.authUser, admin: reqAdmin.authUser };
+    };
+
+    const fullResult = await runAllThree(fullPayload);
+    expect(fullResult.auth).toEqual(expectedFull);
+    expect(fullResult.role).toEqual(expectedFull);
+    expect(fullResult.admin).toEqual(expectedFull);
+
+    const edgePayload = {
+      id: 'edge-user',
+      username: 'edge-admin',
+      role: 'admin' as const,
+      sessionVersion: -2,
+      viewAs: 'true',
+      act: 123,
+      actUsername: null,
+      actSessionVersion: -1,
+    };
+
+    const expectedEdge: AuthUser = {
+      id: 'edge-user',
+      username: 'edge-admin',
+      role: 'admin',
+      teacherId: undefined,
+      pupilId: undefined,
+      mustChangePassword: false,
+      sessionVersion: 0,
+      viewAs: false,
+      act: undefined,
+      actUsername: undefined,
+      actSessionVersion: undefined,
+    };
+
+    const edgeResult = await runAllThree(edgePayload);
+    expect(edgeResult.auth).toEqual(expectedEdge);
+    expect(edgeResult.role).toEqual(expectedEdge);
+    expect(edgeResult.admin).toEqual(expectedEdge);
+  });
+
   it('never selects or returns the password hash', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
     const usersRoute = /fastify\.get\(\s*['"]\/users['"][\s\S]*?\n  \);/.exec(source);
@@ -563,7 +1008,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     expect(source).toMatch(
       /import \{ generateTemporaryPassword \} from '\.\.\/lib\/temporary-credential\.js';/,
     );
-    expect(block).toContain('passwordHash: await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS)');
+    const hashAt = block.indexOf('await hashPassword(temporaryPassword, BCRYPT_ROUNDS)');
+    const txAt = block.indexOf('await db.transaction(');
+    expect(hashAt).toBeGreaterThan(-1);
+    expect(txAt).toBeGreaterThan(hashAt);
+    expect(block).toContain('passwordHash: temporaryPasswordHash');
     expect(block).toContain('mustChangePassword: true');
     expect(block).toContain('sessionVersion: sql`${users.sessionVersion} + 1`');
     expect(block).toContain('closeUserWebSockets(user.id)');
@@ -572,7 +1021,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('rejects keeping the one-time credential as the new password', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \);/.exec(source);
+    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \}\);/.exec(source);
     expect(passwordRoute).toBeTruthy();
     const block = passwordRoute![0];
 
@@ -581,8 +1030,37 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // one-time credential would otherwise keep knowing an active password.
     const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n    \} else \{/.exec(block);
     expect(mustChangeBranch).toBeTruthy();
-    expect(mustChangeBranch![1]).toContain('bcrypt.compare(newPassword, user.passwordHash)');
+    expect(mustChangeBranch![1]).toContain('verifyPassword(newPassword, user.passwordHash)');
     expect(mustChangeBranch![1]).toContain('muss sich vom bisherigen unterscheiden');
+  });
+
+  it('offloads all password hashing in auth.ts to the worker pool and never hashes inside db.transaction', () => {
+    const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
+
+    // auth.ts must not import bcryptjs directly; all hash/compare work goes through password-hash.ts.
+    expect(source).not.toMatch(/from\s+['"]bcryptjs['"]/);
+    expect(source).toMatch(
+      /import \{ hashPassword, verifyPassword \} from '\.\.\/lib\/password-hash\.js';/,
+    );
+
+    const passwordRoute = /fastify\.post\(\s*['"]\/password['"][\s\S]*?\n  \}\);/.exec(source);
+    expect(passwordRoute).toBeTruthy();
+    const passwordBlock = passwordRoute![0];
+    const passwordHashAt = passwordBlock.indexOf('await hashPassword(newPassword, BCRYPT_ROUNDS)');
+    const passwordTxAt = passwordBlock.indexOf('await db.transaction(');
+    expect(passwordHashAt).toBeGreaterThan(-1);
+    expect(passwordTxAt).toBeGreaterThan(passwordHashAt);
+
+    // Every db.transaction callback in auth.ts must contain zero password hashing/comparison calls.
+    const txBlocks = source.matchAll(
+      /(?:^|\n)( +)(?:const \[[^\]]+\] = )?await db\.transaction\(async \(tx\) => \{([\s\S]*?)\n\1\}\);/g,
+    );
+    let txCount = 0;
+    for (const match of txBlocks) {
+      txCount += 1;
+      expect(match[2]).not.toMatch(/\b(hashPassword|verifyPassword|bcrypt\.(hash|compare))\b/);
+    }
+    expect(txCount).toBe(4);
   });
 
   it('never logs the issued credential', () => {
@@ -615,5 +1093,536 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
     // Ensure HttpOnly cookies are used instead
     expect(authSource).toContain('setSessionCookie(reply, token)');
+  });
+});
+
+describe('POST /api/auth/logout sessionVersion check', () => {
+  const TEST_ENV: Record<string, string> = {
+    NODE_ENV: 'test',
+    JWT_SECRET: 'test-secret-that-is-long-enough-to-pass-validation-1234',
+    DATABASE_URL: 'postgres://smile:password@127.0.0.1:1/smile_db_test',
+    SMILE_ENV_FILE: 'no-such-env-file-for-tests',
+  };
+
+  let app: FastifyInstance;
+  let savedEnvironment: NodeJS.ProcessEnv;
+  const tokenPayloads = new Map<string, Record<string, unknown>>();
+
+  beforeAll(async () => {
+    savedEnvironment = { ...process.env };
+    Object.assign(process.env, TEST_ENV);
+
+    const Fastify = (await import('fastify')).default;
+    const fastifyCookie = (await import('@fastify/cookie')).default;
+    const { authRoutes } = await import('./auth.js');
+
+    app = Fastify({ logger: false });
+    await app.register(fastifyCookie);
+    app.decorate('jwt', {
+      sign: () => 'signed-token',
+      verify: (token: string) => {
+        const payload = tokenPayloads.get(token);
+        if (!payload) throw new Error('invalid token');
+        return payload;
+      },
+    } as any);
+    app.decorate('authenticate', async () => {});
+    app.decorate('requireAccountAdministrator', async () => {});
+    app.decorate('rateLimitLoginMax', 1000);
+    app.decorate('rateLimitLoginWindowSeconds', 60);
+    await app.register(authRoutes, { prefix: '/api/auth' });
+    await app.ready();
+  }, 30_000);
+
+  afterAll(async () => {
+    logoutMockState.active = false;
+    await app?.close();
+    process.env = savedEnvironment;
+  });
+
+  beforeEach(() => {
+    logoutMockState.active = true;
+    logoutMockState.users.clear();
+    logoutMockState.updateCalls = 0;
+    tokenPayloads.clear();
+    closeUserWebSocketsMock.mockClear();
+    invalidateSessionStateCacheSpy.mockClear();
+  });
+
+  afterEach(() => {
+    logoutMockState.active = false;
+  });
+
+  it('increments session_version and closes WebSockets for an active JWT', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-v1', { id: uid, sessionVersion: 1 });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ success: true });
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+    expect(invalidateSessionStateCacheSpy).toHaveBeenCalledWith(uid);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledWith(uid, {
+      reason: 'logged out',
+      notify: false,
+      closeCode: 1000,
+    });
+    const setCookie = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    expect(setCookie.some((c) => c.startsWith('smile_session=;'))).toBe(true);
+    expect(setCookie.some((c) => c.startsWith('smile_view_as_backup=;'))).toBe(true);
+  });
+
+  it('supports revoking initial sessionVersion 0', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 0 });
+    tokenPayloads.set('token-v0', { id: uid, sessionVersion: 0 });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v0' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(1);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves session_version unchanged when a revoked JWT is replayed', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-v1', { id: uid, sessionVersion: 1 });
+
+    // First logout advances session_version from 1 to 2.
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+
+    invalidateSessionStateCacheSpy.mockClear();
+    closeUserWebSocketsMock.mockClear();
+
+    // Replay revoked token-v1 after user has a newer session (session_version = 2).
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual({ success: true });
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+    expect(invalidateSessionStateCacheSpy).not.toHaveBeenCalled();
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+    const setCookie = ([] as string[]).concat(replay.headers['set-cookie'] ?? []);
+    expect(setCookie.some((c) => c.startsWith('smile_session=;'))).toBe(true);
+  });
+
+  it('skips database revocation when sessionVersion is missing or non-integer', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-missing', { id: uid });
+    tokenPayloads.set('token-string', { id: uid, sessionVersion: '1' });
+    tokenPayloads.set('token-float', { id: uid, sessionVersion: 1.5 });
+    tokenPayloads.set('token-nan', { id: uid, sessionVersion: Number.NaN });
+
+    for (const token of ['token-missing', 'token-string', 'token-float', 'token-nan']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ success: true });
+    }
+
+    expect(logoutMockState.updateCalls).toBe(0);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(1);
+    expect(invalidateSessionStateCacheSpy).not.toHaveBeenCalled();
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+  });
+
+  it('revokes viewAs backup cookie only when current and never revokes the observed teacher', async () => {
+    const targetId = '22222222-2222-3333-4444-555555555555';
+    const leaderId = '33333333-2222-3333-4444-555555555555';
+    logoutMockState.users.set(targetId, { id: targetId, sessionVersion: 5 });
+    logoutMockState.users.set(leaderId, { id: leaderId, sessionVersion: 2 });
+
+    tokenPayloads.set('view-as-token', { id: targetId, viewAs: true, sessionVersion: 5 });
+    tokenPayloads.set('leader-stale', { id: leaderId, sessionVersion: 1 });
+    tokenPayloads.set('leader-current', { id: leaderId, sessionVersion: 2 });
+
+    // Stale backup cookie must not revoke leader or target.
+    const staleRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      cookies: {
+        smile_session: 'view-as-token',
+        smile_view_as_backup: 'leader-stale',
+      },
+    });
+    expect(staleRes.statusCode).toBe(200);
+    expect(logoutMockState.users.get(targetId)?.sessionVersion).toBe(5);
+    expect(logoutMockState.users.get(leaderId)?.sessionVersion).toBe(2);
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+
+    // Current backup cookie revokes leader only (target stays at 5).
+    const currentRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      cookies: {
+        smile_session: 'view-as-token',
+        smile_view_as_backup: 'leader-current',
+      },
+    });
+    expect(currentRes.statusCode).toBe(200);
+    expect(logoutMockState.users.get(targetId)?.sessionVersion).toBe(5);
+    expect(logoutMockState.users.get(leaderId)?.sessionVersion).toBe(3);
+    expect(invalidateSessionStateCacheSpy).toHaveBeenCalledWith(leaderId);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledWith(leaderId, {
+      reason: 'logged out',
+      notify: false,
+      closeCode: 1000,
+    });
+  });
+});
+
+describe('Self-service SMTP password reset flow', () => {
+  const TEST_ENV: Record<string, string> = {
+    NODE_ENV: 'test',
+    PORT: '3000',
+    JWT_SECRET: 'test-secret-that-is-long-enough-to-pass-validation-1234',
+    DATABASE_URL: 'postgres://smile:password@127.0.0.1:1/smile_db_test',
+    SMILE_ENV_FILE: 'no-such-env-file-for-tests',
+  };
+
+  let app: FastifyInstance;
+  let savedEnv: NodeJS.ProcessEnv;
+  let hashPasswordResetToken: (token: string) => string;
+  let FORGOT_PASSWORD_GENERIC_NOTICE: string;
+  let PASSWORD_RESET_TOKEN_TTL_MS: number;
+  let dateNowSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+  beforeAll(async () => {
+    savedEnv = { ...process.env };
+    Object.assign(process.env, TEST_ENV);
+
+    const Fastify = (await import('fastify')).default;
+    const rateLimit = (await import('@fastify/rate-limit')).default;
+    const authMod = await import('./auth.js');
+    hashPasswordResetToken = authMod.hashPasswordResetToken;
+    FORGOT_PASSWORD_GENERIC_NOTICE = authMod.FORGOT_PASSWORD_GENERIC_NOTICE;
+    PASSWORD_RESET_TOKEN_TTL_MS = authMod.PASSWORD_RESET_TOKEN_TTL_MS;
+
+    app = Fastify({ logger: false });
+    await app.register(rateLimit, { global: false });
+    app.decorate('jwt', { sign: () => 'signed-test-token' } as any);
+    app.decorate('authenticate', async () => {});
+    app.decorate('requireAccountAdministrator', async () => {});
+    app.decorate('rateLimitLoginMax', 1000);
+    app.decorate('rateLimitLoginWindowSeconds', 60);
+    app.decorateReply('setCookie', function (this: any) {
+      return this;
+    });
+    app.decorateReply('clearCookie', function (this: any) {
+      return this;
+    });
+    await app.register(authMod.authRoutes, { prefix: '/api/auth' });
+    await app.ready();
+  }, 30_000);
+
+  afterAll(async () => {
+    await app?.close();
+    process.env = savedEnv;
+  });
+
+  beforeEach(() => {
+    logoutMockState.active = false;
+    mockState.users = [];
+    mockState.teachers = [];
+    mockState.notification_preferences = [];
+    mockState.password_resets = [];
+    mockState.audit_logs = [];
+    emailMocks.smtpConfigured = true;
+    emailMocks.sentMails = [];
+    wsMocks.closeUserWebSockets.mockClear();
+  });
+
+  afterEach(() => {
+    dateNowSpy?.mockRestore();
+    dateNowSpy = null;
+  });
+
+  function extractTokenFromMail(mail: { text: string }): string {
+    const match = /#resetToken=([^\s&]+)/.exec(mail.text);
+    expect(match).toBeTruthy();
+    return decodeURIComponent(match![1]);
+  }
+
+  it('reports password reset availability via GET /api/auth/password-reset-status', async () => {
+    emailMocks.smtpConfigured = true;
+    const enabledRes = await app.inject({ method: 'GET', url: '/api/auth/password-reset-status' });
+    expect(enabledRes.statusCode).toBe(200);
+    expect(enabledRes.json()).toEqual({ enabled: true });
+
+    emailMocks.smtpConfigured = false;
+    const disabledRes = await app.inject({ method: 'GET', url: '/api/auth/password-reset-status' });
+    expect(disabledRes.statusCode).toBe(200);
+    expect(disabledRes.json()).toEqual({ enabled: false });
+  });
+
+  it('returns the generic HTTP 200 notice without sending mail for unknown users, admins, deactivated teachers, and accounts without email', async () => {
+    mockState.users = [
+      {
+        id: 'u-admin',
+        username: 'admin',
+        email: 'admin@schule.at',
+        role: 'admin',
+        teacherId: 1,
+        sessionVersion: 0,
+      },
+      {
+        id: 'u-inactive',
+        username: 'inactive',
+        email: 'inactive@schule.at',
+        role: 'teacher',
+        teacherId: 2,
+        sessionVersion: 0,
+      },
+      {
+        id: 'u-no-email',
+        username: 'nomail',
+        email: null,
+        role: 'teacher',
+        teacherId: 3,
+        sessionVersion: 0,
+      },
+    ];
+    mockState.teachers = [
+      { id: 1, shortName: 'ADM', fullName: 'Admin', active: false },
+      { id: 2, shortName: 'INA', fullName: 'Inaktive Lehrkraft', active: false },
+      { id: 3, shortName: 'NOM', fullName: 'Ohne Mail', active: true },
+    ];
+
+    const ips = ['10.0.1.1', '10.0.1.2', '10.0.1.3', '10.0.1.4'];
+    const identifiers = ['nonexistent', 'admin', 'inactive', 'nomail'];
+
+    for (let i = 0; i < identifiers.length; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/forgot-password',
+        remoteAddress: ips[i],
+        payload: { identifier: identifiers[i] },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+    }
+
+    expect(emailMocks.sentMails).toHaveLength(0);
+    expect(mockState.password_resets).toHaveLength(0);
+  });
+
+  it('resolves email from users.email or notificationPreferences.email, stores SHA-256 hash with 30-minute expiry, and closes prior open resets', async () => {
+    const fixedNow = new Date('2026-12-12T10:00:00.000Z').getTime();
+    dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+
+    mockState.users = [
+      {
+        id: 'u-teacher-1',
+        username: 'ofj',
+        email: 'ofj@schule.at',
+        role: 'teacher',
+        teacherId: 10,
+        sessionVersion: 1,
+      },
+      {
+        id: 'u-teacher-2',
+        username: 'zia',
+        email: null,
+        role: 'teacher',
+        teacherId: 11,
+        sessionVersion: 1,
+      },
+    ];
+    mockState.teachers = [
+      { id: 10, shortName: 'OFJ', fullName: 'Johannes Ofer', active: true },
+      { id: 11, shortName: 'ZIA', fullName: 'Alfred Zimmermann', active: true },
+    ];
+    mockState.notification_preferences = [
+      { userId: 'u-teacher-2', email: 'zia.notify@schule.at' },
+    ];
+    mockState.password_resets = [
+      {
+        id: 'old-reset',
+        userId: 'u-teacher-1',
+        tokenHash: 'old-hash',
+        completedAt: null,
+        expiresAt: new Date(fixedNow + 60_000),
+      },
+    ];
+
+    // 1. Lookup by username -> uses users.email
+    const res1 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.2.1',
+      payload: { identifier: 'OFJ' },
+    });
+    expect(res1.statusCode).toBe(200);
+    expect(emailMocks.sentMails).toHaveLength(1);
+    expect(emailMocks.sentMails[0].to).toEqual(['ofj@schule.at']);
+
+    // Prior open reset closed
+    expect(mockState.password_resets[0].completedAt).toBeInstanceOf(Date);
+
+    // New reset stores SHA-256 hash (not plaintext) and 30-minute expiry
+    const rawToken1 = extractTokenFromMail(emailMocks.sentMails[0]);
+    const newReset1 = mockState.password_resets[1];
+    expect(newReset1.tokenHash).toBe(hashPasswordResetToken(rawToken1));
+    expect(newReset1.tokenHash).not.toBe(rawToken1);
+    expect(newReset1.expiresAt.getTime()).toBe(fixedNow + PASSWORD_RESET_TOKEN_TTL_MS);
+
+    // 2. Lookup by notificationPreferences.email
+    const res2 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.2.2',
+      payload: { identifier: 'ZIA.NOTIFY@SCHULE.AT' },
+    });
+    expect(res2.statusCode).toBe(200);
+    expect(emailMocks.sentMails).toHaveLength(2);
+    expect(emailMocks.sentMails[1].to).toEqual(['zia.notify@schule.at']);
+  });
+
+  it('completes reset with valid token, increments sessionVersion, closes WebSockets, logs audit, and rejects replay & expired tokens', async () => {
+    const fixedNow = new Date('2026-12-12T10:00:00.000Z').getTime();
+    dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+
+    const oldHash = await bcrypt.hash('OldPassword1234', 4);
+    mockState.users = [
+      {
+        id: 'u-reset',
+        username: 'ofj',
+        email: 'ofj@schule.at',
+        passwordHash: oldHash,
+        role: 'teacher',
+        teacherId: 10,
+        mustChangePassword: true,
+        sessionVersion: 2,
+      },
+    ];
+    mockState.teachers = [
+      { id: 10, shortName: 'OFJ', fullName: 'Johannes Ofer', active: true },
+    ];
+
+    // Request a reset token
+    await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.3.1',
+      payload: { identifier: 'ofj' },
+    });
+    const rawToken = extractTokenFromMail(emailMocks.sentMails[0]);
+
+    // Weak password rejected by validateNewPassword without consuming token
+    const weakRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      remoteAddress: '10.0.3.1',
+      payload: { token: rawToken, newPassword: 'weak' },
+    });
+    expect(weakRes.statusCode).toBe(400);
+    expect(mockState.password_resets[0].completedAt).toBeNull();
+
+    // Valid reset succeeds
+    markUserMustChangePassword('u-reset');
+    const okRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      remoteAddress: '10.0.3.1',
+      payload: { token: rawToken, newPassword: 'NeuesPasswort2026' },
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json().success).toBe(true);
+    expect(mockState.users[0].sessionVersion).toBe(3);
+    expect(mockState.users[0].mustChangePassword).toBe(false);
+    expect(await bcrypt.compare('NeuesPasswort2026', mockState.users[0].passwordHash)).toBe(true);
+    expect(isUserForcedToChangePassword('u-reset')).toBe(false);
+    expect(wsMocks.closeUserWebSockets).toHaveBeenCalledWith('u-reset');
+    expect(mockState.audit_logs.some((a) => a.action === 'PASSWORD_RESET_COMPLETED')).toBe(true);
+
+    // Single-use replay rejected
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      remoteAddress: '10.0.3.1',
+      payload: { token: rawToken, newPassword: 'NochEinPasswort2026' },
+    });
+    expect(replayRes.statusCode).toBe(400);
+    expect(replayRes.json().code).toBe('INVALID_RESET_TOKEN');
+
+    // Expired token (> 30 minutes) rejected
+    await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.3.2',
+      payload: { identifier: 'ofj' },
+    });
+    const rawToken2 = extractTokenFromMail(emailMocks.sentMails[1]);
+    dateNowSpy.mockReturnValue(fixedNow + PASSWORD_RESET_TOKEN_TTL_MS + 1);
+
+    const expiredRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      remoteAddress: '10.0.3.2',
+      payload: { token: rawToken2, newPassword: 'SpaetesPasswort2026' },
+    });
+    expect(expiredRes.statusCode).toBe(400);
+    expect(expiredRes.json().code).toBe('INVALID_RESET_TOKEN');
+  });
+
+  it('enforces rate limiting on /forgot-password and /reset-password', async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/forgot-password',
+        remoteAddress: '10.0.9.1',
+        payload: { identifier: 'nobody' },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+    const blockedForgot = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.9.1',
+      payload: { identifier: 'nobody' },
+    });
+    expect(blockedForgot.statusCode).toBe(429);
+
+    for (let i = 0; i < 10; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/reset-password',
+        remoteAddress: '10.0.9.2',
+        payload: { token: 'invalid-token-value-123456', newPassword: 'SicheresPasswort2026' },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    const blockedReset = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      remoteAddress: '10.0.9.2',
+      payload: { token: 'invalid-token-value-123456', newPassword: 'SicheresPasswort2026' },
+    });
+    expect(blockedReset.statusCode).toBe(429);
   });
 });

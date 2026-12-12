@@ -303,4 +303,58 @@ describe('WebUntisConnectModal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('sets autoComplete attributes, wires per-field empty errors, and links server errors to both inputs', async () => {
+    vi.mocked(api.connectWebUntisAccount).mockRejectedValueOnce(
+      new Error('Ungültige WebUntis-Zugangsdaten'),
+    );
+
+    render(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={vi.fn()}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+      />,
+    );
+
+    const usernameInput = screen.getByLabelText('WebUntis Benutzername');
+    const secretInput = screen.getByLabelText('WebUntis Passwort');
+
+    expect(usernameInput).toHaveAttribute('autocomplete', 'username');
+    expect(secretInput).toHaveAttribute('autocomplete', 'current-password');
+
+    // Submit whitespace-only values to trigger client-side FormField validation
+    fireEvent.change(usernameInput, { target: { value: '   ' } });
+    fireEvent.change(secretInput, { target: { value: '   ' } });
+    fireEvent.submit(usernameInput.closest('form')!);
+
+    expect(usernameInput).toBeInvalid();
+    expect(secretInput).toBeInvalid();
+    expect(usernameInput).toHaveAccessibleDescription(
+      'Bitte geben Sie Ihren WebUntis-Benutzernamen ein.',
+    );
+    expect(secretInput).toHaveAccessibleDescription(
+      'Bitte geben Sie Ihr WebUntis-Passwort ein.',
+    );
+
+    // Editing clears per-field errors
+    fireEvent.change(usernameInput, { target: { value: 'OFJ' } });
+    expect(usernameInput).toBeValid();
+    expect(secretInput).toBeInvalid();
+
+    fireEvent.change(secretInput, { target: { value: 'wrong-pass' } });
+    expect(secretInput).toBeValid();
+
+    // Server auth error links to both inputs without leaking which field failed
+    fireEvent.submit(usernameInput.closest('form')!);
+
+    await waitFor(() => {
+      expect(usernameInput).toBeInvalid();
+      expect(secretInput).toBeInvalid();
+    });
+    expect(usernameInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
+    expect(secretInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
+  });
 });

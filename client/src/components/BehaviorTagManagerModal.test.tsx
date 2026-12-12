@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BehaviorTagManagerModal } from './BehaviorTagManagerModal';
 import { ToastProvider } from './Toast';
 import * as api from '../services/api';
@@ -82,12 +83,85 @@ describe('BehaviorTagManagerModal', () => {
     });
   });
 
-  it('switches between targetType tabs', async () => {
+  it('switches between targetType tabs with ARIA tabpanel wiring and keyboard navigation', async () => {
     renderModal();
     expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Rot/i }));
+    const tablist = screen.getByRole('tablist', { name: 'Tag-Kategorien' });
+    expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+
+    const greenTab = screen.getByRole('tab', { name: /Grün/i });
+    const yellowTab = screen.getByRole('tab', { name: /Gelb/i });
+    const redTab = screen.getByRole('tab', { name: /Rot/i });
+    expect(greenTab).toHaveAttribute('aria-selected', 'true');
+    expect(greenTab).toHaveAttribute('tabindex', '0');
+    expect(yellowTab).toHaveAttribute('tabindex', '-1');
+
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', greenTab.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('aria-labelledby', greenTab.id);
+
+    // ArrowRight moves selection and focus to Gelb
+    greenTab.focus();
+    fireEvent.keyDown(greenTab, { key: 'ArrowRight' });
+    expect(yellowTab).toHaveAttribute('aria-selected', 'true');
+    expect(yellowTab).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(yellowTab);
+
+    // Clicking Rot updates tabpanel linkage and content
+    fireEvent.click(redTab);
     expect(screen.getByText('Körperliche Gewalt')).toBeInTheDocument();
     expect(screen.queryByText('Vorbildliches Engagement')).not.toBeInTheDocument();
+    const redPanel = screen.getByRole('tabpanel');
+    expect(redPanel).toHaveAttribute('id', redTab.getAttribute('aria-controls'));
+    expect(redPanel).toHaveAttribute('aria-labelledby', redTab.id);
+  });
+
+  it('cancels only inline rename on Escape, restores focus to the rename button, and closes modal on a second Escape', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal();
+
+    expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
+
+    const renameBtn = screen.getByRole('button', {
+      name: 'Vorbildliches Engagement umbenennen',
+    });
+    await user.click(renameBtn);
+
+    const renameInput = screen.getByLabelText('Tag-Bezeichnung bearbeiten');
+    expect(renameInput).toHaveFocus();
+
+    // First Escape cancels inline rename only and restores focus to that row's rename trigger
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Tag-Bezeichnung bearbeiten')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Vorbildliches Engagement umbenennen' }),
+    ).toHaveFocus();
+
+    // Second Escape closes the modal
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces tag loading and empty category states inside a persistent polite LiveRegion', async () => {
+    let resolveTags!: (value: { tags: typeof initialTags }) => void;
+    (api.getBehaviorTags as any).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveTags = resolve; }),
+    );
+
+    renderModal();
+
+    const loadingText = screen.getByText('Lade Verhaltenstags...');
+    const liveRegion = loadingText.closest('[role="status"]');
+    expect(liveRegion).toBeInTheDocument();
+    expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    resolveTags({ tags: initialTags });
+    expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
+
+    // Switch to a category with no active tags ("Gelb") — updates the same persistent LiveRegion.
+    fireEvent.click(screen.getByRole('tab', { name: /Gelb/i }));
+    expect(liveRegion).toHaveTextContent('Keine aktiven Tags in dieser Kategorie.');
   });
 });
