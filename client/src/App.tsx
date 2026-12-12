@@ -1,33 +1,56 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
-import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
-import { LoginModal } from './components/LoginModal';
-import { ForcePasswordChange } from './components/ForcePasswordChange';
+import {
+  offlineOutbox,
+  OUTBOX_REPLAYED_EVENT,
+  useOfflineOutbox,
+  type OutboxReplayedEventDetail,
+} from './services/offlineOutbox';
 import { useToast } from './components/Toast';
 import { useTheme } from './components/ThemeToggle';
 import { useModuleVisibility } from './app/hooks/useModuleVisibility';
 import { useYellowCardAlerts } from './app/hooks/useYellowCardAlerts';
 import { useClassData } from './app/hooks/useClassData';
-import { useBehaviorData } from './app/hooks/useBehaviorData';
+import { useBehaviorData, type BehaviorCardItem } from './app/hooks/useBehaviorData';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
 import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { createRefreshCoordinator } from './app/refreshCoordinator';
-import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
+import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/appVersion';
 import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
+import { useWebUntisOutbox } from './app/hooks/useWebUntisOutbox';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
 import { createRatingWriteHandlers, downloadBackup } from './app/actions';
 import { stopViewAs } from './services/api';
+import { withViewTransition } from './lib/viewTransition';
+import type { SchoolClass } from './types';
 import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
+import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
+
+const LoginModal = lazy(() =>
+  import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
+);
+const ForcePasswordChange = lazy(() =>
+  import('./components/ForcePasswordChange').then((m) => ({ default: m.ForcePasswordChange })),
+);
+
+const AUTH_SCREEN_FALLBACK = (
+  <main className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
+    <div role="status" className="flex items-center justify-center">
+      <RefreshCw className="w-8 h-8 animate-spin text-caution" aria-hidden="true" />
+      <span className="sr-only">Anmeldestatus wird geladen</span>
+    </div>
+  </main>
+);
 
 export function App() {
   const toast = useToast();
@@ -36,10 +59,22 @@ export function App() {
   const outbox = useOfflineOutbox();
   const { activeTab, setActiveTab, showAllModules, toggleAllModules } = useModuleVisibility();
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
+  const [statisticsScope, setStatisticsScope] = useState<'all' | number>('all');
+  const [statisticsClasses, setStatisticsClasses] = useState<
+    Array<{ id: number; name: string; grade: number }>
+  >([]);
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
+  const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
+
+  // Opening Statistik always starts on school-wide ("Alle Klassen") scope.
+  useEffect(() => {
+    if (activeTab === 'statistics') {
+      setStatisticsScope('all');
+    }
+  }, [activeTab]);
 
   /*
     The conference view is projected in a darkened room, where washed-out colours
@@ -91,6 +126,8 @@ export function App() {
     classData.clearClassState();
     clearBehaviorStateRef.current();
     refreshCoordinator.reset();
+    setStatisticsScope('all');
+    setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
   const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
@@ -103,22 +140,78 @@ export function App() {
       setYellowAlertError,
     });
 
+  const selectedClassIdRef = useRef<number | null>(selectedClassId);
+  selectedClassIdRef.current = selectedClassId;
+
+  const syncPupilGreenCardCounts = useCallback(
+    (classId: number, nextCards: BehaviorCardItem[]) => {
+      if (classId !== selectedClassIdRef.current) return;
+      const greenByPupil = new Map<number, number>();
+      for (const card of nextCards) {
+        if (card.card_type === 'green') {
+          greenByPupil.set(card.pupil_id, (greenByPupil.get(card.pupil_id) ?? 0) + 1);
+        }
+      }
+      classData.setPupils((prevPupils) => {
+        let changed = false;
+        const updated = prevPupils.map((pupil) => {
+          if (pupil.classId !== classId) return pupil;
+          const nextGreen = greenByPupil.get(pupil.id) ?? 0;
+          if (pupil.greenCardCount === nextGreen) return pupil;
+          changed = true;
+          return { ...pupil, greenCardCount: nextGreen };
+        });
+        return changed ? updated : prevPupils;
+      });
+    },
+    [classData.setPupils],
+  );
+
+  const live = useAppLiveSync({
+    selectedClassId,
+    currentUser,
+    loadClassData,
+    refreshYellowCardAlerts,
+    setPupils: classData.setPupils,
+    coordinator: refreshCoordinator,
+    isBehaviorViewActive: activeTab === 'schulalltag',
+  });
+  syncSeedRef.current = live.setClassSyncState;
+
   // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
   // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
   const behaviorData = useBehaviorData({
     enabled: activeTab === 'schulalltag' && Boolean(currentUser && !currentUser.mustChangePassword),
     selectedClassId,
     onActiveTimeoutCountChange: setLwActiveCount,
+    onCardsLoaded: syncPupilGreenCardCounts,
     coordinator: refreshCoordinator,
+    isLiveConnected: live.isConnected,
+    isLwView: schulalltagView === 'lw',
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
 
-  // Modal state and offline outbox can hold pupil entries. Never carry them across
-  // a login, logout or session-expiry transition on a shared device.
+  // Modal state and offline outbox can hold pupil entries. Hydrate persisted entries
+  // for the signed-in user on reload, and purge immediately on logout or user switch.
   const resetModals = modals.resetModals;
+  const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    resetModals();
-    offlineOutbox.clear();
+    const nextUserId = currentUser?.id ?? null;
+    const prevUserId = prevUserIdRef.current;
+
+    if (prevUserId !== nextUserId) {
+      resetModals();
+      setOutboxDrawerOpen(false);
+    }
+
+    if (prevUserId !== null && prevUserId !== nextUserId) {
+      offlineOutbox.clear();
+    }
+
+    prevUserIdRef.current = nextUserId;
+    if (nextUserId) {
+      void offlineOutbox.activateUser(nextUserId);
+    }
   }, [currentUser?.id, resetModals]);
 
   /*
@@ -146,42 +239,55 @@ export function App() {
     modals.setWhatsNewOpen(true);
   }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
 
-  const live = useAppLiveSync({
-    selectedClassId,
-    currentUser,
-    loadClassData,
-    refreshYellowCardAlerts,
-    setPupils: classData.setPupils,
-    coordinator: refreshCoordinator,
-  });
-  syncSeedRef.current = live.setClassSyncState;
-
+  const handleOutboxFlushResult = useCallback(
+    (result: Awaited<ReturnType<typeof offlineOutbox.flush>>) => {
+      if (result.lockedClassIds.length > 0) {
+        toast.error(
+          'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
+        );
+      }
+      if (result.sentCount > 0) {
+        toast.success(
+          result.sentCount === 1
+            ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
+            : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
+        );
+      }
+      if (result.failed.length > 0) {
+        const first = result.failed[0]!;
+        const msg =
+          first.error instanceof Error
+            ? first.error.message
+            : `${first.entry.label} konnte nicht gesendet werden.`;
+        toast.error(msg);
+      }
+    },
+    [toast],
+  );
   const flushOutbox = useCallback(async () => {
     if (offlineOutbox.getPendingCount() === 0) return;
     const result = await offlineOutbox.flush({
       isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
     });
-    if (result.lockedClassIds.length > 0) {
-      toast.error(
-        'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
-      );
-    }
-    if (result.sentCount > 0) {
-      toast.success(
-        result.sentCount === 1
-          ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
-          : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
-      );
-    }
-    if (result.failed.length > 0) {
-      const first = result.failed[0]!;
-      const msg =
-        first.error instanceof Error
-          ? first.error.message
-          : `${first.entry.label} konnte nicht gesendet werden.`;
-      toast.error(msg);
-    }
-  }, [live.classRoundLocks, toast]);
+    handleOutboxFlushResult(result);
+  }, [live.classRoundLocks, handleOutboxFlushResult]);
+
+  const handleRetryOutboxEntry = useCallback(
+    async (id: string) => {
+      const result = await offlineOutbox.retry(id, {
+        isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+      });
+      handleOutboxFlushResult(result);
+    },
+    [live.classRoundLocks, handleOutboxFlushResult],
+  );
+
+  const handleSendAllOutbox = useCallback(async () => {
+    const result = await offlineOutbox.retryAllFailed({
+      isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+    });
+    handleOutboxFlushResult(result);
+  }, [live.classRoundLocks, handleOutboxFlushResult]);
 
   useEffect(() => {
     if (isOnline && outbox.pendingCount > 0) {
@@ -206,8 +312,69 @@ export function App() {
     currentUser,
     isSchoolLeadership,
   );
+  const webUntis = useWebUntisOutbox(currentUser, toast);
+
+  // Refresh app-level alerts, escalations, and rating views after outbox replays.
+  useEffect(() => {
+    const handleReplayed = (event: Event) => {
+      const detail = (event as CustomEvent<OutboxReplayedEventDetail>).detail;
+      if (!detail) return;
+      void refreshYellowCardAlerts();
+      void refreshPendingTimeoutCount();
+      if (
+        detail.entry.kind === 'rating' &&
+        selectedClassId &&
+        detail.affectedClassIds.includes(selectedClassId)
+      ) {
+        void loadClassData(selectedClassId);
+      }
+    };
+    window.addEventListener(OUTBOX_REPLAYED_EVENT, handleReplayed);
+    return () => window.removeEventListener(OUTBOX_REPLAYED_EVENT, handleReplayed);
+  }, [loadClassData, refreshPendingTimeoutCount, refreshYellowCardAlerts, selectedClassId]);
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
+
+  // On Statistik, leadership users may view classes outside their own teaching
+  // timetable; merge them into ClassNavBar while keeping timetable metadata for own classes.
+  const navClasses = useMemo<SchoolClass[]>(() => {
+    if (activeTab !== 'statistics' || statisticsClasses.length === 0) {
+      return classes;
+    }
+    const existingIds = new Set(classes.map((c) => c.id));
+    const extraClasses: SchoolClass[] = statisticsClasses
+      .filter((c) => !existingIds.has(c.id))
+      .map((c) => ({ id: c.id, name: c.name, grade: c.grade }));
+    return extraClasses.length > 0 ? [...classes, ...extraClasses] : classes;
+  }, [activeTab, classes, statisticsClasses]);
+
+  const handleStatisticsScopeChange = useCallback(
+    (nextScope: 'all' | number) => {
+      setStatisticsScope(nextScope);
+      if (nextScope !== 'all' && classes.some((c) => c.id === nextScope)) {
+        classData.setSelectedClassId(nextScope);
+      }
+    },
+    [classes, classData.setSelectedClassId],
+  );
+
+  const isStatisticsTab = activeTab === 'statistics';
+  const navSelectedClassId = isStatisticsTab
+    ? statisticsScope === 'all'
+      ? null
+      : statisticsScope
+    : selectedClassId;
+  const navCurrentClass = isStatisticsTab
+    ? typeof statisticsScope === 'number'
+      ? classes.find((c) => c.id === statisticsScope) ?? null
+      : null
+    : currentClass;
+  const navAllActive =
+    (activeTab === 'schulalltag' && schulalltagView === 'all') ||
+    (isStatisticsTab && statisticsScope === 'all');
+  const navIsViewingClass = isStatisticsTab
+    ? statisticsScope !== 'all'
+    : !(activeTab === 'schulalltag' && schulalltagView !== 'class');
 
   // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
   const currentLesson = classData.timetableSnapshot?.currentLesson;
@@ -261,22 +428,28 @@ export function App() {
 
   useDocumentTitle(viewTitle);
 
+  const hasClassNav = Boolean(currentUser && !currentUser.mustChangePassword && classes.length > 0);
+  useEffect(() => {
+    document.documentElement.dataset.hasClassNav = hasClassNav ? 'true' : 'false';
+    return () => {
+      delete document.documentElement.dataset.hasClassNav;
+    };
+  }, [hasClassNav]);
+
   if (loadingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
-        <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
-      </div>
-    );
+    return AUTH_SCREEN_FALLBACK;
   }
 
   if (!currentUser) {
     return (
       <>
-        <LoginModal onSuccess={handleLoginSuccess} />
+        <Suspense fallback={AUTH_SCREEN_FALLBACK}>
+          <LoginModal onSuccess={handleLoginSuccess} />
+        </Suspense>
         {authBootError && (
           <div
             role="alert"
-            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-rose-600 px-4 py-2 text-sm font-medium text-white"
+            className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-(--btn-danger-bg) px-4 py-2 text-sm font-medium text-(--btn-danger-fg)"
           >
             <span>{authBootError}</span>
             <button
@@ -297,11 +470,13 @@ export function App() {
   // rather than letting the user trigger a wall of 403s.
   if (currentUser.mustChangePassword) {
     return (
-      <ForcePasswordChange
-        user={currentUser}
-        onChanged={handlePasswordChanged}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={AUTH_SCREEN_FALLBACK}>
+        <ForcePasswordChange
+          user={currentUser}
+          onChanged={handlePasswordChanged}
+          onLogout={handleLogout}
+        />
+      </Suspense>
     );
   }
 
@@ -313,6 +488,7 @@ export function App() {
           const main = document.getElementById('main-content');
           if (main) {
             event.preventDefault();
+            main.scrollIntoView?.({ block: 'start' });
             main.focus();
           }
         }}
@@ -338,7 +514,7 @@ export function App() {
           </button>
         </div>
       )}
-      <div className="sticky top-0 z-40">
+      <div className="app-header-chrome sticky top-0 z-40">
         <AppHeader
           currentUser={currentUser}
           currentClass={currentClass}
@@ -352,7 +528,7 @@ export function App() {
           isConnected={live.isConnected}
           connectionError={live.connectionError}
           isOnline={isOnline}
-          queuedCount={outbox.pendingCount}
+          queuedCount={outbox.totalCount}
           isFlushingOutbox={outbox.isFlushing}
           onReconnect={handleManualReconnect}
           canAccessConference={canAccessConference}
@@ -360,18 +536,20 @@ export function App() {
           isAccountAdministrator={isAccountAdministrator}
           isSystemAdministrator={isSystemAdministrator}
           pendingTimeoutCount={pendingTimeoutCount}
+          webUntisFailedCount={webUntis.outbox?.failedCount ?? 0}
+          webUntisConnected={webUntis.accountStatus?.connected ?? null}
           modals={modals}
           onDownloadBackup={() => downloadBackup(toast)}
           onLogout={handleLogout}
         />
 
         {/* Always-visible Class Navigation Sub-Header (single class switcher) */}
-        {classes.length > 0 && (
+        {(navClasses.length > 0 || isStatisticsTab) && (
           <div data-tour="class-selector">
             <ClassNavBar
-              classes={classes}
-              selectedClassId={selectedClassId}
-              currentClass={currentClass}
+              classes={navClasses}
+              selectedClassId={navSelectedClassId}
+              currentClass={navCurrentClass}
               pupilCount={pupils.length}
               currentLessonClassName={
                 classData.timetableSnapshot?.currentLesson?.className ||
@@ -379,18 +557,35 @@ export function App() {
                 null
               }
               currentLessonLabel={currentLessonLabel}
-              schoolWide={currentUser.schoolWideBehaviour}
-              allActive={activeTab === 'schulalltag' && schulalltagView === 'all'}
+              schoolWide={isStatisticsTab || Boolean(currentUser.schoolWideBehaviour)}
+              allActive={navAllActive}
+              allTitle={
+                isStatisticsTab
+                  ? 'Alle Klassen (Schulweit) in der Statistik anzeigen'
+                  : 'Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben'
+              }
               onSelectAll={() => {
-                setSchulalltagView('all');
-                setActiveTab('schulalltag');
+                if (isStatisticsTab) {
+                  withViewTransition(() => setStatisticsScope('all'));
+                } else {
+                  setSchulalltagView('all');
+                  setActiveTab('schulalltag');
+                }
               }}
-              isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
+              isViewingClass={navIsViewingClass}
               onSelectClass={(classId) => {
-                classData.setSelectedClassId(classId);
-                setClassSelectVersion((v) => v + 1);
-                if (activeTab === 'schulalltag') {
-                  setSchulalltagView('class');
+                if (isStatisticsTab) {
+                  withViewTransition(() => setStatisticsScope(classId));
+                  if (classes.some((c) => c.id === classId)) {
+                    classData.setSelectedClassId(classId);
+                  }
+                  setClassSelectVersion((v) => v + 1);
+                } else {
+                  classData.setSelectedClassId(classId);
+                  setClassSelectVersion((v) => v + 1);
+                  if (activeTab === 'schulalltag') {
+                    setSchulalltagView('class');
+                  }
                 }
               }}
             />
@@ -410,17 +605,41 @@ export function App() {
         isLockedByConference={live.isLockedByConference}
         isOnline={isOnline}
         connectionError={live.connectionError}
-        queuedCount={outbox.pendingCount}
+        queuedCount={outbox.totalCount}
+        pendingCount={outbox.pendingCount}
+        failedCount={outbox.failedCount}
         isFlushingOutbox={outbox.isFlushing}
         onReconnect={handleManualReconnect}
+        webUntisOutbox={webUntis.outbox}
+        webUntisAccountConnected={webUntis.accountStatus?.connected ?? false}
+        retryingWebUntisOutbox={webUntis.retrying}
+        onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
+        onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+        onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
+      />
+
+      <OfflineOutboxDrawer
+        isOpen={outboxDrawerOpen}
+        entries={outbox.entries}
+        isOnline={isOnline}
+        isFlushing={outbox.isFlushing}
+        onClose={() => setOutboxDrawerOpen(false)}
+        onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+        onDiscardEntry={(id) => {
+          offlineOutbox.remove(id);
+        }}
+        onSendAll={() => void handleSendAllOutbox()}
+        onClearFailed={() => {
+          offlineOutbox.clearFailed();
+        }}
       />
 
       {/* Main Body */}
-      {/* safe-bottom keeps content clear of the home indicator in a Home Screen app. */}
+      {/* Bottom padding clears MobileBottomNav (+ safe-area) and BulkCardActionBar so final rows stay reachable. */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom"
+        className="vt-panel flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(var(--chrome-bottom-offset)+var(--bulk-bar-offset)+1.5rem)] max-w-[1600px] w-full mx-auto"
       >
         <MainContent
           activeTab={activeTab}
@@ -446,6 +665,9 @@ export function App() {
           schulalltagView={schulalltagView}
           onSchulalltagViewChange={setSchulalltagView}
           onLwActiveCountChange={setLwActiveCount}
+          statisticsScope={statisticsScope}
+          onStatisticsScopeChange={handleStatisticsScopeChange}
+          onStatisticsClassesLoaded={setStatisticsClasses}
           grid={{
             softLocks: live.softLocks,
             conflict: live.conflict,
@@ -456,6 +678,12 @@ export function App() {
           }}
           modals={modals}
           onSelectClass={classData.setSelectedClassId}
+          onNavigateToClass={(classId) => {
+            classData.setSelectedClassId(classId);
+            setClassSelectVersion((v) => v + 1);
+            setSchulalltagView('class');
+            setActiveTab('schulalltag');
+          }}
           onReloadClass={reloadSelectedClass}
           onRetryClassList={() => currentUser && void loadClasses(currentUser)}
           onRetryClass={() => {
@@ -503,6 +731,9 @@ export function App() {
         loadClassData={loadClassData}
         refreshPendingTimeoutCount={refreshPendingTimeoutCount}
         onReloadSelectedClass={reloadSelectedClass}
+        webUntisAccountStatus={webUntis.accountStatus}
+        onWebUntisConnected={() => void webUntis.handleAccountConnected()}
+        onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
       />
     </div>
   );

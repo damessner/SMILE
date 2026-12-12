@@ -74,7 +74,7 @@ check "exits 0 on success" "0" "$rc"
 check "dump validated before upload" "1" "$(echo "$out" | grep -c 'dump validated')"
 check "reports upload complete" "1" "$(echo "$out" | grep -c 'upload complete')"
 check "runs cryptcheck" "1" "$(echo "$out" | grep -c 'cryptcheck')"
-check "one file landed in remote" "1" "$(ls -1 "$SANDBOX/remote" | wc -l | tr -d ' ')"
+check "one file landed in remote" "1" "$(find "$SANDBOX/remote" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 
 # --- unreachable destination: must NOT produce a dump -----------------------
 rm -f "$SANDBOX/remote"/*

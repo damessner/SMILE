@@ -235,7 +235,7 @@ rc=$?
 check "install-lxc.sh exits 0 with DB_PASS unset on host" "0" "$rc"
 check "no unbound DB_PASS error" "no" "$(contains x "$out" "DB_PASS: unbound variable")"
 
-ACTUAL_DUMP="$(ls -1 /tmp/smile_import_99901.*.dump 2>/dev/null | head -n 1 || true)"
+ACTUAL_DUMP="$(find /tmp -maxdepth 1 -name 'smile_import_99901.*.dump' 2>/dev/null | head -n 1 || true)"
 check "retained host dump file exists at mktemp path" "yes" "$([ -n "$ACTUAL_DUMP" ] && [ -f "$ACTUAL_DUMP" ] && echo yes || echo no)"
 check "retained host dump file has mode 600 under umask 0022" "600" "$([ -n "$ACTUAL_DUMP" ] && stat -c '%a' "$ACTUAL_DUMP" || echo missing)"
 check "pg_restore received dump payload on stdin" "FAKE_PG_DUMP_PAYLOAD" "$(cat "$RESTORE_STDIN_LOG")"
@@ -276,7 +276,7 @@ out="$(
 )"
 rc=$?
 check "install-lxc.sh exits 0 on successful restore" "0" "$rc"
-REMAINING_DUMP="$(ls -1 /tmp/smile_import_99902.*.dump 2>/dev/null | head -n 1 || true)"
+REMAINING_DUMP="$(find /tmp -maxdepth 1 -name 'smile_import_99902.*.dump' 2>/dev/null | head -n 1 || true)"
 check "host dump file removed after successful restore" "" "$REMAINING_DUMP"
 
 echo ""

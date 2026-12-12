@@ -844,4 +844,182 @@ describe('WebUntisView', () => {
     });
     expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
+
+  it('wires per-field FormField errors and server eventError in the Klassenbucheintrag modal', async () => {
+    vi.mocked(api.createWebUntisEvent).mockRejectedValueOnce(
+      new Error('WebUntis-Server lehnte den Eintrag ab.'),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[{ id: 77, fullName: 'Max Mustermann' } as any]}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    const newEntryBtn = await screen.findByRole('button', { name: /Neuer Eintrag/i });
+    fireEvent.click(newEntryBtn);
+
+    const pupilSelect = await screen.findByLabelText(/Schüler\*in/i);
+    const textArea = screen.getByLabelText('Beschreibung / Vorfall:');
+
+    // Submit with both empty
+    fireEvent.click(screen.getByRole('button', { name: /In WebUntis eintragen/i }));
+
+    expect(pupilSelect).toBeInvalid();
+    expect(textArea).toBeInvalid();
+    expect(pupilSelect).toHaveAccessibleDescription(
+      'Bitte wählen Sie eine*n Schüler*in aus.',
+    );
+    expect(textArea).toHaveAccessibleDescription('Bitte geben Sie eine Beschreibung ein.');
+
+    // Selecting pupil and typing text clear field errors
+    fireEvent.change(pupilSelect, { target: { value: '77' } });
+    expect(pupilSelect).toBeValid();
+    expect(textArea).toBeInvalid();
+
+    fireEvent.change(textArea, { target: { value: 'Unterricht gestört' } });
+    expect(textArea).toBeValid();
+
+    // Server error links to both fields
+    fireEvent.click(screen.getByRole('button', { name: /In WebUntis eintragen/i }));
+
+    await waitFor(() => {
+      expect(pupilSelect).toBeInvalid();
+      expect(textArea).toBeInvalid();
+    });
+    expect(pupilSelect).toHaveAccessibleDescription(
+      'WebUntis-Server lehnte den Eintrag ab.',
+    );
+    expect(textArea).toHaveAccessibleDescription(
+      'WebUntis-Server lehnte den Eintrag ab.',
+    );
+  });
+
+  it('exposes h1 view title, h2 unconnected banner, and h2 new event dialog title', async () => {
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'WebUntis-Integration' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: /Eigenes WebUntis-Konto noch nicht verknüpft/i,
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    fireEvent.click(await screen.findByText('Neuer Eintrag'));
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: /Neuer Klassenbucheintrag in WebUntis/i,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('exposes accessible table caption, column scopes, and student row headers in the absences table', async () => {
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[{ id: 77, fullName: 'Max Mustermann' } as any]}
+      />,
+    );
+
+    const absencesTab = await screen.findByRole('tab', { name: /Abwesenheiten/i });
+    fireEvent.click(absencesTab);
+
+    const table = await screen.findByRole('table', { name: /Abwesenheiten am/i });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(5);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(1);
+    expect(rowHeaders[0]).toHaveTextContent('Max Mustermann');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
+  });
+
+  it('exposes polite LiveRegions for timetable sync loading, filtered absence counts (preserving h2), classbook loading, and StatusBanner for permission-denied', async () => {
+    let resolveLessons!: (value: any) => void;
+    vi.mocked(api.getWebUntisTimetable).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLessons = resolve; }),
+    );
+    let rejectEvents!: (error: any) => void;
+    vi.mocked(api.getWebUntisEvents).mockImplementation(
+      () => new Promise((_resolve, reject) => { rejectEvents = reject; }),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+      />,
+    );
+
+    // 1. Timetable sync loading announces inside a polite LiveRegion.
+    const timetableLoading = await screen.findByText('Stundenplan wird aus WebUntis synchronisiert...');
+    const timetableLiveRegion = timetableLoading.closest('[role="status"]');
+    expect(timetableLiveRegion).toBeInTheDocument();
+    expect(timetableLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    resolveLessons({ lessons: [] });
+    await waitFor(() => {
+      expect(screen.queryByText('Stundenplan wird aus WebUntis synchronisiert...')).toBeNull();
+    });
+
+    // 2. Absences sub-tab preserves h2 heading and updates companion sr-only LiveRegion without moving focus.
+    fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+    const heading = await screen.findByRole('heading', { level: 2, name: /Abwesenheiten am/ });
+    expect(heading).toHaveTextContent('(1)');
+
+    const absenceLiveRegion = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('sr-only') && /Abwesenheit/.test(el.textContent ?? ''));
+    expect(absenceLiveRegion).toBeDefined();
+    expect(absenceLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    const absenceSearch = screen.getByLabelText('Abwesenheiten nach Schüler oder Klasse suchen');
+    absenceSearch.focus();
+    fireEvent.change(absenceSearch, { target: { value: 'Niemand' } });
+    expect(document.activeElement).toBe(absenceSearch);
+
+    await waitFor(() => {
+      expect(heading).toHaveTextContent('(0)');
+      expect(absenceLiveRegion).toHaveTextContent(/0 Abwesenheiten am/);
+    });
+    expect(document.activeElement).toBe(absenceSearch);
+
+    // 3. Classbook sub-tab wraps loading in LiveRegion and renders permission-denied via StatusBanner (role="status").
+    fireEvent.click(screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/i }));
+    const eventsLoading = await screen.findByText('Klassenbucheinträge werden aus WebUntis geladen...');
+    const eventsLiveRegion = eventsLoading.closest('[role="status"]');
+    expect(eventsLiveRegion).toBeInTheDocument();
+    expect(eventsLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    const permError = Object.assign(new Error('Keine Berechtigung für Klassenbucheinträge in WebUntis'), {
+      status: 403,
+      code: 'WEBUNTIS_PERMISSION_DENIED',
+    });
+    rejectEvents(permError);
+
+    const permTitle = await screen.findByText('Keine Berechtigung für Klassenbucheinträge');
+    const permBanner = permTitle.closest('[role="status"]');
+    expect(permBanner).toBeInTheDocument();
+    expect(permBanner).toHaveAttribute('aria-atomic', 'true');
+  });
 });
