@@ -308,6 +308,27 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_ssh_utils_and_deploy_import_without_paramiko(self):
+        import subprocess
+
+        scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        code = (
+            "import sys\n"
+            "sys.modules['paramiko'] = None\n"
+            f"sys.path.insert(0, {scripts_dir!r})\n"
+            "import ssh_utils\n"
+            "import deploy\n"
+            "cfg = ssh_utils.load_proxmox_config(env={})\n"
+            "assert cfg.container_id == '115'\n"
+            "assert deploy.CID == '115'\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
