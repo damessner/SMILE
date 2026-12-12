@@ -1,12 +1,18 @@
 """
 SSH connection utilities with strict host key verification and shared Proxmox helpers.
 """
+from __future__ import annotations
+
 import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import getpass
 import os
-import paramiko
+
+try:
+    import paramiko
+except ImportError:  # pragma: no cover - allows dry-run imports without paramiko installed
+    paramiko = None  # type: ignore[assignment]
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
 DEFAULT_PROXMOX_USER = 'root'
@@ -17,6 +23,12 @@ DEFAULT_SSH_TIMEOUT = 20
 
 class SSHConfigurationError(ValueError):
     """Raised when required Proxmox SSH authentication credentials are missing."""
+
+
+def _require_paramiko():
+    if paramiko is None:
+        raise ImportError('paramiko is required for SSH operations')
+    return paramiko
 
 
 @dataclass(frozen=True)
@@ -52,14 +64,15 @@ def create_ssh_client(known_hosts_file: str | None = None) -> paramiko.SSHClient
     or the path specified by the SSH_KNOWN_HOSTS environment variable.
     Enforces RejectPolicy to reject unknown host keys.
     """
-    client = paramiko.SSHClient()
+    pm = _require_paramiko()
+    client = pm.SSHClient()
     client.load_system_host_keys()
 
     custom_hosts = known_hosts_file or os.environ.get('SSH_KNOWN_HOSTS')
     if custom_hosts and os.path.exists(custom_hosts):
         client.load_host_keys(custom_hosts)
 
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    client.set_missing_host_key_policy(pm.RejectPolicy())
     return client
 
 
@@ -79,6 +92,7 @@ def connect_proxmox_ssh(
     enabled and SSH key authentication is rejected, prompts for a password via
     ``getpass.getpass`` (or ``password_prompt``) and reconnects.
     """
+    pm = _require_paramiko()
     cfg = config if config is not None else load_proxmox_config()
     has_key = os.path.exists(cfg.key_file)
     if not cfg.password and not has_key:
@@ -96,7 +110,7 @@ def connect_proxmox_ssh(
     try:
         client.connect(cfg.host, username=cfg.user, **connect_kwargs)
         return client
-    except paramiko.AuthenticationException:
+    except pm.AuthenticationException:
         client.close()
         if not interactive_fallback or cfg.password or not has_key:
             raise
