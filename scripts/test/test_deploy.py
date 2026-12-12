@@ -146,6 +146,23 @@ class TestDeployHardening(unittest.TestCase):
         self.assertIn('package-lock.json', deploy.BUNDLE_TRACKED)
         self.assertIn('package-lock.json', deploy.REQUIRED_IN_BUNDLE)
 
+    def test_deploy_and_ssh_utils_import_without_paramiko(self):
+        scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        probe = (
+            'import sys; '
+            'sys.modules["paramiko"] = None; '
+            f'sys.path.insert(0, {scripts_dir!r}); '
+            'import ssh_utils, deploy; '
+            'assert ssh_utils.load_proxmox_config(env={}).container_id == "115"; '
+            'assert "package-lock.json" in deploy.REQUIRED_IN_BUNDLE'
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', probe],
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
