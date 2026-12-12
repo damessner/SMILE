@@ -344,4 +344,54 @@ describe('PupilProfileModal Tab 3 history filters', () => {
     expect(document.activeElement).toBe(tabs[2]);
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[2]!.id);
   });
+
+  it('queues stage actions in offlineOutbox when offline or on lie-fi network errors', async () => {
+    const api = await import('../services/api');
+    const { offlineOutbox } = await import('../services/offlineOutbox');
+    offlineOutbox.clear();
+
+    const profileWithStage = {
+      ...MOCK_PROFILE,
+      stages: [
+        {
+          level: 1,
+          title: 'Klärungsgespräch',
+          description: 'Gespräch führen',
+          color: '#f59e0b',
+        },
+      ],
+    };
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(profileWithStage as any);
+    vi.mocked(api.savePupilBehaviorAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    try {
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={vi.fn()} />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Lukas Berger');
+      const noteArea = screen.getByPlaceholderText(/Notiz\/Protokoll/i);
+      await userEvent.type(noteArea, 'Kurzes Gespräch am Gang');
+      await userEvent.click(screen.getByRole('button', { name: /Maßnahme festhalten/i }));
+
+      await waitFor(() => {
+        expect(offlineOutbox.getPendingCount()).toBe(1);
+      });
+      const queued = offlineOutbox.getEntries()[0]!;
+      expect(queued.kind).toBe('stage_action');
+      expect(queued.path).toBe('/pupils/7/actions');
+      expect(queued.payload).toMatchObject({
+        stageLevel: 1,
+        stageTitle: 'Klärungsgespräch',
+        notes: 'Kurzes Gespräch am Gang',
+        status: 'completed',
+      });
+    } finally {
+      offlineOutbox.clear();
+    }
+  });
 });

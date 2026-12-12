@@ -95,6 +95,12 @@ function getKindBadge(entry: OutboxEntry): KindBadgeStyle {
         pillClass: 'bg-accent/15 text-accent border border-accent/35',
         dotClass: 'bg-accent',
       };
+    case 'stage_action':
+      return {
+        label: 'Maßnahme',
+        pillClass: 'bg-accent/15 text-accent border border-accent/35',
+        dotClass: 'bg-accent',
+      };
     case 'rating':
       return {
         label: 'Bewertung',

@@ -43,8 +43,10 @@ export interface AppHeaderProps {
   connectionError: string | null;
   isOnline?: boolean;
   queuedCount?: number;
+  failedCount?: number;
   isFlushingOutbox?: boolean;
   onReconnect?: () => void;
+  onOpenQueueDrawer?: () => void;
   canAccessConference: boolean;
   isSchoolLeadership: boolean;
   isAccountAdministrator: boolean;
@@ -69,8 +71,10 @@ export function AppHeader({
   connectionError,
   isOnline = true,
   queuedCount = 0,
+  failedCount = 0,
   isFlushingOutbox = false,
   onReconnect,
+  onOpenQueueDrawer,
   canAccessConference,
   isSchoolLeadership,
   isAccountAdministrator,
@@ -224,9 +228,9 @@ export function AppHeader({
 
       {/* Right: LIVE Pill + Leadership Shortcuts + Theme + Help + User Avatar */}
       <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-        {/* Live Sync Status Button (clickable to reconnect or flush queued items) */}
+        {/* Live Sync Status Button (clickable to open queue drawer or reconnect) */}
         {(() => {
-          const isFault = !isOnline || Boolean(connectionError);
+          const isFault = !isOnline || Boolean(connectionError) || failedCount > 0;
           const hasQueued = queuedCount > 0;
           const label = isFault
             ? hasQueued
@@ -238,11 +242,15 @@ export function AppHeader({
             ? 'Live'
             : 'Sync';
           const title = !isOnline
-            ? 'Offline – tippen zum erneuten Verbinden'
+            ? hasQueued
+              ? `Offline · ${queuedCount} Einträge in Warteschlange – tippen zum Anzeigen`
+              : 'Offline – tippen zum erneuten Verbinden'
             : connectionError
             ? `${connectionError} – tippen zum erneuten Verbinden`
+            : failedCount > 0
+            ? `${failedCount} fehlgeschlagene Einträge – tippen für Warteschlange`
             : hasQueued
-            ? `${queuedCount} ausstehende Einträge – tippen zum Senden`
+            ? `${queuedCount} ausstehende Einträge – tippen für Warteschlange`
             : isConnected
             ? 'Live Sync aktiv – tippen zum Prüfen'
             : 'Verbinde… – tippen zum erneuten Verbinden';
@@ -252,7 +260,16 @@ export function AppHeader({
           return (
             <button
               type="button"
-              onClick={() => onReconnect?.()}
+              onClick={() => {
+                if (hasQueued && onOpenQueueDrawer) {
+                  onOpenQueueDrawer();
+                  if (!isOnline || Boolean(connectionError)) {
+                    onReconnect?.();
+                  }
+                  return;
+                }
+                onReconnect?.();
+              }}
               className={`pressable focus-ring min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-2xs font-semibold tracking-wide transition ${
                 isFault
                   ? 'bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft'

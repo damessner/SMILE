@@ -255,20 +255,38 @@ export function App() {
       }
       if (result.failed.length > 0) {
         const first = result.failed[0]!;
-        const msg =
+        const firstMsg =
           first.error instanceof Error
             ? first.error.message
             : `${first.entry.label} konnte nicht gesendet werden.`;
-        toast.error(msg);
+        const msg =
+          result.failed.length === 1
+            ? firstMsg
+            : `${result.failed.length} Einträge konnten nicht gesendet werden (${firstMsg})`;
+        toast.error(msg, {
+          action: {
+            label: 'Warteschlange öffnen',
+            onClick: () => setOutboxDrawerOpen(true),
+          },
+        });
       }
     },
     [toast],
   );
+  const outboxBackoffStepRef = useRef(0);
+  const [outboxRetryTick, setOutboxRetryTick] = useState(0);
+
   const flushOutbox = useCallback(async () => {
     if (offlineOutbox.getPendingCount() === 0) return;
     const result = await offlineOutbox.flush({
       isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
     });
+    if (result.sentCount > 0 || offlineOutbox.getPendingCount() === 0) {
+      outboxBackoffStepRef.current = 0;
+    } else if (offlineOutbox.getPendingCount() > 0) {
+      outboxBackoffStepRef.current = Math.min(outboxBackoffStepRef.current + 1, 3);
+      setOutboxRetryTick((t) => t + 1);
+    }
     handleOutboxFlushResult(result);
   }, [live.classRoundLocks, handleOutboxFlushResult]);
 
@@ -283,6 +301,7 @@ export function App() {
   );
 
   const handleSendAllOutbox = useCallback(async () => {
+    outboxBackoffStepRef.current = 0;
     const result = await offlineOutbox.retryAllFailed({
       isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
     });
@@ -291,9 +310,36 @@ export function App() {
 
   useEffect(() => {
     if (isOnline && outbox.pendingCount > 0) {
+      outboxBackoffStepRef.current = 0;
       void flushOutbox();
+    } else if (outbox.pendingCount === 0) {
+      outboxBackoffStepRef.current = 0;
     }
   }, [isOnline, live.isConnected, outbox.pendingCount, flushOutbox]);
+
+  // Bounded backoff retry timer (15s, 30s, 60s) when online but lie-fi keeps entries pending.
+  useEffect(() => {
+    if (!isOnline || outbox.pendingCount === 0 || outbox.isFlushing) return;
+    const step = outboxBackoffStepRef.current;
+    if (step <= 0) return;
+    const delays = [15_000, 30_000, 60_000];
+    const delayMs = delays[Math.min(step - 1, delays.length - 1)]!;
+    const timer = window.setTimeout(() => {
+      void flushOutbox();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [isOnline, outbox.pendingCount, outbox.isFlushing, outboxRetryTick, flushOutbox]);
+
+  // Warn before tab close / reload whenever unsent or failed outbox entries exist.
+  useEffect(() => {
+    if (outbox.totalCount === 0) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [outbox.totalCount]);
 
   const handleManualReconnect = useCallback(() => {
     live.reconnect();
@@ -529,8 +575,10 @@ export function App() {
           connectionError={live.connectionError}
           isOnline={isOnline}
           queuedCount={outbox.totalCount}
+          failedCount={outbox.failedCount}
           isFlushingOutbox={outbox.isFlushing}
           onReconnect={handleManualReconnect}
+          onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
           canAccessConference={canAccessConference}
           isSchoolLeadership={isSchoolLeadership}
           isAccountAdministrator={isAccountAdministrator}

@@ -781,6 +781,51 @@ describe('App offline banner and reconnect outbox', () => {
     }
   });
 
+  it('registers a beforeunload guard and opens the queue drawer from the header sync pill when entries are queued', async () => {
+    vi.mocked(api.getClasses).mockResolvedValue([]);
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+    offlineOutbox.clear();
+
+    try {
+      renderApp();
+      await screen.findByRole('button', { name: /Jetzt verbinden/i });
+
+      act(() => {
+        offlineOutbox.enqueue({
+          kind: 'card',
+          label: 'Gelbe Karte für Mia',
+          classId: 1,
+          path: '/cards',
+          payload: { pupilId: 12, classId: 1, cardType: 'yellow' },
+        });
+      });
+
+      const headerStatusBtn = await screen.findByRole('button', { name: /Störung · 1 offen/i });
+
+      // beforeunload should call preventDefault while entries are queued
+      const unloadEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unloadEvent);
+      expect(unloadEvent.defaultPrevented).toBe(true);
+
+      // Clicking the header sync pill opens the queue drawer
+      fireEvent.click(headerStatusBtn);
+      expect(await screen.findByRole('dialog', { name: /Warteschlange/i })).toBeInTheDocument();
+
+      // Once cleared, beforeunload is no longer prevented
+      act(() => {
+        offlineOutbox.clear();
+      });
+      await waitFor(() => {
+        const cleanEvent = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(cleanEvent);
+        expect(cleanEvent.defaultPrevented).toBe(false);
+      });
+    } finally {
+      offlineOutbox.clear();
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    }
+  });
+
   it('renders a main landmark with an accessible status label while auth is loading', () => {
     vi.mocked(api.getMe).mockImplementationOnce(() => new Promise(() => {}));
     renderApp();
