@@ -308,6 +308,41 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_deploy_and_ssh_utils_import_without_paramiko(self):
+        import subprocess
+        import textwrap
+
+        scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        code = textwrap.dedent(
+            f"""\
+            import builtins
+            import sys
+
+            sys.path.insert(0, {scripts_dir!r})
+            orig_import = builtins.__import__
+
+            def block_paramiko(name, *args, **kwargs):
+                if name == 'paramiko' or name.startswith('paramiko.'):
+                    raise ModuleNotFoundError("No module named 'paramiko'")
+                return orig_import(name, *args, **kwargs)
+
+            builtins.__import__ = block_paramiko
+            import ssh_utils
+            import deploy
+
+            cfg = ssh_utils.load_proxmox_config(env={{}})
+            assert cfg.container_id == '115'
+            assert 'pct exec 115' in ssh_utils.build_pct_exec_command('115', 'true')
+            assert deploy.CID == '115'
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
