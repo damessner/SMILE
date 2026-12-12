@@ -25,7 +25,9 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 # Allow importing capture_guide_assets even when paramiko is not installed locally.
-if 'paramiko' not in sys.modules:
+try:
+    import paramiko  # noqa: F401
+except ImportError:
     fake_paramiko = types.ModuleType('paramiko')
     fake_paramiko.SSHClient = MagicMock
     fake_paramiko.RejectPolicy = MagicMock
