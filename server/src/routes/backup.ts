@@ -30,7 +30,6 @@ import {
   timeoutEscalations,
   timeoutIncidents,
   timetableLessons,
-  users,
   webuntisSyncOutbox,
 } from '../db/schema.js';
 import { assertPasswordCurrent, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';

@@ -5,7 +5,6 @@ import { inArray } from 'drizzle-orm';
 import { closePool, db } from './index.js';
 import { pupilSubjectTeachers, pupils, schoolClasses, teachers } from './schema.js';
 import { parsePupilGroupMappings } from './pupil-group-import.js';
-import { safeErrorLogFields } from '../lib/log-safety.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

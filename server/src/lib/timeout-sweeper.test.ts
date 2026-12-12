@@ -30,7 +30,6 @@ vi.mock('../ws/live-sync.js', () => ({
 import {
   AUTO_RESOLVE_NOTE,
   registerTimeoutSweeper,
-  startTimeoutSweeper,
   sweepExpiredTimeouts,
 } from './timeout-sweeper.js';
 import { endRestore, resetRestoreGateForTests, tryBeginRestore } from './restore-lock.js';
