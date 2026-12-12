@@ -1,18 +1,34 @@
 """
 SSH connection utilities with strict host key verification and shared Proxmox helpers.
 """
+from __future__ import annotations
+
 import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import getpass
 import os
-import paramiko
+
+try:
+    import paramiko
+except ModuleNotFoundError:
+    paramiko = None  # type: ignore[assignment]
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
 DEFAULT_PROXMOX_USER = 'root'
 DEFAULT_LXC_CONTAINER_ID = '115'
 DEFAULT_SSH_KEY_PATH = '~/.ssh/id_ed25519'
 DEFAULT_SSH_TIMEOUT = 20
+
+
+def _require_paramiko():
+    """Return the paramiko module, importing it lazily when needed."""
+    global paramiko
+    if paramiko is None:
+        import paramiko as paramiko_mod
+
+        paramiko = paramiko_mod
+    return paramiko
 
 
 class SSHConfigurationError(ValueError):
@@ -52,14 +68,15 @@ def create_ssh_client(known_hosts_file: str | None = None) -> paramiko.SSHClient
     or the path specified by the SSH_KNOWN_HOSTS environment variable.
     Enforces RejectPolicy to reject unknown host keys.
     """
-    client = paramiko.SSHClient()
+    paramiko_mod = _require_paramiko()
+    client = paramiko_mod.SSHClient()
     client.load_system_host_keys()
 
     custom_hosts = known_hosts_file or os.environ.get('SSH_KNOWN_HOSTS')
     if custom_hosts and os.path.exists(custom_hosts):
         client.load_host_keys(custom_hosts)
 
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    client.set_missing_host_key_policy(paramiko_mod.RejectPolicy())
     return client
 
 
@@ -96,7 +113,7 @@ def connect_proxmox_ssh(
     try:
         client.connect(cfg.host, username=cfg.user, **connect_kwargs)
         return client
-    except paramiko.AuthenticationException:
+    except _require_paramiko().AuthenticationException:
         client.close()
         if not interactive_fallback or cfg.password or not has_key:
             raise

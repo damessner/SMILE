@@ -309,5 +309,17 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
 
+class TestOptionalParamikoImport(unittest.TestCase):
+    def test_ssh_utils_loads_without_paramiko_and_raises_on_ssh_client(self):
+        with patch.dict(sys.modules, {'paramiko': None}):
+            with patch.object(ssh_utils, 'paramiko', None):
+                cfg = ssh_utils.load_proxmox_config(env={})
+                self.assertEqual(cfg.host, ssh_utils.DEFAULT_PROXMOX_HOST)
+                cmd = ssh_utils.build_pct_exec_command('115', 'echo ok')
+                self.assertIn('pct exec 115', cmd)
+                with self.assertRaises(ModuleNotFoundError):
+                    ssh_utils.create_ssh_client()
+
+
 if __name__ == '__main__':
     unittest.main()
