@@ -713,6 +713,7 @@ export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+export const apiJson = stub('apiJson');
 export const getPasswordResetStatus = async (): Promise<{ enabled: boolean }> => ({
   enabled: false,
 });

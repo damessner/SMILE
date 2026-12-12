@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
-import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../services/networkErrors';
 import { offlineOutbox } from '../services/offlineOutbox';
 import { Button, Dialog, FormField, IconButton, StatusBanner } from './ui';
 import { useToast } from './Toast';
@@ -51,24 +55,32 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       tagIdSnapshot !== undefined
         ? tagIdSnapshot
         : (behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type)?.id ?? null);
-
-    if (isBrowserOffline()) {
+    const matchedTag = effectiveTagId
+      ? behaviorTags.find((t) => t.id === effectiveTagId)
+      : undefined;
+    const enqueueCard = () => {
       offlineOutbox.enqueue({
         kind: 'card',
         label: `${colour} Karte für ${pupilName}`,
+        pupilName,
+        detail: noteSnapshot.trim() || matchedTag?.label || undefined,
         classId,
         path: '/cards',
-        execute: () =>
-          effectiveTagId
-            ? issueCard(pupilId, classId, type, noteSnapshot, effectiveTagId)
-            : issueCard(pupilId, classId, type, noteSnapshot),
-        onSuccess: () => {
-          onCardUpdated();
+        payload: {
+          pupilId,
+          classId,
+          cardType: type,
+          note: noteSnapshot,
+          ...(effectiveTagId ? { tagId: effectiveTagId } : {}),
         },
       });
       setNote('');
       setSelectedTagId(null);
-      toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
+      toast.info(`${colour} Karte für ${pupilName} lokal in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueCard();
       return;
     }
 
@@ -101,6 +113,10 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       }, 1000);
       undoTimerRef.current = interval;
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueCard();
+        return;
+      }
       const msg = e?.message || 'Karte konnte nicht vergeben werden';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {

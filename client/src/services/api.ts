@@ -147,6 +147,12 @@ async function unwrap<T = any>(res: Response): Promise<T> {
   throw new ApiError(message, res.status, code, details);
 }
 
+/** Sends a JSON API request through apiFetch and unwraps the parsed response or throws ApiError. */
+export async function apiJson<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await apiFetch(path, options);
+  return unwrap<T>(res);
+}
+
 
 
 // --- Authentication ---------------------------------------------------------

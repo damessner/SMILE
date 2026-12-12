@@ -12,6 +12,7 @@ import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
 import type { RubricCriterion } from '../types';
 
 vi.mock('../services/api', () => ({
+  apiJson: vi.fn().mockResolvedValue({ cards: [], alertTriggered: false, alertPupilIds: [] }),
   getClassCards: vi.fn().mockResolvedValue([]),
   getClassTimeouts: vi.fn().mockResolvedValue([]),
   getCurrentTimetable: vi.fn().mockResolvedValue({ lessons: [], currentPeriod: null }),
@@ -2951,8 +2952,11 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         ],
       });
       vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.apiJson).mockClear();
       vi.mocked(api.issueBulkCards)
-        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Server vorübergehend nicht erreichbar'), { status: 503 }),
+        )
         .mockResolvedValue({
           cards: [
             {
@@ -3041,15 +3045,20 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
           await offlineOutbox.flush();
         });
 
-        expect(vi.mocked(api.issueBulkCards)).toHaveBeenNthCalledWith(
-          3,
-          [
-            { pupilId: 1, classId: CLASS_ID },
-            { pupilId: 2, classId: CLASS_ID },
-          ],
-          'green',
-          undefined,
-          'tag-green-team',
+        expect(vi.mocked(api.apiJson)).toHaveBeenCalledWith(
+          '/cards/bulk',
+          expect.objectContaining({
+            method: 'POST',
+            headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+            body: JSON.stringify({
+              items: [
+                { pupilId: 1, classId: CLASS_ID },
+                { pupilId: 2, classId: CLASS_ID },
+              ],
+              cardType: 'green',
+              tagId: 'tag-green-team',
+            }),
+          }),
         );
       } finally {
         offlineOutbox.clear();

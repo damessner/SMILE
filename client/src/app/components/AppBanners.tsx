@@ -18,6 +18,8 @@ export interface AppBannersProps {
   isOnline?: boolean;
   connectionError?: string | null;
   queuedCount?: number;
+  pendingCount?: number;
+  failedCount?: number;
   isFlushingOutbox?: boolean;
   onReconnect?: () => void;
   webUntisOutbox?: WebUntisOutboxResponse | null;
@@ -25,6 +27,7 @@ export interface AppBannersProps {
   retryingWebUntisOutbox?: boolean;
   onRetryWebUntisOutbox?: () => void;
   onOpenWebUntisConnect?: () => void;
+  onOpenQueueDrawer?: () => void;
 }
 
 /** Alert-load failure, offline/reconnect outbox, WebUntis sync error, and conference-lock notices shown above the main content. */
@@ -35,6 +38,8 @@ export function AppBanners({
   isOnline = true,
   connectionError = null,
   queuedCount = 0,
+  pendingCount,
+  failedCount = 0,
   isFlushingOutbox = false,
   onReconnect,
   webUntisOutbox = null,
@@ -42,24 +47,24 @@ export function AppBanners({
   retryingWebUntisOutbox = false,
   onRetryWebUntisOutbox,
   onOpenWebUntisConnect,
+  onOpenQueueDrawer,
 }: AppBannersProps) {
   const showReconnectBanner = !isOnline || Boolean(connectionError) || queuedCount > 0;
-  const queueSummary =
-    queuedCount === 1
-      ? '1 Eintrag in Warteschlange gespeichert (wird automatisch gesendet)'
-      : `${queuedCount} Einträge in Warteschlange gespeichert (werden automatisch gesendet)`;
+  const activePending = pendingCount ?? Math.max(0, queuedCount - failedCount);
+  const savedLabel =
+    queuedCount === 1 ? '1 Eintrag lokal gespeichert' : `${queuedCount} Einträge lokal gespeichert`;
 
-  const reconnectMessage = !isOnline
+  const reconnectPrefix = !isOnline
     ? queuedCount > 0
-      ? `Verbindung unterbrochen · ${queueSummary}`
-      : 'Verbindung unterbrochen · Einträge werden zwischengespeichert und automatisch gesendet'
+      ? `Verbindung unterbrochen · ${savedLabel}`
+      : 'Verbindung unterbrochen · Einträge werden lokal gespeichert und automatisch gesendet'
     : connectionError
-    ? queuedCount > 0
-      ? `Verbindung unterbrochen · ${queueSummary}`
-      : connectionError
-    : isFlushingOutbox
-    ? `Sende ${queuedCount === 1 ? '1 gespeicherten Eintrag' : `${queuedCount} gespeicherte Einträge`}…`
-    : `${queueSummary}`;
+      ? queuedCount > 0
+        ? `Verbindung unterbrochen · ${savedLabel}`
+        : connectionError
+      : isFlushingOutbox
+        ? `Sende ${activePending === 1 ? '1 gespeicherten Eintrag' : `${activePending || queuedCount} gespeicherte Einträge`}…`
+        : savedLabel;
 
   const webUntisFailedCount = webUntisOutbox?.failedCount ?? 0;
   const webUntisPendingCount = webUntisOutbox?.pendingCount ?? 0;
@@ -79,27 +84,48 @@ export function AppBanners({
         <div
           role="status"
           aria-live="polite"
-          className="bg-accent-dim/15 border-b border-accent/40 px-3 sm:px-6 py-2.5 text-sm text-accent"
+          className="bg-accent-dim/15 border-b border-accent/40 px-3 sm:px-6 py-2 text-sm text-accent"
         >
-          <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 font-medium min-w-0">
               {isFlushingOutbox ? (
                 <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
               ) : (
                 <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
               )}
-              <span>{reconnectMessage}</span>
+              <span className="text-on-surface tabular-nums">
+                {reconnectPrefix}
+                {failedCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="text-critical-soft font-semibold">
+                      {failedCount} fehlgeschlagen
+                    </span>
+                  </>
+                )}
+              </span>
             </div>
-            {onReconnect && (
-              <button
-                type="button"
-                onClick={onReconnect}
-                disabled={isFlushingOutbox}
-                className="pressable focus-ring min-h-[36px] px-3.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm transition shrink-0 disabled:opacity-60"
-              >
-                Jetzt verbinden
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {queuedCount > 0 && onOpenQueueDrawer && (
+                <button
+                  type="button"
+                  onClick={onOpenQueueDrawer}
+                  className="pressable focus-ring min-h-[36px] px-3.5 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface border border-hairline font-semibold text-sm transition shrink-0"
+                >
+                  Warteschlange anzeigen
+                </button>
+              )}
+              {onReconnect && (
+                <button
+                  type="button"
+                  onClick={onReconnect}
+                  disabled={isFlushingOutbox}
+                  className="pressable focus-ring min-h-[36px] px-3.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm transition shrink-0 disabled:opacity-60"
+                >
+                  Jetzt verbinden
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -181,7 +207,8 @@ export function AppBanners({
           liveMode="polite"
           className="rounded-none border-x-0 border-t-0 border-b px-6 py-2 text-center font-bold"
         >
-          🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt. Änderungen sind deaktiviert.
+          🔒 Die Notenabstimmung für diese Klasse ist durch die Konferenzleitung gesperrt.
+          Änderungen sind deaktiviert.
         </StatusBanner>
       )}
     </>

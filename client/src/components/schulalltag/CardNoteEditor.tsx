@@ -3,7 +3,11 @@ import { Check, Pencil, Plus, X } from 'lucide-react';
 import type { BehaviorTag, User } from '../../types';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { updateCardNote } from '../../services/api';
-import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
 import { useToast } from '../Toast';
 import { Button } from '../ui/Button';
@@ -82,19 +86,24 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
         ? updateCardNote(cardId, nextNote, nextTagId)
         : updateCardNote(cardId, nextNote);
     const savedTagArg = tagChanged ? nextTagId : undefined;
-
-    if (isBrowserOffline()) {
+    const enqueueNoteEdit = () => {
       offlineOutbox.enqueue({
-        kind: 'note',
+        kind: 'card_note_edit',
         label: 'Kartennotiz aktualisieren',
+        detail: nextNote ?? '(Notiz entfernt)',
         path: `/cards/${cardId}/note`,
-        execute: saveCall,
-        onSuccess: async () => {
-          await onSaved(nextNote, savedTagArg);
+        payload: {
+          cardId,
+          note: nextNote,
+          ...(tagChanged ? { tagId: nextTagId } : {}),
         },
       });
       onCancelEdit();
-      toast.info('Notiz in Warteschlange gespeichert.');
+      toast.info('Notiz lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueNoteEdit();
       return;
     }
 
@@ -104,6 +113,10 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
       await onSaved(nextNote, savedTagArg);
       toast.success('Notiz gespeichert.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueNoteEdit();
+        return;
+      }
       const msg = e?.message || 'Notiz konnte nicht gespeichert werden.';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {

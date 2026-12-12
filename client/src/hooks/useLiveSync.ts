@@ -935,9 +935,15 @@ export function useLiveSync(
         offlineOutbox.enqueue({
           kind: 'rating',
           label: `Bewertung (${subjectCode})`,
+          detail: `${subjectCode} · ${rating}`,
           classId: primaryClassId,
           path: '/evaluations/batch-items',
-          execute: () => sendViaHttpFallback(),
+          payload: {
+            pupilId,
+            classId: primaryClassId,
+            subjectCode,
+            items: [{ criterionId, itemKey, rating, version: expectedVersion }],
+          },
         });
         return Promise.resolve();
       }
