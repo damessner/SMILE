@@ -541,6 +541,214 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
   });
 
+  it('buildRequireAccountAdministrator does not invoke lookupTeacher or send a second response on 401', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+    const lookup = vi.fn<typeof guardModule.getTeacher>();
+
+    const handler = buildRequireAccountAdministrator(async () => {
+      throw new Error('bad token');
+    }, lookup) as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildAuthenticate returns 401 and leaves authUser unset when JWT verification fails', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildAuthenticate(async () => {
+      throw new Error('invalid token');
+    }) as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildRequireRole returns a single 401 response without sending 403 when JWT verification fails', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildRequireRole(async () => {
+      throw new Error('expired token');
+    })('admin') as unknown as (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser).toBeUndefined();
+    expect(calls).toEqual([{ status: 401 }, { body: { error: 'Nicht authentifiziert' } }]);
+  });
+
+  it('buildRequireRole returns 403 when authenticated user does not hold an allowed role', async () => {
+    const req = {} as FastifyRequest;
+    const calls: Array<{ status?: number; body?: unknown }> = [];
+    const reply = {
+      status: (code: number) => {
+        calls.push({ status: code });
+        return reply;
+      },
+      send: (body: unknown) => {
+        calls.push({ body });
+        return reply;
+      },
+    } as unknown as FastifyReply;
+
+    const handler = buildRequireRole(async () => ({
+      id: 'teacher-403',
+      username: 'lehrer',
+      role: 'teacher',
+      teacherId: 12,
+    }))('admin', 'head_teacher') as unknown as (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => Promise<void>;
+    await handler(req, reply);
+
+    expect(req.authUser?.role).toBe('teacher');
+    expect(calls).toEqual([
+      { status: 403 },
+      { body: { error: 'Für diese Aktion fehlt Ihnen die Berechtigung.' } },
+    ]);
+  });
+
+  it('hydrates all AuthUser fields identically across all three guard factories', async () => {
+    type GuardHook = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    const createReply = () => {
+      const calls: Array<{ status?: number; body?: unknown }> = [];
+      const reply = {
+        status: (code: number) => {
+          calls.push({ status: code });
+          return reply;
+        },
+        send: (body: unknown) => {
+          calls.push({ body });
+          return reply;
+        },
+      } as unknown as FastifyReply;
+      return { reply, calls };
+    };
+
+    const fullPayload = {
+      id: 987,
+      username: 'admin-view',
+      role: 'admin' as const,
+      teacherId: 15,
+      pupilId: 204,
+      mustChangePassword: false,
+      sessionVersion: 7,
+      viewAs: true,
+      act: 'actor-id-1',
+      actUsername: 'slc-actor',
+      actSessionVersion: 3,
+    };
+
+    const expectedFull: AuthUser = {
+      id: '987',
+      username: 'admin-view',
+      role: 'admin',
+      teacherId: 15,
+      pupilId: 204,
+      mustChangePassword: false,
+      sessionVersion: 7,
+      viewAs: true,
+      act: 'actor-id-1',
+      actUsername: 'slc-actor',
+      actSessionVersion: 3,
+    };
+
+    const runAllThree = async (payload: unknown) => {
+      const jwtVerify = async () => payload;
+      const reqAuth = {} as FastifyRequest;
+      const reqRole = {} as FastifyRequest;
+      const reqAdmin = {} as FastifyRequest;
+
+      const r1 = createReply();
+      const r2 = createReply();
+      const r3 = createReply();
+
+      await (buildAuthenticate(jwtVerify) as unknown as GuardHook)(reqAuth, r1.reply);
+      await (buildRequireRole(jwtVerify)('admin') as unknown as GuardHook)(reqRole, r2.reply);
+      await (buildRequireAccountAdministrator(jwtVerify) as unknown as GuardHook)(
+        reqAdmin,
+        r3.reply,
+      );
+
+      expect(r1.calls).toEqual([]);
+      expect(r2.calls).toEqual([]);
+      expect(r3.calls).toEqual([]);
+
+      return { auth: reqAuth.authUser, role: reqRole.authUser, admin: reqAdmin.authUser };
+    };
+
+    const fullResult = await runAllThree(fullPayload);
+    expect(fullResult.auth).toEqual(expectedFull);
+    expect(fullResult.role).toEqual(expectedFull);
+    expect(fullResult.admin).toEqual(expectedFull);
+
+    const edgePayload = {
+      id: 'edge-user',
+      username: 'edge-admin',
+      role: 'admin' as const,
+      sessionVersion: -2,
+      viewAs: 'true',
+      act: 123,
+      actUsername: null,
+      actSessionVersion: -1,
+    };
+
+    const expectedEdge: AuthUser = {
+      id: 'edge-user',
+      username: 'edge-admin',
+      role: 'admin',
+      teacherId: undefined,
+      pupilId: undefined,
+      mustChangePassword: false,
+      sessionVersion: 0,
+      viewAs: false,
+      act: undefined,
+      actUsername: undefined,
+      actSessionVersion: undefined,
+    };
+
+    const edgeResult = await runAllThree(edgePayload);
+    expect(edgeResult.auth).toEqual(expectedEdge);
+    expect(edgeResult.role).toEqual(expectedEdge);
+    expect(edgeResult.admin).toEqual(expectedEdge);
+  });
+
   it('never selects or returns the password hash', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
     const usersRoute = /fastify\.get\(\s*['"]\/users['"][\s\S]*?\n  \);/.exec(source);
