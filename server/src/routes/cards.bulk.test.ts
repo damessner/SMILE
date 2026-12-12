@@ -18,6 +18,13 @@ const state = vi.hoisted(() => ({
   existingCards: [] as Array<Record<string, unknown>>,
   revokedIds: [] as string[],
   yellowCounts: [] as Array<{ pupilId: number; count: number }>,
+  behaviorTags: [] as Array<{
+    id: string;
+    targetType: string;
+    label: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>,
   transactionCalls: 0,
   simulateConcurrentRevoke: false,
 }));
@@ -75,8 +82,13 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
   const dbApi = {
     select: (fields?: Record<string, unknown>) => ({
-      from: () => ({
+      from: (table?: unknown) => ({
         where: () => {
+          if (tableName(table) === 'behavior_tags') {
+            return {
+              limit: async () => state.behaviorTags.slice(0, 1),
+            };
+          }
           if (fields && 'count' in fields) {
             return {
               groupBy: async () => state.yellowCounts,
@@ -226,6 +238,7 @@ beforeEach(() => {
   state.existingCards = [];
   state.revokedIds = [];
   state.yellowCounts = [];
+  state.behaviorTags = [];
   state.transactionCalls = 0;
   state.simulateConcurrentRevoke = false;
   broadcastMock.mockClear();
@@ -379,6 +392,75 @@ describe('POST /api/cards/bulk', () => {
     );
     expect(queueWebUntisEventMock).toHaveBeenCalledTimes(3);
     expect(queueTeamsRankMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('validates and stores optional tagId and combines tag label with note for notifications and WebUntis', async () => {
+    const TAG_YELLOW = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    state.behaviorTags = [
+      {
+        id: TAG_YELLOW,
+        targetType: 'yellow',
+        label: 'Unterrichtsstörung',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 3 },
+      ],
+      cardType: 'yellow',
+      tagId: TAG_YELLOW,
+      note: 'Wiederholtes Reinrufen',
+    });
+
+    expect(res.statusCode).toBe(201);
+    const body = res.json();
+    expect(body.cards).toHaveLength(2);
+    expect(body.cards[0].tagId).toBe(TAG_YELLOW);
+    expect(body.cards[0].tagLabel).toBe('Unterrichtsstörung');
+    expect(state.insertedCards.every((c) => c.tagId === TAG_YELLOW)).toBe(true);
+    expect(queueNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+      }),
+    );
+    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+      }),
+    );
+    expect(queueTeamsRankMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: 'Unterrichtsstörung: Wiederholtes Reinrufen',
+      }),
+    );
+  });
+
+  it('rejects mismatched or archived tagId with 400 and writes zero rows', async () => {
+    const TAG_GREEN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    state.behaviorTags = [
+      {
+        id: TAG_GREEN,
+        targetType: 'green',
+        label: 'Hilfsbereitschaft',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+
+    const res = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'yellow',
+      tagId: TAG_GREEN,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(state.transactionCalls).toBe(0);
+    expect(state.insertedCards).toHaveLength(0);
+    expect(broadcastMock).not.toHaveBeenCalled();
   });
 });
 

@@ -9,8 +9,11 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.CacheControl
 import okhttp3.Cookie
@@ -513,6 +516,14 @@ class ApiClient(private val appContext: Context) {
         return request("/classes/$classId/pupils")
     }
 
+    // MARK: - School-Wide Behavior Tags
+
+    suspend fun getBehaviorTags(): List<BehaviorTag> {
+        if (isDemoMode.value) return demoService.getBehaviorTags()
+        val response: BehaviorTagsResponse = request("/behavior-tags")
+        return response.tags
+    }
+
     // MARK: - Cards (Grün, Gelb, Rot)
 
     suspend fun getClassCards(classId: Int): List<ClassCardItem> {
@@ -520,9 +531,15 @@ class ApiClient(private val appContext: Context) {
         return request("/cards/class/$classId")
     }
 
-    suspend fun issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+    suspend fun issueCard(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ) {
         if (isDemoMode.value) {
-            demoService.issueCard(pupilId, classId, cardType, note?.trim())
+            demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
             return
         }
         val body = jsonBody {
@@ -530,8 +547,47 @@ class ApiClient(private val appContext: Context) {
             put("classId", classId)
             put("cardType", cardType)
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+            tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
         }
         performNoContent("/cards", method = "POST", bodyJson = body)
+    }
+
+    suspend fun issueBulkCards(
+        items: List<BulkCardTarget>,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ): BulkCardsResponse {
+        if (isDemoMode.value) {
+            return demoService.issueBulkCards(items, cardType, note, tagId)
+        }
+        val body = jsonBody {
+            putJsonArray("items") {
+                items.forEach { target ->
+                    addJsonObject {
+                        put("pupilId", target.pupilId)
+                        put("classId", target.classId)
+                    }
+                }
+            }
+            put("cardType", cardType)
+            note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+            tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
+        }
+        return request("/cards/bulk", method = "POST", bodyJson = body)
+    }
+
+    suspend fun revokeBulkCards(cardIds: List<String>) {
+        if (isDemoMode.value) {
+            demoService.revokeBulkCards(cardIds)
+            return
+        }
+        val body = jsonBody {
+            putJsonArray("cardIds") {
+                cardIds.forEach { add(it) }
+            }
+        }
+        performNoContent("/cards/bulk-revoke", method = "POST", bodyJson = body)
     }
 
     suspend fun revokeCard(cardId: String) {
@@ -563,18 +619,20 @@ class ApiClient(private val appContext: Context) {
         pupilId: Int,
         classId: Int,
         taskAssignment: String,
+        tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
     ) {
         if (isDemoMode.value) {
-            demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment)
+            demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
             return
         }
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
             put("kind", "timeout")
-            put("taskAssignment", taskAssignment)
+            taskAssignment.trim().takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
+            tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
             if (retroactiveDate != null && retroactivePeriod != null) {
                 put("retroactive", true)
                 put("retroactiveDate", retroactiveDate)
@@ -584,11 +642,17 @@ class ApiClient(private val appContext: Context) {
         performNoContent("/timeouts", method = "POST", bodyJson = body)
     }
 
-    suspend fun sendToCooldown(pupilId: Int, classId: Int, note: String?) {
+    suspend fun sendToCooldown(
+        pupilId: Int,
+        classId: Int,
+        note: String?,
+        tagId: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
                 pupilId, classId, "cooldown",
-                note?.trim()?.takeIf { it.isNotEmpty() } ?: "Cool-Down"
+                note?.trim() ?: "",
+                tagId,
             )
             return
         }
@@ -597,6 +661,7 @@ class ApiClient(private val appContext: Context) {
             put("classId", classId)
             put("kind", "cooldown")
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
+            tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
         }
         performNoContent("/timeouts", method = "POST", bodyJson = body)
     }

@@ -277,6 +277,8 @@ data class ClassCardItem(
     @SerialName("teacher_short") val teacherShort: String? = null,
     @SerialName("teacher_name") val teacherName: String? = null,
     @SerialName("card_type") val cardType: String, // "green" | "yellow" | "red" | "cooldown"
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
     val note: String? = null,
     @SerialName("created_at") val createdAt: String,
 )
@@ -291,6 +293,8 @@ data class TimeoutIncident(
     @SerialName("recorded_at") val recordedAt: String? = null,
     val retroactive: Boolean? = null,
     @SerialName("task_assignment") val taskAssignment: String,
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
     val kind: String? = null, // "timeout" | "cooldown"
     val status: String, // "active" | "resolved"
     @SerialName("pupil_name") val pupilName: String? = null,
@@ -302,6 +306,46 @@ data class TimeoutIncident(
 ) {
     val isCooldown: Boolean get() = kind == "cooldown"
 }
+
+// MARK: - School-Wide Behavior Tags & Bulk Cards
+
+@Serializable
+data class BehaviorTag(
+    val id: String,
+    val targetType: String, // "green" | "yellow" | "red" | "timeout" | "cooldown" | "stage_action"
+    val label: String,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+)
+
+@Serializable
+data class BehaviorTagsResponse(
+    val tags: List<BehaviorTag> = emptyList(),
+)
+
+@Serializable
+data class BulkCardTarget(
+    val pupilId: Int,
+    val classId: Int,
+)
+
+@Serializable
+data class BulkCreatedCard(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val cardType: String,
+    val tagId: String? = null,
+    val tagLabel: String? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class BulkCardsResponse(
+    val cards: List<BulkCreatedCard> = emptyList(),
+    val alertTriggered: Boolean = false,
+    val alertPupilIds: List<Int> = emptyList(),
+)
 
 // MARK: - Schulstatistik
 
