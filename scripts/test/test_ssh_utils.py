@@ -116,6 +116,12 @@ class TestConnectProxmoxSsh(unittest.TestCase):
         self.assertIsInstance(ctx.exception, ValueError)
         mock_factory.assert_not_called()
 
+    def test_create_ssh_client_raises_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            with self.assertRaises(ModuleNotFoundError) as ctx:
+                ssh_utils.create_ssh_client()
+        self.assertIn('paramiko', str(ctx.exception))
+
     @patch('ssh_utils.os.path.exists', return_value=True)
     @patch('ssh_utils.create_ssh_client')
     def test_interactive_fallback_prompts_when_key_rejected(
