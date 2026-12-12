@@ -80,6 +80,7 @@ jobs:
       - run: npm run test:demo --workspace=client
       - run: npm run test:scripts
       - run: npm run build
+      - run: npm run build:demo --workspace=client
       - name: Deploy bundle dry-run
         run: python3 scripts/deploy.py --dry-run
 
