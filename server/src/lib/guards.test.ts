@@ -25,6 +25,12 @@ const dbState = vi.hoisted(() => ({
     period: number;
     teacherId: number;
   }>,
+  pupils: [] as Array<{
+    id: number;
+    classId: number;
+    fullName: string;
+    isArchived: boolean;
+  }>,
   selectTables: [] as string[],
 }));
 
@@ -70,6 +76,15 @@ vi.mock('../db/index.js', async (importOriginal) => {
             );
           }
           return dbState.timetableLessons;
+        case 'pupils': {
+          const sqlText = whereExpr ? dialect.sqlToQuery(whereExpr).sql : '';
+          if (sqlText.includes('"class_id"') && params.length >= 2) {
+            return dbState.pupils.filter((p) => p.id === params[0] && p.classId === params[1]);
+          }
+          return params.length > 0
+            ? dbState.pupils.filter((p) => params.includes(p.id))
+            : dbState.pupils;
+        }
         default:
           return [];
       }
@@ -107,6 +122,8 @@ vi.mock('../db/index.js', async (importOriginal) => {
 import {
   buildSessionGuard,
   canRateSubject,
+  findPupilInClass,
+  findPupilsInClasses,
   getClassAccess,
   getClassAccessMap,
   getGlobalAccess,
@@ -887,5 +904,69 @@ describe('getClassAccessMap authorization parity with getClassAccess', () => {
     expect(dbState.selectTables).not.toContain('timetable_lessons');
     expect(afterHoursMap.get(LW_CLASS_ID)).toEqual(await getClassAccess(dutyTeacher, LW_CLASS_ID));
     expect(afterHoursMap.get(LW_CLASS_ID)?.canRead).toBe(false);
+  });
+});
+
+describe('findPupilsInClasses batch lookup parity with findPupilInClass', () => {
+  beforeEach(() => {
+    dbState.selectTables = [];
+    dbState.pupils = [
+      { id: 1, classId: 10, fullName: 'Anna Active', isArchived: false },
+      { id: 2, classId: 10, fullName: 'Ben Archived', isArchived: true },
+      { id: 3, classId: 20, fullName: 'Clara OtherClass', isArchived: false },
+    ];
+  });
+
+  it('returns an empty map with zero queries when targets is empty', async () => {
+    const map = await findPupilsInClasses([]);
+    expect(map.size).toBe(0);
+    expect(dbState.selectTables).toEqual([]);
+  });
+
+  it('matches findPupilInClass for active, archived, wrong-class, and missing pupils in a single query', async () => {
+    const targets = [
+      { pupilId: 1, classId: 10 },
+      { pupilId: 2, classId: 10 }, // archived
+      { pupilId: 3, classId: 10 }, // wrong class (belongs to 20)
+      { pupilId: 999, classId: 10 }, // missing
+    ];
+
+    dbState.selectTables = [];
+    const batched = await findPupilsInClasses(targets);
+    expect(dbState.selectTables).toEqual(['pupils']);
+
+    for (const target of targets) {
+      const single = await findPupilInClass(target.pupilId, target.classId);
+      const fromBatch = batched.get(target.pupilId);
+      expect(fromBatch && fromBatch.classId === target.classId ? fromBatch : undefined).toEqual(
+        single,
+      );
+    }
+    expect(batched.has(1)).toBe(true);
+    expect(batched.has(2)).toBe(false);
+    expect(batched.has(3)).toBe(false);
+    expect(batched.has(999)).toBe(false);
+  });
+
+  it('respects allowArchived: true and executes a single query for 60 pupils', async () => {
+    dbState.pupils = Array.from({ length: 60 }, (_, idx) => ({
+      id: idx + 1,
+      classId: idx < 30 ? 10 : 20,
+      fullName: `Pupil ${idx + 1}`,
+      isArchived: idx === 0,
+    }));
+    const targets = dbState.pupils.map((p) => ({ pupilId: p.id, classId: p.classId }));
+
+    dbState.selectTables = [];
+    const activeOnly = await findPupilsInClasses(targets);
+    expect(dbState.selectTables).toEqual(['pupils']);
+    expect(activeOnly.size).toBe(59);
+    expect(activeOnly.has(1)).toBe(false);
+
+    dbState.selectTables = [];
+    const withArchived = await findPupilsInClasses(targets, { allowArchived: true });
+    expect(dbState.selectTables).toEqual(['pupils']);
+    expect(withArchived.size).toBe(60);
+    expect(withArchived.has(1)).toBe(true);
   });
 });
