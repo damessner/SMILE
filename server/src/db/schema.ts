@@ -342,7 +342,9 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   tagId: uuid('tag_id').references(() => behaviorTags.id),
   /** 'timeout' is the disciplinary red-card path; 'cooldown' has no consequence. */
   kind: text('kind', { enum: ['timeout', 'cooldown'] }).default('timeout').notNull(),
-  status: text('status', { enum: ['active', 'resolved'] }).default('active').notNull(),
+  status: text('status', { enum: ['active', 'resolved', 'no_show'] }).default('active').notNull(),
+  arrivedAt: timestamp('arrived_at'),
+  checkedInBy: integer('checked_in_by').references(() => teachers.id),
   resolvedAt: timestamp('resolved_at'),
   resolvedBy: integer('resolved_by').references(() => teachers.id),
   resolutionNote: text('resolution_note'),

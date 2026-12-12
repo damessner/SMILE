@@ -373,10 +373,18 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                 <div className="flex items-center gap-2 shrink-0 pt-0.5">
                   <span
                     className={`text-right text-2xs font-bold ${
-                      isResolved ? 'text-positive' : 'text-accent'
+                      h.status === 'no_show'
+                        ? 'text-critical-soft'
+                        : isResolved
+                          ? 'text-positive'
+                          : 'text-accent'
                     }`}
                   >
-                    {isResolved ? 'Erledigt' : 'Aktiv'}
+                    {h.status === 'no_show'
+                      ? 'Nicht erschienen'
+                      : isResolved
+                        ? 'Erledigt'
+                        : 'Aktiv'}
                   </span>
                   {canDeleteTimeout(h) && (
                     <button

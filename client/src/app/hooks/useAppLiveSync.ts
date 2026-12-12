@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { PupilWithData, User } from '../../types';
+import { useOptionalToast } from '../../components/Toast';
 import { useLiveSync, type LiveSyncEvent } from '../../hooks/useLiveSync';
 import type { RefreshCoordinator, RunRefreshOptions } from '../refreshCoordinator';
 
@@ -27,6 +28,59 @@ export interface UseAppLiveSyncOptions {
   isBehaviorViewActive?: boolean;
 }
 
+function readTimeoutAlertPayload(data: LiveSyncEvent): {
+  classId: number | null;
+  sentByTeacherId: number | null;
+  pupilName: string | null;
+  className: string | null;
+  resolutionNote: string | null;
+} {
+  const raw = data as Record<string, unknown>;
+  const incident =
+    typeof raw.incident === 'object' && raw.incident !== null
+      ? (raw.incident as Record<string, unknown>)
+      : null;
+
+  const classId =
+    typeof raw.classId === 'number'
+      ? raw.classId
+      : typeof incident?.classId === 'number'
+        ? incident.classId
+        : typeof incident?.class_id === 'number'
+          ? incident.class_id
+          : null;
+
+  const sentByTeacherId =
+    typeof raw.sentByTeacherId === 'number'
+      ? raw.sentByTeacherId
+      : typeof incident?.sentByTeacherId === 'number'
+        ? incident.sentByTeacherId
+        : typeof incident?.sent_by_teacher_id === 'number'
+          ? incident.sent_by_teacher_id
+          : null;
+
+  const pupilName =
+    typeof raw.pupilName === 'string' && raw.pupilName.trim()
+      ? raw.pupilName.trim()
+      : null;
+
+  const className =
+    typeof raw.className === 'string' && raw.className.trim()
+      ? raw.className.trim()
+      : null;
+
+  const resolutionNote =
+    typeof raw.resolutionNote === 'string' && raw.resolutionNote.trim()
+      ? raw.resolutionNote.trim()
+      : typeof incident?.resolutionNote === 'string' && incident.resolutionNote.trim()
+        ? incident.resolutionNote.trim()
+        : typeof incident?.resolution_note === 'string' && incident.resolution_note.trim()
+          ? incident.resolution_note.trim()
+          : null;
+
+  return { classId, sentByTeacherId, pupilName, className, resolutionNote };
+}
+
 /**
  * Wires the live-sync socket to the class roster. Passthrough broadcasts reload the
  * class; rating broadcasts patch the one affected item in place.
@@ -42,6 +96,7 @@ export function useAppLiveSync({
 }: UseAppLiveSyncOptions) {
   const isBehaviorViewActiveRef = useRef(isBehaviorViewActive);
   isBehaviorViewActiveRef.current = isBehaviorViewActive;
+  const toast = useOptionalToast();
 
   // Live Sync Callback
   const handleRatingUpdated = useCallback((data: LiveSyncEvent) => {
@@ -66,7 +121,10 @@ export function useAppLiveSync({
       data.type === 'PUPIL_RANKING_REOPENED' ||
       data.type === 'STATUS_UPDATED' ||
       data.type === 'TIMEOUT_ISSUED' ||
+      data.type === 'TIMEOUT_CHECKED_IN' ||
       data.type === 'TIMEOUT_RESOLVED' ||
+      data.type === 'TIMEOUT_NO_SHOW' ||
+      data.type === 'TIMEOUT_OVERDUE' ||
       data.type === 'TIMEOUT_DELETED' ||
       data.type === 'FINAL_RANK_CONFIRMED' ||
       data.type === 'FINAL_RANK_REVOKED' ||
@@ -103,6 +161,46 @@ export function useAppLiveSync({
           data.type === 'CARDS_BULK_ISSUED' ||
           data.type === 'CARD_NOTE_UPDATED');
 
+      if (
+        toast &&
+        (data.type === 'TIMEOUT_RESOLVED' ||
+          data.type === 'TIMEOUT_NO_SHOW' ||
+          data.type === 'TIMEOUT_OVERDUE')
+      ) {
+        const alert = readTimeoutAlertPayload(data);
+        const targetsCurrentTeacher =
+          currentUser?.teacherId != null &&
+          alert.sentByTeacherId != null &&
+          alert.sentByTeacherId === currentUser.teacherId;
+        const targetsActiveClass =
+          selectedClassId != null && alert.classId != null && alert.classId === selectedClassId;
+
+        if (targetsCurrentTeacher || targetsActiveClass) {
+          const pupilLabel = alert.pupilName
+            ? alert.className
+              ? `${alert.pupilName} (Klasse ${alert.className})`
+              : alert.pupilName
+            : alert.className
+              ? `Schüler*in (Klasse ${alert.className})`
+              : 'Schüler*in';
+          const noteSuffix = alert.resolutionNote ? ` Notiz: ${alert.resolutionNote}` : '';
+
+          if (data.type === 'TIMEOUT_RESOLVED') {
+            toast.success(
+              `Rückkehr aus der Lernwerkstatt: ${pupilLabel} ist auf dem Rückweg in die Klasse.${noteSuffix}`,
+            );
+          } else if (data.type === 'TIMEOUT_NO_SHOW') {
+            toast.error(
+              `Nicht erschienen: ${pupilLabel} ist nicht in der Lernwerkstatt angekommen.${noteSuffix}`,
+            );
+          } else {
+            toast.info(
+              `Überfällig: ${pupilLabel} ist noch nicht in der Lernwerkstatt angekommen.`,
+            );
+          }
+        }
+      }
+
       // Only reload the visible class for its own events. Frames without a
       // classId keep the previous always-reload behaviour (timeout payloads
       // carry the class inside `incident`, not at the top level).
@@ -136,7 +234,10 @@ export function useAppLiveSync({
       }
       if (
         data.type === 'TIMEOUT_ISSUED' ||
+        data.type === 'TIMEOUT_CHECKED_IN' ||
         data.type === 'TIMEOUT_RESOLVED' ||
+        data.type === 'TIMEOUT_NO_SHOW' ||
+        data.type === 'TIMEOUT_OVERDUE' ||
         data.type === 'TIMEOUT_DELETED'
       ) {
         window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
@@ -211,7 +312,7 @@ export function useAppLiveSync({
         return { ...p, evaluations: updatedEvals };
       }),
     );
-  }, [selectedClassId, loadClassData, refreshYellowCardAlerts, coordinator]);
+  }, [selectedClassId, currentUser?.teacherId, toast, loadClassData, refreshYellowCardAlerts, coordinator, setPupils]);
 
   const handleReconnected = useCallback(() => {
     if (selectedClassId) {

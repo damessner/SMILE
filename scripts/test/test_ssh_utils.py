@@ -470,5 +470,36 @@ class TestContainerIdValidation(unittest.TestCase):
                     self.assertIn('Invalid LXC_CONTAINER_ID', combined)
 
 
+class TestLazyParamikoImport(unittest.TestCase):
+    def test_ssh_utils_imports_without_paramiko_and_fails_only_when_connecting(self):
+        import builtins
+        import importlib
+
+        original_import = builtins.__import__
+
+        def block_paramiko(name, *args, **kwargs):
+            if name == 'paramiko' or name.startswith('paramiko.'):
+                raise ModuleNotFoundError("No module named 'paramiko'")
+            return original_import(name, *args, **kwargs)
+
+        saved_paramiko = sys.modules.pop('paramiko', None)
+        saved_ssh_utils = sys.modules.pop('ssh_utils', None)
+        try:
+            with patch.object(builtins, '__import__', side_effect=block_paramiko):
+                mod = importlib.import_module('ssh_utils')
+                self.assertIsNone(mod.paramiko)
+                cfg = mod.load_proxmox_config(env={})
+                self.assertEqual(cfg.container_id, '115')
+                with self.assertRaises(ModuleNotFoundError):
+                    mod.create_ssh_client()
+        finally:
+            if saved_paramiko is not None:
+                sys.modules['paramiko'] = saved_paramiko
+            if saved_ssh_utils is not None:
+                sys.modules['ssh_utils'] = saved_ssh_utils
+            else:
+                sys.modules.pop('ssh_utils', None)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -24,6 +24,7 @@ import {
   Trash2,
   Keyboard,
   CalendarX,
+  Footprints,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
@@ -72,6 +73,8 @@ import {
   sendToTimeout,
   sendToCooldown,
   resolveTimeout,
+  checkInTimeout,
+  noShowTimeout,
   deleteTimeout,
   getBehaviorOverview,
   type BehaviorOverview,
@@ -1100,6 +1103,53 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setResolveTarget(item);
     setResolveNote('');
     setResolveError(null);
+  };
+
+  // Confirm arrival in Lernwerkstatt (one-tap)
+  const handleCheckInTimeout = async (id: string, pupilName: string) => {
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_CHECKED_IN'], {
+      entityId: id,
+    });
+    try {
+      await checkInTimeout(id);
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      toast.success(`${pupilName} ist in der Lernwerkstatt angekommen.`);
+    } catch (e: any) {
+      toast.error(e.message || 'Fehler beim Bestätigen der Ankunft');
+    } finally {
+      mutation.finish();
+    }
+  };
+
+  // Mark active referral as no-show
+  const handleNoShowTimeout = async (id: string, pupilName: string) => {
+    const ok = await confirm({
+      title: `${pupilName} als nicht erschienen markieren?`,
+      message:
+        'Der Eintrag wird mit dem Status „Nicht erschienen“ abgeschlossen und die sendende Lehrkraft wird benachrichtigt.',
+      confirmLabel: 'Nicht erschienen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    const mutation = coordinator.beginLocalMutation(['TIMEOUT_NO_SHOW'], {
+      entityId: id,
+    });
+    try {
+      await noShowTimeout(id);
+      await Promise.all([
+        loadTimeoutsData({ rerunIfInFlight: true }),
+        Promise.resolve(onRefreshClassData()),
+      ]);
+      toast.info(`${pupilName} wurde als nicht erschienen markiert.`);
+    } catch (e: any) {
+      toast.error(e.message || 'Fehler beim Markieren als nicht erschienen');
+    } finally {
+      mutation.finish();
+    }
   };
 
   // Submit resolution modal with optional custom feedback note
@@ -2380,6 +2430,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 const item = activeTimeouts.find((t) => t.id === id);
                 if (item) handleOpenResolveModal(item);
               }}
+              onCheckInTimeout={(id, pupilName) => void handleCheckInTimeout(id, pupilName)}
+              onNoShowTimeout={(id, pupilName) => void handleNoShowTimeout(id, pupilName)}
               canDeleteTimeout={canDeleteTimeout}
               onDeleteTimeout={(id, pupilName) => void handleDeleteTimeout(id, pupilName)}
             />
@@ -2921,24 +2973,44 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         {/* Active LW Callout */}
                         {activeTimeoutIncident && (
                           <div className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-2 border border-hairline/60">
-                            {activeTimeoutIncident.kind === 'cooldown' ? (
-                              <Snowflake className="w-4 h-4 text-info shrink-0 mt-0.5" />
+                            {activeTimeoutIncident.arrived_at ? (
+                              <CheckCircle2 className="w-4 h-4 text-positive shrink-0 mt-0.5" aria-hidden="true" />
+                            ) : activeTimeoutIncident.kind === 'cooldown' ? (
+                              <Snowflake className="w-4 h-4 text-info shrink-0 mt-0.5" aria-hidden="true" />
                             ) : (
-                              <Clock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                              <Footprints className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                             )}
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between text-2xs text-on-surface-variant">
-                                <span className="font-semibold text-accent">
-                                  {activeTimeoutIncident.kind === 'cooldown'
-                                    ? 'Aktuell im Cool-Down (Lernwerkstatt)'
-                                    : 'Aktuell im Time-Out (Lernwerkstatt)'}
+                              <div className="flex items-center justify-between gap-2 text-2xs text-on-surface-variant">
+                                <span
+                                  className={`font-semibold ${
+                                    activeTimeoutIncident.arrived_at ? 'text-positive' : 'text-accent'
+                                  }`}
+                                >
+                                  {activeTimeoutIncident.arrived_at
+                                    ? `Im Raum (Lernwerkstatt)${
+                                        activeTimeoutIncident.kind === 'cooldown'
+                                          ? ' · Cool-Down'
+                                          : ' · Time-Out'
+                                      }`
+                                    : `Unterwegs zur Lernwerkstatt${
+                                        activeTimeoutIncident.kind === 'cooldown'
+                                          ? ' · Cool-Down'
+                                          : ' · Time-Out'
+                                      }`}
                                 </span>
-                                <span className="tabular">
-                                  {activeTimeoutIncident.sent_by_short} ·{' '}
-                                  {new Date(activeTimeoutIncident.sent_at).toLocaleTimeString('de-AT', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
+                                <span className="tabular shrink-0">
+                                  {activeTimeoutIncident.arrived_at
+                                    ? `seit ${new Date(activeTimeoutIncident.arrived_at).toLocaleTimeString('de-AT', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`
+                                    : `${activeTimeoutIncident.sent_by_short} · ${new Date(
+                                        activeTimeoutIncident.sent_at,
+                                      ).toLocaleTimeString('de-AT', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`}
                                 </span>
                               </div>
                               <p className="text-2xs text-on-surface mt-0.5 selectable">

@@ -439,6 +439,60 @@ class DemoReviewService {
         )
     }
 
+    fun checkInTimeout(id: String) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        timeouts[idx] = old.copy(
+            arrivedAt = isoString(Instant.now()),
+            checkedInBy = 1,
+            checkedInByShort = "MES",
+        )
+    }
+
+    fun markTimeoutNoShow(id: String, resolutionNote: String?) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        timeouts[idx] = old.copy(
+            status = "no_show",
+            resolvedAt = isoString(Instant.now()),
+            resolutionNote = resolutionNote ?: "Nicht in der Lernwerkstatt erschienen",
+        )
+    }
+
+    fun saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Boolean) {
+        val idx = evaluations.indexOfFirst {
+            it.pupilId == pupilId && it.subjectCode.equals(subjectCode, ignoreCase = true)
+        }
+        if (idx >= 0) {
+            val old = evaluations[idx]
+            evaluations[idx] = old.copy(
+                classId = classId,
+                proposedStatus = rank,
+                isSubmitted = if (submit) true else old.isSubmitted,
+            )
+        } else {
+            nextIdCounter += 1
+            evaluations.add(
+                Evaluation(
+                    id = "demo-e-$nextIdCounter", roundId = "demo-r1", pupilId = pupilId,
+                    classId = classId, subjectCode = subjectCode, teacherId = 1,
+                    proposedStatus = rank, nextStep = null, comment = null,
+                    isSubmitted = submit, items = emptyList(),
+                )
+            )
+        }
+    }
+
+    fun reopenEvaluation(pupilId: Int, subjectCode: String) {
+        val idx = evaluations.indexOfFirst {
+            it.pupilId == pupilId && it.subjectCode.equals(subjectCode, ignoreCase = true)
+        }
+        if (idx >= 0) {
+            evaluations[idx] = evaluations[idx].copy(isSubmitted = false)
+        }
+    }
     // MARK: - Helpers
 
     private fun buildPupilWithData(seed: DemoPupilSeed): PupilWithData {

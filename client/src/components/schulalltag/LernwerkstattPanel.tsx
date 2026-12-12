@@ -4,14 +4,16 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  Footprints,
+  RefreshCw,
   Snowflake,
   Trash2,
   TriangleAlert,
+  UserX,
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { RunRefreshOptions } from '../../app/refreshCoordinator';
 import { LiveRegion } from '../ui';
-import { formatElapsedMinutes } from './dateHelpers';
 
 export interface LernwerkstattPanelProps {
   activeTimeouts: TimeoutItem[];
@@ -20,6 +22,8 @@ export interface LernwerkstattPanelProps {
   timeoutsError: string | null;
   onRefresh: (options?: RunRefreshOptions) => void;
   onResolveTimeout: (id: string, pupilName: string, kind?: 'timeout' | 'cooldown') => void;
+  onCheckInTimeout?: (id: string, pupilName: string) => void;
+  onNoShowTimeout?: (id: string, pupilName: string) => void;
   canDeleteTimeout: (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) => boolean;
   onDeleteTimeout: (id: string, pupilName: string) => void;
 }
@@ -32,6 +36,8 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   timeoutsError,
   onRefresh,
   onResolveTimeout,
+  onCheckInTimeout,
+  onNoShowTimeout,
   canDeleteTimeout,
   onDeleteTimeout,
 }) => {
@@ -51,16 +57,22 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full bg-surface-3 text-sm font-semibold text-on-surface tabular">
-              Aktuell im Raum: <strong className="text-critical">{activeTimeouts.length}</strong>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent-dim/15 border border-accent-dim/35 text-accent text-sm font-semibold tabular">
+              <span className="w-2 h-2 rounded-full bg-accent-dim" aria-hidden="true" />
+              <span>Unterwegs: {activeTimeouts.filter((t) => !t.arrived_at).length}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-positive-dim/15 border border-positive-dim/35 text-positive text-sm font-semibold tabular">
+              <span className="w-2 h-2 rounded-full bg-positive-dim" aria-hidden="true" />
+              <span>Im Raum: {activeTimeouts.filter((t) => Boolean(t.arrived_at)).length}</span>
             </span>
             <button
               type="button"
               onClick={() => onRefresh({ rerunIfInFlight: true })}
-              className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
+              className="pressable focus-ring inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright border border-hairline-strong text-on-surface text-sm font-semibold transition"
             >
-              Aktualisieren
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+              <span>Aktualisieren</span>
             </button>
           </div>
         </div>
@@ -106,91 +118,170 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
           </LiveRegion>
           {activeTimeouts.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {activeTimeouts.map((item) => (
-                <div
-                  key={item.id}
-                  className={`bg-surface-2 border ${item.kind === 'cooldown' ? 'border-info/50' : 'border-critical/50'} rounded-2xl p-4 shadow-md flex flex-col justify-between`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3 mb-3">
+              {[...activeTimeouts]
+                .sort((a, b) => {
+                  const aArrived = a.arrived_at ? 1 : 0;
+                  const bArrived = b.arrived_at ? 1 : 0;
+                  if (aArrived !== bArrived) return aArrived - bArrived;
+                  return new Date(a.sent_at).getTime() - new Date(b.sent_at).getTime();
+                })
+                .map((item) => {
+                  const isArrived = Boolean(item.arrived_at);
+                  const elapsedMin = Math.max(
+                    0,
+                    Math.floor((Date.now() - new Date(item.sent_at).getTime()) / 60_000),
+                  );
+                  const isOverdue = !isArrived && elapsedMin >= 5;
+                  const borderClass = isOverdue
+                    ? 'border-critical/50'
+                    : !isArrived
+                      ? item.kind === 'cooldown'
+                        ? 'border-info/50'
+                        : 'border-accent-dim/50'
+                      : 'border-hairline-strong';
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bg-surface-2 border ${borderClass} rounded-2xl p-4 shadow-md flex flex-col justify-between gap-3.5`}
+                    >
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}
-                          >
-                            {item.kind === 'cooldown' ? (
-                              <>
-                                <Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down aktiv
-                              </>
-                            ) : (
-                              <>
-                                <Clock className="w-3 h-3" aria-hidden="true" /> Time-Out aktiv
-                              </>
+                        <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {isArrived && (
+                              <span className="px-2.5 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 bg-positive-dim/15 border border-positive-dim/40 text-positive tabular">
+                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                Im Raum ·{' '}
+                                {new Date(item.arrived_at!).toLocaleTimeString('de-AT', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
                             )}
-                          </span>
-                          <span className="text-sm font-semibold text-on-surface-variant">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${
+                                item.kind === 'cooldown'
+                                  ? 'bg-info/15 border border-info/40 text-info'
+                                  : 'bg-critical/15 border border-critical/40 text-critical-soft'
+                              }`}
+                            >
+                              {item.kind === 'cooldown' ? (
+                                <>
+                                  <Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down
+                                </>
+                              ) : (
+                                <>
+                                  <Clock className="w-3 h-3" aria-hidden="true" /> Time-Out
+                                </>
+                              )}
+                            </span>
+                            {!isArrived && (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 tabular ${
+                                  isOverdue
+                                    ? 'bg-critical/20 border border-critical/45 text-critical-soft'
+                                    : 'bg-accent-dim/15 border border-accent-dim/40 text-accent'
+                                }`}
+                              >
+                                {isOverdue ? (
+                                  <>
+                                    <Clock className="w-3 h-3" aria-hidden="true" /> Überfällig ·{' '}
+                                    {elapsedMin} Min.
+                                  </>
+                                ) : (
+                                  <>
+                                    <Footprints className="w-3 h-3" aria-hidden="true" />{' '}
+                                    Unterwegs · {elapsedMin} Min.
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-2xs font-semibold text-on-surface-variant bg-surface-3 px-2.5 py-0.5 rounded-lg border border-hairline-strong">
                             Klasse {item.class_name}
                           </span>
                         </div>
-                        <h2 className="text-lg font-bold text-on-surface">{item.pupil_name}</h2>
+
+                        <div className="flex items-baseline justify-between gap-2 mb-3">
+                          <h2 className="text-lg font-bold text-on-surface">{item.pupil_name}</h2>
+                          <span className="text-2xs text-on-surface-variant tabular shrink-0">
+                            von <strong className="text-accent">{item.sent_by_short}</strong> ·{' '}
+                            {new Date(item.sent_at).toLocaleTimeString('de-AT', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            Uhr
+                          </span>
+                        </div>
+
+                        <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3">
+                          <div
+                            className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${
+                              item.kind === 'cooldown' ? 'text-info' : 'text-accent'
+                            }`}
+                          >
+                            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {item.kind === 'cooldown'
+                                ? 'Notiz / Beobachtung:'
+                                : 'Arbeitsauftrag:'}
+                            </span>
+                          </div>
+                          <p className="text-sm text-on-surface leading-relaxed selectable">
+                            &bdquo;{item.task_assignment}&ldquo;
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="text-right text-2xs text-on-surface-variant tabular">
-                        <div>
-                          von <strong className="text-accent">{item.sent_by_short}</strong>
-                        </div>
-                        <div className="mt-0.5">
-                          {new Date(item.sent_at).toLocaleTimeString('de-AT', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
-                          Uhr · {formatElapsedMinutes(item.sent_at)}
-                        </div>
+                      <div className="flex items-center gap-2">
+                        {!isArrived && onCheckInTimeout && onNoShowTimeout ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onCheckInTimeout(item.id, item.pupil_name)}
+                              className="pressable focus-ring flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-accent-dim hover:brightness-110 text-on-accent font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
+                            >
+                              <Check className="w-4 h-4" aria-hidden="true" />
+                              <span>Angekommen</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onNoShowTimeout(item.id, item.pupil_name)}
+                              className="pressable focus-ring min-h-[44px] py-2.5 px-3.5 rounded-xl bg-critical/15 hover:bg-critical/25 border border-critical/35 text-critical-soft font-bold text-sm flex items-center justify-center gap-1.5 transition"
+                            >
+                              <UserX className="w-4 h-4" aria-hidden="true" />
+                              <span>Nicht erschienen</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onResolveTimeout(item.id, item.pupil_name, item.kind)}
+                            className="pressable focus-ring flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
+                          >
+                            <Check className="w-4 h-4" aria-hidden="true" />
+                            <span>
+                              {item.kind === 'cooldown'
+                                ? 'Cool-Down beenden / Zurück in die Klasse'
+                                : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
+                            </span>
+                          </button>
+                        )}
+                        {canDeleteTimeout(item) && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTimeout(item.id, item.pupil_name)}
+                            className="icon-button pressable focus-ring min-h-[44px] min-w-[44px] text-critical-soft shrink-0"
+                            title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
+                            aria-label={`Time-Out von ${item.pupil_name} löschen`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3 mb-3.5">
-                      <div
-                        className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${item.kind === 'cooldown' ? 'text-info' : 'text-accent'}`}
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>
-                          {item.kind === 'cooldown' ? 'Notiz / Beobachtung:' : 'Arbeitsauftrag:'}
-                        </span>
-                      </div>
-                      <p className="text-sm text-on-surface leading-relaxed selectable">
-                        &bdquo;{item.task_assignment}&ldquo;
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onResolveTimeout(item.id, item.pupil_name, item.kind)}
-                      className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>
-                        {item.kind === 'cooldown'
-                          ? 'Cool-Down beenden / Zurück in die Klasse'
-                          : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
-                      </span>
-                    </button>
-                    {canDeleteTimeout(item) && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTimeout(item.id, item.pupil_name)}
-                        className="icon-button pressable focus-ring text-critical-soft shrink-0"
-                        title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
-                        aria-label={`Time-Out von ${item.pupil_name} löschen`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
             </div>
           )}
         </div>

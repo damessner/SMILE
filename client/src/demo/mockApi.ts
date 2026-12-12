@@ -236,7 +236,10 @@ const ACTIVE_TIMEOUTS = [
     pupil_id: 103,
     class_id: 3,
     sent_by_teacher_id: 12,
-    sent_at: todayAt(11, 5),
+    sent_at: new Date(Date.now() - 8 * 60_000).toISOString(),
+    arrived_at: null,
+    checked_in_by: null,
+    checked_in_by_short: null,
     task_assignment: 'Stillarbeit: Kapitel 5 lesen, 3 Fragen schriftlich beantworten. Danach Rücksprache mit MED.',
     kind: 'timeout',
     status: 'active',
@@ -250,7 +253,10 @@ const ACTIVE_TIMEOUTS = [
     pupil_id: 201,
     class_id: 1,
     sent_by_teacher_id: 7,
-    sent_at: todayAt(11, 20),
+    sent_at: new Date(Date.now() - 12 * 60_000).toISOString(),
+    arrived_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+    checked_in_by: 7,
+    checked_in_by_short: 'MED',
     task_assignment: 'Kurze Auszeit im Lernraum, danach wieder in die Klasse.',
     kind: 'cooldown',
     status: 'active',
@@ -589,6 +595,32 @@ const FIXTURES: Record<string, unknown> = {
   connectWebUntisAccount: { ok: true },
   disconnectWebUntisAccount: { ok: true },
   retryWebUntisOutbox: { ok: true },
+  getBehaviorTags: { tags: [] },
+  checkInTimeout: (id: string) => {
+    const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
+    if (item && !item.arrived_at) {
+      item.arrived_at = new Date().toISOString();
+      item.checked_in_by = 7;
+      item.checked_in_by_short = 'MED';
+    }
+    return { success: true, incident: item ?? null };
+  },
+  noShowTimeout: (id: string) => {
+    const idx = ACTIVE_TIMEOUTS.findIndex((t) => t.id === id);
+    if (idx >= 0) {
+      const [removed] = ACTIVE_TIMEOUTS.splice(idx, 1);
+      if (removed) {
+        TIMEOUT_HISTORY.unshift({
+          ...removed,
+          status: 'no_show',
+          resolved_at: new Date().toISOString(),
+          resolution_note: 'Nicht in der Lernwerkstatt erschienen',
+        });
+      }
+      return { success: true, incident: removed ?? null };
+    }
+    return { success: true, incident: null };
+  },
 };
 
 function stub(name: string) {
@@ -653,6 +685,8 @@ export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
 export const resolveTimeout = stub('resolveTimeout');
 export const deleteTimeout = stub('deleteTimeout');
+export const checkInTimeout = stub('checkInTimeout');
+export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
@@ -673,6 +707,15 @@ export const saveWebUntisTeachingContent = stub('saveWebUntisTeachingContent');
 export const getWebUntisAbsences = stub('getWebUntisAbsences');
 export const getWebUntisEvents = stub('getWebUntisEvents');
 export const createWebUntisEvent = stub('createWebUntisEvent');
+export const apiFetch = stub('apiFetch');
+export const issueBulkCards = stub('issueBulkCards');
+export const revokeBulkCards = stub('revokeBulkCards');
+export const getBehaviorTags = stub('getBehaviorTags');
+export const createBehaviorTag = stub('createBehaviorTag');
+export const updateBehaviorTag = stub('updateBehaviorTag');
+export const reorderBehaviorTags = stub('reorderBehaviorTags');
+export const archiveBehaviorTag = stub('archiveBehaviorTag');
+export const deleteTimeout = stub('deleteTimeout');
 export const getWebUntisAccount = stub('getWebUntisAccount');
 export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');

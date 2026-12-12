@@ -808,6 +808,22 @@ export async function resolveTimeout(id: string, resolutionNote?: string) {
   return unwrap(res);
 }
 
+export async function checkInTimeout(id: string) {
+  const res = await apiFetch(`/timeouts/${id}/check-in`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return unwrap(res);
+}
+
+export async function noShowTimeout(id: string, resolutionNote?: string) {
+  const res = await apiFetch(`/timeouts/${id}/no-show`, {
+    method: 'POST',
+    body: JSON.stringify({ resolutionNote }),
+  });
+  return unwrap(res);
+}
+
 export async function deleteTimeout(id: string) {
   const res = await apiFetch(`/timeouts/${id}`, { method: 'DELETE' });
   return unwrap(res);

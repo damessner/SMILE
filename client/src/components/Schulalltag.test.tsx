@@ -31,6 +31,8 @@ vi.mock('../services/api', () => ({
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
   sendToCooldown: vi.fn().mockResolvedValue({ success: true }),
+  checkInTimeout: vi.fn().mockResolvedValue({ success: true }),
+  noShowTimeout: vi.fn().mockResolvedValue({ success: true }),
   resolveTimeout: vi.fn().mockResolvedValue({ success: true }),
   deleteTimeout: vi.fn().mockResolvedValue({ success: true }),
   getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
@@ -1266,7 +1268,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     it('uses plain German Lernwerkstatt copy and opens the Zurück in die Klasse modal with preset chips and optional feedback', async () => {
       const api = await import('../services/api');
       vi.mocked(api.resolveTimeout).mockClear();
-      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
       vi.mocked(api.getTimeoutHistory).mockResolvedValue([
         {
           id: 'h1',
@@ -1323,7 +1327,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
     it('keeps the resolution modal open with an inline error when resolveTimeout fails', async () => {
       const api = await import('../services/api');
-      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
       vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
       vi.mocked(api.resolveTimeout).mockRejectedValueOnce(new Error('Keine Aufsichtsberechtigung'));
 
@@ -1346,6 +1352,59 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith('t1', 'Ruhig gearbeitet');
+    });
+
+    it('separates Unterwegs and Im Raum referrals and supports one-tap Angekommen and confirmed Nicht erschienen', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.checkInTimeout).mockClear();
+      vi.mocked(api.noShowTimeout).mockClear();
+      const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+      const arrivedAt = new Date(Date.now() - 2 * 60_000).toISOString();
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+        { ...activeItem(1), id: 't1', sent_at: tenMinAgo, arrived_at: null },
+        { ...activeItem(2), id: 't2', pupil_id: 2, pupil_name: 'Ben Zweiter', arrived_at: arrivedAt },
+      ]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      renderLwView(2);
+
+      expect(await screen.findByText(/Unterwegs:\s*1/i)).toBeInTheDocument();
+      expect(screen.getByText(/Im Raum:\s*1/i)).toBeInTheDocument();
+      expect(screen.getByText(/Überfällig/i)).toBeInTheDocument();
+
+      // One-tap check-in
+      const checkInBtn = screen.getByRole('button', { name: /Angekommen/i });
+      fireEvent.click(checkInBtn);
+      await waitFor(() => {
+        expect(vi.mocked(api.checkInTimeout)).toHaveBeenCalledWith('t1');
+      });
+
+      // Confirmed no-show
+      const noShowBtn = screen.getByRole('button', { name: /Nicht erschienen/i });
+      fireEvent.click(noShowBtn);
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Nicht erschienen' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.noShowTimeout)).toHaveBeenCalledWith('t1');
+      });
+    });
+
+    it('distinguishes Unterwegs zur Lernwerkstatt from Im Raum (Lernwerkstatt) in the classroom pupil drawer', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([
+        { ...activeItem(1), id: 't1', pupil_id: 1, class_id: CLASS_ID, arrived_at: null },
+        { ...activeItem(2), id: 't2', pupil_id: 2, class_id: CLASS_ID, arrived_at: '2026-10-07T08:05:00.000Z' },
+      ]);
+
+      renderSchulalltag([pupil(1, 'Anna Unterwegs'), pupil(2, 'Ben ImRaum')]);
+
+      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row1);
+      expect(await screen.findByText(/Unterwegs zur Lernwerkstatt/i)).toBeInTheDocument();
+
+      const row2 = screen.getByText('Ben ImRaum').closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row2);
+      expect(await screen.findByText(/Im Raum \(Lernwerkstatt\)/i)).toBeInTheDocument();
     });
 
     it('renders distinct German labels for 2+ yellow cards and red cards in the legend', async () => {

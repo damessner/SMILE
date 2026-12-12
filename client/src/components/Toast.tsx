@@ -155,6 +155,10 @@ export function useToast(): ToastApi {
   return ctx;
 }
 
+export function useOptionalToast(): ToastApi | null {
+  return useContext(ToastContext);
+}
+
 /*
   The toast surface follows the theme (slate-900 is the raised card colour in both
   themes); only the border and icon carry the semantic colour. The previous

@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock, broadcastMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -40,6 +40,7 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   })),
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
   getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
+  broadcastMock: vi.fn(),
 }));
 
 function makeChain(result: any) {
@@ -104,7 +105,7 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
 });
 
 vi.mock('../ws/live-sync.js', () => ({
-  broadcastToClass: vi.fn(),
+  broadcastToClass: broadcastMock,
 }));
 
 let app: FastifyInstance | null = null;
@@ -804,5 +805,140 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
       expect(res.statusCode, `expected 400 for ${qs}`).toBe(400);
     }
     expect(queryMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation workflow', () => {
+  beforeEach(() => {
+    dbMock.transaction.mockReset();
+    dbMock.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback(dbMock));
+  });
+
+  const VALID_ID = '11111111-2222-3333-4444-555555555555';
+  const activeIncident = {
+    id: VALID_ID,
+    status: 'active',
+    classId: 3,
+    pupilId: 5,
+    sentByTeacherId: 12,
+    sentAt: new Date('2026-10-07T08:00:00.000Z'),
+    arrivedAt: null,
+    checkedInBy: null,
+  };
+
+  it('selects arrived_at, checked_in_by, and checked_in_by_short in GET /api/timeouts/active', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const res = await get();
+    expect(res.statusCode).toBe(200);
+    const [sql] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('ti.arrived_at');
+    expect(sql).toContain('ti.checked_in_by');
+    expect(sql).toContain('checked_in_by_short');
+  });
+
+  it('checks in an active timeout, writes TIMEOUT_CHECKED_IN audit, and broadcasts to class and LW', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(true);
+    const arrivedAt = new Date('2026-10-07T08:03:00.000Z');
+    const checkedInIncident = { ...activeIncident, arrivedAt, checkedInBy: 42 };
+    dbUpdateReturningMock.mockReturnValue([checkedInIncident]);
+    queryMock.mockResolvedValueOnce({
+      rows: [{ pupil_name: 'Anna Muster', class_name: '3a', actor_short: 'MUE' }],
+    });
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({
+      success: true,
+      incident: { id: VALID_ID, checkedInBy: 42 },
+    });
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_CHECKED_IN')).toBe(true);
+    expect(broadcastMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'TIMEOUT_CHECKED_IN',
+        pupilName: 'Anna Muster',
+        className: '3a',
+        sentByTeacherId: 12,
+      }),
+    );
+    expect(broadcastMock).toHaveBeenCalledWith(
+      999,
+      expect.objectContaining({ type: 'TIMEOUT_CHECKED_IN' }),
+    );
+  });
+
+  it('is idempotent when the incident was already checked in', async () => {
+    const alreadyCheckedIn = {
+      ...activeIncident,
+      arrivedAt: new Date('2026-10-07T08:02:00.000Z'),
+      checkedInBy: 42,
+    };
+    dbSelectMock.mockReturnValue([alreadyCheckedIn]);
+    canActOnTimeout.mockResolvedValue(true);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ success: true, incident: { id: VALID_ID, checkedInBy: 42 } });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses check-in with 403 when caller is neither issuer nor allowed to act', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('marks an active timeout as no_show, writes TIMEOUT_NO_SHOW audit, and broadcasts enriched alert', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(true);
+    const noShowIncident = {
+      ...activeIncident,
+      status: 'no_show',
+      resolvedAt: new Date('2026-10-07T08:10:00.000Z'),
+      resolvedBy: 42,
+      resolutionNote: 'Nicht in der Lernwerkstatt erschienen',
+    };
+    dbUpdateReturningMock.mockReturnValue([noShowIncident]);
+    queryMock.mockResolvedValueOnce({
+      rows: [{ pupil_name: 'Anna Muster', class_name: '3a', actor_short: 'MUE' }],
+    });
+
+    const res = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${VALID_ID}/no-show`,
+      payload: { resolutionNote: 'Nicht in der Lernwerkstatt erschienen' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      success: true,
+      incident: { id: VALID_ID, status: 'no_show' },
+    });
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_NO_SHOW')).toBe(true);
+    expect(broadcastMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'TIMEOUT_NO_SHOW',
+        pupilName: 'Anna Muster',
+        className: '3a',
+        sentByTeacherId: 12,
+        resolvedByShort: 'MUE',
+        resolutionNote: 'Nicht in der Lernwerkstatt erschienen',
+      }),
+    );
+    expect(broadcastMock).toHaveBeenCalledWith(
+      999,
+      expect.objectContaining({ type: 'TIMEOUT_NO_SHOW' }),
+    );
+  });
+
+  it('refuses no-show with 403 when caller is neither issuer nor allowed to act', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/no-show`, payload: {} });
+    expect(res.statusCode).toBe(403);
   });
 });

@@ -173,6 +173,9 @@ final class DemoReviewService {
                 tag_label: "Wiederholte Störung",
                 kind: "timeout",
                 status: "active",
+                arrived_at: nil,
+                checked_in_by: nil,
+                checked_in_by_short: nil,
                 pupil_name: "Probe Noah",
                 class_name: "3a",
                 sent_by_short: "MES",
@@ -193,6 +196,9 @@ final class DemoReviewService {
                 tag_label: "Arbeitsverweigerung",
                 kind: "timeout",
                 status: "resolved",
+                arrived_at: yesterday,
+                checked_in_by: 1,
+                checked_in_by_short: "MES",
                 pupil_name: "Test Jonas",
                 class_name: "3b",
                 sent_by_short: "MES",
@@ -604,6 +610,9 @@ final class DemoReviewService {
                 tag_label: resolvedTag?.label,
                 kind: kind,
                 status: "active",
+                arrived_at: nil,
+                checked_in_by: nil,
+                checked_in_by_short: nil,
                 pupil_name: seed?.fullName ?? "Schüler*in",
                 class_name: cls?.name ?? "3a",
                 sent_by_short: "MES",
@@ -635,6 +644,9 @@ final class DemoReviewService {
             tag_label: old.tag_label,
             kind: old.kind,
             status: "resolved",
+            arrived_at: old.arrived_at,
+            checked_in_by: old.checked_in_by,
+            checked_in_by_short: old.checked_in_by_short,
             pupil_name: old.pupil_name,
             class_name: old.class_name,
             sent_by_short: old.sent_by_short,
@@ -644,6 +656,115 @@ final class DemoReviewService {
         )
     }
 
+    func checkInTimeout(id: String) {
+        guard let idx = timeouts.firstIndex(where: { $0.id == id }) else { return }
+        let old = timeouts[idx]
+        timeouts[idx] = TimeoutIncident(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            sent_by_teacher_id: old.sent_by_teacher_id,
+            sent_at: old.sent_at,
+            recorded_at: old.recorded_at,
+            retroactive: old.retroactive,
+            task_assignment: old.task_assignment,
+            kind: old.kind,
+            status: old.status,
+            arrived_at: isoString(Date()),
+            checked_in_by: 1,
+            checked_in_by_short: "MES",
+            pupil_name: old.pupil_name,
+            class_name: old.class_name,
+            sent_by_short: old.sent_by_short,
+            sent_by_name: old.sent_by_name,
+            resolved_at: old.resolved_at,
+            resolution_note: old.resolution_note
+        )
+    }
+
+    func markTimeoutNoShow(id: String, resolutionNote: String?) {
+        guard let idx = timeouts.firstIndex(where: { $0.id == id }) else { return }
+        let old = timeouts[idx]
+        timeouts[idx] = TimeoutIncident(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            sent_by_teacher_id: old.sent_by_teacher_id,
+            sent_at: old.sent_at,
+            recorded_at: old.recorded_at,
+            retroactive: old.retroactive,
+            task_assignment: old.task_assignment,
+            kind: old.kind,
+            status: "no_show",
+            arrived_at: old.arrived_at,
+            checked_in_by: old.checked_in_by,
+            checked_in_by_short: old.checked_in_by_short,
+            pupil_name: old.pupil_name,
+            class_name: old.class_name,
+            sent_by_short: old.sent_by_short,
+            sent_by_name: old.sent_by_name,
+            resolved_at: isoString(Date()),
+            resolution_note: resolutionNote ?? "Nicht in der Lernwerkstatt erschienen"
+        )
+    }
+
+    func saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Bool) {
+        if let idx = evaluations.firstIndex(where: {
+            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
+        }) {
+            let old = evaluations[idx]
+            evaluations[idx] = Evaluation(
+                id: old.id,
+                roundId: old.roundId,
+                pupilId: pupilId,
+                classId: classId,
+                subjectCode: old.subjectCode,
+                teacherId: 1,
+                proposedStatus: rank,
+                nextStep: old.nextStep,
+                comment: old.comment,
+                isSubmitted: submit ? true : old.isSubmitted,
+                items: old.items
+            )
+        } else {
+            nextIdCounter += 1
+            evaluations.append(
+                Evaluation(
+                    id: "demo-e-\(nextIdCounter)",
+                    roundId: "demo-r1",
+                    pupilId: pupilId,
+                    classId: classId,
+                    subjectCode: subjectCode,
+                    teacherId: 1,
+                    proposedStatus: rank,
+                    nextStep: nil,
+                    comment: nil,
+                    isSubmitted: submit,
+                    items: []
+                )
+            )
+        }
+    }
+
+    func reopenEvaluation(pupilId: Int, subjectCode: String) {
+        guard let idx = evaluations.firstIndex(where: {
+            $0.pupilId == pupilId && $0.subjectCode.caseInsensitiveCompare(subjectCode) == .orderedSame
+        }) else { return }
+        let old = evaluations[idx]
+        evaluations[idx] = Evaluation(
+            id: old.id,
+            roundId: old.roundId,
+            pupilId: old.pupilId,
+            classId: old.classId,
+            subjectCode: old.subjectCode,
+            teacherId: old.teacherId,
+            proposedStatus: old.proposedStatus,
+            nextStep: old.nextStep,
+            comment: old.comment,
+            isSubmitted: false,
+            items: old.items
+        )
+    }
     // MARK: - Helpers
 
     private func buildPupilWithData(_ seed: DemoPupilSeed) -> PupilWithData {
