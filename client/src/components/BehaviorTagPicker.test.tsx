@@ -69,7 +69,9 @@ describe('BehaviorTagPicker', () => {
         onManageTags={onManageTags}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Verwalten/i }));
+    const manageButton = screen.getByRole('button', { name: /Verwalten/i });
+    expect(manageButton).toHaveClass('min-h-6', 'min-w-6', 'py-1', 'focus-ring');
+    fireEvent.click(manageButton);
     expect(onManageTags).toHaveBeenCalledTimes(1);
   });
 });

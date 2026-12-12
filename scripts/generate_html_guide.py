@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Erzeugt docs/SMILE_Erklaerung_Bewertung.html — den interaktiven Bewertungs-Leitfaden
 mit eingebetteten Screenshots (Base64).
 
@@ -8,8 +9,9 @@ Ergebnis ist das PDF docs/SMILE_Bewertungs_Guide.pdf.
 
 Aufruf (aus dem Repo-Wurzelverzeichnis): python scripts/generate_html_guide.py
 """
-import os
 import base64
+import os
+
 
 def get_b64(path):
     full_path = os.path.abspath(path)
@@ -35,7 +37,7 @@ def build_guide():
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SMILE Bewertungs-Leitfaden – MS Weissenbach</title>
+  <title>SMILE Bewertungs-Leitfaden \u2013 MS Weissenbach</title>
   <style>
     :root {
       --primary: #0284c7;
@@ -860,7 +862,7 @@ def build_guide():
       </div>
 
       <div class="callout callout-info">
-        💡 <strong>Wichtig für die Praxis:</strong> Der Status <em>Geselle</em> ist der gesunde Regelstandard. Ein Schüler muss nicht zwingend Meister sein – Geselle bedeutet bereits volle Zielerreichung im Schulalltag!
+        💡 <strong>Wichtig für die Praxis:</strong> Der Status <em>Geselle</em> ist der gesunde Regelstandard. Ein Schüler muss nicht zwingend Meister sein \u2013 Geselle bedeutet bereits volle Zielerreichung im Schulalltag!
       </div>
     </section>
 
@@ -1131,7 +1133,7 @@ def build_guide():
               <li>Klicken Sie auf den Button <strong>🔄 Reset</strong> (Drehpfeil-Symbol) direkt über dem Raster.</li>
               <li>Ein Bestätigungsfenster fragt nach: <em>„Alle 18 Bewertungen leeren?“</em></li>
               <li>Nach Bestätigung werden alle Kriterien auf leer zurückgesetzt.</li>
-              <li><strong>Einzelnes Merkmal abwählen:</strong> Klicken Sie einfach auf das kleine graue <strong>„×“</strong> ganz rechts in der Kriterienzeile.</li>
+              <li><strong>Einzelnes Merkmal abwählen:</strong> Klicken Sie einfach auf das kleine graue <strong>„\u00d7“</strong> ganz rechts in der Kriterienzeile.</li>
             </ul>
           </div>
         </div>
@@ -1445,7 +1447,7 @@ def build_guide():
         <div class="card">
           <strong style="color:var(--slate-900);">Was geschieht bei einem exakten Gleichstand der Stunden (z. B. 8h Meister vs. 8h Geselle)?</strong>
           <div style="font-size:13px; color:var(--slate-600); margin-top:4px;">
-            Das System meldet transparent <code>Keine Mehrheit</code>. Es wird kein willkürlicher Vorschlag gewürfelt – die Konferenz entscheidet die Einstufung in der Sitzung gemeinsam.
+            Das System meldet transparent <code>Keine Mehrheit</code>. Es wird kein willkürlicher Vorschlag gewürfelt \u2013 die Konferenz entscheidet die Einstufung in der Sitzung gemeinsam.
           </div>
         </div>
       </div>

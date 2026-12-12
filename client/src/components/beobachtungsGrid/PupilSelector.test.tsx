@@ -48,7 +48,10 @@ describe('PupilSelector search and keyboard navigation', () => {
     expect(screen.getByText('Ben Mustermann')).toBeInTheDocument();
     expect(screen.queryByText('Anna Beispiel')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('Filter zurücksetzen'));
+    const clearButton = screen.getByLabelText('Filter zurücksetzen');
+    expect(clearButton).toHaveClass('min-h-6', 'min-w-6', 'focus-ring');
+    expect(clearButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(clearButton);
     expect(screen.getByText('Anna Beispiel')).toBeInTheDocument();
 
     const listbox = screen.getByRole('listbox', { name: 'Schülerauswahl' });

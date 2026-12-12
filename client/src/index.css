@@ -84,6 +84,7 @@
   --color-critical-soft: #ffbbbe;
   --color-info: #60a5fa;
   --color-warning: #fb923c;
+  --color-purple: #c084fc;
 
   /* --- Component tokens: buttons ---------------------------------------
      Derived from the semantic layer where possible; the foreground colors
@@ -94,7 +95,7 @@
   --btn-secondary-bg: var(--color-surface-2);
   --btn-secondary-bg-hover: var(--color-surface-3);
   --btn-secondary-fg: var(--color-on-surface);
-  --btn-secondary-border: var(--color-hairline-strong);
+  --btn-secondary-border: var(--field-border);
   --btn-ghost-bg-hover: var(--color-surface-2);
   --btn-danger-bg: #be123c;
   --btn-danger-bg-hover: #9f1239;
@@ -130,6 +131,22 @@
   --chip-orange-bg: color-mix(in srgb, var(--color-warning) 15%, transparent);
   --chip-orange-border: color-mix(in srgb, var(--color-warning) 35%, transparent);
   --chip-orange-fg: var(--color-warning);
+  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 15%, transparent);
+  --chip-purple-border: color-mix(in srgb, var(--color-purple) 35%, transparent);
+  --chip-purple-fg: var(--color-purple);
+
+  /* --- Component tokens: heatmap & card counters ------------------------ */
+  --heat-hot-fg: #131313;
+  --card-count-green-bg: #34d399;
+  --card-count-green-fg: #052e22;
+  --card-count-amber-bg: #fbbf24;
+  --card-count-amber-fg: #451a03;
+  --card-count-rose-bg: #be123c;
+  --card-count-rose-fg: #fff1f2;
+  --card-count-orange-bg: #fb923c;
+  --card-count-orange-fg: #431407;
+  --card-count-sky-bg: #38bdf8;
+  --card-count-sky-fg: #082f49;
 
   /* --- Component tokens: form fields & focus ---------------------------- */
   --field-bg: var(--color-surface-2);
@@ -200,6 +217,34 @@
 }
 
 @layer base {
+
+  /*
+    Layout chrome offsets for WCAG 2.2 SC 2.4.11 (Focus Not Obscured) and
+    SC 1.4.10 (Reflow). AppHeader is 64px (h-16), ClassNavBar is 48px
+    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and
+    BulkCardActionBar publishes its live height + bottom gap into
+    --bulk-bar-offset while mounted.
+  */
+  :root {
+    --chrome-top-offset: calc(64px + 48px + env(safe-area-inset-top, 0px) + 16px);
+    --chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));
+    --bulk-bar-offset: 0px;
+  }
+
+  :root[data-has-class-nav='false'] {
+    --chrome-top-offset: calc(64px + env(safe-area-inset-top, 0px) + 16px);
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --chrome-bottom-offset: 0px;
+    }
+  }
+
+  html {
+    scroll-padding-top: var(--chrome-top-offset);
+    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + var(--bulk-bar-offset) + 16px);
+  }
 
   html, body {
 
@@ -301,14 +346,15 @@
     --color-accent-dim: #92400e;
     --color-on-accent: #ffffff;
 
-    /* --- Semantic, darkened for legibility on white -------------------- */
-    --color-positive: #047857;
-    --color-positive-dim: #059669;
-    --color-caution: #b45309;
+    /* --- Semantic, darkened for legibility on white & tinted surfaces -- */
+    --color-positive: #065f46;
+    --color-positive-dim: #047857;
+    --color-caution: #92400e;
     --color-critical: #be123c;
     --color-critical-soft: #be123c;
     --color-info: #1d4ed8;
-    --color-warning: #c2410c;
+    --color-warning: #9a3412;
+    --color-purple: #7e22ce;
 
     /* --- Component tokens that need a real light value ----------------- */
     --btn-primary-bg: var(--color-accent);
@@ -324,6 +370,17 @@
     --btn-info-bg-hover: #2563eb;
     --btn-info-fg: #eff6ff;
     --field-border: #7b8ba1;
+    --heat-hot-fg: #ffffff;
+    --card-count-green-bg: #047857;
+    --card-count-green-fg: #ffffff;
+    --card-count-amber-bg: #b45309;
+    --card-count-amber-fg: #ffffff;
+    --card-count-rose-bg: #be123c;
+    --card-count-rose-fg: #ffffff;
+    --card-count-orange-bg: #c2410c;
+    --card-count-orange-fg: #ffffff;
+    --card-count-sky-bg: #0369a1;
+    --card-count-sky-fg: #ffffff;
 
     /* Shadows read far too heavy on a light background. */
     --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
@@ -367,6 +424,7 @@
     --color-critical-soft: #ffbbbe;
     --color-info: #60a5fa;
     --color-warning: #fb923c;
+    --color-purple: #c084fc;
 
     --btn-primary-bg: var(--color-accent);
     --btn-primary-bg-hover: color-mix(in srgb, var(--color-accent) 82%, white);
@@ -381,6 +439,17 @@
     --btn-info-bg-hover: #075985;
     --btn-info-fg: #f0f9ff;
     --field-border: #64748b;
+    --heat-hot-fg: #131313;
+    --card-count-green-bg: #34d399;
+    --card-count-green-fg: #052e22;
+    --card-count-amber-bg: #fbbf24;
+    --card-count-amber-fg: #451a03;
+    --card-count-rose-bg: #be123c;
+    --card-count-rose-fg: #fff1f2;
+    --card-count-orange-bg: #fb923c;
+    --card-count-orange-fg: #431407;
+    --card-count-sky-bg: #38bdf8;
+    --card-count-sky-fg: #082f49;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.45);
@@ -410,16 +479,29 @@
     --color-emerald-200: #065f46;
     --color-emerald-300: #047857;
     --color-emerald-400: #047857;
+    --color-amber-100: #92400e;
     --color-amber-200: #92400e;
     --color-amber-300: #b45309;
     --color-amber-400: #b45309;
     --color-rose-200: #9f1239;
     --color-rose-300: #be123c;
     --color-rose-400: #be123c;
+    --color-red-200: #991b1b;
+    --color-red-300: #b91c1c;
+    --color-red-400: #b91c1c;
+    --color-blue-200: #1e40af;
+    --color-blue-300: #1d4ed8;
+    --color-blue-400: #1d4ed8;
+    --color-purple-200: #6b21a8;
+    --color-purple-300: #7e22ce;
+    --color-purple-400: #7e22ce;
+    --color-indigo-200: #3730a3;
+    --color-indigo-300: #4338ca;
+    --color-indigo-400: #4338ca;
     --color-sky-200: #075985;
     --color-sky-300: #0369a1;
     --color-sky-400: #0369a1;
-    --color-sky-500: #0284c7;
+    --color-sky-500: #0369a1;
     --color-orange-200: #9a3412;
     --color-orange-300: #c2410c;
     --color-orange-400: #c2410c;
@@ -502,6 +584,19 @@
     .material-bottom-bar { background-color: var(--color-surface-1); }
   }
 
+  /*
+    Floating bulk-action bar: sits 1.25rem above MobileBottomNav on < md
+    viewports (via --chrome-bottom-offset) and 1.25rem above the viewport edge
+    on md+ viewports where --chrome-bottom-offset is 0px.
+  */
+  .bulk-action-bar {
+    position: fixed;
+    bottom: calc(var(--chrome-bottom-offset) + 1.25rem);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+  }
+
   /* --- Form field -------------------------------------------------------
      One field look for every input/textarea/select in the app. */
   .field {
@@ -529,7 +624,7 @@
     padding: 0.25rem;
     border-radius: var(--radius-lg);
     background-color: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-    border: 1px solid var(--color-hairline);
+    border: 1px solid var(--field-border);
   }
   .segmented-item {
 
@@ -688,7 +783,7 @@
     transition: transform 120ms var(--ease-out-quint);
   }
   .heat-cell:hover { transform: scale(1.1); }
-  .heat-cell[data-hot] { color: #131313; font-weight: 800; }
+  .heat-cell[data-hot] { color: var(--heat-hot-fg); font-weight: 800; }
   .heat-legend {
 
     background: linear-gradient(90deg, var(--color-surface-0), var(--color-critical));
@@ -791,7 +886,17 @@
     --color-hairline-strong: #cbd5e1;
     --color-on-surface: #0f172a;
     --color-on-surface-variant: #475569;
-    --color-on-surface-muted: #64748b;
+    --color-on-surface-muted: #5e6e84;
+    --color-accent: #b45309;
+    --color-accent-dim: #92400e;
+    --color-on-accent: #ffffff;
+    --color-positive: #047857;
+    --color-positive-dim: #059669;
+    --color-caution: #b45309;
+    --color-critical: #be123c;
+    --color-critical-soft: #be123c;
+    --color-info: #1d4ed8;
+    --color-warning: #c2410c;
     background-color: var(--color-surface-0);
     color: var(--color-on-surface);
   }
@@ -908,6 +1013,40 @@ summary:focus-visible,
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
+/*
+  WCAG 2.2 SC 1.4.10 (Reflow): at short viewports (e.g. 400% zoom on a
+  1280x1024 display -> 320x256 CSS px), sticky headers and fixed bottom bars
+  would permanently consume most of the vertical viewport. Return all chrome
+  bars to normal document flow and zero out scroll-padding offsets.
+*/
+@media (max-height: 480px) {
+  :root,
+  :root[data-has-class-nav='false'] {
+    --chrome-top-offset: 0px;
+    --chrome-bottom-offset: 0px;
+    --bulk-bar-offset: 0px;
+  }
+
+  html {
+    scroll-padding-top: 0px;
+    scroll-padding-bottom: 0px;
+  }
+
+  .app-header-chrome,
+  .mobile-bottom-nav {
+    position: static;
+  }
+
+  .bulk-action-bar {
+    position: static;
+    transform: none;
+    margin-top: 1rem;
+    margin-inline: auto;
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
 @media print {
 
   @page { size: A4; margin: 12mm; }
@@ -920,6 +1059,63 @@ summary:focus-visible,
     print-color-adjust: exact;
   }
   header, nav, .no-print { display: none !important; }
+  /* Isolate active printable modals mounted in a top-level portal from #root,
+     while keeping #root printable when no printable modal is open. */
+  body:has([data-print-modal-root='true']) #root {
+    display: none !important;
+  }
+  [data-print-modal-root='true'] {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  /* Dark-on-screen modals (e.g. PupilProfileModal) switch to white-paper tokens
+     and darkened accent shades only when printed. */
+  .print-paper-on-print {
+    color-scheme: light;
+    --color-surface-lowest: #e2e8f0;
+    --color-surface-0: #ffffff;
+    --color-surface-1: #f8fafc;
+    --color-surface-2: #f1f5f9;
+    --color-surface-3: #e2e8f0;
+    --color-surface-highest: #cbd5e1;
+    --color-surface-bright: #e2e8f0;
+    --color-hairline: #e2e8f0;
+    --color-hairline-strong: #cbd5e1;
+    --color-on-surface: #0f172a;
+    --color-on-surface-variant: #475569;
+    --color-on-surface-muted: #5e6e84;
+    --color-accent: #b45309;
+    --color-accent-dim: #92400e;
+    --color-on-accent: #472a00;
+    --color-positive: #047857;
+    --color-positive-dim: #059669;
+    --color-caution: #b45309;
+    --color-critical: #be123c;
+    --color-critical-soft: #be123c;
+    --color-info: #1d4ed8;
+    --color-warning: #c2410c;
+    --color-emerald-200: #065f46;
+    --color-emerald-300: #047857;
+    --color-emerald-400: #047857;
+    --color-amber-200: #92400e;
+    --color-amber-300: #b45309;
+    --color-amber-400: #b45309;
+    --color-rose-200: #9f1239;
+    --color-rose-300: #be123c;
+    --color-rose-400: #be123c;
+    --color-sky-200: #075985;
+    --color-sky-300: #0369a1;
+    --color-sky-400: #0369a1;
+    --color-sky-500: #0284c7;
+    --color-orange-200: #9a3412;
+    --color-orange-300: #c2410c;
+    --color-orange-400: #c2410c;
+    background-color: var(--color-surface-0) !important;
+    color: var(--color-on-surface) !important;
+  }
   /* A dialog printed on demand (class report, KEL) needs its content, not its scrim. */
   .scrim {
 

@@ -8,15 +8,30 @@ import {
   classifyDutySlot,
   isMiddleManagement,
 } from './client.js';
-import { classregText, queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from './sync.js';
+import {
+  classregText,
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregCorrections,
+  queueWebUntisClassregEvent,
+  queueWebUntisClassregEvents,
+  reconcileWebUntisClassregDeletion,
+} from './sync.js';
 import { isWebUntisError } from './errors.js';
 
-const enqueued = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+const { enqueued, enqueuedBatches, cancelPendingMock } = vi.hoisted(() => ({
+  enqueued: [] as Array<Record<string, unknown>>,
+  enqueuedBatches: [] as Array<Array<Record<string, unknown>>>,
+  cancelPendingMock: vi.fn(async (_key: string) => false),
+}));
 
 vi.mock('./outbox.js', () => ({
   enqueueWebUntisOutbox: vi.fn(async (input: Record<string, unknown>) => {
     enqueued.push(input);
   }),
+  enqueueWebUntisOutboxBatch: vi.fn(async (inputs: Array<Record<string, unknown>>) => {
+    enqueuedBatches.push(inputs);
+  }),
+  cancelPendingWebUntisOutboxByKey: cancelPendingMock,
 }));
 
 describe('WebUntis client configuration', () => {
@@ -153,6 +168,9 @@ describe('WebUntis host allowlist', () => {
 describe('WebUntis class-register mirror', () => {
   beforeEach(() => {
     enqueued.length = 0;
+    enqueuedBatches.length = 0;
+    cancelPendingMock.mockReset();
+    cancelPendingMock.mockResolvedValue(false);
   });
 
   it('renders the same text for cards and time-outs', () => {
@@ -208,6 +226,98 @@ describe('WebUntis class-register mirror', () => {
     const payload = enqueued[0]!.payload as { text: string };
     expect(payload.text).toContain('[Korrektur]');
     expect(payload.text).toContain('[Rote Karte - Rangverlust]');
+  });
+
+  it('enqueues 60 bulk classreg upserts in a single batched write with per-card idempotency keys', async () => {
+    const payloads = Array.from({ length: 60 }, (_, idx) => ({
+      pupilId: idx + 1,
+      classId: 430,
+      type: 'yellow' as const,
+      note: 'Sammelvergabe',
+      occurredAt: new Date(2026, 10, 5, 9, 35),
+      teacherUserId: 'user-1',
+      sourceId: `bulk-card-${idx + 1}`,
+    }));
+
+    queueWebUntisClassregEvents(payloads);
+    await Promise.resolve();
+
+    expect(enqueued).toHaveLength(0);
+    expect(enqueuedBatches).toHaveLength(1);
+    expect(enqueuedBatches[0]).toHaveLength(60);
+    expect(enqueuedBatches[0]![0]).toMatchObject({
+      kind: 'classreg_upsert',
+      idempotencyKey: 'classreg:upsert:bulk-card-1',
+    });
+    expect(enqueuedBatches[0]![59]).toMatchObject({
+      kind: 'classreg_upsert',
+      idempotencyKey: 'classreg:upsert:bulk-card-60',
+    });
+  });
+
+  it('enqueues 60 bulk classreg corrections in a single batched write with per-card idempotency keys', async () => {
+    const payloads = Array.from({ length: 60 }, (_, idx) => ({
+      pupilId: idx + 1,
+      classId: 430,
+      type: (idx % 2 === 0 ? 'yellow' : 'red') as 'yellow' | 'red',
+      note: 'Widerruf',
+      occurredAt: new Date(2026, 10, 5, 9, 35),
+      teacherUserId: 'user-1',
+      sourceId: `revoke-card-${idx + 1}`,
+    }));
+
+    queueWebUntisClassregCorrections(payloads);
+    await Promise.resolve();
+
+    expect(enqueued).toHaveLength(0);
+    expect(enqueuedBatches).toHaveLength(1);
+    expect(enqueuedBatches[0]).toHaveLength(60);
+    expect(enqueuedBatches[0]![0]).toMatchObject({
+      kind: 'classreg_correction',
+      idempotencyKey: 'classreg:correction:revoke-card-1',
+    });
+    expect(enqueuedBatches[0]![59]).toMatchObject({
+      kind: 'classreg_correction',
+      idempotencyKey: 'classreg:correction:revoke-card-60',
+    });
+  });
+
+  it('reconciles a deleted Time-Out by cancelling pending upsert without queuing correction', async () => {
+    cancelPendingMock.mockResolvedValueOnce(true);
+    await reconcileWebUntisClassregDeletion({
+      pupilId: 101,
+      classId: 430,
+      type: 'timeout',
+      note: 'Arbeitsblatt',
+      teacherUserId: 'user-1',
+      sourceId: 'timeout-1',
+    });
+
+    expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-1');
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('reconciles a deleted Time-Out by queuing [Korrektur] when upsert was already sent', async () => {
+    cancelPendingMock.mockResolvedValueOnce(false);
+    await reconcileWebUntisClassregDeletion({
+      pupilId: 101,
+      classId: 430,
+      type: 'timeout',
+      note: 'Arbeitsblatt',
+      teacherUserId: 'user-1',
+      sourceId: 'timeout-2',
+    });
+    await Promise.resolve();
+
+    expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-2');
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]).toMatchObject({
+      kind: 'classreg_correction',
+      idempotencyKey: 'classreg:correction:timeout-2',
+      payload: {
+        text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
+      },
+    });
   });
 });
 

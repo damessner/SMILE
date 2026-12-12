@@ -12,6 +12,17 @@ struct SchoolStatisticsView: View {
 
     @State private var searchQuery = ""
     @State private var pupilFilter: PupilFilter = .all
+    @State private var selectedPreset: StatsDatePreset = .all
+    @State private var customStartDate: Date = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
+    @State private var customEndDate: Date = Date()
+
+    enum StatsDatePreset: String, CaseIterable {
+        case all = "Gesamt"
+        case thisWeek = "Diese Woche"
+        case last30Days = "Letzte 30 Tage"
+        case schoolYear = "Schuljahr"
+        case custom = "Benutzerdefiniert"
+    }
 
     enum PupilFilter: String, CaseIterable {
         case all = "Alle"
@@ -41,11 +52,52 @@ struct SchoolStatisticsView: View {
         }
     }
 
+    private var effectiveDateRange: (start: String?, end: String?) {
+        let cal = Calendar.current
+        let today = Date()
+        switch selectedPreset {
+        case .all:
+            return (nil, nil)
+        case .thisWeek:
+            let weekday = cal.component(.weekday, from: today)
+            // ISO Monday offset: Sunday=1 -> 6, Monday=2 -> 0, ..., Saturday=7 -> 5
+            let daysSinceMonday = (weekday + 5) % 7
+            let monday = cal.date(byAdding: .day, value: -daysSinceMonday, to: today) ?? today
+            return (formatDateKey(monday), formatDateKey(today))
+        case .last30Days:
+            let start = cal.date(byAdding: .day, value: -29, to: today) ?? today
+            return (formatDateKey(start), formatDateKey(today))
+        case .schoolYear:
+            let comps = cal.dateComponents([.year, .month], from: today)
+            let year = comps.year ?? 2026
+            let month = comps.month ?? 9
+            let startYear = month >= 9 ? year : year - 1
+            var startComps = DateComponents()
+            startComps.year = startYear
+            startComps.month = 9
+            startComps.day = 1
+            let start = cal.date(from: startComps) ?? today
+            return (formatDateKey(start), formatDateKey(today))
+        case .custom:
+            let start = min(customStartDate, customEndDate)
+            let end = max(customStartDate, customEndDate)
+            return (formatDateKey(start), formatDateKey(end))
+        }
+    }
+
+    private var statsTaskKey: String {
+        let range = effectiveDateRange
+        return "\(selectedClassId)|\(range.start ?? "")|\(range.end ?? "")"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 // Class Filter Bar (Default: Alle Klassen)
                 filterBar
+
+                // Date-Range Preset Chips & Custom Picker
+                dateRangeFilterSection
 
                 if let error = errorMessage {
                     Text(error)
@@ -87,7 +139,7 @@ struct SchoolStatisticsView: View {
         .refreshable {
             await loadStatistics()
         }
-        .task(id: selectedClassId) {
+        .task(id: statsTaskKey) {
             await loadStatistics()
         }
     }
@@ -143,6 +195,88 @@ struct SchoolStatisticsView: View {
                 .foregroundStyle(.white)
             }
         }
+    }
+
+    private var dateRangeFilterSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(StatsDatePreset.allCases, id: \.self) { preset in
+                        let selected = selectedPreset == preset
+                        Button {
+                            Haptics.impact(.light)
+                            selectedPreset = preset
+                        } label: {
+                            Text(preset.rawValue)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(selected ? Color.blue : Color.white.opacity(0.10), lineWidth: 1)
+                                )
+                                .foregroundStyle(selected ? .white : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if selectedPreset == .custom {
+                VStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        DatePicker(
+                            "Von",
+                            selection: $customStartDate,
+                            in: ...customEndDate,
+                            displayedComponents: .date
+                        )
+                        .datePickerStyle(.compact)
+                        .font(.caption.weight(.semibold))
+
+                        DatePicker(
+                            "Bis",
+                            selection: $customEndDate,
+                            in: customStartDate...Date(),
+                            displayedComponents: .date
+                        )
+                        .datePickerStyle(.compact)
+                        .font(.caption.weight(.semibold))
+                    }
+
+                    HStack {
+                        let range = effectiveDateRange
+                        Text("Zeitraum: \(range.start ?? "–") bis \(range.end ?? "–")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Zurücksetzen") {
+                            selectedPreset = .all
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.blue)
+                    }
+                }
+                .padding(12)
+                .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func formatDateKey(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: date)
     }
 
     private var selectedClassLabel: String {
@@ -439,7 +573,12 @@ struct SchoolStatisticsView: View {
         defer { isLoading = false }
 
         do {
-            stats = try await api.getStatistics(classId: selectedClassId)
+            let range = effectiveDateRange
+            stats = try await api.getStatistics(
+                classId: selectedClassId,
+                startDate: range.start,
+                endDate: range.end
+            )
         } catch {
             errorMessage = error.localizedDescription
         }

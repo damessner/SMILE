@@ -10,17 +10,17 @@ Passphrases are read from SMILE_KEY_PASSWORD / SMILE_P12_PASSWORD environment
 variables or prompted securely via getpass (never passed as CLI arguments).
 """
 
-import os
-import sys
 import base64
 import getpass
+import os
+import sys
 from pathlib import Path
 
 try:
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.serialization import pkcs12
     from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
     from cryptography.x509.oid import NameOID
 except ImportError:
     print("Error: cryptography library not found. Run with:")
@@ -61,10 +61,7 @@ def _write_sensitive_text(path: Path, text: str) -> None:
 
 
 def _read_secret(env_var: str, prompt: str, label: str) -> str:
-    if env_var in os.environ:
-        secret = os.environ[env_var]
-    else:
-        secret = getpass.getpass(prompt)
+    secret = os.environ[env_var] if env_var in os.environ else getpass.getpass(prompt)
     if not secret:
         print(f"Error: {label} must not be empty.", file=sys.stderr)
         sys.exit(1)
@@ -78,9 +75,7 @@ _PEM_RSA_PRIVATE_KEY_HEADER = b"-----BEGIN RSA " + b"PRIVATE KEY-----"
 def _is_unencrypted_pem_key(key_bytes: bytes) -> bool:
     if _PEM_PRIVATE_KEY_HEADER in key_bytes:
         return True
-    if _PEM_RSA_PRIVATE_KEY_HEADER in key_bytes and b"ENCRYPTED" not in key_bytes:
-        return True
-    return False
+    return _PEM_RSA_PRIVATE_KEY_HEADER in key_bytes and b"ENCRYPTED" not in key_bytes
 
 
 def generate_csr(key_password: str | None = None):
@@ -155,7 +150,7 @@ def bundle_p12(password: str, key_password: str | None = None):
         print("Please download 'distribution.cer' from developer.apple.com first.", file=sys.stderr)
         sys.exit(1)
 
-    cer_path = sorted(cer_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    cer_path = max(cer_candidates, key=lambda p: p.stat().st_mtime)
     print(f"Using certificate: {cer_path}")
 
     key_bytes = KEY_PATH.read_bytes()
@@ -199,7 +194,7 @@ def bundle_p12(password: str, key_password: str | None = None):
     cer_data = cer_path.read_bytes()
     try:
         cert = x509.load_der_x509_certificate(cer_data)
-    except Exception:
+    except ValueError:
         cert = x509.load_pem_x509_certificate(cer_data)
 
     p12_data = pkcs12.serialize_key_and_certificates(
@@ -220,7 +215,7 @@ def bundle_p12(password: str, key_password: str | None = None):
     profile_candidates = list(USER_DOWNLOADS.glob("*.mobileprovision")) + list(SIGNING_DIR.glob("*.mobileprovision"))
     profile_b64 = None
     if profile_candidates:
-        profile_path = sorted(profile_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+        profile_path = max(profile_candidates, key=lambda p: p.stat().st_mtime)
         print(f"Using provisioning profile: {profile_path}")
         profile_b64 = base64.b64encode(profile_path.read_bytes()).decode("ascii")
     else:
@@ -231,7 +226,7 @@ def bundle_p12(password: str, key_password: str | None = None):
     p8_content = None
     key_id = None
     if p8_candidates:
-        p8_path = sorted(p8_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+        p8_path = max(p8_candidates, key=lambda p: p.stat().st_mtime)
         print(f"Using App Store Connect API Key: {p8_path.name}")
         p8_content = p8_path.read_text(encoding="utf-8")
         if "_" in p8_path.stem:
