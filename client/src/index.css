@@ -150,9 +150,9 @@
   --animate-fade-in: fade-in 180ms ease-out both;
   --animate-row-reveal: row-reveal 200ms var(--ease-out-quint) both;
   --animate-loading-bar: loading-bar 1100ms var(--ease-out-quint) infinite;
-  --animate-softlock-pulse: softlock-pulse 1.6s ease-in-out infinite;
   --animate-shimmer: shimmer 1400ms ease-in-out infinite;
-  --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
+  /* Bounded 3-cycle entrance attention cue (3 * 1.2s = 3.6s <= 5s, WCAG 2.2 SC 2.2.2 G11/G152). */
+  --animate-attention-bounded: attention-bounded 1.2s ease-in-out 3;
 
   @keyframes toast-in {
     from { opacity: 0; transform: translateY(0.75rem) scale(0.96); }
@@ -161,16 +161,6 @@
   @keyframes loading-bar {
     from { transform: translateX(-100%); }
     to   { transform: translateX(400%); }
-  }
-  @keyframes softlock-pulse {
-    0%, 100% {
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 70%, transparent),
-                  0 0 10px color-mix(in srgb, var(--color-accent) 40%, transparent);
-    }
-    50% {
-      box-shadow: 0 0 0 3px var(--color-accent),
-                  0 0 16px color-mix(in srgb, var(--color-accent) 70%, transparent);
-    }
   }
   @keyframes modal-in {
     from { opacity: 0; transform: translateY(12px) scale(0.97); }
@@ -188,9 +178,9 @@
     0%   { background-position: 100% 0; }
     100% { background-position: 0 0; }
   }
-  @keyframes pulse-soft {
-    0%, 100% { opacity: 1; }
-    50%      { opacity: 0.35; }
+  @keyframes attention-bounded {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.7; transform: scale(1.04); }
   }
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);

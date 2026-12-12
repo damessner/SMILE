@@ -2182,7 +2182,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-critical ring-2 ring-critical/30 shrink-0" aria-hidden="true" />
                   <h1 className="text-lg font-bold text-on-surface">
                     Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
                   </h1>
@@ -2250,7 +2250,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <div className="flex items-start justify-between gap-3 mb-3">
                           <div>
                             <div className="flex items-center gap-2 mb-1">
-                              <span className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}>
+                              <span className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info border border-info/40' : 'bg-critical/20 text-critical-soft border border-critical/50 ring-1 ring-critical/30'}`}>
                                 {item.kind === 'cooldown' ? (
                                   <><Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down aktiv</>
                                 ) : (
@@ -2592,7 +2592,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
                                   activeTimeoutIncident.kind === 'cooldown'
                                     ? 'smile-card-cooldown'
-                                    : 'smile-card-timeout animate-pulse'
+                                    : 'smile-card-timeout ring-1 ring-amber-400/50'
                                 }`}
                               >
                                 {activeTimeoutIncident.kind === 'cooldown' ? (

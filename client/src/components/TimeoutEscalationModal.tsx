@@ -103,7 +103,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         <div className="p-5 px-6 border-b border-hairline bg-surface-1/90 flex items-center justify-between gap-4 flex-shrink-0">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-amber-400/35 shrink-0" aria-hidden="true" />
               <span className="text-sm uppercase font-bold tracking-wider text-amber-400">
                 Schulleitung
               </span>
@@ -237,7 +237,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-4 border-b border-hairline">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-sm font-bold animate-pulse">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/25 text-rose-300 border-2 border-rose-400/70 text-sm font-bold">
                             🚨 {item.milestoneCount}. Time-Out erreicht!
                           </span>
                           <span className="text-sm text-on-surface-muted font-bold">
