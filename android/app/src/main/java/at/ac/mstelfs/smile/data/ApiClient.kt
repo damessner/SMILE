@@ -616,7 +616,7 @@ class ApiClient(private val appContext: Context) {
 
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse {
         if (isDemoMode.value) return demoService.getStatistics(classId)
-        return request("/statistics/overview?classId=$classId")
+        return request("/statistics/overview?classId=$classId&includeEvaluations=false")
     }
 
     // MARK: - School-wide Behaviour ("Alle Klassen")

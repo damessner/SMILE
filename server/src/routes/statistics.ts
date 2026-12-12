@@ -167,7 +167,7 @@ function computeTrend14d(timestamps: number[], now = Date.now()) {
 
 export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
   /**
-   * GET /api/statistics/overview?classId=...
+   * GET /api/statistics/overview?classId=...&includeEvaluations=false
    *
    * Factual school & class statistics dashboard.
    * Focuses purely on objective facts:
@@ -180,11 +180,18 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
    */
   fastify.get('/overview', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user: AuthUser = requireAuth(request);
-    const { classId, startDate: rawStartDate, endDate: rawEndDate } = request.query as {
+    const {
+      classId,
+      startDate: rawStartDate,
+      endDate: rawEndDate,
+      includeEvaluations: rawIncludeEvaluations,
+    } = request.query as {
       classId?: string;
       startDate?: string;
       endDate?: string;
+      includeEvaluations?: string;
     };
+    const includeEvaluations = rawIncludeEvaluations !== 'false' && rawIncludeEvaluations !== '0';
 
     if (user.role === 'pupil') {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
@@ -310,7 +317,8 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    // Wave 2 (3 or 5 concurrent queries): class-scoped reads plus teachers when a round exists.
+    // Wave 2 (4 or 6 concurrent queries): class-scoped reads plus teaching assignments and teachers when evaluations are requested.
+    const shouldLoadEvaluations = Boolean(round && includeEvaluations);
     const cardPredicates = [
       inArray(behaviorCards.classId, targetClassIds),
       isNull(behaviorCards.revokedAt),
@@ -364,7 +372,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         })
         .from(timeoutIncidents)
         .where(and(...timeoutPredicates)),
-      round
+      shouldLoadEvaluations
         ? db
             .select({
               classId: teachingAssignments.classId,
@@ -374,7 +382,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
             .from(teachingAssignments)
             .where(inArray(teachingAssignments.classId, targetClassIds))
         : Promise.resolve([]),
-      round ? db.select().from(teachers) : Promise.resolve([]),
+      shouldLoadEvaluations ? db.select().from(teachers) : Promise.resolve([]),
       db
         .select({
           id: behaviorTags.id,
@@ -442,13 +450,13 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
                 .from(finalRanks)
                 .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
             : Promise.resolve([]),
-          round
+          shouldLoadEvaluations
             ? db
                 .select()
                 .from(evaluations)
                 .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
             : Promise.resolve([]),
-          round
+          shouldLoadEvaluations
             ? db
                 .select({
                   id: evaluationItems.id,
@@ -549,6 +557,44 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         rubricConfig: currentRubricConfig(),
         distribution: emptyDistribution(),
         pupils: [],
+        pupilCardStats,
+        cardsSummary,
+        tagBreakdown,
+        classBreakdown,
+        gradeProgression,
+        scope: buildScope(),
+        meta: statsMeta,
+      });
+    }
+
+    if (!includeEvaluations) {
+      const confirmedByPupilId = new Map(confirmedRanks.map((r) => [r.pupilId, r]));
+      const lightweightPupils = classPupils.map((p) => {
+        const confirmed = confirmedByPupilId.get(p.id);
+        return {
+          id: p.id,
+          fullName: p.fullName,
+          classId: p.classId,
+          className: p.className,
+          grade: p.grade,
+          conferenceDecision: confirmed
+            ? {
+                rank: confirmed.rank,
+                isConfirmed: true as const,
+                overrideReason: confirmed.overrideReason ?? null,
+              }
+            : null,
+          isConfirmed: Boolean(confirmed),
+          overrideReason: confirmed?.overrideReason ?? null,
+        };
+      });
+
+      return reply.send({
+        classes: visibleClasses,
+        round,
+        rubricConfig: currentRubricConfig(),
+        distribution: emptyDistribution(),
+        pupils: lightweightPupils,
         pupilCardStats,
         cardsSummary,
         tagBreakdown,

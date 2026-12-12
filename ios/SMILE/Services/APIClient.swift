@@ -585,7 +585,7 @@ final class APIClient: ObservableObject {
 
     func getStatistics(classId: String = "all") async throws -> StatisticsResponse {
         if isDemoMode { return demoService.getStatistics(classId: classId) }
-        return try await request("/statistics/overview?classId=\(classId)")
+        return try await request("/statistics/overview?classId=\(classId)&includeEvaluations=false")
     }
 
     // MARK: - School-wide Behaviour ("Alle Klassen")
