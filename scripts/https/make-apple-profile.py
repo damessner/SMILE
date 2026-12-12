@@ -44,7 +44,7 @@ def build(cert_path: Path) -> bytes:
     profile = {
         "PayloadContent": [cert_payload, webclip_payload],
         "PayloadDescription": "Installs the SMILE internal root CA and a SMILE home-screen shortcut.",
-        "PayloadDisplayName": "SMILE – Internes Zertifikat",
+        "PayloadDisplayName": "SMILE \u2013 Internes Zertifikat",
         "PayloadIdentifier": "at.ac.ms-weissenbach.smile.profile",
         "PayloadOrganization": "MS Telfs Weissenbach",
         "PayloadRemovalDisallowed": False,

@@ -6,7 +6,7 @@
  *   - Default (pre-commit / `npm run check:commit`):
  *       Inspects staged files and staged added lines from `git diff --cached`,
  *       plus targeted quality checks (shell/Python syntax, client design lint,
- *       workspace typecheck).
+ *       client accessibility lint, workspace typecheck).
  *   - CI (`--ci [--base <ref>] [--head <ref>]`):
  *       Checks all tracked files for forbidden paths and scans added lines in
  *       the commit/PR diff range for secrets. Never skips when `CI === 'true'`.
@@ -388,6 +388,23 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     }
   }
 
+  if (
+    touchesClient &&
+    existsSync(join(cwd, 'client', 'scripts', 'lint-a11y.mjs')) &&
+    existsSync(join(cwd, 'node_modules'))
+  ) {
+    try {
+      execFileSync(npmCmd, ['run', 'lint:a11y', '--workspace=client'], npmExecOpts);
+    } catch (err) {
+      const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
+      failures.push({
+        check: 'client-lint-a11y',
+        file: 'client/',
+        message: output || 'Client accessibility lint failed.',
+      });
+    }
+  }
+
   if (touchesClientTs && existsSync(join(cwd, 'node_modules'))) {
     try {
       execFileSync(npmCmd, ['run', 'typecheck', '--workspace=client'], npmExecOpts);
@@ -410,6 +427,35 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
         check: 'server-typecheck',
         file: 'server/',
         message: output || 'Server typecheck failed.',
+      });
+    }
+  }
+
+  const jsTsFiles = existingFiles.filter(
+    (f) => f.endsWith('.ts') || f.endsWith('.tsx') || f.endsWith('.js') || f.endsWith('.mjs'),
+  );
+  const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+
+  if (jsTsFiles.length > 0 && existsSync(join(cwd, 'node_modules'))) {
+    try {
+      execFileSync(
+        npxCmd,
+        [
+          '--no-install',
+          'biome',
+          'lint',
+          '--only=style/useNodejsImportProtocol',
+          '--no-errors-on-unmatched',
+          ...jsTsFiles,
+        ],
+        npmExecOpts,
+      );
+    } catch (err) {
+      const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
+      failures.push({
+        check: 'biome-nodejs-import-protocol',
+        file: jsTsFiles.join(', '),
+        message: output || 'Node.js built-in imports must use the node: protocol.',
       });
     }
   }

@@ -114,3 +114,47 @@ describe('same-origin security hook with an empty allowlist', () => {
     }
   });
 });
+
+describe('Cache-Control policy for hashed static assets vs HTML and API', () => {
+  it('sets immutable caching on /assets/*.js and /assets/*.css while keeping no-store on HTML, API, and 404s', async () => {
+    const server = Fastify();
+    const { securityPlugin } = await import('./security.js');
+    await server.register(securityPlugin);
+
+    server.get('/assets/vendor-react-D9K78t6R.js', async (_req, reply) =>
+      reply.type('application/javascript').send('export const ok = true;'),
+    );
+    server.get('/assets/index-CDeg6lL4.css', async (_req, reply) =>
+      reply.type('text/css').send('body { color: inherit; }'),
+    );
+    server.get('/index.html', async (_req, reply) =>
+      reply.type('text/html').send('<!doctype html><html></html>'),
+    );
+    server.get('/api/classes', async () => []);
+
+    await server.ready();
+    try {
+      const jsRes = await server.inject({ method: 'GET', url: '/assets/vendor-react-D9K78t6R.js' });
+      expect(jsRes.statusCode).toBe(200);
+      expect(jsRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+      const cssRes = await server.inject({ method: 'GET', url: '/assets/index-CDeg6lL4.css' });
+      expect(cssRes.statusCode).toBe(200);
+      expect(cssRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+      const htmlRes = await server.inject({ method: 'GET', url: '/index.html' });
+      expect(htmlRes.statusCode).toBe(200);
+      expect(htmlRes.headers['cache-control']).toBe('no-store');
+
+      const apiRes = await server.inject({ method: 'GET', url: '/api/classes' });
+      expect(apiRes.statusCode).toBe(200);
+      expect(apiRes.headers['cache-control']).toBe('no-store');
+
+      const notFoundAssetRes = await server.inject({ method: 'GET', url: '/assets/missing.js' });
+      expect(notFoundAssetRes.statusCode).toBe(404);
+      expect(notFoundAssetRes.headers['cache-control']).toBe('no-store');
+    } finally {
+      await server.close();
+    }
+  });
+});

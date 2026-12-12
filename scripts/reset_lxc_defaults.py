@@ -13,6 +13,7 @@ Usage:
 import os
 import sys
 import time
+
 import paramiko
 
 if sys.platform == "win32":
@@ -22,6 +23,7 @@ if sys.platform == "win32":
 sys.path.insert(0, os.path.dirname(__file__))
 from ssh_utils import (
     SSHConfigurationError,
+    build_pct_command,
     connect_proxmox_ssh,
     exec_lxc_script,
     exec_ssh_command,
@@ -62,7 +64,7 @@ try:
     print(f"=== SMILE LXC {CID} Reset to Default ===")
 
     # 1. Verify container status
-    rc, out, err = run(f"pct status {CID}")
+    rc, out, err = run(build_pct_command("status", CID))
     if rc != 0 or "status: running" not in out:
         print(f"Error: Container {CID} is not running: {out} {err}")
         sys.exit(1)
@@ -71,8 +73,13 @@ try:
     # 2. Safety Backup
     backup_file = f"/var/backups/smile/smile_db_pre_reset_{time.strftime('%Y%m%d_%H%M%S')}.dump"
     print(f"Creating safety database backup inside container: {backup_file}...")
-    run(f"pct exec {CID} -- bash -c 'mkdir -p /var/backups/smile && chown postgres:postgres /var/backups/smile'")
-    rc, out, err = run(f"pct exec {CID} -- sudo -u postgres pg_dump -Fc smile_db -f {backup_file}")
+    run(build_pct_command(
+        "exec", CID, "--", "bash", "-c",
+        "mkdir -p /var/backups/smile && chown postgres:postgres /var/backups/smile",
+    ))
+    rc, out, err = run(build_pct_command(
+        "exec", CID, "--", "sudo", "-u", "postgres", "pg_dump", "-Fc", "smile_db", "-f", backup_file,
+    ))
     if rc != 0:
         print(f"Error: Database backup failed: {err}")
         sys.exit(1)
@@ -169,12 +176,12 @@ reset();
 
     # 4. Restart smile.service
     print("Restarting smile.service...")
-    rc, out, err = run(f"pct exec {CID} -- systemctl restart smile.service")
+    rc, out, err = run(build_pct_command("exec", CID, "--", "systemctl", "restart", "smile.service"))
     if rc != 0:
         print(f"Warning: systemctl restart returned {rc}: {err}")
 
     time.sleep(2)
-    rc, out, err = run(f"pct exec {CID} -- systemctl is-active smile.service")
+    rc, out, err = run(build_pct_command("exec", CID, "--", "systemctl", "is-active", "smile.service"))
     print(f"Service status: {out}")
 
     # 5. Verification counts

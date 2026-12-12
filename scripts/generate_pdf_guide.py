@@ -1,7 +1,9 @@
-import os
-import sys
+#!/usr/bin/env python3
 import base64
+import os
+
 from playwright.sync_api import sync_playwright
+
 
 def get_b64_img(rel_path):
     full_path = os.path.abspath(rel_path)
@@ -11,9 +13,7 @@ def get_b64_img(rel_path):
         return f"data:image/png;base64,{base64.b64encode(f.read()).decode('ascii')}"
 
 def generate_pdf():
-    img_overview = get_b64_img('docs/screenshots/1_bewertung_overview.png')
     img_nav = get_b64_img('docs/screenshots/2_klassen_nav.png')
-    img_schueler = get_b64_img('docs/screenshots/3_schuelerliste.png')
     img_quick = get_b64_img('docs/screenshots/4_quick_rating.png')
     img_raster = get_b64_img('docs/screenshots/5_kriterien_raster.png')
     img_multi = get_b64_img('docs/screenshots/6_multi_subject_2b.png')
@@ -22,7 +22,7 @@ def generate_pdf():
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <title>SMILE Bewertungs-Guide – MS Weissenbach</title>
+  <title>SMILE Bewertungs-Guide \u2013 MS Weissenbach</title>
   <style>
     @page {{
       size: A4 portrait;
@@ -262,7 +262,7 @@ def generate_pdf():
               <span class="badge badge-geselle" style="margin-right: 2px;">🔵 Geselle</span>
               <span class="badge badge-meister">🟡 Meister</span>
             </div>
-            <strong>Auto-Save ist immer aktiv</strong> – Ihre Eingabe ist sofort im Server gespeichert!
+            <strong>Auto-Save ist immer aktiv</strong> \u2013 Ihre Eingabe ist sofort im Server gespeichert!
           </div>
         </div>
       </div>
@@ -295,7 +295,7 @@ def generate_pdf():
           <h1 class="header-title">SMILE Bewertungs-Leitfaden</h1>
           <div class="header-sub">Feinjustierung über Beobachtungsbogen &amp; Gesamtbewertung</div>
         </div>
-        <div class="header-badge">Schritte 4 – 6</div>
+        <div class="header-badge">Schritte 4 \u2013 6</div>
       </div>
 
       <!-- Schritt 4: Beobachtungsbogen -->
@@ -508,7 +508,7 @@ def generate_pdf():
       </table>
 
       <div style="font-size: 7.8pt; color: #475569; margin: 4px 0 8px 0; background: #f8fafc; padding: 4px 8px; border-radius: 6px; border-left: 3px solid #0284c7;">
-        💡 <strong>Mehrere Fächer derselben Lehrkraft:</strong> Wenn Sie einen Schüler in Fach A (z. B. Deutsch 4h) als <em>Meister</em> und in Fach B (z. B. Biologie 2h) als <em>Lehrling</em> einstufen, fließen genau 4h zu Meister und 2h zu Lehrling in den Konferenztopf ein – jedes Fach zählt mit seinen eigenen Stunden!
+        💡 <strong>Mehrere Fächer derselben Lehrkraft:</strong> Wenn Sie einen Schüler in Fach A (z. B. Deutsch 4h) als <em>Meister</em> und in Fach B (z. B. Biologie 2h) als <em>Lehrling</em> einstufen, fließen genau 4h zu Meister und 2h zu Lehrling in den Konferenztopf ein \u2013 jedes Fach zählt mit seinen eigenen Stunden!
       </div>
 
       <!-- Rote Karte & Beschluss -->

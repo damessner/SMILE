@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
 import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
-import { IconButton } from './ui';
+import { FormField } from './ui/FormField';
+import { IconButton } from './ui/IconButton';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface Props {
   user: User;
@@ -22,26 +24,33 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [newPasswordError, setNewPasswordError] = useState('');
+  const [confirmPasswordError, setConfirmPasswordError] = useState('');
   const [loading, setLoading] = useState(false);
+  const serverErrorId = useId();
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
+    setNewPasswordError('');
+    setConfirmPasswordError('');
 
     if (newPassword !== confirmPassword) {
-      setError('Die neuen Passwörter stimmen nicht überein.');
+      setConfirmPasswordError('Die neuen Passwörter stimmen nicht überein.');
       return;
     }
     if (newPassword.length < 12) {
-      setError('Das neue Passwort muss mindestens 12 Zeichen lang sein.');
+      setNewPasswordError('Das neue Passwort muss mindestens 12 Zeichen lang sein.');
       return;
     }
     if (!/[a-z]/.test(newPassword) || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      setError('Das Passwort muss Groß- und Kleinbuchstaben sowie eine Ziffer enthalten.');
+      setNewPasswordError(
+        'Das Passwort muss Groß- und Kleinbuchstaben sowie eine Ziffer enthalten.',
+      );
       return;
     }
     if (newPassword === currentPassword) {
-      setError('Das neue Passwort muss sich vom bisherigen unterscheiden.');
+      setNewPasswordError('Das neue Passwort muss sich vom bisherigen unterscheiden.');
       return;
     }
 
@@ -61,11 +70,11 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface-0 p-4">
+    <main className="min-h-screen flex items-center justify-center bg-surface-0 p-4">
       <div className="w-full max-w-lg bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg">
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 mb-4 border border-amber-500/30">
-            <KeyRound className="w-8 h-8" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-caution/15 text-caution mb-4 border border-caution/30">
+            <KeyRound className="w-8 h-8" aria-hidden="true" />
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-on-surface mb-2">
             Passwort ändern
@@ -76,87 +85,95 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           </p>
         </div>
 
-        <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex gap-3">
-          <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <p className="text-sm text-amber-200/90">
-            Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr
-            sicher. Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung
-            gesperrt.
-          </p>
-        </div>
+        <StatusBanner
+          tone="warning"
+          liveMode="off"
+          icon={<ShieldAlert className="w-5 h-5 mt-0.5" aria-hidden="true" />}
+          className="mb-6 p-4 items-start"
+        >
+          Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr
+          sicher. Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung
+          gesperrt.
+        </StatusBanner>
 
         {error && (
-          <div
-            role="alert"
-            className="mb-5 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center"
-          >
+          <StatusBanner id={serverErrorId} tone="error" className="mb-5 p-4 text-center">
             {error}
-          </div>
+          </StatusBanner>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="cur"
-              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-            >
-              Bisheriges Passwort
-            </label>
+          <FormField
+            id="cur"
+            label="Bisheriges Passwort"
+            labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+            className=""
+          >
             <input
-              id="cur"
               type="password"
               required
               autoComplete="current-password"
               value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                if (error) setError('');
+              }}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? serverErrorId : undefined}
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label
-              htmlFor="new"
-              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-            >
-              Neues Passwort
-            </label>
+          <FormField
+            id="new"
+            label="Neues Passwort"
+            labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+            hint="Mindestens 12 Zeichen, davon Groß- und Kleinbuchstaben sowie eine Ziffer."
+            hintClassName="mt-1.5 text-sm text-on-surface-muted"
+            error={newPasswordError || undefined}
+            errorClassName="mt-1.5 text-2xs text-critical"
+            className=""
+          >
             <input
-              id="new"
               type="password"
               required
               autoComplete="new-password"
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (newPasswordError) setNewPasswordError('');
+                if (confirmPasswordError) setConfirmPasswordError('');
+              }}
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
-            <p className="mt-1.5 text-sm text-on-surface-muted">
-              Mindestens 12 Zeichen, davon Groß- und Kleinbuchstaben sowie eine Ziffer.
-            </p>
-          </div>
+          </FormField>
 
-          <div>
-            <label
-              htmlFor="conf"
-              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-            >
-              Neues Passwort bestätigen
-            </label>
+          <FormField
+            id="conf"
+            label="Neues Passwort bestätigen"
+            labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+            error={confirmPasswordError || undefined}
+            errorClassName="mt-1.5 text-2xs text-critical"
+            className=""
+          >
             <input
-              id="conf"
               type="password"
               required
               autoComplete="new-password"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface focus:border-amber-400 focus-ring transition"
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (confirmPasswordError) setConfirmPasswordError('');
+              }}
+              className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
-          </div>
+          </FormField>
 
           <div className="flex gap-3 pt-2">
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-on-accent font-bold shadow-lg shadow-sm transition disabled:opacity-50"
+              className="flex-1 py-4 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-on-accent font-bold shadow-lg shadow-sm transition disabled:opacity-50"
             >
               {loading ? 'Wird gespeichert …' : 'Passwort ändern'}
             </button>
@@ -173,6 +190,6 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           </div>
         </form>
       </div>
-    </div>
+    </main>
   );
 };
