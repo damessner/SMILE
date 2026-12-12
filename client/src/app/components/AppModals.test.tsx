@@ -1,11 +1,13 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModals } from './AppModals';
 import type { AppModals as AppModalsState } from '../hooks/useAppModals';
 import type { User } from '../../types';
 
 const onboardingFactorySpy = vi.fn();
 const onboardingRenderSpy = vi.fn();
+let shouldFailCardDrawer = false;
+let releaseNotificationSettings: (() => void) | null = null;
 
 vi.mock('../../components/OnboardingTour', () => {
   onboardingFactorySpy();
@@ -13,6 +15,37 @@ vi.mock('../../components/OnboardingTour', () => {
     OnboardingTour: (props: { isOpen: boolean }) => {
       onboardingRenderSpy(props);
       return props.isOpen ? <div role="dialog">Onboarding Tour Active</div> : null;
+    },
+  };
+});
+
+vi.mock('../../components/CardDrawer', () => ({
+  CardDrawer: () => {
+    if (shouldFailCardDrawer) {
+      throw new Error('Failed to fetch dynamically imported module: CardDrawer.js');
+    }
+    return <div role="dialog">CardDrawer Loaded</div>;
+  },
+}));
+
+vi.mock('../../components/NotificationSettingsModal', () => {
+  let pendingPromise: Promise<void> | null = null;
+  let resolved = false;
+  return {
+    NotificationSettingsModal: () => {
+      if (!resolved && releaseNotificationSettings === null) {
+        pendingPromise = new Promise<void>((resolve) => {
+          releaseNotificationSettings = () => {
+            resolved = true;
+            resolve();
+          };
+        });
+        throw pendingPromise;
+      }
+      if (!resolved && pendingPromise) {
+        throw pendingPromise;
+      }
+      return <div role="dialog">NotificationSettings Loaded</div>;
     },
   };
 });
@@ -64,6 +97,13 @@ describe('AppModals lazy gating', () => {
   beforeEach(() => {
     onboardingFactorySpy.mockClear();
     onboardingRenderSpy.mockClear();
+    shouldFailCardDrawer = false;
+    releaseNotificationSettings = null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('does not mount or trigger the lazy import of OnboardingTour when onboardingOpen is false', async () => {
@@ -118,8 +158,90 @@ describe('AppModals lazy gating', () => {
       />,
     );
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Onboarding Tour Active');
+    await screen.findByText('Onboarding Tour Active');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Onboarding Tour Active');
     expect(onboardingFactorySpy).toHaveBeenCalledTimes(1);
     expect(onboardingRenderSpy).toHaveBeenCalledWith(expect.objectContaining({ isOpen: true }));
+  });
+
+  it('renders localized alertdialog on modal chunk failure and closes cleanly via Schließen', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    shouldFailCardDrawer = true;
+    const modals = createClosedModals({
+      activeCardDrawer: { pupilId: 10, name: 'Lukas Berger' },
+    });
+
+    render(
+      <AppModals
+        modals={modals}
+        currentUser={currentUser}
+        currentClass={null}
+        classes={[]}
+        selectedClassId={1}
+        pupils={[]}
+        criteria={[]}
+        isAccountAdministrator={false}
+        isSystemAdministrator={false}
+        canAccessConference={false}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
+        loadClassData={vi.fn().mockResolvedValue(undefined)}
+        refreshPendingTimeoutCount={vi.fn()}
+        onReloadSelectedClass={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Dialog konnte nicht geladen werden');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(modals.resetModals).toHaveBeenCalledTimes(1);
+    consoleSpy.mockRestore();
+  });
+
+  it('shows ModalLoadingFallback after 150 ms for slow modal imports and hides it when resolved', async () => {
+    vi.useFakeTimers();
+    const modals = createClosedModals({ notificationSettingsOpen: true });
+
+    render(
+      <AppModals
+        modals={modals}
+        currentUser={currentUser}
+        currentClass={null}
+        classes={[]}
+        selectedClassId={1}
+        pupils={[]}
+        criteria={[]}
+        isAccountAdministrator={false}
+        isSystemAdministrator={false}
+        canAccessConference={false}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
+        loadClassData={vi.fn().mockResolvedValue(undefined)}
+        refreshPendingTimeoutCount={vi.fn()}
+        onReloadSelectedClass={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Wird geladen...');
+
+    await act(async () => {
+      releaseNotificationSettings?.();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('NotificationSettings Loaded');
   });
 });

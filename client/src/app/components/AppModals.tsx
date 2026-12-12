@@ -1,52 +1,61 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { ChunkErrorBoundary } from '../../components/ChunkErrorBoundary';
+import { ModalLoadingFallback } from '../../components/ModalLoadingFallback';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { AppModals } from '../hooks/useAppModals';
 import type { AppTab } from '../types';
 
-const AdminAccountsModal = lazy(() =>
+const AdminAccountsModal = lazyWithRetry(() =>
   import('../../components/AdminAccountsModal').then((m) => ({ default: m.AdminAccountsModal })),
 );
-const AdminRestoreModal = lazy(() =>
+const AdminRestoreModal = lazyWithRetry(() =>
   import('../../components/AdminRestoreModal').then((m) => ({ default: m.AdminRestoreModal })),
 );
-const CardDrawer = lazy(() =>
+const CardDrawer = lazyWithRetry(() =>
   import('../../components/CardDrawer').then((m) => ({ default: m.CardDrawer })),
 );
-const KelPdfModal = lazy(() =>
+const KelPdfModal = lazyWithRetry(() =>
   import('../../components/KelPdfModal').then((m) => ({ default: m.KelPdfModal })),
 );
-const PupilManagerModal = lazy(() =>
+const PupilManagerModal = lazyWithRetry(() =>
   import('../../components/PupilManagerModal').then((m) => ({ default: m.PupilManagerModal })),
 );
-const ConferenceVotingModal = lazy(() =>
-  import('../../components/ConferenceVotingModal').then((m) => ({ default: m.ConferenceVotingModal })),
+const ConferenceVotingModal = lazyWithRetry(() =>
+  import('../../components/ConferenceVotingModal').then((m) => ({
+    default: m.ConferenceVotingModal,
+  })),
 );
-const TeacherClassReportModal = lazy(() =>
-  import('../../components/TeacherClassReportModal').then((m) => ({ default: m.TeacherClassReportModal })),
+const TeacherClassReportModal = lazyWithRetry(() =>
+  import('../../components/TeacherClassReportModal').then((m) => ({
+    default: m.TeacherClassReportModal,
+  })),
 );
-const AllClassesConferenceExportModal = lazy(() =>
+const AllClassesConferenceExportModal = lazyWithRetry(() =>
   import('../../components/AllClassesConferenceExportModal').then((m) => ({
     default: m.AllClassesConferenceExportModal,
   })),
 );
-const TimeoutEscalationModal = lazy(() =>
-  import('../../components/TimeoutEscalationModal').then((m) => ({ default: m.TimeoutEscalationModal })),
+const TimeoutEscalationModal = lazyWithRetry(() =>
+  import('../../components/TimeoutEscalationModal').then((m) => ({
+    default: m.TimeoutEscalationModal,
+  })),
 );
-const OnboardingTour = lazy(() =>
+const OnboardingTour = lazyWithRetry(() =>
   import('../../components/OnboardingTour').then((m) => ({ default: m.OnboardingTour })),
 );
-const ReleaseHistoryModal = lazy(() =>
+const ReleaseHistoryModal = lazyWithRetry(() =>
   import('../../components/ReleaseNotes').then((m) => ({ default: m.ReleaseHistoryModal })),
 );
-const WhatsNewDialog = lazy(() =>
+const WhatsNewDialog = lazyWithRetry(() =>
   import('../../components/ReleaseNotes').then((m) => ({ default: m.WhatsNewDialog })),
 );
-const NotificationSettingsModal = lazy(() =>
+const NotificationSettingsModal = lazyWithRetry(() =>
   import('../../components/NotificationSettingsModal').then((m) => ({
     default: m.NotificationSettingsModal,
   })),
 );
-const BehaviorTagManagerModal = lazy(() =>
+const BehaviorTagManagerModal = lazyWithRetry(() =>
   import('../../components/BehaviorTagManagerModal').then((m) => ({
     default: m.BehaviorTagManagerModal,
   })),
@@ -129,8 +138,30 @@ export function AppModals({
     setBehaviorTagManagerOpen,
   } = modals;
 
+  const modalResetKeys = [
+    Boolean(conferenceModalOpen && classes.length > 0),
+    Boolean(allClassesExportOpen && currentUser),
+    Boolean(teacherReportModalOpen && currentClass && currentUser),
+    Boolean(adminAccountsOpen && isAccountAdministrator),
+    Boolean(adminRestoreOpen && isSystemAdministrator),
+    activeCardDrawer?.pupilId ?? null,
+    activeKelPupil?.id ?? null,
+    Boolean(pupilManagerOpen && currentClass),
+    timeoutEscalationOpen,
+    notificationSettingsOpen,
+    behaviorTagManagerOpen,
+    whatsNewOpen,
+    releaseHistoryOpen,
+    onboardingOpen,
+  ];
+
   return (
-    <Suspense fallback={null}>
+    <ChunkErrorBoundary
+      variant="modal"
+      onClose={modals.resetModals}
+      resetKeys={modalResetKeys}
+    >
+      <Suspense fallback={<ModalLoadingFallback onCancel={modals.resetModals} />}>
       {conferenceModalOpen && classes.length > 0 && (
         <ConferenceVotingModal
           classes={classes}
@@ -257,6 +288,7 @@ export function AppModals({
           canAccessConference={canAccessConference}
         />
       )}
-    </Suspense>
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }

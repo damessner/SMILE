@@ -46,22 +46,30 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             <h1 className="text-xl font-bold text-on-surface">Anwendungsfehler aufgetreten</h1>
             <p className="text-sm text-on-surface-muted">
-              Es ist ein unerwarteter Rendering-Fehler aufgetreten.
+              Es ist ein unerwarteter Fehler aufgetreten. Bitte laden Sie die Seite neu – Ihre
+              gespeicherten Daten bleiben erhalten.
             </p>
             {this.state.error && (
-              <pre className="text-2xs bg-surface-0 p-3 rounded-xl text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline">
-                {this.state.error.message || String(this.state.error)}
-              </pre>
+              <details className="text-left rounded-xl border border-hairline bg-surface-0/70 px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium text-on-surface-muted hover:text-on-surface select-none">
+                  Technische Details
+                </summary>
+                <pre className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline">
+                  {this.state.error.message || String(this.state.error)}
+                </pre>
+              </details>
             )}
             <div className="pt-2 flex flex-col gap-2">
               <button
+                type="button"
                 onClick={() => window.location.reload()}
                 className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm transition flex items-center justify-center gap-2"
               >
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 <span>Seite neu laden</span>
               </button>
               <button
+                type="button"
                 onClick={this.handleReset}
                 className="w-full py-2 rounded-xl bg-surface-2 hover:bg-surface-bright text-on-surface-variant font-bold text-sm transition"
               >

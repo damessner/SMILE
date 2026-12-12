@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
   Search,
@@ -66,16 +66,19 @@ import {
   type BehaviorOverviewPupil,
 } from '../services/api';
 import type { AllClassesAction } from './AllClassesBehaviorPanel';
+import { ChunkErrorBoundary } from './ChunkErrorBoundary';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-const PupilProfileModal = lazy(() =>
+const PupilProfileModal = lazyWithRetry(() =>
   import('./PupilProfileModal').then((m) => ({ default: m.PupilProfileModal })),
 );
-const SchulalltagActionSheets = lazy(() =>
+const SchulalltagActionSheets = lazyWithRetry(() =>
   import('./schulalltag/SchulalltagActionSheets').then((m) => ({
     default: m.SchulalltagActionSheets,
   })),
 );
-const AllClassesBehaviorPanel = lazy(() =>
+const AllClassesBehaviorPanel = lazyWithRetry(() =>
   import('./AllClassesBehaviorPanel').then((m) => ({ default: m.AllClassesBehaviorPanel })),
 );
 const LernwerkstattPanel = lazy(() =>
@@ -2193,17 +2196,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           />
         </Suspense>
       ) : isAllClassesView ? (
-        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
-          <AllClassesBehaviorPanel
-            data={allClassesData}
-            loading={allClassesLoading}
-            error={allClassesError}
-            onRefresh={() => void loadAllClasses()}
-            onAction={handleAllClassesAction}
-            onBulkAction={handleAllClassesBulkAction}
-            selectionResetKey={allClassesSelectionResetKey}
-          />
-        </Suspense>
+        <ChunkErrorBoundary
+          variant="panel"
+          headingLevel={2}
+          resetKeys={[activeViewMode, currentClass?.id]}
+        >
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-sm text-on-surface-muted">
+                Übersicht wird geladen...
+              </div>
+            }
+          >
+            <AllClassesBehaviorPanel
+              data={allClassesData}
+              loading={allClassesLoading}
+              error={allClassesError}
+              onRefresh={() => void loadAllClasses()}
+              onAction={handleAllClassesAction}
+              onBulkAction={handleAllClassesBulkAction}
+              selectionResetKey={allClassesSelectionResetKey}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       ) : (
         /* ===================================================================== */
         /* LEDGER: pupil rows with subtle rank frame, dimmed zero counters,      */
@@ -2958,7 +2973,39 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
       )}
 
-      <Suspense fallback={null}>
+      <ChunkErrorBoundary
+        variant="modal"
+        onClose={() => {
+          setActiveCardModal(null);
+          setCardTagId(null);
+          setRedCardTarget(null);
+          setRedCardTagId(null);
+          setTimeoutTarget(null);
+          setTimeoutTagId(null);
+          setActiveProfilePupilId(null);
+        }}
+        resetKeys={[
+          Boolean(activeCardModal),
+          Boolean(redCardTarget),
+          Boolean(timeoutTarget),
+          activeProfilePupilId,
+        ]}
+      >
+        <Suspense
+          fallback={
+            <ModalLoadingFallback
+              onCancel={() => {
+                setActiveCardModal(null);
+                setCardTagId(null);
+                setRedCardTarget(null);
+                setRedCardTagId(null);
+                setTimeoutTarget(null);
+                setTimeoutTagId(null);
+                setActiveProfilePupilId(null);
+              }}
+            />
+          }
+        >
         {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
@@ -3021,7 +3068,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             }}
           />
         )}
-      </Suspense>
+        </Suspense>
+      </ChunkErrorBoundary>
     </div>
   );
 };

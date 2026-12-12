@@ -1,8 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { AlertTriangle, Users } from 'lucide-react';
+import { ChunkErrorBoundary } from '../../components/ChunkErrorBoundary';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Skeleton } from '../../components/ui/Skeleton';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
@@ -12,14 +14,14 @@ import type { TimetableSnapshot } from '../helpers';
 import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
 
-const BeobachtungsGrid = lazy(() =>
+const BeobachtungsGrid = lazyWithRetry(() =>
   import('../../components/BeobachtungsGrid').then((m) => ({ default: m.BeobachtungsGrid })),
 );
 
-const SchoolStatistics = lazy(() =>
+const SchoolStatistics = lazyWithRetry(() =>
   import('../../components/SchoolStatistics').then((m) => ({ default: m.SchoolStatistics })),
 );
-const WebUntisView = lazy(() =>
+const WebUntisView = lazyWithRetry(() =>
   import('../../features/webuntis/WebUntisView').then((m) => ({ default: m.WebUntisView })),
 );
 
@@ -103,30 +105,54 @@ export function MainContent({
 
   if (activeTab === 'statistics') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Statistik wird geladen...</div>}>
-        <SchoolStatistics
-          currentUser={currentUser}
-          classes={classes}
-          selectedClassId={selectedClassId}
-          classSelectVersion={classSelectVersion}
-          onSelectClass={onSelectClass}
-        />
-      </Suspense>
+      <ChunkErrorBoundary
+        variant="panel"
+        headingLevel={1}
+        resetKeys={[activeTab, selectedClassId]}
+      >
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-sm text-on-surface-muted">
+              Statistik wird geladen...
+            </div>
+          }
+        >
+          <SchoolStatistics
+            currentUser={currentUser}
+            classes={classes}
+            selectedClassId={selectedClassId}
+            classSelectVersion={classSelectVersion}
+            onSelectClass={onSelectClass}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   if (activeTab === 'webuntis') {
     return (
-      <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">WebUntis wird geladen...</div>}>
-        <WebUntisView
-          currentClass={currentClass}
-          classes={classes}
-          selectedClassId={selectedClassId}
-          classSelectVersion={classSelectVersion}
-          onSelectClass={onSelectClass}
-          currentUser={currentUser}
-          pupils={pupils}
-        />
-      </Suspense>
+      <ChunkErrorBoundary
+        variant="panel"
+        headingLevel={1}
+        resetKeys={[activeTab, selectedClassId]}
+      >
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-sm text-on-surface-muted">
+              WebUntis wird geladen...
+            </div>
+          }
+        >
+          <WebUntisView
+            currentClass={currentClass}
+            classes={classes}
+            selectedClassId={selectedClassId}
+            classSelectVersion={classSelectVersion}
+            onSelectClass={onSelectClass}
+            currentUser={currentUser}
+            pupils={pupils}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   if ((loadingClass && pupils.length === 0) || (loadingClasses && !currentClass && !classListError)) {
@@ -261,30 +287,42 @@ export function MainContent({
             </button>
           </div>
         )}
-        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Bewertungsraster wird geladen...</div>}>
-          <BeobachtungsGrid
-            pupils={pupils}
-            criteria={criteria}
-            softLocks={grid.softLocks}
-            conflict={grid.conflict}
-            onClearConflict={grid.onClearConflict}
-            onSendFocus={grid.onSendFocus}
-            onSendBlur={grid.onSendBlur}
-            onRate={grid.onRate}
-            onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
-            onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
-            isLockedByConference={isLockedByConference}
-            canRate={canRateCurrentClass}
-            canAccessRaster={currentClass?.canAccessRaster}
-            submissionDeadline={submissionDeadline}
-            mySubjects={currentClass?.mySubjects}
-            selectedPupilIdProp={ratingPupilId}
-            onSubmitPupil={onSubmitPupil}
-            onReopenPupil={onReopenPupil}
-            onBatchUpdate={onBatchUpdate}
-            currentTeacherId={currentUser.teacherId}
-          />
-        </Suspense>
+        <ChunkErrorBoundary
+          variant="panel"
+          headingLevel={2}
+          resetKeys={[activeTab, selectedClassId]}
+        >
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-sm text-on-surface-muted">
+                Bewertungsraster wird geladen...
+              </div>
+            }
+          >
+            <BeobachtungsGrid
+              pupils={pupils}
+              criteria={criteria}
+              softLocks={grid.softLocks}
+              conflict={grid.conflict}
+              onClearConflict={grid.onClearConflict}
+              onSendFocus={grid.onSendFocus}
+              onSendBlur={grid.onSendBlur}
+              onRate={grid.onRate}
+              onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
+              onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
+              isLockedByConference={isLockedByConference}
+              canRate={canRateCurrentClass}
+              canAccessRaster={currentClass?.canAccessRaster}
+              submissionDeadline={submissionDeadline}
+              mySubjects={currentClass?.mySubjects}
+              selectedPupilIdProp={ratingPupilId}
+              onSubmitPupil={onSubmitPupil}
+              onReopenPupil={onReopenPupil}
+              onBatchUpdate={onBatchUpdate}
+              currentTeacherId={currentUser.teacherId}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       </div>
     );
   }
