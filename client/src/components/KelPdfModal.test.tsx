@@ -256,4 +256,40 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     expect(lehrlingBadge.className).toContain('text-rose-900');
     expect(lehrlingBadge.className).not.toContain('text-on-surface');
   });
+
+  it('renders a sequential h2 -> h3 -> h4 -> h5 heading outline with no h1 inside the modal', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+
+    render(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /KEL-Gespräch \/ Entwicklungsbericht Druckansicht/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'SMILE Entwicklungsübersicht' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Anna Multi' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Deutsch (D)' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 5, name: /Beobachtungskriterien Deutsch/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 5,
+        name: /Vereinbarte Entwicklungsziele & Nächste Schritte \(D\)/i,
+      }),
+    ).toBeInTheDocument();
+  });
 });

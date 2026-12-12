@@ -100,9 +100,9 @@ function ConfirmDialog({
               <AlertTriangle className="w-5 h-5" aria-hidden="true" />
             </div>
           )}
-          <h3 id="confirm-title" className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight">
+          <h2 id="confirm-title" className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight">
             {title}
-          </h3>
+          </h2>
         </div>
 
         {message && (

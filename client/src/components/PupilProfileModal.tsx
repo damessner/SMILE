@@ -281,9 +281,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         panelClassName="bg-surface-1 border border-hairline rounded-2xl p-6 text-center text-on-surface-muted"
       >
         <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-        <p id="pupil-profile-loading-title" className="text-sm font-semibold">
+        <h2 id="pupil-profile-loading-title" className="text-sm font-semibold">
           Lade Schüler-Verhaltensprofil...
-        </p>
+        </h2>
       </Dialog>
     );
   }

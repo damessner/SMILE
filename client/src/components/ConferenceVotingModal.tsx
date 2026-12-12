@@ -426,12 +426,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
-            <h1 id="conference-mode-title" className="text-xl font-bold text-on-surface tracking-tight flex items-center gap-2">
+            <h2 id="conference-mode-title" className="text-xl font-bold text-on-surface tracking-tight flex items-center gap-2">
               <span>Konferenz-Modus</span>
               <span className="text-sm px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-caution border border-amber-500/30 uppercase font-bold tracking-wider">
                 {headerRoleLabel}
               </span>
-            </h1>
+            </h2>
           </div>
 
           {/* Class Stepper & Pills */}
@@ -650,9 +650,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <h2 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">
+                      <h3 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">
                         {p.fullName}
-                      </h2>
+                      </h3>
                     </div>
 
                     {/* Rank Badge & Red Card Demotion Indicator */}
@@ -733,9 +733,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-hairline">
                     <div className="flex items-center gap-2">
                       <FileText className="w-4 h-4 text-caution" />
-                      <h3 className="font-bold text-on-surface text-sm uppercase tracking-wider">
+                      <h4 className="font-bold text-on-surface text-sm uppercase tracking-wider">
                         Lehrer-Votings &amp; Vorschläge ({p.teacherVotes?.length || 0} {(p.teacherVotes?.length || 0) === 1 ? 'Rückmeldung' : 'Rückmeldungen'} · {p.voteStats?.totalVotedHours || 0}h gewichtet)
-                      </h3>
+                      </h4>
                     </div>
 
                     {/* Quick proposals summary tally */}
@@ -1133,9 +1133,9 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-on-surface">
+                <h4 className="text-sm font-extrabold text-on-surface">
                   Klasse {currentClass?.name}: Beschlüsse bearbeiten
-                </h3>
+                </h4>
                 <p className="mt-0.5 text-2xs text-on-surface-muted">
                   Die vorgeschlagenen Ränge sind vorausgewählt. Ändern Sie nur
                   Abweichungen; danach die ganze Klasse bestätigen.

@@ -148,7 +148,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     >
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h3>
+            <h2 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h2>
             <p className="text-sm text-caution font-medium">{pupilName}</p>
           </div>
           <IconButton

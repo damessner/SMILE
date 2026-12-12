@@ -81,7 +81,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
               <span className="text-sm uppercase font-extrabold tracking-wider text-on-surface-muted">
                 MS Weissenbach
               </span>
-              <h1 className="text-2xl font-bold text-on-surface">SMILE Entwicklungsübersicht</h1>
+              <h3 className="text-2xl font-bold text-on-surface">SMILE Entwicklungsübersicht</h3>
               <p className="text-sm text-on-surface-muted">Beobachtungsraster & KEL-Gesprächsbeiblatt · {displayRoundName}</p>
             </div>
             <div className="text-right">
@@ -94,7 +94,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
           <div className="flex items-center justify-between p-4 rounded-2xl bg-surface-1 border border-hairline mb-6">
             <div>
               <span className="text-sm uppercase font-bold text-on-surface-muted">Schülerin / Schüler</span>
-              <h2 className="text-xl font-bold text-on-surface">{pupil.fullName}</h2>
+              <h4 className="text-xl font-bold text-on-surface">{pupil.fullName}</h4>
             </div>
             <div className="text-right">
               <span className="text-sm uppercase font-bold text-on-surface-muted block">Klasse {className}</span>
@@ -108,7 +108,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-1 border border-hairline mb-4">
                 <div>
                   <span className="text-2xs uppercase font-bold text-on-surface-muted">Fach</span>
-                  <h2 className="text-base font-bold text-on-surface">{sr.subject.name} ({sr.subject.code})</h2>
+                  <h4 className="text-base font-bold text-on-surface">{sr.subject.name} ({sr.subject.code})</h4>
                 </div>
                 <div className="text-right">
                   <span className="text-2xs uppercase font-bold text-on-surface-muted block">
@@ -124,9 +124,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
               {/* 6 Criteria Breakdown */}
               <div className="mb-4">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-2">
+                <h5 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-2">
                   Beobachtungskriterien {sr.subject.name} (6 Dimensionen)
-                </h3>
+                </h5>
                 <div className="grid grid-cols-2 gap-2.5">
                   {criteria.map((crit) => {
                     const critKeys = crit.items.map((i) => i.key);
@@ -168,9 +168,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
               {/* Next Steps & Comments */}
               <div className="mb-2">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1">
+                <h5 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1">
                   Vereinbarte Entwicklungsziele &amp; Nächste Schritte ({sr.subject.code})
-                </h3>
+                </h5>
                 <div className="p-3 rounded-xl border border-hairline bg-surface-1 min-h-[50px]">
                   <p className="text-sm text-on-surface-variant italic">
                     {sr.evalRecord?.nextStep ||

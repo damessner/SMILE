@@ -897,4 +897,34 @@ describe('WebUntisView', () => {
       'WebUntis-Server lehnte den Eintrag ab.',
     );
   });
+
+  it('exposes h1 view title, h2 unconnected banner, and h2 new event dialog title', async () => {
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'WebUntis-Integration' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: /Eigenes WebUntis-Konto noch nicht verknüpft/i,
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    fireEvent.click(await screen.findByText('Neuer Eintrag'));
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: /Neuer Klassenbucheintrag in WebUntis/i,
+      }),
+    ).toBeInTheDocument();
+  });
 });

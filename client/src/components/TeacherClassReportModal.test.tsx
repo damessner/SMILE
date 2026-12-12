@@ -280,4 +280,45 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
     expect(screen.getAllByText(/Nicht festgelegt/).length).toBeGreaterThanOrEqual(2);
   });
+
+  it('renders a sequential h2 -> h3 -> h4 heading outline with no h1 inside the modal', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /1-Seiten Lehrer-Export \(Druckansicht Klasse 3a\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 3,
+        name: /Lehrer-Klassenübersicht & Bewertungsprotokoll/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Deutsch (D)' })).toBeInTheDocument();
+  });
 });
