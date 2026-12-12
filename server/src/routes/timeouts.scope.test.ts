@@ -270,6 +270,19 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     expect(res.statusCode).toBe(403);
   });
 
+  it('refuses a pupil-role account even when its teacherId matches sentByTeacherId', async () => {
+    currentUser = { id: 'pupil-user-1', username: 'pupil_linked', role: 'pupil', teacherId: 42 };
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, sentByTeacherId: 42 }]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await post(VALID_ID, { resolutionNote: 'verification-marker' });
+    expect(res.statusCode).toBe(403);
+    expect(canActOnTimeout).toHaveBeenCalledWith(currentUser, sampleIncident.classId);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+    expect(dbInsertValuesMock).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed id before touching the database', async () => {
     const res = await post('not-a-uuid');
     expect(res.statusCode).toBe(400);
