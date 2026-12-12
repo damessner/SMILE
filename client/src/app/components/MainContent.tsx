@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { AlertTriangle, Users } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '../../components/ui';
+import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Skeleton } from '../../components/ui/Skeleton';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';

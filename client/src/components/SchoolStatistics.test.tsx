@@ -778,8 +778,11 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Klasse 4c' }));
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('99');
+      expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
     });
-    expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute('aria-current', 'true');
     expect(onSelectClass).toHaveBeenCalledTimes(1);
   });
 

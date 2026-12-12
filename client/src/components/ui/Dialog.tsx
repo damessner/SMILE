@@ -1,5 +1,5 @@
 import React from 'react';
-import { twMerge } from 'tailwind-merge';
+import clsx from 'clsx';
 import { useDialogA11y } from './useDialogA11y';
 
 export interface DialogProps {
@@ -44,11 +44,18 @@ export const Dialog: React.FC<DialogProps> = ({
     initialFocusRef,
   });
 
+  const hasCustomZ = Boolean(backdropClassName && /(?:^|\s)z-/.test(backdropClassName));
+  const hasCustomPadding = Boolean(
+    backdropClassName && /(?:^|\s)p[xytrbl]?-/.test(backdropClassName),
+  );
+
   return (
     <div
       id={backdropId}
-      className={twMerge(
-        'fixed inset-0 z-50 scrim flex justify-center p-4',
+      className={clsx(
+        'fixed inset-0 scrim flex justify-center',
+        !hasCustomZ && 'z-50',
+        !hasCustomPadding && 'p-4',
         align === 'sheet' ? 'items-end sm:items-center' : 'items-center',
         backdropClassName,
       )}

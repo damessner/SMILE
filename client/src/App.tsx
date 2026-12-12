@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
-import { LoginModal } from './components/LoginModal';
-import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { useToast } from './components/Toast';
 import { useTheme } from './components/ThemeToggle';
 import { useModuleVisibility } from './app/hooks/useModuleVisibility';
@@ -16,7 +14,7 @@ import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
 import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { createRefreshCoordinator } from './app/refreshCoordinator';
-import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/releases';
+import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/appVersion';
 import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
@@ -28,6 +26,19 @@ import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
+
+const LoginModal = lazy(() =>
+  import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
+);
+const ForcePasswordChange = lazy(() =>
+  import('./components/ForcePasswordChange').then((m) => ({ default: m.ForcePasswordChange })),
+);
+
+const AUTH_SCREEN_FALLBACK = (
+  <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
+    <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
+  </div>
+);
 
 export function App() {
   const toast = useToast();
@@ -262,17 +273,15 @@ export function App() {
   useDocumentTitle(viewTitle);
 
   if (loadingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
-        <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
-      </div>
-    );
+    return AUTH_SCREEN_FALLBACK;
   }
 
   if (!currentUser) {
     return (
       <>
-        <LoginModal onSuccess={handleLoginSuccess} />
+        <Suspense fallback={AUTH_SCREEN_FALLBACK}>
+          <LoginModal onSuccess={handleLoginSuccess} />
+        </Suspense>
         {authBootError && (
           <div
             role="alert"
@@ -297,11 +306,13 @@ export function App() {
   // rather than letting the user trigger a wall of 403s.
   if (currentUser.mustChangePassword) {
     return (
-      <ForcePasswordChange
-        user={currentUser}
-        onChanged={handlePasswordChanged}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={AUTH_SCREEN_FALLBACK}>
+        <ForcePasswordChange
+          user={currentUser}
+          onChanged={handlePasswordChanged}
+          onLogout={handleLogout}
+        />
+      </Suspense>
     );
   }
 

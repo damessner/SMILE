@@ -24,7 +24,7 @@ import {
 import type { SchoolClass, User } from '../../types';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
-import { useMenuA11y } from '../../components/ui';
+import { useMenuA11y } from '../../components/ui/useMenuA11y';
 import { withViewTransition } from '../../lib/viewTransition';
 import type { AppModals } from '../hooks/useAppModals';
 import { isTabVisible, type AppTab } from '../types';
