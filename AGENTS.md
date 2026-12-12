@@ -70,6 +70,7 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 ```bash
 cd android
+./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
@@ -79,6 +80,17 @@ cd android
 ```bash
 cd ios
 xcodegen generate
+SIM_UDID="$(python3 -c 'import json, subprocess; data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True))["devices"]; print(next(d["udid"] for rt, devs in sorted(data.items(), reverse=True) if "iOS" in rt for d in devs if d.get("isAvailable") and d.get("name", "").startswith("iPhone")))')"
+xcodebuild test \
+  -project SMILE.xcodeproj \
+  -scheme SMILE \
+  -destination "id=$SIM_UDID" \
+  -configuration Debug \
+  -only-testing:SMILETests \
+  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY="" \
+  CODE_SIGN_STYLE=Automatic
 xcodebuild build \
   -project SMILE.xcodeproj \
   -scheme SMILE \
