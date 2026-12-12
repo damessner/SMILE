@@ -47,7 +47,7 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
+              <span className="w-2.5 h-2.5 rounded-full bg-critical ring-2 ring-critical/30 shrink-0" aria-hidden="true" />
               <h1 className="text-lg font-bold text-on-surface">
                 Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
               </h1>

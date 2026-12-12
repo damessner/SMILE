@@ -2907,7 +2907,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
                                   activeTimeoutIncident.kind === 'cooldown'
                                     ? 'smile-card-cooldown'
-                                    : 'smile-card-timeout animate-pulse'
+                                    : 'smile-card-timeout ring-1 ring-amber-400/50'
                                 }`}
                               >
                                 {activeTimeoutIncident.kind === 'cooldown' ? (

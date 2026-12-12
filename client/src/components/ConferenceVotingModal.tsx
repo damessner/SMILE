@@ -425,7 +425,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
+            <span className="w-3 h-3 rounded-full bg-amber-400 ring-2 ring-amber-400/35 shrink-0" aria-hidden="true" />
             <h2 id="conference-mode-title" className="text-xl font-bold text-on-surface tracking-tight flex items-center gap-2">
               <span>Konferenz-Modus</span>
               <span className="text-sm px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-caution border border-amber-500/30 uppercase font-bold tracking-wider">
@@ -669,7 +669,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                     {/* Rank Badge & Red Card Demotion Indicator */}
                     <div className="flex items-center gap-3">
                       {p.hasRedCardDemotion && (
-                        <div className="px-3 py-1 rounded-xl bg-rose-500/20 border border-rose-500/50 text-critical text-sm font-bold flex items-center gap-1.5 animate-pulse">
+                        <div className="px-3 py-1 rounded-xl bg-rose-500/25 border-2 border-rose-400/70 text-critical text-sm font-bold flex items-center gap-1.5">
                           <ShieldAlert className="w-4 h-4 text-critical" />
                           <span>Degradiert durch Karten</span>
                         </div>
@@ -880,7 +880,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         </span>
                         <span className={`px-2 py-0.5 rounded-lg text-sm font-bold border ${
                           yellowCards.length >= 2
-                            ? 'bg-rose-500/20 text-critical border-rose-500/40 animate-pulse'
+                            ? 'bg-rose-500/25 text-critical border-rose-400/70 ring-1 ring-rose-400/40'
                             : 'bg-amber-500/20 text-caution border-amber-500/30'
                         }`}>
                           {yellowCards.length} {yellowCards.length >= 2 ? '(Mahnstufe)' : ''}

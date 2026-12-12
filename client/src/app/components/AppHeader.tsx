@@ -273,8 +273,8 @@ export function AppHeader({
               ) : (
                 <span
                   aria-hidden="true"
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    isConnected ? 'bg-positive animate-pulse-soft' : 'bg-accent animate-pulse-soft'
+                  className={`w-2 h-2 rounded-full shrink-0 ring-2 ${
+                    isConnected ? 'bg-positive ring-positive/30' : 'bg-accent ring-accent/30'
                   }`}
                 />
               )}
@@ -315,7 +315,7 @@ export function AppHeader({
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="sr-only xl:not-sr-only whitespace-nowrap">Mahnungen</span>
             {pendingTimeoutCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-critical text-surface-lowest text-2xs font-bold leading-none animate-pulse">
+              <span className="px-1.5 py-0.5 rounded-full bg-critical text-surface-lowest text-2xs font-bold leading-none ring-2 ring-critical/35">
                 {pendingTimeoutCount}
               </span>
             )}
