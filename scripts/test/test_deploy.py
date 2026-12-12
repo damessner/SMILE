@@ -148,12 +148,12 @@ class TestDeployHardening(unittest.TestCase):
         rendered = deploy.render(deploy.BACKUP_SH, STAMP='20261209-120000')
         self.assertIn('f=/var/backups/smile/smile_db-$STAMP.dump', rendered)
         self.assertNotIn('smile_db_$STAMP.dump', rendered)
-        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
         proc_syntax = subprocess.run(
-            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True
+            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True, check=False
         )
         self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
 
@@ -187,7 +187,7 @@ class TestDeployHardening(unittest.TestCase):
             os.utime(safety_path, (base_mtime - 3600, base_mtime - 3600))
 
             script = deploy.PRUNE_BACKUPS_SH.replace('/var/backups/smile', tmpdir)
-            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
             remaining = set(os.listdir(tmpdir))
@@ -220,9 +220,8 @@ class TestDeployHardening(unittest.TestCase):
         mock_remote.host.side_effect = fake_host
         mock_remote.ex.side_effect = fake_ex
 
-        with patch.object(deploy, 'Remote', return_value=mock_remote):
-            with self.assertRaises(deploy.DeployError):
-                deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
+        with patch.object(deploy, 'Remote', return_value=mock_remote), self.assertRaises(deploy.DeployError):
+            deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         expected_container_cleanup = (
             f'pct exec {deploy.CID} -- rm -rf {deploy.RELEASES}/.incoming-{stamp}'
