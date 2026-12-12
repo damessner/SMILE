@@ -667,3 +667,56 @@ describe('App offline banner and reconnect outbox', () => {
     }
   });
 });
+
+describe('App scroll-padding chrome state and skip link', () => {
+  beforeEach(() => {
+    vi.mocked(api.getMe).mockResolvedValue(user as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({} as any);
+    vi.mocked(api.getYellowCardAlerts).mockResolvedValue([] as any);
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('sets data-has-class-nav to false when no classes exist and true when ClassNavBar renders', async () => {
+    vi.mocked(api.getClasses).mockResolvedValue([] as any);
+    const { unmount } = renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+
+    expect(document.documentElement.dataset.hasClassNav).toBe('false');
+    const main = document.getElementById('main-content');
+    expect(main).not.toBeNull();
+    expect(main?.className).toContain(
+      'pb-[calc(var(--chrome-bottom-offset)+var(--bulk-bar-offset)+1.5rem)]',
+    );
+
+    const scrollSpy = vi.fn();
+    if (main) {
+      main.scrollIntoView = scrollSpy;
+    }
+    fireEvent.click(screen.getByRole('link', { name: 'Zum Hauptinhalt springen' }));
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' });
+    expect(document.activeElement).toBe(main);
+
+    unmount();
+    expect(document.documentElement.dataset.hasClassNav).toBeUndefined();
+
+    vi.mocked(api.getClasses).mockResolvedValue([
+      { id: 1, name: '3a', schoolYear: '2025/26', canRate: true, mySubjects: [] },
+    ] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      submissionDeadline: null,
+      isLockedByConference: false,
+      canRate: true,
+    } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+
+    renderApp();
+    await screen.findByRole('navigation', { name: 'Klassenauswahl' });
+    expect(document.documentElement.dataset.hasClassNav).toBe('true');
+  });
+});

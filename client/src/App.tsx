@@ -261,6 +261,14 @@ export function App() {
 
   useDocumentTitle(viewTitle);
 
+  const hasClassNav = Boolean(currentUser && !currentUser.mustChangePassword && classes.length > 0);
+  useEffect(() => {
+    document.documentElement.dataset.hasClassNav = hasClassNav ? 'true' : 'false';
+    return () => {
+      delete document.documentElement.dataset.hasClassNav;
+    };
+  }, [hasClassNav]);
+
   if (loadingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
@@ -313,6 +321,7 @@ export function App() {
           const main = document.getElementById('main-content');
           if (main) {
             event.preventDefault();
+            main.scrollIntoView?.({ block: 'start' });
             main.focus();
           }
         }}
@@ -338,7 +347,7 @@ export function App() {
           </button>
         </div>
       )}
-      <div className="sticky top-0 z-40">
+      <div className="app-header-chrome sticky top-0 z-40">
         <AppHeader
           currentUser={currentUser}
           currentClass={currentClass}
@@ -416,11 +425,11 @@ export function App() {
       />
 
       {/* Main Body */}
-      {/* safe-bottom keeps content clear of the home indicator in a Home Screen app. */}
+      {/* Bottom padding clears MobileBottomNav (+ safe-area) and BulkCardActionBar so final rows stay reachable. */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="vt-panel flex-1 px-3 sm:px-6 py-3 sm:py-5 pb-24 md:pb-6 max-w-[1600px] w-full mx-auto safe-bottom"
+        className="vt-panel flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(var(--chrome-bottom-offset)+var(--bulk-bar-offset)+1.5rem)] max-w-[1600px] w-full mx-auto"
       >
         <MainContent
           activeTab={activeTab}
