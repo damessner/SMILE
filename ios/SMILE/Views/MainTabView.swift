@@ -32,6 +32,7 @@ struct MainTabView: View {
 
             NavigationStack {
                 LernwerkstattView(
+                    isReadOnly: user.viewAs == true,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
                 )
                 .toolbar { accountToolbarItem }
@@ -130,6 +131,8 @@ struct AccountSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let user: User
 
+    @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+
     var body: some View {
         NavigationStack {
             List {
@@ -150,9 +153,10 @@ struct AccountSheetView: View {
                 }
 
                 Section("Sicherheit") {
-                    if KeychainBiometricsService.hasSavedCredentials {
+                    if hasSavedCredentials {
                         Button(role: .destructive) {
                             KeychainBiometricsService.clear()
+                            hasSavedCredentials = false
                             Haptics.notify(.warning)
                         } label: {
                             Label("Gespeicherte Face ID / Touch ID Daten löschen", systemImage: "faceid")
@@ -185,6 +189,9 @@ struct AccountSheetView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onAppear {
+            hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+        }
     }
 
     private func roleLabel(_ role: String) -> String {

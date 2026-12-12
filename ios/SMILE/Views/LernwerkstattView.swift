@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
+    var isReadOnly: Bool = false
     var onActiveCountChanged: (Int) -> Void
 
     @State private var activeItems: [TimeoutIncident] = []
@@ -173,18 +174,20 @@ struct LernwerkstattView: View {
                 Spacer()
 
                 if item.status == "active" {
-                    Button {
-                        Haptics.impact(.medium)
-                        resolutionNote = ""
-                        resolveError = nil
-                        resolvingItem = item
-                    } label: {
-                        Label("Abschließen", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.bold))
+                    if !isReadOnly {
+                        Button {
+                            Haptics.impact(.medium)
+                            resolutionNote = ""
+                            resolveError = nil
+                            resolvingItem = item
+                        } label: {
+                            Label("Abschließen", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.bold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.small)
                 } else if let resNote = item.resolution_note, !resNote.isEmpty {
                     Text("Rückmeldung: \(resNote)")
                         .font(.caption2)

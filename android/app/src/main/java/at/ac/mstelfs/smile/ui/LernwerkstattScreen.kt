@@ -14,24 +14,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,10 +59,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LernwerkstattScreen(
     api: ApiClient,
     onActiveCountChanged: (Int) -> Unit,
+    isReadOnly: Boolean = false,
+    refreshTrigger: Int = 0,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -65,6 +74,7 @@ fun LernwerkstattScreen(
     var historyItems by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
     var showHistory by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
@@ -87,7 +97,24 @@ fun LernwerkstattScreen(
         }
     }
 
+    suspend fun triggerRefresh() {
+        isRefreshing = true
+        try {
+            loadData()
+        } finally {
+            isRefreshing = false
+        }
+    }
+
+    var lastHandledRefresh by remember { mutableIntStateOf(refreshTrigger) }
+
     LaunchedEffect(Unit) { loadData() }
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger != lastHandledRefresh) {
+            lastHandledRefresh = refreshTrigger
+            triggerRefresh()
+        }
+    }
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(30_000)
@@ -119,59 +146,85 @@ fun LernwerkstattScreen(
             ) { showHistory = true }
         }
 
-        errorMessage?.let {
-            Text(it, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+        errorMessage?.let { error ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { scope.launch { loadData() } }) {
+                    Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
         }
 
-        if (isLoading && items.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator()
-                    Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { scope.launch { triggerRefresh() } },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            if (isLoading && items.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                    }
                 }
-            }
-        } else if (items.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(
-                        if (showHistory) Icons.Default.Schedule else Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.4f),
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        if (showHistory) "Noch keine abgeschlossenen Einträge" else "Lernwerkstatt ist aktuell frei",
-                        color = Color.White, fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        if (showHistory) "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier." else "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down.",
-                        color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
-                    )
+            } else if (items.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            if (showHistory) Icons.Default.Schedule else Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(40.dp),
+                        )
+                        Text(
+                            if (showHistory) "Noch keine abgeschlossenen Einträge" else "Lernwerkstatt ist aktuell frei",
+                            color = Color.White, fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            if (showHistory) "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier." else "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down.",
+                            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                        )
+                    }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(items, key = { it.id }) { item ->
-                    IncidentRow(
-                        item = item,
-                        onResolve = {
-                            Haptics.run { view.impact() }
-                            resolutionNote = ""
-                            resolveError = null
-                            resolvingItem = item
-                        },
-                    )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(items, key = { it.id }) { item ->
+                        IncidentRow(
+                            item = item,
+                            isReadOnly = isReadOnly,
+                            onResolve = {
+                                if (!isReadOnly) {
+                                    Haptics.run { view.impact() }
+                                    resolutionNote = ""
+                                    resolveError = null
+                                    resolvingItem = item
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 
     // Resolve dialog
-    resolvingItem?.let { item ->
+    if (!isReadOnly) {
+        resolvingItem?.let { item ->
         AlertDialog(
             onDismissRequest = { resolvingItem = null },
             containerColor = SmileSurfaceCard,
@@ -219,6 +272,7 @@ fun LernwerkstattScreen(
                 TextButton(onClick = { resolvingItem = null }) { Text("Abbrechen") }
             },
         )
+        }
     }
 }
 
@@ -239,7 +293,7 @@ private fun SegmentButton(text: String, selected: Boolean, modifier: Modifier = 
 }
 
 @Composable
-private fun IncidentRow(item: TimeoutIncident, onResolve: () -> Unit) {
+private fun IncidentRow(item: TimeoutIncident, isReadOnly: Boolean, onResolve: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -301,14 +355,16 @@ private fun IncidentRow(item: TimeoutIncident, onResolve: () -> Unit) {
             Text(formatIso(item.sentAt), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
             if (item.status == "active") {
-                Button(
-                    onClick = onResolve,
-                    colors = ButtonDefaults.buttonColors(containerColor = Green),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Abschließen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (!isReadOnly) {
+                    Button(
+                        onClick = onResolve,
+                        colors = ButtonDefaults.buttonColors(containerColor = Green),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Abschließen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             } else if (!item.resolutionNote.isNullOrEmpty()) {
                 Text("Rückmeldung: ${item.resolutionNote}", color = Green, fontSize = 10.sp)
