@@ -49,6 +49,19 @@ class TestProxmoxConfig(unittest.TestCase):
         self.assertEqual(cfg.container_id, '205')
         self.assertEqual(cfg.key_file, '/tmp/custom_key')
 
+    def test_import_and_non_ssh_helpers_do_not_require_paramiko(self):
+        import importlib.util
+
+        module_name = '_ssh_utils_no_paramiko_test'
+        spec = importlib.util.spec_from_file_location(module_name, ssh_utils.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {'paramiko': None, module_name: module}):
+            spec.loader.exec_module(module)
+            cfg = module.load_proxmox_config(env={})
+            self.assertEqual(cfg.host, '172.16.1.54')
+            with self.assertRaises(ModuleNotFoundError):
+                module.create_ssh_client()
+
 
 class TestConnectProxmoxSsh(unittest.TestCase):
     @patch('ssh_utils.create_ssh_client')
