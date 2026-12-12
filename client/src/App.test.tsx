@@ -13,6 +13,7 @@ import { offlineOutbox } from './services/offlineOutbox';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
+  apiJson: vi.fn().mockResolvedValue({ card: { id: 'c-1' }, alertTriggered: false }),
   getMe: vi.fn(),
   getClasses: vi.fn(),
   getClassPupils: vi.fn(),
@@ -634,19 +635,29 @@ describe('App offline banner and reconnect outbox', () => {
       const headerStatusBtn = screen.getByRole('button', { name: /Offline – tippen zum erneuten Verbinden/ });
       expect(headerStatusBtn).toHaveTextContent('Störung');
 
-      const execute = vi.fn().mockResolvedValue({ ok: true });
+      vi.mocked(api.apiJson).mockClear();
+      vi.mocked(api.apiJson).mockResolvedValue({ card: { id: 'c-1' }, alertTriggered: false });
+
       act(() => {
         offlineOutbox.enqueue({
           kind: 'card',
           label: 'Grüne Karte für Lukas Berger',
+          pupilName: 'Lukas Berger',
+          className: '1a',
           classId: 1,
           path: '/cards',
-          execute,
+          payload: { pupilId: 1, classId: 1, cardType: 'green' },
         });
       });
 
       expect(headerStatusBtn).toHaveTextContent('Störung · 1 offen');
-      expect(screen.getByText(/1 Eintrag in Warteschlange gespeichert/)).toBeInTheDocument();
+      expect(screen.getByText(/1 Eintrag lokal gespeichert/)).toBeInTheDocument();
+
+      // Open and verify the interactive queue drawer from the banner.
+      fireEvent.click(screen.getByRole('button', { name: 'Warteschlange anzeigen' }));
+      expect(screen.getByRole('dialog', { name: /Offline-Warteschlange \(1\)/ })).toBeInTheDocument();
+      expect(screen.getByText('Lukas Berger · 1a')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Warteschlange schließen' }));
 
       fireEvent.click(reconnectBannerBtn);
       expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(1);
@@ -659,7 +670,14 @@ describe('App offline banner and reconnect outbox', () => {
         window.dispatchEvent(new Event('online'));
       });
 
-      await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(api.apiJson).toHaveBeenCalledTimes(1));
+      expect(api.apiJson).toHaveBeenCalledWith(
+        '/cards',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+        }),
+      );
       expect(await screen.findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.')).toBeInTheDocument();
     } finally {
       offlineOutbox.clear();

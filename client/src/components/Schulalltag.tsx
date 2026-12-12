@@ -42,8 +42,16 @@ import {
   type RunRefreshOptions,
 } from '../app/refreshCoordinator';
 import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
-import { isBrowserOffline, isRecoverableMutationError } from '../services/networkErrors';
-import { offlineOutbox } from '../services/offlineOutbox';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../services/networkErrors';
+import {
+  offlineOutbox,
+  OUTBOX_REPLAYED_EVENT,
+  type OutboxReplayedEventDetail,
+} from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { FormField } from './ui';
@@ -372,13 +380,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         void loadAllClasses({ rerunIfInFlight: true });
       }
     };
+    const handleOutboxReplayed = (event: Event) => {
+      const detail = (event as CustomEvent<OutboxReplayedEventDetail>).detail;
+      if (!detail) return;
+      const { entry, affectedClassIds } = detail;
+      if (entry.kind === 'rating') return;
+      if (affectedClassIds.length > 0) {
+        void refreshAfterBehaviourAction(affectedClassIds);
+      } else {
+        void Promise.all([
+          loadTimeoutsData({ rerunIfInFlight: true }),
+          currentClass?.id ? loadClassCards(currentClass.id, { rerunIfInFlight: true }) : Promise.resolve(),
+          Promise.resolve(onRefreshClassData()),
+          allClassesViewRef.current ? loadAllClasses({ rerunIfInFlight: true }) : Promise.resolve(),
+        ]);
+      }
+    };
     window.addEventListener('smile:timeouts-updated', handleOverviewUpdated);
     window.addEventListener('smile:cards-updated', handleOverviewUpdated);
+    window.addEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     return () => {
       window.removeEventListener('smile:timeouts-updated', handleOverviewUpdated);
       window.removeEventListener('smile:cards-updated', handleOverviewUpdated);
+      window.removeEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     };
-  }, [coordinator]);
+  }, [coordinator, currentClass?.id]);
 
   const rubricItemKeys = useMemo(
     () => Array.from(new Set(criteria.flatMap((c) => c.items.map((i) => i.key)))),
@@ -549,41 +575,43 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
     const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
 
-    if (isBrowserOffline()) {
+    const enqueueStandardCard = () => {
       if (target.targets.length === 1) {
         const only = target.targets[0]!;
         offlineOutbox.enqueue({
           kind: 'card',
           label: `${colour} Karte für ${only.pupilName}`,
+          pupilName: only.pupilName,
+          className: only.className,
+          detail: note,
           classId: only.classId,
           path: '/cards',
-          execute: () =>
-            tagId
-              ? issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
-              : issueCard(only.pupilId, only.classId, target.cardType, note),
-          onSuccess: async () => {
-            await refreshAfterBehaviourAction(only.classId);
+          payload: {
+            pupilId: only.pupilId,
+            classId: only.classId,
+            cardType: target.cardType,
+            note,
+            ...(tagId !== undefined ? { tagId } : {}),
           },
         });
-        toast.info(`${colour} Karte für ${only.pupilName} in Warteschlange gespeichert.`);
+        toast.info(`${colour} Karte für ${only.pupilName} lokal in Warteschlange gespeichert.`);
       } else {
         offlineOutbox.enqueue({
-          kind: 'card',
+          kind: 'bulk_card',
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
+          className: currentClass.name,
+          detail: note,
           classId: affectedClassIds[0] ?? currentClass.id,
+          affectedClassIds,
           path: '/cards/bulk',
-          execute: () =>
-            issueBulkCards(
-              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-              target.cardType,
-              note,
-            ),
-          onSuccess: async () => {
-            await refreshAfterBehaviourAction(affectedClassIds);
+          payload: {
+            items: target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+            cardType: target.cardType,
+            note,
           },
         });
         toast.info(
-          `${colour} Karte für ${target.targets.length} Schüler*innen in Warteschlange gespeichert.`,
+          `${colour} Karte für ${target.targets.length} Schüler*innen lokal in Warteschlange gespeichert.`,
         );
       }
       setActiveCardModal(null);
@@ -596,6 +624,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       if (isAllClassesView) {
         setAllClassesSelectionResetKey((prev) => prev + 1);
       }
+    };
+
+    if (isBrowserOffline()) {
+      enqueueStandardCard();
       return;
     }
 
@@ -686,13 +718,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         });
       }
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueStandardCard();
+        return;
+      }
       const msg = e?.message || 'Fehler beim Vergeben der Karte';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitStandardCard(target, note),
+            onClick: () => submitStandardCard(target, note, tagId),
           },
         });
       } else {
@@ -797,10 +833,38 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       return;
     }
 
-    setSubmittingRedCard(true);
     const target = redCardTarget;
     const note = redCardNote.trim() || undefined;
     const tagId = redCardTagId || undefined;
+    const enqueueRedCard = () => {
+      offlineOutbox.enqueue({
+        kind: 'red_card',
+        label: `Rote Karte für ${target.pupilName}`,
+        pupilName: target.pupilName,
+        className: target.className,
+        detail: note,
+        classId: target.classId,
+        path: '/cards',
+        payload: {
+          pupilId: target.pupilId,
+          classId: target.classId,
+          cardType: 'red',
+          note,
+          ...(tagId !== undefined ? { tagId } : {}),
+        },
+      });
+      setRedCardTarget(null);
+      setRedCardNote('');
+      setRedCardTagId(null);
+      toast.info(`Rote Karte für ${target.pupilName} lokal in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueRedCard();
+      return;
+    }
+
+    setSubmittingRedCard(true);
     const mutation = coordinator.beginLocalMutation(['CARD_ISSUED'], {
       pupilId: target.pupilId,
       classId: target.classId,
@@ -845,6 +909,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         },
       );
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueRedCard();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Vergeben der Roten Karte');
     } finally {
       mutation.finish();
@@ -885,11 +953,56 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       return;
     }
 
-    setSubmittingTimeout(true);
     const target = timeoutTarget;
     const task = timeoutTask.trim();
     const tagId = timeoutTagId || undefined;
     const isRetroactive = !isCooldown && timeoutRetroactive;
+    const retroPayload = isRetroactive
+      ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
+      : undefined;
+
+    const enqueueTimeout = () => {
+      offlineOutbox.enqueue({
+        kind: isCooldown ? 'cooldown' : 'timeout',
+        label: isCooldown
+          ? `Cool-Down für ${target.pupilName}`
+          : `Time-Out für ${target.pupilName}`,
+        pupilName: target.pupilName,
+        className: target.className,
+        detail: task || (isCooldown ? 'Kurze Auszeit' : undefined),
+        classId: target.classId,
+        path: '/timeouts',
+        payload: {
+          pupilId: target.pupilId,
+          classId: target.classId,
+          kind: isCooldown ? 'cooldown' : 'timeout',
+          taskAssignment: isCooldown ? task || undefined : task,
+          ...(tagId !== undefined ? { tagId } : {}),
+          ...(retroPayload
+            ? {
+                retroactive: true,
+                retroactiveDate: retroPayload.date,
+                retroactivePeriod: retroPayload.period,
+              }
+            : {}),
+        },
+      });
+      setTimeoutTarget(null);
+      setTimeoutTask('');
+      setTimeoutTagId(null);
+      toast.info(
+        isCooldown
+          ? `Cool-Down für ${target.pupilName} lokal in Warteschlange gespeichert.`
+          : `Time-Out für ${target.pupilName} lokal in Warteschlange gespeichert.`,
+      );
+    };
+
+    if (isBrowserOffline()) {
+      enqueueTimeout();
+      return;
+    }
+
+    setSubmittingTimeout(true);
     const mutation = coordinator.beginLocalMutation(
       isCooldown ? ['TIMEOUT_ISSUED', 'CARD_ISSUED'] : ['TIMEOUT_ISSUED'],
       {
@@ -899,9 +1012,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       },
     );
     try {
-      const retroPayload = isRetroactive
-        ? { date: timeoutRetroDate, period: timeoutRetroPeriod }
-        : undefined;
       const res = isCooldown
         ? tagId
           ? await sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
@@ -967,6 +1077,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : undefined,
       );
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueTimeout();
+        return;
+      }
       toast.error(e.message || (isCooldown ? 'Fehler beim Cool-Down' : 'Fehler beim Erfassen des Time-Outs'));
     } finally {
       mutation.finish();
@@ -1045,20 +1159,45 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const resolutionNote = isCooldown
+      ? 'Cool-Down beendet'
+      : 'Arbeitsauftrag in Lernwerkstatt erledigt';
+    const enqueueResolve = () => {
+      offlineOutbox.enqueue({
+        kind: 'timeout_resolve',
+        label: isCooldown
+          ? `Cool-Down für ${pupilName} beenden`
+          : `Time-Out für ${pupilName} beenden`,
+        pupilName,
+        className: currentClass?.name,
+        detail: resolutionNote,
+        classId: currentClass?.id,
+        path: `/timeouts/${id}/resolve`,
+        payload: { timeoutId: id, resolutionNote },
+      });
+      toast.info(`Rückkehr für ${pupilName} lokal in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueResolve();
+      return;
+    }
+
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
       entityId: id,
     });
     try {
-      await resolveTimeout(
-        id,
-        isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
-      );
+      await resolveTimeout(id, resolutionNote);
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
       ]);
       toast.success(`${pupilName} ist zurück in der Klasse.`);
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueResolve();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Zurückschicken');
     } finally {
       mutation.finish();
@@ -1082,6 +1221,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const enqueueDelete = () => {
+      offlineOutbox.enqueue({
+        kind: 'timeout_delete',
+        label: `Time-Out für ${pupilName} löschen`,
+        pupilName,
+        className: currentClass?.name,
+        classId: currentClass?.id,
+        path: `/timeouts/${id}`,
+        payload: { timeoutId: id },
+      });
+      toast.info(`Löschen für ${pupilName} lokal in Warteschlange gespeichert.`);
+    };
+
+    if (isBrowserOffline()) {
+      enqueueDelete();
+      return;
+    }
+
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_DELETED'], {
       entityId: id,
     });
@@ -1095,6 +1252,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       await Promise.all(tasks);
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueDelete();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Löschen');
     } finally {
       mutation.finish();
@@ -1114,6 +1275,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
     if (!ok) return;
 
+    const enqueueRevoke = () => {
+      offlineOutbox.enqueue({
+        kind: 'card_revoke',
+        label: isRed ? 'Rote Karte zurückziehen' : 'Karte zurückziehen',
+        className: currentClass?.name,
+        detail: card.note ?? undefined,
+        classId: card.class_id,
+        path: `/cards/${card.id}/revoke`,
+        payload: { cardId: card.id },
+      });
+      toast.info('Zurückziehen der Karte lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueRevoke();
+      return;
+    }
+
     const mutation = coordinator.beginLocalMutation(['CARD_REVOKED'], {
       entityId: card.id,
       pupilId: card.pupil_id,
@@ -1124,6 +1303,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       await refreshAfterBehaviourAction(card.class_id);
       toast.success('Karte zurückgezogen.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueRevoke();
+        return;
+      }
       toast.error(e.message || 'Fehler beim Zurückziehen');
     } finally {
       mutation.finish();
@@ -1132,20 +1315,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   // Save quick note as a card record with green or standard note
   const submitInlineNote = async (pupilId: number, classId: number, noteText: string) => {
-    if (isBrowserOffline()) {
+    const pupilName = pupils.find((p) => p.id === pupilId)?.fullName;
+    const enqueueInlineNote = () => {
       offlineOutbox.enqueue({
         kind: 'note',
-        label: 'Notiz speichern',
+        label: pupilName ? `Notiz für ${pupilName}` : 'Notiz speichern',
+        pupilName,
+        className: currentClass?.name,
+        detail: noteText,
         classId,
         path: '/cards',
-        execute: () => issueCard(pupilId, classId, 'green', noteText),
-        onSuccess: async () => {
-          await loadClassCards(classId);
-          onRefreshClassData();
+        payload: {
+          pupilId,
+          classId,
+          cardType: 'green',
+          note: noteText,
         },
       });
       setInlineNotes((prev) => ({ ...prev, [pupilId]: '' }));
-      toast.info('Notiz in Warteschlange gespeichert.');
+      toast.info('Notiz lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueInlineNote();
       return;
     }
 
@@ -1184,6 +1376,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : undefined,
       );
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueInlineNote();
+        return;
+      }
       const msg = e?.message || 'Fehler beim Speichern der Notiz';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {

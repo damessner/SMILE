@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ClassSyncState } from './hooks/useLiveSync';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
-import { offlineOutbox, useOfflineOutbox } from './services/offlineOutbox';
+import {
+  offlineOutbox,
+  OUTBOX_REPLAYED_EVENT,
+  useOfflineOutbox,
+  type OutboxReplayedEventDetail,
+} from './services/offlineOutbox';
 import { LoginModal } from './components/LoginModal';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { useToast } from './components/Toast';
@@ -26,6 +31,7 @@ import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
+import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
 
@@ -38,6 +44,7 @@ export function App() {
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
+  const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -113,12 +120,27 @@ export function App() {
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
 
-  // Modal state and offline outbox can hold pupil entries. Never carry them across
-  // a login, logout or session-expiry transition on a shared device.
+  // Modal state and offline outbox can hold pupil entries. Hydrate persisted entries
+  // for the signed-in user on reload, and purge immediately on logout or user switch.
   const resetModals = modals.resetModals;
+  const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    resetModals();
-    offlineOutbox.clear();
+    const nextUserId = currentUser?.id ?? null;
+    const prevUserId = prevUserIdRef.current;
+
+    if (prevUserId !== nextUserId) {
+      resetModals();
+      setOutboxDrawerOpen(false);
+    }
+
+    if (prevUserId !== null && prevUserId !== nextUserId) {
+      offlineOutbox.clear();
+    }
+
+    prevUserIdRef.current = nextUserId;
+    if (nextUserId) {
+      void offlineOutbox.activateUser(nextUserId);
+    }
   }, [currentUser?.id, resetModals]);
 
   /*
@@ -156,32 +178,56 @@ export function App() {
   });
   syncSeedRef.current = live.setClassSyncState;
 
+  const handleOutboxFlushResult = useCallback(
+    (result: Awaited<ReturnType<typeof offlineOutbox.flush>>) => {
+      if (result.lockedClassIds.length > 0) {
+        toast.error(
+          'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
+        );
+      }
+      if (result.sentCount > 0) {
+        toast.success(
+          result.sentCount === 1
+            ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
+            : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
+        );
+      }
+      if (result.failed.length > 0) {
+        const first = result.failed[0]!;
+        const msg =
+          first.error instanceof Error
+            ? first.error.message
+            : `${first.entry.label} konnte nicht gesendet werden.`;
+        toast.error(msg);
+      }
+    },
+    [toast],
+  );
+
   const flushOutbox = useCallback(async () => {
     if (offlineOutbox.getPendingCount() === 0) return;
     const result = await offlineOutbox.flush({
       isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
     });
-    if (result.lockedClassIds.length > 0) {
-      toast.error(
-        'Die Klassenkonferenz ist gesperrt. Ausstehende Bewertungen für diese Klasse wurden verworfen.',
-      );
-    }
-    if (result.sentCount > 0) {
-      toast.success(
-        result.sentCount === 1
-          ? '1 gespeicherter Eintrag wurde erfolgreich gesendet.'
-          : `${result.sentCount} gespeicherte Einträge wurden erfolgreich gesendet.`,
-      );
-    }
-    if (result.failed.length > 0) {
-      const first = result.failed[0]!;
-      const msg =
-        first.error instanceof Error
-          ? first.error.message
-          : `${first.entry.label} konnte nicht gesendet werden.`;
-      toast.error(msg);
-    }
-  }, [live.classRoundLocks, toast]);
+    handleOutboxFlushResult(result);
+  }, [live.classRoundLocks, handleOutboxFlushResult]);
+
+  const handleRetryOutboxEntry = useCallback(
+    async (id: string) => {
+      const result = await offlineOutbox.retry(id, {
+        isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+      });
+      handleOutboxFlushResult(result);
+    },
+    [live.classRoundLocks, handleOutboxFlushResult],
+  );
+
+  const handleSendAllOutbox = useCallback(async () => {
+    const result = await offlineOutbox.retryAllFailed({
+      isClassLocked: (cid) => live.classRoundLocks?.get(cid) ?? false,
+    });
+    handleOutboxFlushResult(result);
+  }, [live.classRoundLocks, handleOutboxFlushResult]);
 
   useEffect(() => {
     if (isOnline && outbox.pendingCount > 0) {
@@ -206,6 +252,25 @@ export function App() {
     currentUser,
     isSchoolLeadership,
   );
+
+  // Refresh app-level alerts, escalations, and rating views after outbox replays.
+  useEffect(() => {
+    const handleReplayed = (event: Event) => {
+      const detail = (event as CustomEvent<OutboxReplayedEventDetail>).detail;
+      if (!detail) return;
+      void refreshYellowCardAlerts();
+      void refreshPendingTimeoutCount();
+      if (
+        detail.entry.kind === 'rating' &&
+        selectedClassId &&
+        detail.affectedClassIds.includes(selectedClassId)
+      ) {
+        void loadClassData(selectedClassId);
+      }
+    };
+    window.addEventListener(OUTBOX_REPLAYED_EVENT, handleReplayed);
+    return () => window.removeEventListener(OUTBOX_REPLAYED_EVENT, handleReplayed);
+  }, [loadClassData, refreshPendingTimeoutCount, refreshYellowCardAlerts, selectedClassId]);
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
 
@@ -352,7 +417,7 @@ export function App() {
           isConnected={live.isConnected}
           connectionError={live.connectionError}
           isOnline={isOnline}
-          queuedCount={outbox.pendingCount}
+          queuedCount={outbox.totalCount}
           isFlushingOutbox={outbox.isFlushing}
           onReconnect={handleManualReconnect}
           canAccessConference={canAccessConference}
@@ -410,9 +475,28 @@ export function App() {
         isLockedByConference={live.isLockedByConference}
         isOnline={isOnline}
         connectionError={live.connectionError}
-        queuedCount={outbox.pendingCount}
+        queuedCount={outbox.totalCount}
+        pendingCount={outbox.pendingCount}
+        failedCount={outbox.failedCount}
         isFlushingOutbox={outbox.isFlushing}
         onReconnect={handleManualReconnect}
+        onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
+      />
+
+      <OfflineOutboxDrawer
+        isOpen={outboxDrawerOpen}
+        entries={outbox.entries}
+        isOnline={isOnline}
+        isFlushing={outbox.isFlushing}
+        onClose={() => setOutboxDrawerOpen(false)}
+        onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+        onDiscardEntry={(id) => {
+          offlineOutbox.remove(id);
+        }}
+        onSendAll={() => void handleSendAllOutbox()}
+        onClearFailed={() => {
+          offlineOutbox.clearFailed();
+        }}
       />
 
       {/* Main Body */}

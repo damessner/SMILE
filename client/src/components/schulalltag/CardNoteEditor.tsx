@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
 import type { User } from '../../types';
 import { updateCardNote } from '../../services/api';
-import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
 import { useToast } from '../Toast';
 
@@ -60,18 +64,20 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   }, [isEditing, note]);
 
   const persistNote = async (nextNote: string | null) => {
-    if (isBrowserOffline()) {
+    const enqueueNoteEdit = () => {
       offlineOutbox.enqueue({
-        kind: 'note',
+        kind: 'card_note_edit',
         label: 'Kartennotiz aktualisieren',
+        detail: nextNote ?? '(Notiz entfernt)',
         path: `/cards/${cardId}/note`,
-        execute: () => updateCardNote(cardId, nextNote),
-        onSuccess: async () => {
-          await onSaved(nextNote);
-        },
+        payload: { cardId, note: nextNote },
       });
       onCancelEdit();
-      toast.info('Notiz in Warteschlange gespeichert.');
+      toast.info('Notiz lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueNoteEdit();
       return;
     }
 
@@ -81,6 +87,10 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
       await onSaved(nextNote);
       toast.success('Notiz gespeichert.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueNoteEdit();
+        return;
+      }
       const msg = e?.message || 'Notiz konnte nicht gespeichert werden.';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {

@@ -23,6 +23,11 @@ import { broadcastToClass } from '../ws/live-sync.js';
 import { queueRedCardRankChange } from '../lib/teams.js';
 import { queueClassEventNotification } from '../lib/notification-events.js';
 import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
+import {
+  extractIdempotencyKey,
+  lookupIdempotentResponse,
+  storeIdempotentResponse,
+} from '../lib/idempotency.js';
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
 const MAX_BULK_CARD_BATCH = 60;
@@ -81,6 +86,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
     const user = requireAuth(request);
     if (!assertPasswordCurrent(user, reply)) return;
+
+    const idempotencyKey = extractIdempotencyKey(request);
+    if (idempotencyKey) {
+      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+      if (cached) {
+        return reply.status(cached.statusCode).send(cached.body);
+      }
+    }
 
     const { pupilId, classId, cardType, note, tagId } = (request.body ?? {}) as {
       pupilId?: number;
@@ -269,7 +282,19 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    return reply.status(201).send({ card: cardWithTag, alertTriggered });
+    const responseBody = { card: cardWithTag, alertTriggered };
+    if (idempotencyKey) {
+      await storeIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        statusCode: 201,
+        body: responseBody,
+      });
+    }
+
+    return reply.status(201).send(responseBody);
   });
 
   /**
@@ -313,6 +338,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
+
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
+      }
 
       const { items, cardType, note } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
@@ -505,11 +538,23 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      return reply.status(201).send({
+      const responseBody = {
         cards: createdCards,
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
-      });
+      };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 201,
+          body: responseBody,
+        });
+      }
+
+      return reply.status(201).send(responseBody);
     },
   );
 
@@ -838,12 +883,40 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       return badRequest(reply, 'Ungültige Karten-ID.');
     }
 
+    const idempotencyKey = extractIdempotencyKey(request);
+    if (idempotencyKey) {
+      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+      if (cached) {
+        return reply.status(cached.statusCode).send(cached.body);
+      }
+    }
+
     const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
-    if (existing.revokedAt) return badRequest(reply, 'Diese Karte wurde bereits zurückgezogen.');
 
     const access = await getClassAccess(user, existing.classId);
     const { isIssuer, allowed: mayRevoke } = canModifyCard(user, existing, access);
+
+    if (existing.revokedAt) {
+      if (idempotencyKey) {
+        if (!mayRevoke) {
+          return reply.status(403).send({
+            error: 'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
+          });
+        }
+        const replayBody = { success: true, card: existing, idempotentReplay: true };
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 200,
+          body: replayBody,
+        });
+        return reply.send(replayBody);
+      }
+      return badRequest(reply, 'Diese Karte wurde bereits zurückgezogen.');
+    }
 
     if (!mayRevoke) {
       return reply.status(403).send({
@@ -913,7 +986,19 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    return reply.send({ success: true, card: revoked });
+    const responseBody = { success: true, card: revoked };
+    if (idempotencyKey) {
+      await storeIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        statusCode: 200,
+        body: responseBody,
+      });
+    }
+
+    return reply.send(responseBody);
   });
 
   /**

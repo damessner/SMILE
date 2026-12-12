@@ -488,3 +488,27 @@ export const webuntisSyncOutbox = pgTable('webuntis_sync_outbox', {
   index('webuntis_sync_outbox_status_updated_idx').on(t.status, t.updatedAt),
   index('webuntis_sync_outbox_user_idx').on(t.userId),
 ]);
+
+/**
+ * 21. HTTP Idempotency Keys
+ *
+ * Stores 24-hour cached responses for `(user_id, idempotency_key)` so offline
+ * outbox replays and flaky reconnect retries return the original response
+ * without inserting duplicate behaviour cards or Time-Outs.
+ */
+export const idempotencyKeys = pgTable('idempotency_keys', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  statusCode: integer('status_code').notNull(),
+  responseBody: jsonb('response_body').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+}, (t) => [
+  uniqueIndex('idempotency_keys_user_key_uidx').on(t.userId, t.idempotencyKey),
+  index('idempotency_keys_expires_at_idx').on(t.expiresAt),
+]);

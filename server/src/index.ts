@@ -96,7 +96,7 @@ export async function buildServer(
     origin: config.corsAllowedOrigins.length === 0 ? false : config.corsAllowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     maxAge: 600,
   });
 
