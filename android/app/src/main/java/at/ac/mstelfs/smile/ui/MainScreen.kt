@@ -21,10 +21,12 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
@@ -56,9 +58,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -71,7 +77,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.CredentialsStore
-import at.ac.mstelfs.smile.data.OutboxState
+import at.ac.mstelfs.smile.data.OutboxPayload
+import at.ac.mstelfs.smile.data.OutboxSnapshot
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
@@ -86,9 +93,12 @@ import java.time.format.DateTimeFormatter
 
 private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
-    Lernwerkstatt("Lernwerkstatt", Icons.Default.CleaningServices),
+    Lernwerkstatt("Lernwerkstatt", Icons.Default.Schedule),
     Statistik("Schulstatistik", Icons.Default.BarChart),
 }
+
+internal fun buildSessionKey(user: User, baseURL: String): String =
+    "${user.username}|${user.actUsername.orEmpty()}|$baseURL"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,18 +106,45 @@ fun MainScreen(api: ApiClient, user: User) {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val viewModelStoreOwner = LocalViewModelStoreOwner.current
 
-    var selectedTab by remember { mutableStateOf(AppTab.Schulalltag) }
+    val sessionKey = buildSessionKey(user, api.baseURL)
+    val schulalltagViewModel: SchulalltagViewModel = viewModel(
+        key = "schulalltag:$sessionKey",
+        factory = remember(api) { SchulalltagViewModel.factory(api) },
+    )
+    val lernwerkstattViewModel: LernwerkstattViewModel = viewModel(
+        key = "lernwerkstatt:$sessionKey",
+        factory = remember(api) { LernwerkstattViewModel.factory(api) },
+    )
+    val statisticsViewModel: StatisticsViewModel = viewModel(
+        key = "statistics:$sessionKey",
+        factory = remember(api) { StatisticsViewModel.factory(api) },
+    )
+
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.Schulalltag) }
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     var showOutboxSheet by remember { mutableStateOf(false) }
 
-    val outboxState by api.outbox.state.collectAsState()
+    val outboxSnapshot by api.outbox.snapshot.collectAsState()
     val isDemoMode by api.isDemoMode.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
+
+    LaunchedEffect(schulalltagViewModel) {
+        schulalltagViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
+    LaunchedEffect(lernwerkstattViewModel) {
+        lernwerkstattViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
 
     suspend fun refreshActiveBadge() {
         try {
@@ -128,8 +165,8 @@ fun MainScreen(api: ApiClient, user: User) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(outboxState.syncRevision) {
-        if (outboxState.syncRevision > 0) {
+    LaunchedEffect(outboxSnapshot.syncRevision) {
+        if (outboxSnapshot.syncRevision > 0) {
             refreshActiveBadge()
         }
     }
@@ -157,8 +194,37 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { scope.launch { refreshActiveBadge() } }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                    if (outboxSnapshot.pendingCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .background(Color(0xFFCA8100).copy(alpha = 0.22f), CircleShape)
+                                .clickable { scope.launch { api.outbox.flush() } }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.CloudSync,
+                                contentDescription = "Ausstehende Synchronisation",
+                                tint = Color(0xFFFFB95F),
+                                modifier = Modifier.padding(0.dp),
+                            )
+                            Text(
+                                if (outboxSnapshot.isFlushing) "Synchronisiere…"
+                                else "${outboxSnapshot.pendingCount} ausstehend",
+                                color = Color(0xFFFFB95F),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            refreshTrigger++
+                            scope.launch { refreshActiveBadge() }
+                        }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                        }
                     }
                 },
                 actions = {
@@ -166,7 +232,9 @@ fun MainScreen(api: ApiClient, user: User) {
                     Row(
                         modifier = Modifier
                             .padding(end = 8.dp)
+                            .clip(CircleShape)
                             .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                            .clickable { showAccountSheet = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -184,9 +252,7 @@ fun MainScreen(api: ApiClient, user: User) {
                                 color = Color(0xFF60A5FA),
                             )
                         }
-                        Box(modifier = Modifier.clickable { showAccountSheet = true }) {
-                            Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 },
             )
@@ -239,19 +305,20 @@ fun MainScreen(api: ApiClient, user: User) {
                     )
                 }
             }
-            val showOutboxBanner = !isDemoMode && user.viewAs != true &&
-                (!outboxState.isOnline || outboxState.pendingCount > 0 || outboxState.failedCount > 0)
+            val isReadOnly = user.viewAs == true
+            val showOutboxBanner = !isDemoMode && !isReadOnly &&
+                (!outboxSnapshot.isOnline || outboxSnapshot.pendingCount > 0 || outboxSnapshot.failedCount > 0)
             if (showOutboxBanner) {
                 OfflineSyncBanner(
-                    state = outboxState,
+                    state = outboxSnapshot,
                     onOpenDetails = { showOutboxSheet = true },
                     onFlushNow = { scope.launch { api.outbox.flush() } },
                 )
             }
             when (selectedTab) {
-                AppTab.Schulalltag -> SchulalltagScreen(api, user, onActiveCountChanged)
-                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, onActiveCountChanged)
-                AppTab.Statistik -> StatisticsScreen(api, user)
+                AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
+                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
+                AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
         }
     }
@@ -269,6 +336,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 onLogout = {
                     scope.launch {
                         api.logout()
+                        viewModelStoreOwner?.viewModelStore?.clear()
                         showAccountSheet = false
                     }
                 },
@@ -293,9 +361,9 @@ fun MainScreen(api: ApiClient, user: User) {
             containerColor = SmileSurfaceCard,
         ) {
             OfflineOutboxSheetContent(
-                state = outboxState,
+                state = outboxSnapshot,
                 onFlushNow = { scope.launch { api.outbox.flush() } },
-                onDiscardPending = { id -> api.outbox.removePending(id) },
+                onDiscardPending = { id -> api.outbox.remove(id) },
                 onDiscardFailed = { id -> api.outbox.discardFailed(id) },
                 onClearFailed = { api.outbox.clearFailed() },
                 onDismiss = { showOutboxSheet = false },
@@ -306,7 +374,7 @@ fun MainScreen(api: ApiClient, user: User) {
 
 @Composable
 private fun OfflineSyncBanner(
-    state: OutboxState,
+    state: OutboxSnapshot,
     onOpenDetails: () -> Unit,
     onFlushNow: () -> Unit,
 ) {
@@ -395,7 +463,7 @@ private fun OfflineSyncBanner(
 
 @Composable
 private fun OfflineOutboxSheetContent(
-    state: OutboxState,
+    state: OutboxSnapshot,
     onFlushNow: () -> Unit,
     onDiscardPending: (String) -> Unit,
     onDiscardFailed: (String) -> Unit,
@@ -474,13 +542,22 @@ private fun OfflineOutboxSheetContent(
                 color = Color.White,
                 fontSize = 14.sp,
             )
-            if (state.pendingEntries.isEmpty()) {
+            if (state.entries.isEmpty()) {
                 Text("Keine ausstehenden Aktionen.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
-                state.pendingEntries.forEach { entry ->
-                    val ts = Instant.ofEpochMilli(entry.createdAtEpochMs)
+                state.entries.forEach { entry ->
+                    val ts = Instant.ofEpochMilli(entry.createdAt)
                         .atZone(ZoneId.systemDefault())
                         .format(timeFmt)
+                    val entryNote = when (val payload = entry.payload) {
+                        is OutboxPayload.IssueCard -> payload.note
+                        is OutboxPayload.IssueBulkCards -> payload.note
+                        is OutboxPayload.UpdateCardNote -> payload.note
+                        is OutboxPayload.SendToTimeout -> payload.taskAssignment.takeIf { it.isNotBlank() }
+                        is OutboxPayload.SendToCooldown -> payload.note
+                        is OutboxPayload.ResolveTimeout -> payload.resolutionNote
+                        else -> null
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -491,8 +568,8 @@ private fun OfflineOutboxSheetContent(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(entry.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            if (!entry.note.isNullOrEmpty()) {
-                                Text(entry.note, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                            if (!entryNote.isNullOrEmpty()) {
+                                Text(entryNote, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                             }
                             Text(
                                 "Wird bei Verbindung gesendet · $ts",
@@ -532,7 +609,7 @@ private fun OfflineOutboxSheetContent(
                     }
                 }
                 state.failedEntries.forEach { failed ->
-                    val ts = Instant.ofEpochMilli(failed.failedAtEpochMs)
+                    val ts = Instant.ofEpochMilli(failed.failedAt)
                         .atZone(ZoneId.systemDefault())
                         .format(timeFmt)
                     Row(
@@ -545,12 +622,12 @@ private fun OfflineOutboxSheetContent(
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(failed.entry.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(failed.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text(failed.errorMessage, color = Color(0xFFF87171), fontSize = 12.sp)
                             Text(ts, color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
                         }
                         OutlinedButton(
-                            onClick = { onDiscardFailed(failed.entry.id) },
+                            onClick = { onDiscardFailed(failed.id) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text("Verwerfen", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -572,6 +649,7 @@ private fun AccountSheetContent(
     val context = LocalContext.current
     val view = LocalView.current
     var showHistory by remember { mutableStateOf(false) }
+    var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
 
     if (showHistory) {
         ReleaseHistoryContent(onBack = { showHistory = false })
@@ -595,9 +673,10 @@ private fun AccountSheetContent(
             Icon(Icons.Default.Refresh, contentDescription = null)
             Text("Versionsverlauf")
         }
-        if (CredentialsStore.hasSavedCredentials(context)) {
+        if (hasSavedCredentials) {
             androidx.compose.material3.TextButton(onClick = {
                 CredentialsStore.clear(context)
+                hasSavedCredentials = false
                 Haptics.run { view.notify(false) }
             }) {
                 Icon(Icons.Default.Face, contentDescription = null)

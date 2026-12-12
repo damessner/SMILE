@@ -116,7 +116,11 @@ describe('AdminAccountsModal', () => {
     vi.mocked(getAdminUsers).mockRejectedValue(new Error('Zugriff verweigert'));
     renderModal();
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Zugriff verweigert'));
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('alert').some((el) => el.textContent?.includes('Zugriff verweigert')),
+      ).toBe(true),
+    );
     // An empty list would read as "no accounts exist", which is a different claim.
     expect(screen.queryByRole('button', { name: /einmal-passwort/i })).not.toBeInTheDocument();
   });

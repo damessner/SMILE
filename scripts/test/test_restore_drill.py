@@ -13,6 +13,7 @@ from unittest.mock import patch, MagicMock
 
 # Add scripts directory to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import backup_common
 import restore_drill
 import backup_independent
 import backup_m365
@@ -52,36 +53,80 @@ class TestRestoreDrill(unittest.TestCase):
 
 
 class TestPgConnectionAndRedaction(unittest.TestCase):
+    def test_scripts_share_canonical_backup_common_helpers(self):
+        self.assertIs(backup_m365.pg_connection, backup_common.pg_connection)
+        self.assertIs(restore_drill.pg_connection, backup_common.pg_connection)
+        self.assertIs(backup_m365.redact_secrets, backup_common.redact_secrets)
+        self.assertIs(restore_drill.redact_secrets, backup_common.redact_secrets)
+        self.assertIs(backup_m365.load_env, backup_common.load_env)
+        self.assertIs(restore_drill.load_env, backup_common.load_env)
+        self.assertIs(backup_independent.load_env, backup_common.load_env)
+        self.assertIs(backup_m365.setting, backup_common.resolve_setting)
+        self.assertIs(restore_drill.resolve_setting, backup_common.resolve_setting)
+        self.assertIs(backup_independent.resolve_setting, backup_common.resolve_setting)
+
     def test_pg_connection_strips_password_and_unquotes_percent_encoding(self):
         raw_url = "postgresql://" + "smile:p%40ss%3A%2F%25word@127.0.0.1:5432/smile_db?sslmode=require"
-        for mod in (restore_drill, backup_m365):
-            conn = mod.pg_connection(raw_url)
-            self.assertEqual(conn["url"], "postgresql://smile@127.0.0.1:5432/smile_db?sslmode=require")
-            self.assertEqual(conn["env"], {"PGPASSWORD": "p@ss:/%word"})
-            self.assertNotIn("p@ss", conn["url"])
-            self.assertNotIn("p%40ss", conn["url"])
-            self.assertIn("p@ss:/%word", conn["secrets"])
-            self.assertIn("p%40ss%3A%2F%25word", conn["secrets"])
+        conn = backup_common.pg_connection(raw_url)
+        self.assertEqual(conn["url"], "postgresql://smile@127.0.0.1:5432/smile_db?sslmode=require")
+        self.assertEqual(conn["env"], {"PGPASSWORD": "p@ss:/%word"})
+        self.assertNotIn("p@ss", conn["url"])
+        self.assertNotIn("p%40ss", conn["url"])
+        self.assertIn("p@ss:/%word", conn["secrets"])
+        self.assertIn("p%40ss%3A%2F%25word", conn["secrets"])
 
     def test_pg_connection_dbname_override_and_ipv6(self):
         url = "postgresql://smile:secret@[::1]:5432/smile_db?sslmode=prefer"
-        conn = restore_drill.pg_connection(url, dbname="smile_restore_drill")
+        conn = backup_common.pg_connection(url, dbname="smile_restore_drill")
         self.assertEqual(conn["url"], "postgresql://smile@[::1]:5432/smile_restore_drill?sslmode=prefer")
         self.assertEqual(conn["env"], {"PGPASSWORD": "secret"})
 
     def test_pg_connection_passwordless_url(self):
         url = "postgresql://smile@127.0.0.1:5432/smile_db"
-        conn = restore_drill.pg_connection(url)
+        conn = backup_common.pg_connection(url)
         self.assertEqual(conn["url"], url)
         self.assertEqual(conn["env"], {})
         self.assertEqual(conn["secrets"], [])
 
     def test_pg_connection_rejects_invalid_scheme_without_leaking_password(self):
         bad_url = "http://smile:SUPER_SECRET_PW@127.0.0.1/smile_db"
-        for mod in (restore_drill, backup_m365):
-            with self.assertRaises(ValueError) as cm:
-                mod.pg_connection(bad_url)
-            self.assertNotIn("SUPER_SECRET_PW", str(cm.exception))
+        with self.assertRaises(ValueError) as cm:
+            backup_common.pg_connection(bad_url)
+        self.assertNotIn("SUPER_SECRET_PW", str(cm.exception))
+
+    def test_redact_secrets_masks_urls_and_explicit_secrets(self):
+        text = "failed connecting to " + "postgresql://" + "smile:DB_SECRET@127.0.0.1:5432/smile_db with CANARY_TOKEN"
+        redacted = backup_common.redact_secrets(text, secrets=["CANARY_TOKEN", "DB_SECRET", ""])
+        self.assertNotIn("DB_SECRET", redacted)
+        self.assertNotIn("CANARY_TOKEN", redacted)
+        self.assertIn("postgresql://<redacted>", redacted)
+        self.assertIn("with <redacted>", redacted)
+        self.assertEqual(backup_common.redact_secrets(""), "")
+
+    def test_load_env_first_found_wins_and_resolve_setting_prefers_environ(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            first_env = os.path.join(tmpdir, "first.env")
+            second_env = os.path.join(tmpdir, "second.env")
+            with open(first_env, "w", encoding="utf-8") as f:
+                f.write("# comment\nFOO=\"from_first\"\nBAR='quoted'\nEMPTY=\n")
+            with open(second_env, "w", encoding="utf-8") as f:
+                f.write("FOO=from_second\nONLY_SECOND=yes\n")
+
+            loaded = backup_common.load_env(candidates=(os.path.join(tmpdir, "missing.env"), first_env, second_env))
+            self.assertEqual(loaded, {"FOO": "from_first", "BAR": "quoted"})
+            with patch.dict(os.environ, {"FOO": "from_env"}, clear=False):
+                self.assertEqual(backup_common.resolve_setting(loaded, "FOO", "fallback"), "from_env")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("BAR", None)
+                os.environ.pop("UNSET_KEY", None)
+                self.assertEqual(backup_common.resolve_setting(loaded, "BAR", "fallback"), "quoted")
+                self.assertEqual(backup_common.resolve_setting(loaded, "UNSET_KEY", "fallback"), "fallback")
+
+    def test_format_log_message_preserves_optional_prefix(self):
+        plain = backup_common.format_log_message("hello")
+        prefixed = backup_common.format_log_message("hello", prefix="restore-drill")
+        self.assertRegex(plain, r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] hello$")
+        self.assertRegex(prefixed, r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[restore-drill\] hello$")
 
     def test_run_cmd_redacts_secrets_and_omits_argv_on_failure(self):
         fake_res = subprocess.CompletedProcess(

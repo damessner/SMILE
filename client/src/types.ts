@@ -212,6 +212,7 @@ export interface PupilBehaviorProfile {
     tag_id?: string | null;
     tag_label?: string | null;
     sent_by_short?: string;
+    resolved_by_short?: string | null;
   }>;
   actions: PupilBehaviorAction[];
 }

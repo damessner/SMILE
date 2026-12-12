@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,7 +47,7 @@ export class ConfigError extends Error {
 const PLACEHOLDER_SECRET =
   /CHANGE[_\-\s]?ME|CHANGEME|REPLACE[_\-\s]?ME|YOUR[_\-\s]?SECRET|INSERT[_\-\s]?SECRET/i;
 
-export function isPlaceholderSecret(value: string | null | undefined): boolean {
+function isPlaceholderSecret(value: string | null | undefined): boolean {
   return typeof value === 'string' && PLACEHOLDER_SECRET.test(value);
 }
 
@@ -56,7 +56,7 @@ const PLACEHOLDER_REMEDY =
   'with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"';
 
 /** True when the variable is present and not blank. */
-export function isEnvSet(name: string): boolean {
+function isEnvSet(name: string): boolean {
   const raw = process.env[name];
   return raw !== undefined && raw.trim() !== '';
 }
@@ -85,7 +85,7 @@ export function readBool(name: string, fallback: boolean): boolean {
 }
 
 /** Read a value that must be one of `allowed`; anything else fails loudly at boot. */
-export function readEnum<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
+function readEnum<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = raw.trim();
@@ -432,6 +432,12 @@ export const config = {
    */
   behaviourSchoolWide: readBool('BEHAVIOUR_SCHOOL_WIDE', true),
 
+  /**
+   * Grace period (in minutes) before an active Lernwerkstatt referral without
+   * arrival check-in is flagged as overdue via TIMEOUT_OVERDUE WebSocket alert.
+   */
+  timeoutTransitGraceMinutes: readInt('TIMEOUT_TRANSIT_GRACE_MINUTES', 5),
+
   // --- Microsoft Teams staff-channel notifications --------------------------
   /**
    * Incoming-webhook URL from a Teams Workflow ("Send webhook alerts to a
@@ -548,6 +554,7 @@ export function assertServerConfig(): void {
     ['YELLOW_CARD_RANK_LOSS_THRESHOLD', config.yellowCardRankLossThreshold],
     ['ESCALATION_STEP', config.escalationStep],
     ['RETROACTIVE_TIMEOUT_MAX_DAYS', config.retroactiveTimeoutMaxDays],
+    ['TIMEOUT_TRANSIT_GRACE_MINUTES', config.timeoutTransitGraceMinutes],
     ['WEBUNTIS_TIMEOUT_MS', config.webuntis.timeoutMs],
     ['WEBUNTIS_SYNC_INTERVAL_MS', config.webuntis.sync.intervalMs],
     ['WEBUNTIS_SYNC_MAX_ATTEMPTS', config.webuntis.sync.maxAttempts],

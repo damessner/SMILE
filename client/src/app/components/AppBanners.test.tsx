@@ -1,0 +1,122 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { WebUntisOutboxResponse } from '../../services/api';
+import { AppBanners } from './AppBanners';
+
+function makeOutbox(overrides: Partial<WebUntisOutboxResponse> = {}): WebUntisOutboxResponse {
+  return {
+    items: [
+      {
+        id: 'ob-1',
+        kind: 'classreg_upsert',
+        status: 'failed',
+        attempts: 1,
+        maxAttempts: 8,
+        lastError: 'Kein persönliches WebUntis-Konto verknüpft.',
+        nextAttemptAt: '2026-12-11T10:00:00Z',
+        createdAt: '2026-12-11T09:55:00Z',
+        date: '2026-12-11',
+        time: '09:55',
+        eventKind: 'yellow',
+        text: '[Gelbe Karte] Störung',
+      },
+    ],
+    pendingCount: 0,
+    failedCount: 2,
+    ...overrides,
+  };
+}
+
+describe('AppBanners WebUntis sync error banner', () => {
+  it('renders nothing when failedCount is 0', () => {
+    render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        webUntisOutbox={makeOutbox({ failedCount: 0, pendingCount: 1, items: [] })}
+        webUntisAccountConnected={true}
+        onRetryWebUntisOutbox={vi.fn()}
+        onOpenWebUntisConnect={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/WebUntis-Synchronisation/)).toBeNull();
+  });
+
+  it('shows failed count, pending count, lastError, and WebUntis verknüpfen when disconnected', () => {
+    const onOpenConnect = vi.fn();
+    const onRetry = vi.fn();
+    render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        webUntisOutbox={makeOutbox({ failedCount: 2, pendingCount: 1 })}
+        webUntisAccountConnected={false}
+        onRetryWebUntisOutbox={onRetry}
+        onOpenWebUntisConnect={onOpenConnect}
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('WebUntis-Synchronisation: 2 fehlgeschlagen, 1 ausstehend');
+    expect(alert).toHaveTextContent('Letzter Fehler: Kein persönliches WebUntis-Konto verknüpft.');
+
+    expect(screen.queryByRole('button', { name: /Erneut senden/ })).toBeNull();
+    const connectBtn = screen.getByRole('button', { name: 'WebUntis verknüpfen' });
+    fireEvent.click(connectBtn);
+    expect(onOpenConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Erneut senden with spinner when connected and omits WebUntis verknüpfen for non-auth errors', () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        webUntisOutbox={makeOutbox({
+          failedCount: 1,
+          items: [
+            {
+              ...makeOutbox().items[0]!,
+              lastError: 'WebUntis ist vorübergehend nicht erreichbar.',
+            },
+          ],
+        })}
+        webUntisAccountConnected={true}
+        retryingWebUntisOutbox={false}
+        onRetryWebUntisOutbox={onRetry}
+        onOpenWebUntisConnect={vi.fn()}
+      />,
+    );
+
+    const retryBtn = screen.getByRole('button', { name: 'Erneut senden' });
+    expect(screen.queryByRole('button', { name: 'WebUntis verknüpfen' })).toBeNull();
+    fireEvent.click(retryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        webUntisOutbox={makeOutbox({ failedCount: 1 })}
+        webUntisAccountConnected={true}
+        retryingWebUntisOutbox={true}
+        onRetryWebUntisOutbox={onRetry}
+        onOpenWebUntisConnect={vi.fn()}
+      />,
+    );
+
+    const loadingBtn = screen.getByRole('button', { name: 'Sende erneut…' });
+    expect(loadingBtn).toBeDisabled();
+    // Auth error while connected shows both Erneut senden and WebUntis verknüpfen
+    expect(screen.getByRole('button', { name: 'WebUntis verknüpfen' })).toBeInTheDocument();
+  });
+});

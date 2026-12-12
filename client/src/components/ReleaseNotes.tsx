@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, GraduationCap, History, Sparkles, X } from 'lucide-react';
 import type { User } from '../types';
-import { Dialog } from './ui';
+import { Button, Dialog } from './ui';
 import {
   LATEST_RELEASE,
   RELEASES,
@@ -11,10 +11,10 @@ import {
 } from '../lib/releases';
 
 const KIND_META: Record<ReleaseNoteKind, { label: string; className: string }> = {
-  feature: { label: 'Neu', className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-  improvement: { label: 'Verbessert', className: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-  fix: { label: 'Behoben', className: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  security: { label: 'Sicherheit', className: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
+  feature: { label: 'Neu', className: 'bg-emerald-500/15 text-positive border-emerald-500/30' },
+  improvement: { label: 'Verbessert', className: 'bg-sky-500/15 text-info border-sky-500/30' },
+  fix: { label: 'Behoben', className: 'bg-amber-500/15 text-caution border-amber-500/30' },
+  security: { label: 'Sicherheit', className: 'bg-rose-500/15 text-critical border-rose-500/30' },
 };
 
 const ReleaseNoteList: React.FC<{ release: Release; dense?: boolean }> = ({ release, dense }) => (
@@ -68,7 +68,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
     >
       <div className="flex items-start justify-between gap-3 border-b border-hairline bg-surface-0/60 px-5 py-4">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-caution">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
@@ -111,14 +111,14 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
           <History className="h-4 w-4" aria-hidden="true" />
           <span>Alle Änderungen ansehen</span>
         </button>
-        <button
-          type="button"
+        <Button
+          variant="primary"
           onClick={onClose}
-          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-on-accent shadow-md transition hover:bg-amber-400"
+          className="px-4 font-black"
         >
           <span>Verstanden</span>
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </Dialog>
   );
@@ -167,7 +167,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
     </div>
 
     <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-      <p className="rounded-2xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-sm leading-relaxed text-sky-200">
+      <p className="rounded-2xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-sm leading-relaxed text-info">
         Tipp: Das Fragezeichen (?) oben rechts öffnet diesen Verlauf jederzeit. Die Einführungstour
         startest du unten.
       </p>
@@ -186,7 +186,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
             <span
               className={`rounded-lg border px-2 py-0.5 text-sm font-black ${
                 index === 0
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  ? 'border-amber-500/40 bg-amber-500/15 text-caution'
                   : 'border-hairline-strong bg-surface-2 text-on-surface-variant'
               }`}
             >
@@ -196,7 +196,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
               {formatReleaseDate(release.date)}
             </span>
             {index === 0 && (
-              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-emerald-300">
+              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-positive">
                 Aktuell
               </span>
             )}
@@ -217,14 +217,14 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
         <GraduationCap className="h-4 w-4" aria-hidden="true" />
         <span>Einführung &amp; Tour starten</span>
       </button>
-      <button
-        type="button"
+      <Button
+        variant="primary"
         onClick={onClose}
-        className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-on-accent shadow-md transition hover:bg-amber-400"
+        className="px-4 font-black"
       >
         <span>Schließen</span>
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   </Dialog>
 );

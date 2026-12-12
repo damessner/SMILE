@@ -2,7 +2,7 @@ import SwiftUI
 
 struct MainTabView: View {
     @EnvironmentObject var api: APIClient
-    @EnvironmentObject var outbox: OfflineOutboxService
+    @EnvironmentObject var outbox: OfflineOutboxStore
     @Environment(\.scenePhase) private var scenePhase
     let user: User
 
@@ -34,6 +34,7 @@ struct MainTabView: View {
 
             NavigationStack {
                 LernwerkstattView(
+                    isReadOnly: user.viewAs == true,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
                 )
                 .toolbar { accountToolbarItem }
@@ -100,7 +101,7 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task {
-                    _ = await outbox.flush()
+                    await api.flushOutbox()
                     await refreshActiveBadge()
                 }
             }
@@ -165,7 +166,7 @@ struct MainTabView: View {
 
             if outbox.pendingCount > 0 {
                 Button {
-                    Task { _ = await outbox.flush() }
+                    Task { await api.flushOutbox() }
                 } label: {
                     if outbox.isFlushing {
                         ProgressView()
@@ -205,6 +206,9 @@ struct MainTabView: View {
 
     @ToolbarContentBuilder
     private var accountToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            OutboxStatusPill(outbox: api.outbox)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 showAccountSheet = true
@@ -241,6 +245,8 @@ struct AccountSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let user: User
 
+    @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+
     var body: some View {
         NavigationStack {
             List {
@@ -261,9 +267,10 @@ struct AccountSheetView: View {
                 }
 
                 Section("Sicherheit") {
-                    if KeychainBiometricsService.hasSavedCredentials {
+                    if hasSavedCredentials {
                         Button(role: .destructive) {
                             KeychainBiometricsService.clear()
+                            hasSavedCredentials = false
                             Haptics.notify(.warning)
                         } label: {
                             Label("Gespeicherte Face ID / Touch ID Daten löschen", systemImage: "faceid")
@@ -296,6 +303,9 @@ struct AccountSheetView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onAppear {
+            hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+        }
     }
 
     private func roleLabel(_ role: String) -> String {
@@ -309,7 +319,7 @@ struct AccountSheetView: View {
 }
 
 struct OfflineOutboxSheet: View {
-    @EnvironmentObject var outbox: OfflineOutboxService
+    @EnvironmentObject var outbox: OfflineOutboxStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -324,7 +334,7 @@ struct OfflineOutboxSheet: View {
                         Spacer()
                         if outbox.pendingCount > 0 {
                             Button {
-                                Task { _ = await outbox.flush() }
+                                Task { await outbox.flush() }
                             } label: {
                                 if outbox.isFlushing {
                                     ProgressView().controlSize(.small)
@@ -343,22 +353,22 @@ struct OfflineOutboxSheet: View {
                 }
 
                 Section("Ausstehende Aktionen (\(outbox.pendingCount))") {
-                    if outbox.pendingEntries.isEmpty {
+                    if outbox.entries.isEmpty {
                         Text("Keine ausstehenden Aktionen.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(outbox.pendingEntries) { entry in
+                        ForEach(outbox.entries) { entry in
                             HStack(alignment: .top, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.label)
+                                    Text(entry.displayLabel)
                                         .font(.subheadline.weight(.semibold))
                                     if let note = entry.note, !note.isEmpty {
                                         Text(note)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
-                                    Text("Wird bei Verbindung gesendet · \(formatEpochMs(entry.createdAtEpochMs))")
+                                    Text("Wird bei Verbindung gesendet · \(formatDate(entry.createdAt))")
                                         .font(.caption2)
                                         .foregroundStyle(.yellow)
                                 }
@@ -380,18 +390,18 @@ struct OfflineOutboxSheet: View {
                         ForEach(outbox.failedEntries) { failed in
                             HStack(alignment: .top, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(failed.entry.label)
+                                    Text(failed.label)
                                         .font(.subheadline.weight(.semibold))
                                     Text(failed.errorMessage)
                                         .font(.caption)
                                         .foregroundStyle(.red)
-                                    Text(formatEpochMs(failed.failedAtEpochMs))
+                                    Text(formatDate(failed.failedAt))
                                         .font(.caption2)
                                         .foregroundStyle(.tertiary)
                                 }
                                 Spacer()
                                 Button("Verwerfen", role: .destructive) {
-                                    outbox.discardFailed(id: failed.entry.id)
+                                    outbox.discardFailed(id: failed.id)
                                 }
                                 .font(.caption.weight(.semibold))
                                 .buttonStyle(.bordered)
@@ -420,12 +430,47 @@ struct OfflineOutboxSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func formatEpochMs(_ epochMs: Int64) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(epochMs) / 1000.0)
+    private func formatDate(_ date: Date) -> String {
         let out = DateFormatter()
         out.locale = Locale(identifier: "de_AT")
         out.dateStyle = .short
         out.timeStyle = .short
         return out.string(from: date)
+    }
+}
+
+private struct OutboxStatusPill: View {
+    @ObservedObject var outbox: OfflineOutboxStore
+
+    var body: some View {
+        if outbox.pendingCount > 0 || outbox.isFlushing {
+            Button {
+                Task { await outbox.flush() }
+            } label: {
+                HStack(spacing: 5) {
+                    if outbox.isFlushing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.orange)
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption2.weight(.bold))
+                    }
+                    Text(outbox.isFlushing ? "Synchronisiere…" : "\(outbox.pendingCount) ausstehend")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.orange.opacity(0.18), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(outbox.isFlushing)
+            .accessibilityLabel("Ausstehende Offline-Änderungen synchronisieren")
+        }
     }
 }
