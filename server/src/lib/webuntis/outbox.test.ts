@@ -3,6 +3,7 @@ import { WebUntisError } from './errors.js';
 
 const mocks = vi.hoisted(() => ({
   rows: [] as Array<Record<string, any>>,
+  insertedBatches: [] as Array<unknown>,
   createEntry: vi.fn(async (_params: unknown) => ({ success: true })),
   resolve: vi.fn(),
 }));
@@ -42,12 +43,20 @@ vi.mock('../../db/index.js', () => {
           }),
         }),
       }),
+      insert: () => ({
+        values: (values: unknown) => {
+          mocks.insertedBatches.push(values);
+          return {
+            onConflictDoNothing: async () => undefined,
+          };
+        },
+      }),
       update,
     },
   };
 });
 
-import { processWebUntisOutbox } from './outbox.js';
+import { enqueueWebUntisOutboxBatch, processWebUntisOutbox } from './outbox.js';
 
 function pendingRow(overrides: Record<string, unknown> = {}): Record<string, any> {
   return {
@@ -77,6 +86,7 @@ function pendingRow(overrides: Record<string, unknown> = {}): Record<string, any
 describe('WebUntis outbox worker', () => {
   beforeEach(() => {
     mocks.rows.length = 0;
+    mocks.insertedBatches.length = 0;
     mocks.createEntry.mockReset();
     mocks.createEntry.mockResolvedValue({ success: true });
     mocks.resolve.mockReset();
@@ -181,5 +191,42 @@ describe('WebUntis outbox worker', () => {
     expect(result).toMatchObject({ failed: 1 });
     expect(row.status).toBe('failed');
     expect(mocks.createEntry).not.toHaveBeenCalled();
+  });
+
+  it('enqueues a 60-item batch in a single multi-row insert and skips empty batches', async () => {
+    await enqueueWebUntisOutboxBatch([]);
+    expect(mocks.insertedBatches).toHaveLength(0);
+
+    const inputs = Array.from({ length: 60 }, (_, idx) => ({
+      userId: 'user-1',
+      kind: 'classreg_upsert' as const,
+      idempotencyKey: `classreg:upsert:card-${idx + 1}`,
+      payload: {
+        pupilId: idx + 1,
+        classId: 430,
+        eventKind: 'yellow' as const,
+        text: '[Gelbe Karte] Test',
+        categoryId: 2,
+        date: '2026-11-05',
+        time: '09:35',
+        sourceId: `card-${idx + 1}`,
+      },
+    }));
+
+    await enqueueWebUntisOutboxBatch(inputs);
+
+    expect(mocks.insertedBatches).toHaveLength(1);
+    const batch = mocks.insertedBatches[0] as Array<Record<string, unknown>>;
+    expect(batch).toHaveLength(60);
+    expect(batch[0]).toMatchObject({
+      kind: 'classreg_upsert',
+      idempotencyKey: 'classreg:upsert:card-1',
+      status: 'pending',
+    });
+    expect(batch[59]).toMatchObject({
+      kind: 'classreg_upsert',
+      idempotencyKey: 'classreg:upsert:card-60',
+      status: 'pending',
+    });
   });
 });

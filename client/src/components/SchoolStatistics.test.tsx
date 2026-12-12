@@ -2,11 +2,14 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { SchoolStatistics } from './SchoolStatistics';
+import { ToastProvider } from './Toast';
+import { ConfirmProvider } from './ConfirmDialog';
 import * as api from '../services/api';
 import type { User } from '../types';
 
 vi.mock('../services/api', () => ({
   getStatistics: vi.fn(),
+  getStatisticsIncidents: vi.fn(),
   getPupilBehaviorProfile: vi.fn(),
   savePupilBehaviorAction: vi.fn(),
   deletePupilBehaviorAction: vi.fn(),
@@ -117,7 +120,15 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState({}, '', '/');
     (api.getStatistics as any).mockResolvedValue(mockData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
   });
 
   it('renders top KPI cards with pure factual counts', async () => {
@@ -142,7 +153,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
 
     // Check that colored segment divs exist in DOM
-    expect(container.querySelector('.bg-emerald-500')).toBeInTheDocument();
+    expect(container.querySelector('.bg-positive')).toBeInTheDocument();
     expect(container.querySelector('.bg-amber-400')).toBeInTheDocument();
     expect(container.querySelector('.bg-rose-500')).toBeInTheDocument();
     expect(container.querySelector('.bg-orange-500')).toBeInTheDocument();
@@ -546,7 +557,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       const tables = container.querySelectorAll('table');
       const pupilTable = tables[tables.length - 1]!;
       return Array.from(pupilTable.querySelectorAll('tbody tr')).map(
-        (tr) => tr.querySelectorAll('td')[1]?.textContent?.trim(),
+        (tr) => tr.querySelector('th[scope="row"]')?.textContent?.trim(),
       );
     };
 
@@ -673,7 +684,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     }
   });
 
-  it('syncs local class filter when classSelectVersion increases, including repeated clicks after selecting all', async () => {
+  it('does not render a duplicate Klassenauswahl bar and follows the controlled scope prop from ClassNavBar', async () => {
     const multiClassData = {
       ...mockData,
       classes: [
@@ -682,104 +693,113 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       ],
     };
     (api.getStatistics as any).mockResolvedValue(multiClassData);
+    const onAvailableClassesChange = vi.fn();
 
     const { rerender } = render(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={0}
+        scope="all"
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('all');
-      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
+      expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
     });
+    expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
+    expect(onAvailableClassesChange).toHaveBeenCalledWith(multiClassData.classes);
 
-    // Clicking a class pill increments classSelectVersion -> syncs to class 10
+    // Parent updates scope to class 10 -> fetches class 10 stats
     rerender(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={1}
+        scope={10}
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('10');
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toHaveAttribute(
         'aria-current',
         'true',
       );
     });
 
-    // User switches back to school-wide 'all'
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
-    });
-
-    // Repeated click on the already-selected class 10 pill increments classSelectVersion -> switches back to 10
+    // Parent updates scope back to 'all' -> fetches school-wide stats
     rerender(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={2}
+        scope="all"
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute('aria-current', 'true');
+      expect(api.getStatistics).toHaveBeenLastCalledWith('all');
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).not.toHaveAttribute(
+        'aria-current',
+      );
     });
   });
 
-  it('calls onSelectClass only for classes present in ClassNavBar and keeps school-wide classes local', async () => {
+  it('notifies onScopeChange and calls onSelectClass only for classes present in ClassNavBar when clicking class table rows', async () => {
     const multiClassData = {
       ...mockData,
       classes: [
         { id: 10, name: '3a', grade: 3 },
         { id: 99, name: '4c', grade: 4 },
       ],
+      classBreakdown: [
+        mockData.classBreakdown[0],
+        {
+          classId: 99,
+          className: '4c',
+          grade: 4,
+          pupilCount: 1,
+          green: 1,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          totalCards: 1,
+          totalIncidents: 0,
+        },
+      ],
     };
     (api.getStatistics as any).mockResolvedValue(multiClassData);
     const onSelectClass = vi.fn();
+    const onScopeChange = vi.fn();
 
     render(
       <SchoolStatistics
         currentUser={mockUser}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
         onSelectClass={onSelectClass}
+        onScopeChange={onScopeChange}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toBeInTheDocument();
     });
 
-    // Picking a class present in ClassNavBar syncs upward
-    fireEvent.click(screen.getByRole('button', { name: 'Klasse 3a' }));
+    // Picking a class present in ClassNavBar syncs both scope and selected class
+    fireEvent.click(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' }));
+    expect(onScopeChange).toHaveBeenCalledWith(10);
     expect(onSelectClass).toHaveBeenCalledTimes(1);
     expect(onSelectClass).toHaveBeenCalledWith(10);
 
-    // Picking 'all' keeps ClassNavBar untouched
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
-    expect(onSelectClass).toHaveBeenCalledTimes(1);
-
-    // Picking a school-wide class absent from ClassNavBar updates local stats only
-    fireEvent.click(screen.getByRole('button', { name: 'Klasse 4c' }));
+    // Picking a school-wide class absent from ClassNavBar updates scope without calling onSelectClass
+    fireEvent.click(screen.getByRole('button', { name: 'Auf Klasse 4c filtern' }));
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('99');
     });
-    expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute('aria-current', 'true');
+    expect(onScopeChange).toHaveBeenCalledWith(99);
     expect(onSelectClass).toHaveBeenCalledTimes(1);
   });
 
@@ -1025,5 +1045,170 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('opens the drill-down drawer when clicking a heatmap cell, weekday bar, or behavior tag and syncs URL', async () => {
+    const taggedData = {
+      ...mockData,
+      tagBreakdown: [
+        {
+          tagId: 'tag-stoerung',
+          targetType: 'yellow' as const,
+          label: 'Unterrichtsstörung',
+          isActive: true,
+          count: 3,
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(taggedData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [
+        {
+          id: 'inc-1',
+          source: 'card',
+          type: 'yellow',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MK',
+          tagId: 'tag-stoerung',
+          tagLabel: 'Unterrichtsstörung',
+          note: 'Zwischenrufen in der 3. Stunde',
+          timestamp: new Date(2026, 10, 3, 10, 0, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Heatmap: Wochentag/i);
+
+    // Click heatmap cell Di, 3. Stunde
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
+    await userEvent.click(cellBtn);
+
+    expect(cellBtn).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText('Vorfälle: Di · 3. Stunde');
+    expect(await screen.findByText('Zwischenrufen in der 3. Stunde')).toBeInTheDocument();
+    expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        classId: '10',
+        weekday: 2,
+        period: 3,
+      }),
+    );
+    expect(window.location.search).toContain('day=2');
+    expect(window.location.search).toContain('period=3');
+
+    // Click behavior tag card
+    const tagBtn = screen.getByRole('button', { name: /Unterrichtsstörung/i });
+    await userEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          tagId: 'tag-stoerung',
+        }),
+      );
+    });
+    expect(window.location.search).toContain('tagId=tag-stoerung');
+
+    // Click weekday bar Mo
+    const moBar = screen.getByTitle(/^Mo:/i);
+    await userEvent.click(moBar);
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          weekday: 1,
+          period: null,
+        }),
+      );
+    });
+  });
+
+  it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
+    const onNavigateToClass = vi.fn();
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
+      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics
+            initialClassId={null}
+            currentUser={mockUser}
+            onNavigateToClass={onNavigateToClass}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText(/Hotspots/i);
+
+    // Click hotspot class button to filter dashboard to class 10
+    const hotspotClassBtn = screen.getByRole('button', { name: /3a.*Ø 2\.0\/Schüler/i });
+    await userEvent.click(hotspotClassBtn);
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+    });
+
+    // Click direct Schulalltag jump link
+    await userEvent.click(screen.getByRole('button', { name: /Klasse 3a im Schulalltag öffnen/i }));
+    expect(onNavigateToClass).toHaveBeenCalledWith(10);
+
+    // Click top pupil row -> opens PupilProfileModal directly on history tab
+    const topPupilBtn = screen.getByRole('button', { name: /1\.\s*Ben Problem/i });
+    await userEvent.click(topPupilBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Vergebene Verhaltenskarten')).toBeInTheDocument();
+  });
+
+  it('restores class, date range, and drill-down drawer from URL query parameters on mount', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?tab=statistics&class=10&startDate=2026-10-01&endDate=2026-10-31&day=2&period=3',
+    );
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10', {
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+      });
+    });
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          classId: '10',
+          startDate: '2026-10-01',
+          endDate: '2026-10-31',
+          weekday: 2,
+          period: 3,
+        }),
+      );
+    });
+    expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
   });
 });

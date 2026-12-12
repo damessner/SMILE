@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getMe, logout, SESSION_EXPIRED_EVENT } from '../../services/api';
+import { offlineOutbox } from '../../services/offlineOutbox';
 import type { User } from '../../types';
 import type { useToast } from '../../components/Toast';
 
@@ -96,6 +97,7 @@ export function useAuthSession({
       );
       return;
     }
+    offlineOutbox.clear();
     setCurrentUser(null);
     clearClassState();
     setYellowAlerts([]);

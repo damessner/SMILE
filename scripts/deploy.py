@@ -50,10 +50,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ssh_utils import (
     ProxmoxConfig,
     SSHConfigurationError,
+    build_pct_command,
     build_pct_exec_command,
     connect_proxmox_ssh,
     exec_ssh_command,
     load_proxmox_config,
+    validate_container_id,
 )
 
 _CONFIG = load_proxmox_config()
@@ -133,7 +135,7 @@ def forbidden_reason(name):
 
 def git(*args):
     proc = subprocess.run(['git', '-C', BASE, *args], capture_output=True,
-                          text=True, encoding='utf-8', errors='replace')
+                          text=True, encoding='utf-8', errors='replace', check=False)
     if proc.returncode != 0:
         raise DeployError(f'git {args[0]} failed: {proc.stderr.strip()}')
     return proc.stdout
@@ -175,7 +177,7 @@ def collect_bundle():
 
 
 def version_text(sha, branch, stamp, dirty):
-    built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    built = dt.datetime.now(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     flag = 'true' if dirty else 'false'
     return f'sha={sha}\nbranch={branch}\nbuilt_utc={built}\nstamp={stamp}\ndirty={flag}\n'
 
@@ -238,7 +240,7 @@ BACKUP_SH = r'''set -euo pipefail
 export LC_ALL=C
 STAMP='__STAMP__'
 mkdir -p /var/backups/smile && chmod 700 /var/backups/smile
-''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db_$STAMP.dump
+''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db-$STAMP.dump
 pg_dump "$PG_URI" -Fc -f "$f"
 chmod 600 "$f"
 pg_restore --list "$f" >/dev/null && echo "database backup: VALID ($f)"
@@ -462,6 +464,14 @@ def render(template, **values):
 
 # --- remote transport ---------------------------------------------------------
 
+def _ssh_exceptions():
+    try:
+        import paramiko
+        return (OSError, paramiko.SSHException)
+    except ImportError:
+        return (OSError,)
+
+
 class Remote:
     def __init__(self):
         self.ssh = None
@@ -510,7 +520,7 @@ class Remote:
         self._ensure()
         try:
             return exec_ssh_command(self.ssh, cmd, timeout=timeout)
-        except Exception:
+        except _ssh_exceptions():
             self._ensure()
             return exec_ssh_command(self.ssh, cmd, timeout=timeout)
 
@@ -611,7 +621,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             f"|| {{ rm -f '{tmp_host}'; echo 'ABORT: bundle SHA-256 mismatch on Proxmox host' >&2; exit 1; }}",
             label='2a. verify bundle sha256 on Proxmox host',
         )
-        remote.host(f'pct push {CID} {tmp_host} {tmp_host}', label='2. push bundle into container')
+        remote.host(build_pct_command('push', CID, tmp_host, tmp_host), label='2. push bundle into container')
         remote.ex(render(EXTRACT_SH, STAMP=stamp, SHA256=bundle_sha256), label='2. extract into new release')
         remote.ex(render(NPM_SH, STAMP=stamp), timeout=900, label='3. npm ci --omit=dev (in release)')
 
@@ -625,7 +635,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             print('\n=== 5. health check (/health) ===')
             if not wait_healthy(remote):
                 raise DeployError('smile.service did not pass /health')
-        except Exception as exc:
+        except (DeployError, *_ssh_exceptions()) as exc:
             # Includes DeployError and transport failures (dropped SSH session, socket
             # timeout) raised while switching or health-checking.
             print(f'\n!! {exc} - rolling back to {prev}')
@@ -649,10 +659,13 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
         # Host-level key escrow. This must run on the Proxmox host, not inside
         # the container script: if LXC 115 is lost, a key that only exists in the
         # container's /etc/smile/backup.env is lost with it.
+        escrow_grep_cmd = build_pct_command(
+            'exec', CID, '--', 'grep', '-E', '^BACKUP_ENCRYPTION_PASSPHRASE=', '/etc/smile/backup.env'
+        )
         remote.host(
             'mkdir -p /etc/smile-security && chmod 700 /etc/smile-security; '
             'if [ ! -f /etc/smile-security/m365-backup-passphrase ]; then '
-            f'KEY=$(pct exec {CID} -- grep -E "^BACKUP_ENCRYPTION_PASSPHRASE=" /etc/smile/backup.env | cut -d= -f2- | tr -d \'"\'); '
+            f'KEY=$({escrow_grep_cmd} | cut -d= -f2- | tr -d \'"\'); '
             'if [ -n "$KEY" ]; then printf "%s\\n" "$KEY" > /etc/smile-security/m365-backup-passphrase; '
             'chmod 600 /etc/smile-security/m365-backup-passphrase; '
             'echo "NOTICE: M365 backup passphrase escrowed on host at /etc/smile-security/m365-backup-passphrase."; fi; fi',
@@ -669,17 +682,17 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             # Best-effort cleanup: host tarball, container tarball, partial extraction
             # dir, then the deploy lock (only if this run acquired it).
             for cmd in (f'rm -f {tmp_host}',
-                        f'pct exec {CID} -- rm -f {tmp_host}',
-                        f'rm -rf {RELEASES}/.incoming-{stamp}'):
+                        build_pct_command('exec', CID, '--', 'rm', '-f', tmp_host),
+                        build_pct_command('exec', CID, '--', 'rm', '-rf', f'{RELEASES}/.incoming-{stamp}')):
                 try:
                     remote.host(cmd, check=False)
-                except Exception:
-                    pass
+                except (DeployError, *_ssh_exceptions()) as exc:
+                    print(f'!! cleanup warning ({cmd}): {exc}')
             if lock_held:
                 try:
                     remote.host(f'rmdir {lock}', check=False)
-                except Exception:
-                    pass
+                except (DeployError, *_ssh_exceptions()) as exc:
+                    print(f'!! cleanup warning (rmdir {lock}): {exc}')
             remote.close()
 
 
@@ -694,11 +707,13 @@ def parse_args(argv):
 
 def main(argv):
     args = parse_args(argv)
-    if not CID.isdigit():
-        print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be all digits - it is interpolated into '
-              'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur Ziffern enthalten).')
+    try:
+        validate_container_id(CID)
+    except ValueError:
+        print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be ASCII digits only - it is interpolated into '
+              'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur ASCII-Ziffern enthalten).')
         return 1
-    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')
+    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%d-%H%M%S')
 
     print('--- SMILE deploy ---')
     print(f'target : Proxmox {HOST} / LXC {CID} / {LIVE} (releases: {RELEASES})')

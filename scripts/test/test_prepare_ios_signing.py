@@ -43,7 +43,7 @@ def _run_script(args: list[str], cwd: Path, env_overrides: dict[str, str] | None
     if os.name == "posix":
         kwargs["preexec_fn"] = lambda: os.umask(0o022)
 
-    return subprocess.run([sys.executable, str(SCRIPT_PATH), *args], **kwargs)
+    return subprocess.run([sys.executable, str(SCRIPT_PATH), *args], check=False, **kwargs)
 
 
 def _create_self_signed_cer(private_key, output_path: Path) -> None:
@@ -53,7 +53,7 @@ def _create_self_signed_cer(private_key, output_path: Path) -> None:
             x509.NameAttribute(NameOID.COUNTRY_NAME, "AT"),
         ]
     )
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)

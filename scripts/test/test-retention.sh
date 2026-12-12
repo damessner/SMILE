@@ -66,7 +66,7 @@ for back in 0 1 2 5 8 10; do
 done
 TODAY="$(day_stamp 0)"
 
-echo "  seeded $(ls -1 "$SANDBOX/remote" | wc -l | tr -d ' ') backups"
+echo "  seeded $(find "$SANDBOX/remote" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ') backups"
 (cd "$SANDBOX" && bash "$REPO/scripts/backup-to-gdrive.sh" >"$SANDBOX/run.log" 2>&1)
 
 echo "  --- retention decisions ---"
@@ -97,7 +97,7 @@ check "unrelated file untouched" "yes" "$(survives "README.txt")"
 
 echo ""
 echo "  final contents:"
-ls -1 "$SANDBOX/remote" | sed 's/^/    /'
+find "$SANDBOX/remote" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | sed 's/^/    /'
 echo ""
 echo "passed: $PASS   failed: $FAIL"
 [ "$FAIL" -eq 0 ]

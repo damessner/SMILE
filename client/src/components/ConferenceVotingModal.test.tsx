@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConferenceVotingModal } from './ConferenceVotingModal';
@@ -497,7 +497,7 @@ describe('conference mode dialog semantics', () => {
 
   it('marks stacked vote meters decorative and exposes a named img summary on the compact bar', async () => {
     mockSummary([pupil()]);
-    const { container } = render(
+    const { baseElement } = render(
       <ConfirmProvider>
         <ConferenceVotingModal
           classes={CLASSES}
@@ -511,7 +511,7 @@ describe('conference mode dialog semantics', () => {
 
     await waitFor(() => expect(screen.getByText('Anna Muster')).toBeInTheDocument());
     expect(screen.queryByRole('progressbar')).toBeNull();
-    const walkthroughFills = container.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    const walkthroughFills = baseElement.querySelectorAll('.meter-fill[aria-hidden="true"]');
     expect(walkthroughFills.length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTitle('Liste zum Bearbeiten: Vorschläge vorausgewählt'));
@@ -746,5 +746,123 @@ describe('ConferenceVotingModal hardening regressions', () => {
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses h2 dialog title and sequential h3/h4 child headings with no h1', async () => {
+    renderModal();
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 3, name: 'Anna Muster' })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
+    ).toHaveAttribute('id', 'conference-mode-title');
+    expect(
+      screen.getByRole('heading', { level: 4, name: /Lehrer-Votings & Vorschläge/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('uses h2 dialog title and h4 table overview heading in table mode with no h1', async () => {
+    renderModal({ initialViewMode: 'table' });
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 4,
+        name: /Klasse 1A: Beschlüsse bearbeiten/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
+    ).toHaveAttribute('id', 'conference-mode-title');
+  });
+
+  it('exposes role="group" with accessible names and aria-pressed states on class, view-mode, and rank toggles', async () => {
+    renderModal({ initialViewMode: 'walkthrough' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const classGroup = screen.getByRole('group', { name: 'Klassenauswahl' });
+    expect(within(classGroup).getByRole('button', { name: '1A' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(classGroup).getByRole('button', { name: '1B' })).toHaveAttribute('aria-pressed', 'false');
+
+    const viewGroup = screen.getByRole('group', { name: 'Ansichtsmodus' });
+    expect(within(viewGroup).getByRole('button', { name: 'Präsentation' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(viewGroup).getByRole('button', { name: 'Bearbeiten' })).toHaveAttribute('aria-pressed', 'false');
+
+    const rankGroup = screen.getByRole('group', { name: 'Rang für Anna Muster' });
+    const meisterBtn = within(rankGroup).getByRole('button', { name: 'Meister' });
+    const geselleBtn = within(rankGroup).getByRole('button', { name: 'Geselle' });
+    const lehrlingBtn = within(rankGroup).getByRole('button', { name: 'Lehrling' });
+    expect(meisterBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(geselleBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(lehrlingBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(geselleBtn);
+    expect(meisterBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(geselleBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('announces loading, empty class, and ArrowLeft/ArrowRight walkthrough changes via persistent polite live regions without moving focus', async () => {
+    let resolveLoad!: (value: any) => void;
+    vi.mocked(getConferenceSummary).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLoad = resolve; }),
+    );
+
+    renderModal();
+
+    // Loading state renders inside a polite live region.
+    const loadingMsg = screen.getByText(/Lade Konferenzdaten für Klasse 1A/);
+    const stateLiveRegion = loadingMsg.closest('[role="status"]');
+    expect(stateLiveRegion).toBeInTheDocument();
+    expect(stateLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    // Resolve with two pupils and flush passive effects (including keydown listener).
+    await act(async () => {
+      resolveLoad({
+        totalClassTeachers: 2,
+        isAuthorized: true,
+        summary: [
+          pupil({ id: 10, fullName: 'Anna Muster' }),
+          pupil({ id: 11, fullName: 'Bernd Berger' }),
+        ],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const walkthroughAnnouncer = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('sr-only'));
+    expect(walkthroughAnnouncer).toBeDefined();
+    expect(walkthroughAnnouncer).toHaveAttribute('aria-atomic', 'true');
+    expect(walkthroughAnnouncer).toHaveTextContent('Anna Muster, Schüler*in 1 von 2');
+
+    // Focus stays on the current element while stepping with ArrowRight / ArrowLeft.
+    const closeBtn = screen.getByRole('button', { name: 'Konferenz-Modus schließen' });
+    closeBtn.focus();
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(walkthroughAnnouncer).toHaveTextContent('Bernd Berger, Schüler*in 2 von 2');
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(walkthroughAnnouncer).toHaveTextContent('Anna Muster, Schüler*in 1 von 2');
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Switching to an empty class announces the empty state in the same persistent LiveRegion.
+    mockSummary([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Klasse' }));
+
+    await waitFor(() => {
+      expect(stateLiveRegion).toHaveTextContent(/Keine aktiven Schüler in Klasse 1B gefunden\./);
+    });
   });
 });

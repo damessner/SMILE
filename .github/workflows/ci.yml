@@ -70,16 +70,24 @@ jobs:
       - name: Guard script unit tests
         run: node --test scripts/test/pre-commit-check.test.mjs
       - run: npm run lint:design --workspace=client
+      - run: npm run lint:design --workspace=client
+      - run: npm run lint:a11y --workspace=client
+      - name: 'Enforce node: import protocol'
+        run: npx biome lint --only=style/useNodejsImportProtocol .
       - run: npm run typecheck
       - name: Shell syntax
-        run: |
-          for f in scripts/*.sh scripts/test/*.sh scripts/https/*.sh; do bash -n "$f"; done
+        run: find scripts -name '*.sh' -exec bash -n {} +
+      - name: ShellCheck
+        run: find scripts -name '*.sh' -exec shellcheck {} +
       - name: Python syntax
-        run: python3 -m py_compile scripts/*.py scripts/test/*.py
+        run: find scripts -name '*.py' -exec python3 -m py_compile {} +
+      - name: Python lint (Ruff)
+        run: pipx run --spec ruff==0.17.6 ruff check scripts/
       - run: npm test
       - run: npm run test:demo --workspace=client
       - run: npm run test:scripts
       - run: npm run build
+      - run: npm run build:demo --workspace=client
       - name: Deploy bundle dry-run
         run: python3 scripts/deploy.py --dry-run
 
