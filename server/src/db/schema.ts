@@ -64,6 +64,7 @@ export const teachingAssignments = pgTable('teaching_assignments', {
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   username: text('username').notNull().unique(),
+  email: text('email'),
   passwordHash: text('password_hash').notNull(),
   role: text('role', { enum: ['admin', 'head_teacher', 'teacher', 'pupil'] }).default('teacher').notNull(),
   teacherId: integer('teacher_id').references(() => teachers.id),
@@ -86,8 +87,8 @@ export const users = pgTable('users', {
 });
 
 /**
- * Password-reset requests. A user locks themselves out, the administrator records a
- * pending reset, and the account is only reactivated once a new password is set.
+ * Password-reset requests. Covers both administrator-recorded forced resets and
+ * self-service e-mail reset tokens (stored as SHA-256 hashes with a short expiry).
  */
 export const passwordResets = pgTable('password_resets', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -96,7 +97,11 @@ export const passwordResets = pgTable('password_resets', {
   requestedAt: timestamp('requested_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
   note: text('note'),
-});
+  tokenHash: text('token_hash'),
+  expiresAt: timestamp('expires_at'),
+}, (t) => [
+  index('password_resets_token_hash_idx').on(t.tokenHash),
+]);
 
 // 6. Assessment Rubrics & Criteria (Generic engine)
 export const assessmentRubrics = pgTable('assessment_rubrics', {

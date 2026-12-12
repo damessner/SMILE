@@ -134,6 +134,13 @@
       "when": 1796900000000,
       "tag": "0018_behavior_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796950000000,
+      "tag": "0019_self_service_password_reset",
+      "breakpoints": true
     }
   ]
 }

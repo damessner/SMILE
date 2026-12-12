@@ -1,9 +1,16 @@
+import crypto from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import bcrypt from 'bcryptjs';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
-import { auditLogs, passwordResets, teachers, users } from '../db/schema.js';
+import { auditLogs, notificationPreferences, passwordResets, teachers, users } from '../db/schema.js';
+import {
+  buildPasswordResetEmail,
+  buildPasswordResetUrl,
+  isSmtpConfigured,
+  sendMail,
+} from '../lib/email.js';
 import { badRequest, forbid, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
 import {
   assertPasswordCurrent,
@@ -83,6 +90,18 @@ function validateNewPassword(password: string): string | null {
 export const START_PASSWORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export const START_PASSWORD_EXPIRED_MESSAGE =
   'Das Start-Passwort ist abgelaufen. Bitte wenden Sie sich an die Schulleitung, damit ein neues Passwort vergeben wird.';
+
+/** Lifetime of a self-service e-mail password reset token (30 minutes). */
+export const PASSWORD_RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+export const FORGOT_PASSWORD_GENERIC_NOTICE =
+  'Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet.';
+export const INVALID_RESET_TOKEN_MESSAGE =
+  'Der Link zum Zurücksetzen ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Link an.';
+
+/** Hashes a raw reset token with SHA-256 so the database never stores the plaintext secret. */
+export function hashPasswordResetToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 /** Failed logins per username before further attempts are refused. */
 export const LOGIN_MAX_FAILURES = 5;
@@ -476,12 +495,280 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   /**
+   * GET /api/auth/password-reset-status — lets the login screen know whether
+   * self-service e-mail password recovery is enabled (SMTP configured).
+   */
+  fastify.get('/password-reset-status', async (_request, reply) => {
+    return reply.send({ enabled: isSmtpConfigured() });
+  });
+
+  /**
+   * POST /api/auth/forgot-password — initiates a self-service password reset via SMTP.
+   *
+   * Always returns HTTP 200 with a generic German notice so callers cannot enumerate
+   * valid usernames, e-mail addresses, admin accounts, or deactivated teachers.
+   */
+  fastify.post(
+    '/forgot-password',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['identifier'],
+          additionalProperties: false,
+          properties: {
+            identifier: { type: 'string', minLength: 1, maxLength: 254 },
+          },
+        },
+      },
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '15 minutes',
+          keyGenerator: (request) => `forgot-password:${request.ip}`,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { identifier } = (request.body ?? {}) as { identifier?: string };
+      const normalized = identifier?.trim().toLowerCase();
+      if (!normalized) {
+        return badRequest(reply, 'Benutzername oder E-Mail-Adresse ist erforderlich.');
+      }
+
+      if (!isSmtpConfigured()) {
+        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+      }
+
+      let [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.username, normalized))
+        .limit(1);
+
+      if (!user && normalized.includes('@')) {
+        [user] = await db
+          .select()
+          .from(users)
+          .where(sql`lower(${users.email}) = ${normalized}`)
+          .limit(1);
+
+        if (!user) {
+          const [pref] = await db
+            .select({ userId: notificationPreferences.userId })
+            .from(notificationPreferences)
+            .where(sql`lower(${notificationPreferences.email}) = ${normalized}`)
+            .limit(1);
+          if (pref) {
+            [user] = await db.select().from(users).where(eq(users.id, pref.userId)).limit(1);
+          }
+        }
+      }
+
+      // Refuse self-service resets for unknown accounts and administrator accounts while
+      // returning the same generic 200 notice to prevent account enumeration.
+      if (!user || user.role === 'admin') {
+        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+      }
+
+      let displayName = user.username;
+      if (user.teacherId) {
+        const [teacher] = await db
+          .select()
+          .from(teachers)
+          .where(eq(teachers.id, user.teacherId))
+          .limit(1);
+        if (teacher && !teacher.active) {
+          return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+        }
+        if (teacher?.fullName) {
+          displayName = teacher.fullName;
+        }
+      }
+
+      let email = user.email?.trim() ?? '';
+      if (!email) {
+        const [pref] = await db
+          .select({ email: notificationPreferences.email })
+          .from(notificationPreferences)
+          .where(eq(notificationPreferences.userId, user.id))
+          .limit(1);
+        email = pref?.email?.trim() ?? '';
+      }
+
+      if (!email) {
+        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+      }
+
+      const rawToken = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = hashPasswordResetToken(rawToken);
+      const expiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(passwordResets)
+          .set({ completedAt: sql`NOW()` })
+          .where(and(eq(passwordResets.userId, user.id), isNull(passwordResets.completedAt)));
+
+        await tx.insert(passwordResets).values({
+          userId: user.id,
+          requestedBy: null,
+          note: 'Selbstbedienungs-Passwort-Reset per E-Mail',
+          tokenHash,
+          expiresAt,
+        });
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'SELF_SERVICE_PASSWORD_RESET_REQUESTED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: { username: user.username },
+        });
+      });
+
+      const resetUrl = buildPasswordResetUrl(rawToken);
+      const mailContent = buildPasswordResetEmail({
+        displayName,
+        resetUrl,
+        expiresInMinutes: Math.round(PASSWORD_RESET_TOKEN_TTL_MS / 60_000),
+      });
+      await sendMail({ ...mailContent, to: [email] });
+
+      request.log.info({ username: user.username }, 'Self-service password reset requested');
+      return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+    },
+  );
+
+  /**
+   * POST /api/auth/reset-password — completes a self-service password reset using a
+   * single-use, time-limited token delivered via e-mail.
+   */
+  fastify.post(
+    '/reset-password',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['token', 'newPassword'],
+          additionalProperties: false,
+          properties: {
+            token: { type: 'string', minLength: 16, maxLength: 256 },
+            newPassword: { type: 'string', minLength: 1, maxLength: 256 },
+          },
+        },
+      },
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '15 minutes',
+          keyGenerator: (request) => `reset-password:${request.ip}`,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { token, newPassword } = (request.body ?? {}) as {
+        token?: string;
+        newPassword?: string;
+      };
+      const cleanToken = token?.trim();
+      if (!cleanToken || !newPassword) {
+        return badRequest(reply, 'Token und neues Passwort sind erforderlich.');
+      }
+
+      const problem = validateNewPassword(newPassword);
+      if (problem) return badRequest(reply, problem);
+
+      const tokenHash = hashPasswordResetToken(cleanToken);
+      const now = new Date(Date.now());
+
+      const resetUser = await db.transaction(async (tx) => {
+        // Atomically claim the token row so concurrent or replayed requests fail closed.
+        const [claimed] = await tx
+          .update(passwordResets)
+          .set({ completedAt: sql`NOW()` })
+          .where(
+            and(
+              eq(passwordResets.tokenHash, tokenHash),
+              isNull(passwordResets.completedAt),
+              gt(passwordResets.expiresAt, now),
+            ),
+          )
+          .returning({ id: passwordResets.id, userId: passwordResets.userId });
+
+        if (!claimed) return null;
+
+        const [user] = await tx
+          .select()
+          .from(users)
+          .where(eq(users.id, claimed.userId))
+          .limit(1);
+        if (!user || user.role === 'admin') return null;
+
+        if (user.teacherId) {
+          const [teacher] = await tx
+            .select()
+            .from(teachers)
+            .where(eq(teachers.id, user.teacherId))
+            .limit(1);
+          if (teacher && !teacher.active) return null;
+        }
+
+        await tx
+          .update(users)
+          .set({
+            passwordHash: await bcrypt.hash(newPassword, BCRYPT_ROUNDS),
+            mustChangePassword: false,
+            passwordIssuedAt: now,
+            sessionVersion: sql`${users.sessionVersion} + 1`,
+          })
+          .where(eq(users.id, user.id));
+
+        await tx
+          .update(passwordResets)
+          .set({ completedAt: sql`NOW()` })
+          .where(and(eq(passwordResets.userId, user.id), isNull(passwordResets.completedAt)));
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'PASSWORD_RESET_COMPLETED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: { username: user.username, method: 'self_service_email' },
+        });
+
+        return user;
+      });
+
+      if (!resetUser) {
+        return reply.status(400).send({
+          error: INVALID_RESET_TOKEN_MESSAGE,
+          code: 'INVALID_RESET_TOKEN',
+        });
+      }
+
+      loginFailures.delete(resetUser.username);
+      clearUserMustChangePassword(resetUser.id);
+      invalidateSessionStateCache(resetUser.id);
+      invalidateTeacherCache();
+      closeUserWebSockets(resetUser.id);
+
+      request.log.info({ username: resetUser.username }, 'Self-service password reset completed');
+      return reply.send({
+        success: true,
+        notice: 'Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden.',
+      });
+    },
+  );
+
+  /**
    * POST /api/auth/admin/temporary-password — issue a one-time credential for an account.
    *
-   * There is no mail on this LAN, so the administrator receives the generated value once
-   * here and relays it out of band. The account is flagged `mustChangePassword`, every
-   * mutating endpoint stays closed until its owner picks a private value, and all existing
-   * sessions are revoked.
+   * Used by administrators as a fallback for accounts without a stored e-mail address
+   * or when SMTP delivery is disabled. The administrator receives the generated value
+   * once here and relays it out of band. The account is flagged `mustChangePassword`,
+   * every mutating endpoint stays closed until its owner picks a private value, and all
+   * existing sessions are revoked.
    *
    * The plaintext is returned exactly once, in this response. It is never stored, never
    * logged and never retrievable again — a later request for the same account generates a
@@ -665,8 +952,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
   /**
    * POST /api/auth/request-reset — administrator locks an account and forces a
-   * password change at next login. There is no self-service reset because the app has
-   * no mail delivery on the school LAN.
+   * password change at next login. Remains available alongside self-service e-mail
+   * recovery for accounts without an e-mail address or when SMTP is disabled.
    */
   fastify.post(
     '/request-reset',

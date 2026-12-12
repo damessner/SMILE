@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildRedCardEmail, isEmailConfigured, sendRedCardEmail } from './email.js';
+import {
+  buildPasswordResetEmail,
+  buildPasswordResetUrl,
+  buildRedCardEmail,
+  isEmailConfigured,
+  sendRedCardEmail,
+} from './email.js';
 import { SMILE_LOGO_CID, SMILE_LOGO_PNG } from './email-logo.js';
 import type { RedCardMessage } from './teams.js';
 
@@ -86,5 +92,33 @@ describe('sendRedCardEmail', () => {
   it('is disabled when no SMTP credentials and recipient are configured', async () => {
     expect(isEmailConfigured()).toBe(false);
     await expect(sendRedCardEmail(message, ['test@example.test'])).resolves.toBe(false);
+  });
+});
+
+describe('buildPasswordResetUrl & buildPasswordResetEmail', () => {
+  it('builds a URL with #resetToken fragment and strips trailing slashes', () => {
+    const url = buildPasswordResetUrl('abc_123-XYZ', 'https://smile.schule.intern///');
+    expect(url).toBe('https://smile.schule.intern/#resetToken=abc_123-XYZ');
+    expect(url).not.toContain('?resetToken=');
+  });
+
+  it('renders German reset email card with CTA, 30-minute expiry, escaped HTML, and no table tags', () => {
+    const resetUrl = 'https://smile.schule.intern/#resetToken=tok1234567890abcdef';
+    const mail = buildPasswordResetEmail({
+      displayName: 'Maria <Admin> Meier',
+      resetUrl,
+      expiresInMinutes: 30,
+    });
+
+    expect(mail.subject).toBe('SMILE · Passwort zurücksetzen');
+    expect(mail.text).toContain('Guten Tag Maria <Admin> Meier');
+    expect(mail.text).toContain('30 Minuten');
+    expect(mail.text).toContain(resetUrl);
+    expect(mail.html).toContain('Neues Passwort festlegen');
+    expect(mail.html).toContain(resetUrl);
+    expect(mail.html).toContain('Maria &lt;Admin&gt; Meier');
+    expect(mail.html).not.toContain('<Admin>');
+    expect(mail.html).toContain(`cid:${SMILE_LOGO_CID}`);
+    expect(mail.html).not.toContain('<table');
   });
 });

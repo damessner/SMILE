@@ -28,6 +28,12 @@ export { SESSION_EXPIRED_EVENT };
 const API_TIMEOUT_MS = 30_000;
 const GET_MAX_RETRIES = 2;
 const GET_RETRY_BASE_DELAY_MS = 200;
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/password-reset-status',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]);
 
 function isIdempotentGet(options: RequestInit): boolean {
   const method = (options.method ?? 'GET').toUpperCase();
@@ -93,7 +99,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
 
   if (
     typeof window !== 'undefined' &&
-    ((response.status === 401 && path !== '/auth/login') || response.status === 403)
+    ((response.status === 401 && !PUBLIC_AUTH_PATHS.has(path)) || response.status === 403)
   ) {
     const errorBody = await response.clone().json().catch(() => null) as { code?: unknown } | null;
     const invalidPassword = response.status === 401 && errorBody?.code === 'INVALID_CURRENT_PASSWORD';
@@ -183,6 +189,32 @@ export async function requestPasswordReset(username: string, note?: string) {
   const res = await apiFetch('/auth/request-reset', {
     method: 'POST',
     body: JSON.stringify({ username, note }),
+  });
+  return unwrap(res);
+}
+
+export async function getPasswordResetStatus(): Promise<{ enabled: boolean }> {
+  const res = await apiFetch('/auth/password-reset-status');
+  return unwrap(res);
+}
+
+export async function requestSelfServicePasswordReset(
+  identifier: string,
+): Promise<{ success: boolean; notice: string }> {
+  const res = await apiFetch('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ identifier }),
+  });
+  return unwrap(res);
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+): Promise<{ success: boolean; notice: string }> {
+  const res = await apiFetch('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, newPassword }),
   });
   return unwrap(res);
 }
