@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowDown,
@@ -58,6 +58,20 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
   const [editingLabel, setEditingLabel] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const renameButtonRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const pendingFocusTagIdRef = useRef<string | null>(null);
+
+  const cancelRename = useCallback((tagId: string) => {
+    pendingFocusTagIdRef.current = tagId;
+    setEditingId(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (editingId !== null || pendingFocusTagIdRef.current === null) return;
+    const tagId = pendingFocusTagIdRef.current;
+    pendingFocusTagIdRef.current = null;
+    renameButtonRefs.current.get(tagId)?.focus();
+  }, [editingId]);
 
   const notifyChanged = useCallback(() => {
     window.dispatchEvent(new Event(BEHAVIOR_TAG_UPDATED_EVENT));
@@ -298,7 +312,16 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                     className="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface-0/60 px-3.5 py-2.5"
                   >
                     {isEditing ? (
-                      <div className="flex-1 flex items-center gap-2">
+                      <div
+                        className="flex-1 flex items-center gap-2"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            cancelRename(tag.id);
+                          }
+                        }}
+                      >
                         <input
                           type="text"
                           value={editingLabel}
@@ -311,7 +334,9 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                               e.preventDefault();
                               void handleSaveRename(tag);
                             } else if (e.key === 'Escape') {
-                              setEditingId(null);
+                              e.preventDefault();
+                              e.stopPropagation();
+                              cancelRename(tag.id);
                             }
                           }}
                           className="focus-ring flex-1 rounded-lg border border-amber-500/40 bg-surface-1 px-2.5 py-1 text-sm text-on-surface"
@@ -327,7 +352,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEditingId(null)}
+                          onClick={() => cancelRename(tag.id)}
                           aria-label="Abbrechen"
                           className="focus-ring p-1.5 rounded-lg bg-surface-2 text-on-surface-muted hover:text-on-surface transition"
                         >
@@ -361,6 +386,13 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            ref={(el) => {
+                              if (el) {
+                                renameButtonRefs.current.set(tag.id, el);
+                              } else {
+                                renameButtonRefs.current.delete(tag.id);
+                              }
+                            }}
                             type="button"
                             onClick={() => {
                               setEditingId(tag.id);

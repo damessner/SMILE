@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   CheckCircle2,
@@ -410,7 +411,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       : undefined;
   const currentPupil = pupils[currentPupilIndex];
 
-  return (
+  const modalContent = (
     <div
       ref={dialogRef}
       role="dialog"
@@ -1407,4 +1408,6 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

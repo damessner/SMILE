@@ -182,7 +182,7 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
   it('uses the shared scrollable print shell and renders live or fallback roundName', () => {
     const anna = pupil(1, 'Anna Multi', [evaluation('D')]);
 
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <KelPdfModal
         pupil={anna}
         className="3a"
@@ -194,9 +194,9 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     );
 
     expect(screen.getByText(/2\. Semester 2026\/27/)).toBeInTheDocument();
-    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
-    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
-    expect(container.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
+    expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(baseElement.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
 
     rerender(
       <KelPdfModal

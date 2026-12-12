@@ -127,6 +127,8 @@ describe('Toast', () => {
     const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
     expect(viewport.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]');
     expect(viewport.className).toContain('md:bottom-4');
+    expect(viewport.parentElement).toBe(document.body);
+    expect(viewport).toHaveAttribute('data-dialog-inert-exempt', 'true');
   });
 
   it('renders an inline Erneut versuchen button on error toasts, stays visible, and invokes onClick', () => {

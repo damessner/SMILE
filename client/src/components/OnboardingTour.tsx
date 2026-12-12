@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Award,
@@ -441,14 +442,73 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     open: isOpen,
   });
 
+  const prevButtonRef = useRef<HTMLButtonElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const finishButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingBoundaryFocusRef = useRef<'next' | 'finish' | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const target = pendingBoundaryFocusRef.current;
+    if (!target) return;
+    pendingBoundaryFocusRef.current = null;
+    if (target === 'next') {
+      nextButtonRef.current?.focus();
+    } else if (target === 'finish') {
+      finishButtonRef.current?.focus();
+    }
+  }, [isOpen, safeStepIndex]);
+
   if (!isOpen) return null;
+
+  const handlePrevStep = () => {
+    if (safeStepIndex <= 0) return;
+    const nextIndex = safeStepIndex - 1;
+    if (
+      nextIndex === 0 &&
+      (document.activeElement === prevButtonRef.current || safeStepIndex === 1)
+    ) {
+      pendingBoundaryFocusRef.current = 'next';
+    } else if (
+      safeStepIndex === steps.length - 1 &&
+      document.activeElement === finishButtonRef.current
+    ) {
+      pendingBoundaryFocusRef.current = 'next';
+    }
+    setCurrentStep(nextIndex);
+  };
+
+  const handleNextStep = () => {
+    if (safeStepIndex >= steps.length - 1) return;
+    const nextIndex = safeStepIndex + 1;
+    if (nextIndex === steps.length - 1) {
+      pendingBoundaryFocusRef.current = 'finish';
+    }
+    setCurrentStep(nextIndex);
+  };
 
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     handleDialogKeyDown(event);
     if (event.key === 'ArrowRight' && safeStepIndex < steps.length - 1) {
-      setCurrentStep((s) => Math.min(steps.length - 1, s + 1));
+      const nextIndex = safeStepIndex + 1;
+      if (
+        nextIndex === steps.length - 1 &&
+        document.activeElement === nextButtonRef.current
+      ) {
+        pendingBoundaryFocusRef.current = 'finish';
+      }
+      setCurrentStep(nextIndex);
     } else if (event.key === 'ArrowLeft' && safeStepIndex > 0) {
-      setCurrentStep((s) => Math.max(0, s - 1));
+      const nextIndex = safeStepIndex - 1;
+      if (nextIndex === 0 && document.activeElement === prevButtonRef.current) {
+        pendingBoundaryFocusRef.current = 'next';
+      } else if (
+        safeStepIndex === steps.length - 1 &&
+        document.activeElement === finishButtonRef.current
+      ) {
+        pendingBoundaryFocusRef.current = 'next';
+      }
+      setCurrentStep(nextIndex);
     }
   };
   // Calculate layout
@@ -504,7 +564,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       ? 'left-0'
       : 'left-1/2 -translate-x-1/2';
 
-  return (
+  const tourContent = (
     <div className="fixed inset-0 z-50 animate-fade-in">
       {/* 1. Backdrop or Spotlight Cutout */}
       {cutout ? (
@@ -673,8 +733,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             <div className="flex items-center gap-2">
               {safeStepIndex > 0 && (
                 <button
+                  ref={prevButtonRef}
                   type="button"
-                  onClick={() => setCurrentStep((s) => Math.max(0, s - 1))}
+                  onClick={handlePrevStep}
                   className="pressable focus-ring px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-3 flex items-center gap-1 whitespace-nowrap transition"
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
@@ -684,8 +745,9 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
 
               {safeStepIndex < steps.length - 1 ? (
                 <button
+                  ref={nextButtonRef}
                   type="button"
-                  onClick={() => setCurrentStep((s) => Math.min(steps.length - 1, s + 1))}
+                  onClick={handleNextStep}
                   className="pressable focus-ring px-4 py-1.5 rounded-lg bg-accent-dim hover:brightness-110 text-on-accent font-semibold text-sm flex items-center gap-1 whitespace-nowrap shadow-sm transition"
                 >
                   <span>Weiter</span>
@@ -693,6 +755,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 </button>
               ) : (
                 <button
+                  ref={finishButtonRef}
                   type="button"
                   onClick={handleFinish}
                   className="pressable focus-ring px-4 py-1.5 rounded-lg bg-positive hover:brightness-110 text-surface-lowest font-semibold text-sm flex items-center gap-1.5 whitespace-nowrap shadow-sm transition"
@@ -707,4 +770,6 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(tourContent, document.body) : tourContent;
 };

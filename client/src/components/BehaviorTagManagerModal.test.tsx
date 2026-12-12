@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BehaviorTagManagerModal } from './BehaviorTagManagerModal';
 import { ToastProvider } from './Toast';
 import * as api from '../services/api';
@@ -89,5 +90,32 @@ describe('BehaviorTagManagerModal', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Rot/i }));
     expect(screen.getByText('Körperliche Gewalt')).toBeInTheDocument();
     expect(screen.queryByText('Vorbildliches Engagement')).not.toBeInTheDocument();
+  });
+
+  it('cancels only inline rename on Escape, restores focus to the rename button, and closes modal on a second Escape', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal();
+
+    expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
+
+    const renameBtn = screen.getByRole('button', {
+      name: 'Vorbildliches Engagement umbenennen',
+    });
+    await user.click(renameBtn);
+
+    const renameInput = screen.getByLabelText('Tag-Bezeichnung bearbeiten');
+    expect(renameInput).toHaveFocus();
+
+    // First Escape cancels inline rename only and restores focus to that row's rename trigger
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Tag-Bezeichnung bearbeiten')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Vorbildliches Engagement umbenennen' }),
+    ).toHaveFocus();
+
+    // Second Escape closes the modal
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

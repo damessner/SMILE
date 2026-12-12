@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { twMerge } from 'tailwind-merge';
 import { useDialogA11y } from './useDialogA11y';
 
@@ -44,7 +45,7 @@ export const Dialog: React.FC<DialogProps> = ({
     initialFocusRef,
   });
 
-  return (
+  const content = (
     <div
       id={backdropId}
       className={twMerge(
@@ -68,4 +69,6 @@ export const Dialog: React.FC<DialogProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

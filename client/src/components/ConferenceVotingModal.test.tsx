@@ -497,7 +497,7 @@ describe('conference mode dialog semantics', () => {
 
   it('marks stacked vote meters decorative and exposes a named img summary on the compact bar', async () => {
     mockSummary([pupil()]);
-    const { container } = render(
+    const { baseElement } = render(
       <ConfirmProvider>
         <ConferenceVotingModal
           classes={CLASSES}
@@ -511,7 +511,7 @@ describe('conference mode dialog semantics', () => {
 
     await waitFor(() => expect(screen.getByText('Anna Muster')).toBeInTheDocument());
     expect(screen.queryByRole('progressbar')).toBeNull();
-    const walkthroughFills = container.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    const walkthroughFills = baseElement.querySelectorAll('.meter-fill[aria-hidden="true"]');
     expect(walkthroughFills.length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTitle('Liste zum Bearbeiten: Vorschläge vorausgewählt'));
