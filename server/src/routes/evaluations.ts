@@ -1,11 +1,10 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   auditLogs,
   evaluationItems,
   evaluations,
-  observationRounds,
   pupils,
 } from '../db/schema.js';
 import { config } from '../config.js';
@@ -25,7 +24,7 @@ import {
 } from '../lib/guards.js';
 import { isRank, type Rank } from '../lib/ranking.js';
 import { isValidRating, loadRubricIndex, VALID_RATINGS, validateBatchItems, type ValidatedBatchItem } from '../lib/rubric.js';
-import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
+import { normalizeKnownSubject } from '../utils/subject.js';
 import { broadcastToClass } from '../ws/live-sync.js';
 import {
   acquireClassRoundLock,

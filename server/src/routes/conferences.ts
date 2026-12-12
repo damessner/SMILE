@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, classRoundLocks, finalRanks, observationRounds, pupils } from '../db/schema.js';
+import { auditLogs, classRoundLocks, finalRanks, pupils } from '../db/schema.js';
 import { config } from '../config.js';
 import {
   assertPasswordCurrent,

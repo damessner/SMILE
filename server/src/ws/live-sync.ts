@@ -3,7 +3,6 @@ import { db } from '../db/index.js';
 import {
   evaluationItems,
   evaluations,
-  teachingAssignments,
 } from '../db/schema.js';
 import { config } from '../config.js';
 import { getPersistedUserSessionState, type PersistedUserSessionState } from '../lib/session.js';
@@ -11,7 +10,7 @@ import { TokenBucket } from '../lib/ws-rate-limit.js';
 import { safeErrorLogFields } from '../lib/log-safety.js';
 import { getClassAccess, findPupilInClass, canRatePupilSubject, canRateSubject, hasPersistedTeacherActor, MAX_POSTGRES_INTEGER, parsePositiveInt, LW_CLASS_ID, type AuthUser } from '../lib/guards.js';
 import { isValidRating, invalidateRubricCache, loadRubricIndex, resolveCriterionId } from '../lib/rubric.js';
-import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
+import { normalizeKnownSubject } from '../utils/subject.js';
 import {
   acquireClassRoundSharedLock,
   getClassRoundLockState,
