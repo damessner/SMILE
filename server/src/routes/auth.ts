@@ -618,7 +618,11 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
     for (const token of tokens) {
       try {
-        const payload = fastify.jwt.verify(token) as { id?: unknown; viewAs?: unknown };
+        const payload = fastify.jwt.verify(token) as {
+          id?: unknown;
+          viewAs?: unknown;
+          sessionVersion?: unknown;
+        };
         const userId = typeof payload.id === 'string' ? payload.id : null;
         if (!userId) continue;
         // A "view as" token carries the *observed* account's id. Revoking it here signed
@@ -626,10 +630,17 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         // the leader's own session is the one parked in the backup cookie and revoked on
         // the next iteration.
         if (payload.viewAs === true) continue;
-        await db
+        const tokenSessionVersion =
+          typeof payload.sessionVersion === 'number' && Number.isInteger(payload.sessionVersion)
+            ? payload.sessionVersion
+            : null;
+        if (tokenSessionVersion === null) continue;
+        const revoked = await db
           .update(users)
           .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
-          .where(eq(users.id, userId));
+          .where(and(eq(users.id, userId), eq(users.sessionVersion, tokenSessionVersion)))
+          .returning({ id: users.id });
+        if (revoked.length === 0) continue;
         invalidateSessionStateCache(userId);
         // A logout is not a password reset: close without the "set a new password" banner.
         closeUserWebSockets(userId, { reason: 'logged out', notify: false, closeCode: 1000 });

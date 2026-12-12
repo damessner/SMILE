@@ -1,6 +1,68 @@
 import { readFileSync } from 'fs';
-import { describe, expect, it, vi } from 'vitest';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SQL } from 'drizzle-orm';
+
+const { logoutMockState, closeUserWebSocketsMock, invalidateSessionStateCacheSpy } = vi.hoisted(
+  () => ({
+    logoutMockState: {
+      users: new Map<string, { id: string; sessionVersion: number }>(),
+      updateCalls: 0,
+    },
+    closeUserWebSocketsMock: vi.fn(),
+    invalidateSessionStateCacheSpy: vi.fn(),
+  }),
+);
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const dialect = new PgDialect();
+  return {
+    ...actual,
+    db: {
+      ...actual.db,
+      update: () => ({
+        set: () => ({
+          where: (condition: SQL) => ({
+            returning: async () => {
+              logoutMockState.updateCalls += 1;
+              const { sql: querySql, params } = dialect.sqlToQuery(condition);
+              // Require both id and session_version predicates in the WHERE clause.
+              const hasIdCheck = /"users"\."id"\s*=\s*\$\d+/.test(querySql);
+              const hasVersionCheck = /"users"\."session_version"\s*=\s*\$\d+/.test(querySql);
+              if (!hasIdCheck || !hasVersionCheck || params.length < 2) {
+                throw new Error(`Expected id and session_version predicates, got: ${querySql}`);
+              }
+              const [userId, expectedVersion] = params as [string, number];
+              const user = logoutMockState.users.get(userId);
+              if (!user || user.sessionVersion !== expectedVersion) {
+                return [];
+              }
+              user.sessionVersion += 1;
+              return [{ id: user.id }];
+            },
+          }),
+        }),
+      }),
+    },
+  };
+});
+
+vi.mock('../ws/live-sync.js', () => ({
+  closeUserWebSockets: closeUserWebSocketsMock,
+}));
+
+vi.mock('../lib/session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/session.js')>();
+  return {
+    ...actual,
+    invalidateSessionStateCache: (userId: string) => {
+      invalidateSessionStateCacheSpy(userId);
+      actual.invalidateSessionStateCache(userId);
+    },
+  };
+});
 import {
   assertPasswordCurrent,
   buildAuthenticate,
@@ -615,5 +677,199 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
     // Ensure HttpOnly cookies are used instead
     expect(authSource).toContain('setSessionCookie(reply, token)');
+  });
+});
+
+describe('POST /api/auth/logout sessionVersion check', () => {
+  const TEST_ENV: Record<string, string> = {
+    NODE_ENV: 'test',
+    JWT_SECRET: 'test-secret-that-is-long-enough-to-pass-validation-1234',
+    DATABASE_URL: 'postgres://smile:password@127.0.0.1:1/smile_db_test',
+    SMILE_ENV_FILE: 'no-such-env-file-for-tests',
+  };
+
+  let app: FastifyInstance;
+  let savedEnvironment: NodeJS.ProcessEnv;
+  const tokenPayloads = new Map<string, Record<string, unknown>>();
+
+  beforeAll(async () => {
+    savedEnvironment = { ...process.env };
+    Object.assign(process.env, TEST_ENV);
+
+    const Fastify = (await import('fastify')).default;
+    const fastifyCookie = (await import('@fastify/cookie')).default;
+    const { authRoutes } = await import('./auth.js');
+
+    app = Fastify({ logger: false });
+    await app.register(fastifyCookie);
+    app.decorate('jwt', {
+      sign: () => 'signed-token',
+      verify: (token: string) => {
+        const payload = tokenPayloads.get(token);
+        if (!payload) throw new Error('invalid token');
+        return payload;
+      },
+    } as any);
+    app.decorate('authenticate', async () => {});
+    app.decorate('requireAccountAdministrator', async () => {});
+    app.decorate('rateLimitLoginMax', 1000);
+    app.decorate('rateLimitLoginWindowSeconds', 60);
+    await app.register(authRoutes, { prefix: '/api/auth' });
+    await app.ready();
+  }, 30_000);
+
+  afterAll(async () => {
+    await app?.close();
+    process.env = savedEnvironment;
+  });
+
+  beforeEach(() => {
+    logoutMockState.users.clear();
+    logoutMockState.updateCalls = 0;
+    tokenPayloads.clear();
+    closeUserWebSocketsMock.mockClear();
+    invalidateSessionStateCacheSpy.mockClear();
+  });
+
+  it('increments session_version and closes WebSockets for an active JWT', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-v1', { id: uid, sessionVersion: 1 });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ success: true });
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+    expect(invalidateSessionStateCacheSpy).toHaveBeenCalledWith(uid);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledWith(uid, {
+      reason: 'logged out',
+      notify: false,
+      closeCode: 1000,
+    });
+    const setCookie = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    expect(setCookie.some((c) => c.startsWith('smile_session=;'))).toBe(true);
+    expect(setCookie.some((c) => c.startsWith('smile_view_as_backup=;'))).toBe(true);
+  });
+
+  it('supports revoking initial sessionVersion 0', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 0 });
+    tokenPayloads.set('token-v0', { id: uid, sessionVersion: 0 });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v0' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(1);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves session_version unchanged when a revoked JWT is replayed', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-v1', { id: uid, sessionVersion: 1 });
+
+    // First logout advances session_version from 1 to 2.
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+
+    invalidateSessionStateCacheSpy.mockClear();
+    closeUserWebSocketsMock.mockClear();
+
+    // Replay revoked token-v1 after user has a newer session (session_version = 2).
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: 'Bearer token-v1' },
+    });
+
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual({ success: true });
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(2);
+    expect(invalidateSessionStateCacheSpy).not.toHaveBeenCalled();
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+    const setCookie = ([] as string[]).concat(replay.headers['set-cookie'] ?? []);
+    expect(setCookie.some((c) => c.startsWith('smile_session=;'))).toBe(true);
+  });
+
+  it('skips database revocation when sessionVersion is missing or non-integer', async () => {
+    const uid = '11111111-2222-3333-4444-555555555555';
+    logoutMockState.users.set(uid, { id: uid, sessionVersion: 1 });
+    tokenPayloads.set('token-missing', { id: uid });
+    tokenPayloads.set('token-string', { id: uid, sessionVersion: '1' });
+    tokenPayloads.set('token-float', { id: uid, sessionVersion: 1.5 });
+    tokenPayloads.set('token-nan', { id: uid, sessionVersion: Number.NaN });
+
+    for (const token of ['token-missing', 'token-string', 'token-float', 'token-nan']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ success: true });
+    }
+
+    expect(logoutMockState.updateCalls).toBe(0);
+    expect(logoutMockState.users.get(uid)?.sessionVersion).toBe(1);
+    expect(invalidateSessionStateCacheSpy).not.toHaveBeenCalled();
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+  });
+
+  it('revokes viewAs backup cookie only when current and never revokes the observed teacher', async () => {
+    const targetId = '22222222-2222-3333-4444-555555555555';
+    const leaderId = '33333333-2222-3333-4444-555555555555';
+    logoutMockState.users.set(targetId, { id: targetId, sessionVersion: 5 });
+    logoutMockState.users.set(leaderId, { id: leaderId, sessionVersion: 2 });
+
+    tokenPayloads.set('view-as-token', { id: targetId, viewAs: true, sessionVersion: 5 });
+    tokenPayloads.set('leader-stale', { id: leaderId, sessionVersion: 1 });
+    tokenPayloads.set('leader-current', { id: leaderId, sessionVersion: 2 });
+
+    // Stale backup cookie must not revoke leader or target.
+    const staleRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      cookies: {
+        smile_session: 'view-as-token',
+        smile_view_as_backup: 'leader-stale',
+      },
+    });
+    expect(staleRes.statusCode).toBe(200);
+    expect(logoutMockState.users.get(targetId)?.sessionVersion).toBe(5);
+    expect(logoutMockState.users.get(leaderId)?.sessionVersion).toBe(2);
+    expect(closeUserWebSocketsMock).not.toHaveBeenCalled();
+
+    // Current backup cookie revokes leader only (target stays at 5).
+    const currentRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      cookies: {
+        smile_session: 'view-as-token',
+        smile_view_as_backup: 'leader-current',
+      },
+    });
+    expect(currentRes.statusCode).toBe(200);
+    expect(logoutMockState.users.get(targetId)?.sessionVersion).toBe(5);
+    expect(logoutMockState.users.get(leaderId)?.sessionVersion).toBe(3);
+    expect(invalidateSessionStateCacheSpy).toHaveBeenCalledWith(leaderId);
+    expect(closeUserWebSocketsMock).toHaveBeenCalledWith(leaderId, {
+      reason: 'logged out',
+      notify: false,
+      closeCode: 1000,
+    });
   });
 });
