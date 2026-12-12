@@ -16,6 +16,7 @@ npm ci
 npm run lint
 npm run format:check
 npm run lint:design
+npm run lint:a11y
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
@@ -24,7 +25,7 @@ npm run build
 python3 scripts/deploy.py --dry-run
 ```
 
-Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` forwards to `npm run lint:design --workspace=client` to match CI.
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` and `npm run lint:a11y` forward to `npm run lint:design --workspace=client` and `npm run lint:a11y --workspace=client` to match CI.
 
 When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
@@ -61,8 +62,8 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 - Run the staged pre-commit guard manually: `npm run check:commit`
 - The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
   without printing matched secret values) and runs targeted syntax, design lint,
-  and typecheck checks on staged files. CI enforces the same secret and
-  forbidden-file guard on every pull request and push to `main`.
+  accessibility lint, and typecheck checks on staged files. CI enforces the same
+  secret and forbidden-file guard on every pull request and push to `main`.
 
 ### Native mobile clients
 
