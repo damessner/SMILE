@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,38 +69,18 @@ import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
 
-private enum class PupilFilter(val label: String) {
-    All("Alle"),
-    HasCards("Mit Einträgen"),
-    Green("Grün"),
-    Yellow("Gelb"),
-    Red("Rot"),
-    Timeout("Time-Out"),
-}
-
 @Composable
-fun StatisticsScreen(api: ApiClient, user: User) {
+fun StatisticsScreen(viewModel: StatisticsViewModel) {
     // Default when opening "Schulstatistik" is ALWAYS "all" (Alle Klassen) for everyone.
-    var selectedClassId by remember { mutableStateOf("all") }
-    var stats by remember { mutableStateOf<StatisticsResponse?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var pupilFilter by remember { mutableStateOf(PupilFilter.All) }
+    val uiState by viewModel.uiState.collectAsState()
+    val selectedClassId = uiState.selectedClassId
+    val stats = uiState.stats
+    val isLoading = uiState.isLoading
+    val errorMessage = uiState.errorMessage
+    val searchQuery = uiState.searchQuery
+    val pupilFilter = uiState.pupilFilter
 
-    suspend fun loadStatistics() {
-        isLoading = true
-        errorMessage = null
-        try {
-            stats = api.getStatistics(selectedClassId)
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage
-        } finally {
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(selectedClassId) { loadStatistics() }
+    LaunchedEffect(viewModel, selectedClassId) { viewModel.ensureLoaded() }
 
     val filteredPupils = (stats?.pupilCardStats ?: emptyList()).filter { p ->
         val matchesSearch = searchQuery.isEmpty() ||
@@ -154,7 +135,7 @@ fun StatisticsScreen(api: ApiClient, user: User) {
                                     if (selectedClassId == "all") { Spacer(Modifier.width(6.dp)); Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                 }
                             },
-                            onClick = { selectedClassId = "all"; menuExpanded = false },
+                            onClick = { viewModel.selectClass("all"); menuExpanded = false },
                         )
                         (stats?.classes ?: emptyList()).forEach { cls ->
                             DropdownMenuItem(
@@ -164,7 +145,7 @@ fun StatisticsScreen(api: ApiClient, user: User) {
                                         if (selectedClassId == cls.id.toString()) { Spacer(Modifier.width(6.dp)); Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                     }
                                 },
-                                onClick = { selectedClassId = cls.id.toString(); menuExpanded = false },
+                                onClick = { viewModel.selectClass(cls.id.toString()); menuExpanded = false },
                             )
                         }
                     }
@@ -172,7 +153,7 @@ fun StatisticsScreen(api: ApiClient, user: User) {
             }
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = { viewModel.updateSearchQuery(it) },
                 placeholder = { Text("Schüler*in oder Klasse suchen…", fontSize = 13.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -214,7 +195,7 @@ fun StatisticsScreen(api: ApiClient, user: User) {
                     PupilStatsSection(
                         filteredPupils = filteredPupils,
                         pupilFilter = pupilFilter,
-                        onFilterChange = { pupilFilter = it },
+                        onFilterChange = { viewModel.selectPupilFilter(it) },
                     )
                 }
             }

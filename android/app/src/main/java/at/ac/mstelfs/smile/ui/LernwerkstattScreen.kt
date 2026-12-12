@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,43 +57,28 @@ import kotlinx.coroutines.launch
 @Composable
 fun LernwerkstattScreen(
     api: ApiClient,
-    onActiveCountChanged: (Int) -> Unit,
+    viewModel: LernwerkstattViewModel,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsState()
 
-    var activeItems by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
-    var historyItems by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
-    var showHistory by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val activeItems = uiState.activeItems
+    val historyItems = uiState.historyItems
+    val showHistory = uiState.showHistory
+    val isLoading = uiState.isLoading
+    val errorMessage = uiState.errorMessage
 
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
     var resolveError by remember { mutableStateOf<String?>(null) }
 
-    suspend fun loadData() {
-        isLoading = true
-        errorMessage = null
-        try {
-            val active = api.getActiveTimeouts()
-            val history = try { api.getTimeoutHistory() } catch (_: Exception) { emptyList() }
-            activeItems = active
-            historyItems = history
-            onActiveCountChanged(active.size)
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage
-        } finally {
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(Unit) { loadData() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) { viewModel.ensureInitialLoaded() }
+    LaunchedEffect(viewModel) {
         while (isActive) {
             delay(30_000)
             if (!isActive) break
-            loadData()
+            viewModel.loadData()
         }
     }
 
@@ -111,12 +97,12 @@ fun LernwerkstattScreen(
                 text = "Aktuell in der LW (${activeItems.size})",
                 selected = !showHistory,
                 modifier = Modifier.weight(1f),
-            ) { showHistory = false }
+            ) { viewModel.setShowHistory(false) }
             SegmentButton(
                 text = "Verlauf (${historyItems.size})",
                 selected = showHistory,
                 modifier = Modifier.weight(1f),
-            ) { showHistory = true }
+            ) { viewModel.setShowHistory(true) }
         }
 
         errorMessage?.let {
@@ -203,7 +189,7 @@ fun LernwerkstattScreen(
                                 api.resolveTimeout(item.id, resolutionNote)
                                 Haptics.run { view.notify(true) }
                                 resolvingItem = null
-                                loadData()
+                                viewModel.loadData()
                             } catch (e: Exception) {
                                 Haptics.run { view.notify(false) }
                                 // Keep the dialog open and show the reason inside it.

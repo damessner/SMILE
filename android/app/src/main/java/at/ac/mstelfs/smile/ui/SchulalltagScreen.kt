@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,22 +132,22 @@ data class PendingPupilAction(val pupil: PupilWithData, val kind: ActionKind) {
 fun SchulalltagScreen(
     api: ApiClient,
     user: User,
-    onActiveCountChanged: (Int) -> Unit,
+    viewModel: SchulalltagViewModel,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsState()
 
-    var classes by remember { mutableStateOf<List<SchoolClass>>(emptyList()) }
-    var selectedClassId by remember { mutableStateOf<Int?>(null) }
-    var pupils by remember { mutableStateOf<List<PupilWithData>>(emptyList()) }
-    var classCards by remember { mutableStateOf<List<ClassCardItem>>(emptyList()) }
-    var classTimeouts by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
-    var timetable by remember { mutableStateOf<TimetableResponse?>(null) }
-
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedRankFilter by remember { mutableStateOf<AssessmentRank?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val classes = uiState.classes
+    val selectedClassId = uiState.selectedClassId
+    val pupils = uiState.pupils
+    val classCards = uiState.classCards
+    val classTimeouts = uiState.classTimeouts
+    val timetable = uiState.timetable
+    val searchQuery = uiState.searchQuery
+    val selectedRankFilter = uiState.selectedRankFilter
+    val isLoading = uiState.isLoading
+    val errorMessage = uiState.errorMessage
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
@@ -161,71 +162,12 @@ fun SchulalltagScreen(
         matchesSearch && matchesRank
     }
 
-    suspend fun loadClassDetails(classId: Int) {
-        try {
-            val pData = api.getClassPupils(classId)
-            val cData = api.getClassCards(classId)
-            val tData = api.getClassTimeouts(classId)
-            val active = try { api.getActiveTimeouts() } catch (_: Exception) { null }
-            pupils = pData.pupils
-            classCards = cData
-            classTimeouts = tData
-            active?.let { onActiveCountChanged(it.size) }
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage
-        }
-    }
-
-    suspend fun loadInitialData() {
-        isLoading = true
-        errorMessage = null
-        try {
-            val loadedClasses = api.getClasses()
-            val loadedTimetable = try { api.getCurrentTimetable() } catch (_: Exception) { null }
-            val activeTimeouts = try { api.getActiveTimeouts() } catch (_: Exception) { null }
-
-            classes = loadedClasses.filter { it.id != 999 }
-            timetable = loadedTimetable
-            activeTimeouts?.let { onActiveCountChanged(it.size) }
-
-            // Default to the teacher's current lesson class if available
-            val hadSelection = selectedClassId != null
-            val lessonClassId = loadedTimetable?.currentLesson?.classId
-            if (lessonClassId != null && classes.any { it.id == lessonClassId }) {
-                selectedClassId = lessonClassId
-            } else if (selectedClassId == null) {
-                selectedClassId = classes.firstOrNull()?.id
-            }
-            if (hadSelection && selectedClassId != null) {
-                loadClassDetails(selectedClassId!!)
-            }
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage
-        } finally {
-            isLoading = false
-        }
-    }
-
-    suspend fun refreshFromServer() {
-        timetable = try { api.getCurrentTimetable() } catch (_: Exception) { timetable }
-        try {
-            onActiveCountChanged(api.getActiveTimeouts().size)
-        } catch (_: Exception) { }
-        selectedClassId?.let { loadClassDetails(it) }
-    }
-
-    var initialLoaded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) { loadInitialData(); initialLoaded = true }
-    LaunchedEffect(selectedClassId) {
-        // loadInitialData already loads the first selection; this covers later changes.
-        if (initialLoaded && selectedClassId != null) loadClassDetails(selectedClassId!!)
-    }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) { viewModel.ensureInitialLoaded() }
+    LaunchedEffect(viewModel) {
         while (isActive) {
             delay(30_000)
             if (!isActive) break
-            refreshFromServer()
+            viewModel.refreshFromServer()
         }
     }
 
@@ -261,7 +203,7 @@ fun SchulalltagScreen(
                     }
                     if (selectedClassId != lesson.classId) {
                         Button(
-                            onClick = { selectedClassId = lesson.classId },
+                            onClick = { scope.launch { viewModel.selectClass(lesson.classId) } },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -303,7 +245,7 @@ fun SchulalltagScreen(
                                 },
                                 onClick = {
                                     classMenuExpanded = false
-                                    selectedClassId = cls.id
+                                    scope.launch { viewModel.selectClass(cls.id) }
                                 },
                             )
                         }
@@ -312,25 +254,25 @@ fun SchulalltagScreen(
 
                 RankChip(title = "Alle", rank = null, selected = selectedRankFilter, onClick = {
                     Haptics.run { view.impact() }
-                    selectedRankFilter = if (selectedRankFilter == null) null else null
+                    viewModel.clearRankFilter()
                 })
                 RankChip("Meister", AssessmentRank.Meister, selectedRankFilter) {
                     Haptics.run { view.impact() }
-                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Meister)
+                    viewModel.toggleRankFilter(AssessmentRank.Meister)
                 }
                 RankChip("Geselle", AssessmentRank.Geselle, selectedRankFilter) {
                     Haptics.run { view.impact() }
-                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Geselle)
+                    viewModel.toggleRankFilter(AssessmentRank.Geselle)
                 }
                 RankChip("Lehrling", AssessmentRank.Lehrling, selectedRankFilter) {
                     Haptics.run { view.impact() }
-                    selectedRankFilter = toggleRank(selectedRankFilter, AssessmentRank.Lehrling)
+                    viewModel.toggleRankFilter(AssessmentRank.Lehrling)
                 }
             }
 
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = { viewModel.updateSearchQuery(it) },
                 placeholder = { Text("Schüler*in suchen…", fontSize = 13.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -350,7 +292,7 @@ fun SchulalltagScreen(
             ) {
                 Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
                 Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { scope.launch { loadInitialData() } }) {
+                TextButton(onClick = { scope.launch { viewModel.loadInitialData() } }) {
                     Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
@@ -416,7 +358,7 @@ fun SchulalltagScreen(
                     classId = classId,
                     onSuccess = {
                         pendingAction = null
-                        scope.launch { selectedClassId?.let { loadClassDetails(it) } }
+                        scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
                     },
                     onDismiss = { pendingAction = null },
                 )
@@ -442,7 +384,7 @@ fun SchulalltagScreen(
                             api.revokeCard(cardId)
                             Haptics.run { view.notify(true) }
                             historyPupil = null
-                            selectedClassId?.let { loadClassDetails(it) }
+                            selectedClassId?.let { viewModel.loadClassDetails(it) }
                         } catch (_: Exception) { }
                     }
                 },
@@ -451,9 +393,6 @@ fun SchulalltagScreen(
         }
     }
 }
-
-private fun toggleRank(current: AssessmentRank?, rank: AssessmentRank): AssessmentRank? =
-    if (current == rank) null else rank
 
 @Composable
 private fun RankChip(
