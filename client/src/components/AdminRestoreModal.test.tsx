@@ -123,4 +123,74 @@ describe('AdminRestoreModal (Task 6)', () => {
     expect(screen.queryByText('Sicherheitsüberprüfung: Datenbank wiederherstellen')).not.toBeInTheDocument();
     expect(screen.getByText('Vorhandene Backups (2)')).toBeInTheDocument();
   });
+
+  it('cancels confirmation on Escape without closing the modal and restores focus to the backup action button', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderModal(onClose);
+
+    await waitFor(() => {
+      expect(screen.getByText('Neuestes Backup wiederherstellen')).toBeInTheDocument();
+    });
+
+    // Trigger from a row button in the backup list
+    const rowButtons = screen.getAllByRole('button', { name: /^Wiederherstellen$/i });
+    await user.click(rowButtons[1]!);
+    expect(
+      screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).toBeInTheDocument();
+
+    // First Escape cancels confirmation and returns focus to that row's restore button
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).not.toBeInTheDocument();
+    const restoredRowButtons = screen.getAllByRole('button', { name: /^Wiederherstellen$/i });
+    expect(restoredRowButtons[1]).toHaveFocus();
+
+    // Second Escape closes the modal
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape while a restore operation is in progress', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const deferred: {
+      resolve: ((value: Awaited<ReturnType<typeof restoreBackup>>) => void) | null;
+    } = { resolve: null };
+    vi.mocked(restoreBackup).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deferred.resolve = resolve;
+        }),
+    );
+
+    renderModal(onClose);
+    await waitFor(() => {
+      expect(screen.getByText('Neuestes Backup wiederherstellen')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText('Neuestes Backup wiederherstellen'));
+    const input = screen.getByPlaceholderText('WIEDERHERSTELLEN');
+    await user.type(input, 'WIEDERHERSTELLEN');
+    await user.click(screen.getByRole('button', { name: /Jetzt wiederherstellen/i }));
+
+    expect(screen.getByText(/Wiederherstellung läuft/i)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).toBeInTheDocument();
+
+    deferred.resolve?.({
+      success: true,
+      message: 'Fertig.',
+    });
+    expect(
+      await screen.findByText('Wiederherstellung erfolgreich abgeschlossen!'),
+    ).toBeInTheDocument();
+  });
 });

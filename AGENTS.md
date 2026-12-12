@@ -16,15 +16,21 @@ npm ci
 npm run lint
 npm run format:check
 npm run lint:design
+npm run lint:a11y
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
 npm run test:scripts
 npm run build
+npm run build:demo --workspace=client
 python3 scripts/deploy.py --dry-run
+find scripts -name '*.sh' -exec bash -n {} +
+find scripts -name '*.sh' -exec shellcheck {} +
+find scripts -name '*.py' -exec python3 -m py_compile {} +
+ruff check scripts/
 ```
 
-Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` forwards to `npm run lint:design --workspace=client` to match CI.
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` and `npm run lint:a11y` forward to `npm run lint:design --workspace=client` and `npm run lint:a11y --workspace=client` to match CI.
 
 When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
@@ -61,8 +67,8 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 - Run the staged pre-commit guard manually: `npm run check:commit`
 - The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
   without printing matched secret values) and runs targeted syntax, design lint,
-  and typecheck checks on staged files. CI enforces the same secret and
-  forbidden-file guard on every pull request and push to `main`.
+  accessibility lint, and typecheck checks on staged files. CI enforces the same
+  secret and forbidden-file guard on every pull request and push to `main`.
 
 ### Native mobile clients
 
@@ -70,6 +76,7 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 ```bash
 cd android
+./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
@@ -79,6 +86,17 @@ cd android
 ```bash
 cd ios
 xcodegen generate
+SIM_UDID="$(python3 -c 'import json, subprocess; data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True))["devices"]; print(next(d["udid"] for rt, devs in sorted(data.items(), reverse=True) if "iOS" in rt for d in devs if d.get("isAvailable") and d.get("name", "").startswith("iPhone")))')"
+xcodebuild test \
+  -project SMILE.xcodeproj \
+  -scheme SMILE \
+  -destination "id=$SIM_UDID" \
+  -configuration Debug \
+  -only-testing:SMILETests \
+  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY="" \
+  CODE_SIGN_STYLE=Automatic
 xcodebuild build \
   -project SMILE.xcodeproj \
   -scheme SMILE \
