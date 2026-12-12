@@ -308,6 +308,12 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_create_ssh_client_raises_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            with self.assertRaises(ModuleNotFoundError) as ctx:
+                ssh_utils.create_ssh_client()
+        self.assertIn('paramiko', str(ctx.exception))
+
 
 if __name__ == '__main__':
     unittest.main()
