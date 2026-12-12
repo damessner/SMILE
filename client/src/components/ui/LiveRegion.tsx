@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { twMerge } from 'tailwind-merge';
+import clsx from 'clsx';
 
 export type LiveRegionPoliteness = 'polite' | 'assertive';
 
@@ -60,7 +60,7 @@ export const LiveRegion: React.FC<LiveRegionProps> = ({
     <Tag
       role={role}
       aria-atomic="true"
-      className={twMerge(visuallyHidden && 'sr-only', className) || undefined}
+      className={clsx(visuallyHidden && 'sr-only', className) || undefined}
       {...rest}
     >
       {shouldDebounce ? debouncedChildren : children}
