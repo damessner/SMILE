@@ -17,25 +17,25 @@ const RATING_BUTTONS = [
   {
     val: 'smile',
     label: <span className="text-lg leading-none">😊</span>,
-    activeBg: 'bg-emerald-500 text-on-accent font-bold shadow-md scale-105 border-2 border-emerald-300 ring-2 ring-emerald-500/40',
+    activeBg: 'bg-(--btn-success-bg) text-(--btn-success-fg) font-bold shadow-md scale-105 border-2 border-positive ring-2 ring-positive/40',
     title: 'Gut (😊)',
   },
   {
     val: 'struggle',
     label: <span className="text-lg leading-none">😖</span>,
-    activeBg: 'bg-amber-500 text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-500/40',
+    activeBg: 'bg-(--btn-primary-bg) text-(--btn-primary-fg) font-bold shadow-md scale-105 border-2 border-accent ring-2 ring-accent/40',
     title: 'Mit Mühe (😖)',
   },
   {
     val: 'sad',
     label: <span className="text-lg leading-none">😢</span>,
-    activeBg: 'bg-rose-500 text-white font-bold shadow-md scale-105 border-2 border-rose-300 ring-2 ring-rose-500/40',
+    activeBg: 'bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold shadow-md scale-105 border-2 border-critical ring-2 ring-critical/40',
     title: 'Traurig (😢)',
   },
   {
     val: 'newstart',
     label: <span className="text-lg leading-none">🔄</span>,
-    activeBg: 'bg-sky-500 text-on-accent font-bold shadow-md scale-105 border-2 border-sky-300 ring-2 ring-sky-500/40',
+    activeBg: 'bg-(--btn-info-bg) text-(--btn-info-fg) font-bold shadow-md scale-105 border-2 border-info ring-2 ring-info/40',
     title: 'Neustart (🔄)',
   },
 ];
@@ -107,7 +107,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
             {itemKey}
           </span>
           {softLock && (
-            <span className="text-2xs text-amber-400 font-bold flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40">
+            <span className="text-2xs text-caution font-bold flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40">
               <span>✏️</span>
               <span>{softLock.teacherShort || softLock.teacherName} tippt...</span>
             </span>
@@ -157,7 +157,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
             disabled={isLocked}
             title="Bewertung löschen (Leer)" aria-label="Bewertung löschen"
             onClick={() => onSelectRating('')}
-            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-surface-2/40 hover:bg-rose-500/20 text-on-surface-muted/80 hover:text-rose-300 border border-hairline-strong/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
+            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-surface-2/40 hover:bg-rose-500/20 text-on-surface-muted/80 hover:text-critical border border-hairline-strong/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
           >
             ✕
           </button>

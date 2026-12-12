@@ -96,7 +96,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const api = useMemo(() => ({ theme, toggle, forceDark }), [theme, toggle, forceDark]);
 
-  return <ThemeContext.Provider value={api}>{children}</ThemeContext.Provider>;
+  return <ThemeContext value={api}>{children}</ThemeContext>;
 }
 
 export function useTheme(): ThemeApi {
@@ -112,10 +112,10 @@ export const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }
 
   return (
     <button
+      type="button"
       onClick={() => withViewTransition(toggle)}
       title={nextLabel}
       aria-label={nextLabel}
-      aria-pressed={theme === 'light'}
       className={`icon-button pressable focus-ring min-h-[44px] min-w-[44px] ${className}`}
     >
       {theme === 'dark' ? (

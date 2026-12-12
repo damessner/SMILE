@@ -169,10 +169,8 @@ def capture_screenshots(username: str | None = None, base_url: str | None = None
         username if username is not None else os.environ.get('SMILE_CAPTURE_USERNAME', 'ofj')
     )
     target_url, cookie_domain, is_https = resolve_target_url(base_url)
-
     if sync_playwright is None:
         raise ImportError("playwright is required to run capture_screenshots()")
-
     token = get_real_token(account)
     img_dir = os.path.abspath('docs/screenshots')
     os.makedirs(img_dir, exist_ok=True)

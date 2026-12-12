@@ -20,32 +20,23 @@ import shutil
 import datetime
 import subprocess
 
-ENV_FILE_CANDIDATES = ("/etc/smile/backup.env",)
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from backup_common import (
+    ENV_FILE_CANDIDATES,
+    fail_with_log,
+    load_env,
+    log_message,
+    resolve_setting,
+)
 
 def log(msg: str):
-    print(f"[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [independent-backup] {msg}", flush=True)
+    log_message(msg, prefix="independent-backup")
 
 def fail(msg: str):
-    log(f"CRITICAL ERROR: {msg}")
-    sys.exit(1)
-
-def load_env():
-    values = {}
-    for path in ENV_FILE_CANDIDATES:
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        k, v = line.split("=", 1)
-                        v = v.strip().strip('"').strip("'")
-                        if v:
-                            values[k.strip()] = v
-            break
-    return values
-
-def resolve_setting(loaded, key, default=""):
-    return os.environ.get(key) or loaded.get(key, default)
+    fail_with_log(msg, log_fn=log)
 
 def run_cmd(cmd, check=True):
     res = subprocess.run(cmd, capture_output=True, text=True)

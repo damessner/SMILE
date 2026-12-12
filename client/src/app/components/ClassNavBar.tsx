@@ -1,4 +1,5 @@
 import { Clock, GraduationCap } from 'lucide-react';
+import { Chip } from '../../components/ui/Chip';
 import type { SchoolClass } from '../../types';
 
 export interface ClassNavBarProps {
@@ -9,9 +10,10 @@ export interface ClassNavBarProps {
   currentLessonClassName?: string | null;
   /** Label like "3. Std · D 3a" for the current lesson, shown on the right. */
   currentLessonLabel?: string | null;
-  /** School-wide "Alle Klassen" behaviour view is allowed and offered as a pill. */
+  /** School-wide "Alle Klassen" view is allowed and offered as a pill. */
   schoolWide?: boolean;
   allActive?: boolean;
+  allTitle?: string;
   onSelectAll?: () => void;
   isViewingClass?: boolean;
   onSelectClass: (classId: number) => void;
@@ -31,6 +33,7 @@ export function ClassNavBar({
   currentLessonLabel,
   schoolWide = false,
   allActive = false,
+  allTitle = 'Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben',
   onSelectAll,
   isViewingClass = true,
   onSelectClass,
@@ -97,35 +100,40 @@ export function ClassNavBar({
                   ))}
                 </span>
               ) : cls.isKv ? (
-                <span
-                  className={`text-2xs px-1.5 py-0.5 rounded-md font-bold ${
-                    isSelected
-                      ? 'bg-on-accent/15 text-on-accent'
-                      : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                  }`}
-                >
-                  KV
-                </span>
+                isSelected ? (
+                  <span className="text-2xs px-1.5 py-0.5 rounded-md font-bold bg-on-accent/15 text-on-accent">
+                    KV
+                  </span>
+                ) : (
+                  <Chip tone="purple" className="px-1.5 rounded-md">
+                    KV
+                  </Chip>
+                )
               ) : null}
             </button>
           );
         })}
 
         {schoolWide && onSelectAll && (
-          <button
-            type="button"
-            onClick={onSelectAll}
-            aria-current={allActive ? 'true' : undefined}
-            title="Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben"
-            className={`pressable focus-ring min-h-[44px] px-3 py-1.5 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
-              allActive
-                ? 'bg-info text-surface-lowest shadow-sm'
-                : 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-info/40 shadow-xs'
-            }`}
-          >
-            <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Alle Klassen</span>
-          </button>
+          <>
+            {classes.length > 0 && (
+              <div className="w-px h-5 bg-hairline mx-0.5 shrink-0" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              onClick={onSelectAll}
+              aria-current={allActive ? 'true' : undefined}
+              title={allTitle}
+              className={`pressable focus-ring min-h-[44px] px-3 py-1.5 rounded-full text-sm font-bold transition flex items-center gap-1.5 shrink-0 ${
+                allActive
+                  ? 'bg-info text-surface-lowest shadow-sm'
+                  : 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-info/40 shadow-xs'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Alle Klassen</span>
+            </button>
+          </>
         )}
       </div>
 

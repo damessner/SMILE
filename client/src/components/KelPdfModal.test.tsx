@@ -182,7 +182,7 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
   it('uses the shared scrollable print shell and renders live or fallback roundName', () => {
     const anna = pupil(1, 'Anna Multi', [evaluation('D')]);
 
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <KelPdfModal
         pupil={anna}
         className="3a"
@@ -194,9 +194,12 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     );
 
     expect(screen.getByText(/2\. Semester 2026\/27/)).toBeInTheDocument();
-    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
-    expect(container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
-    expect(container.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
+    const portalRoot = baseElement.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(baseElement.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
 
     rerender(
       <KelPdfModal
@@ -209,5 +212,84 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
       />,
     );
     expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
+  });
+
+  it('uses high-contrast rank badge classes for Meister, Geselle, and Lehrling inside .print-paper', () => {
+    const ENGLISH = { code: 'E', name: 'Englisch' };
+    const makeItems = (positiveCount: number) =>
+      Array.from({ length: 18 }, (_, i) => ({
+        id: `it-${positiveCount}-${i}`,
+        criterionId: `crit_${Math.floor(i / 3) + 1}`,
+        itemKey: `item_${i + 1}`,
+        rating: i < positiveCount ? 'smile' : 'struggle',
+        updatedAt: '2026-10-01T10:00:00Z',
+      }));
+
+    const anna = pupil(1, 'Anna Kontrast', [
+      evaluation('M', makeItems(16) as any), // Meister
+      evaluation('E', makeItems(12) as any), // Geselle
+      evaluation('D', makeItems(4) as any), // Lehrling
+    ]);
+
+    render(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={SIX_CRITERIA}
+        subjects={[MATHS, ENGLISH, GERMAN]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const meisterBadge = screen.getByText('Meister');
+    expect(meisterBadge.className).toContain('bg-amber-100');
+    expect(meisterBadge.className).toContain('text-amber-950');
+    expect(meisterBadge.className).not.toContain('text-on-accent');
+
+    const geselleBadge = screen.getByText('Geselle');
+    expect(geselleBadge.className).toContain('bg-blue-100');
+    expect(geselleBadge.className).toContain('text-blue-900');
+    expect(geselleBadge.className).not.toContain('text-on-surface');
+
+    const lehrlingBadge = screen.getByText('Lehrling');
+    expect(lehrlingBadge.className).toContain('bg-rose-100');
+    expect(lehrlingBadge.className).toContain('text-rose-900');
+    expect(lehrlingBadge.className).not.toContain('text-on-surface');
+  });
+
+  it('renders a sequential h2 -> h3 -> h4 -> h5 heading outline with no h1 inside the modal', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+
+    render(
+      <KelPdfModal
+        pupil={anna}
+        className="3a"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /KEL-Gespräch \/ Entwicklungsbericht Druckansicht/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'SMILE Entwicklungsübersicht' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Anna Multi' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Deutsch (D)' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 5, name: /Beobachtungskriterien Deutsch/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 5,
+        name: /Vereinbarte Entwicklungsziele & Nächste Schritte \(D\)/i,
+      }),
+    ).toBeInTheDocument();
   });
 });

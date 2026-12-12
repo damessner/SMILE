@@ -9,6 +9,7 @@ const PERSISTENT_COMPONENTS = [
   'app/components/ClassNavBar.tsx',
   'components/beobachtungsGrid/GridBanners.tsx',
   'components/beobachtungsGrid/CriterionItemCell.tsx',
+  'components/schulalltag/LernwerkstattPanel.tsx',
   'components/schulalltag/SchulalltagActionSheets.tsx',
   'components/Schulalltag.tsx',
   'components/BehaviorPyramid.tsx',

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { useAppLiveSync } from './useAppLiveSync';
+import { createRefreshCoordinator } from '../refreshCoordinator';
+import { ToastProvider } from '../../components/Toast';
 import type { User } from '../../types';
 
 class MockWebSocket {
@@ -94,6 +97,299 @@ describe('useAppLiveSync reconnect reload', () => {
       unmount();
       vi.clearAllTimers();
       vi.useRealTimers();
+    }
+  });
+
+  it('skips refreshYellowCardAlerts for green and red card local echoes and remote events, but refreshes for yellow and unknown-type revokes', async () => {
+    vi.useFakeTimers();
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+    const coordinator = createRefreshCoordinator();
+
+    const { unmount } = renderHook(() =>
+      useAppLiveSync({
+        selectedClassId: 101,
+        currentUser: mockUser,
+        loadClassData,
+        refreshYellowCardAlerts,
+        setPupils,
+        coordinator,
+        isBehaviorViewActive: true,
+      }),
+    );
+
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const ws = MockWebSocket.instances[0]!;
+
+      // Local echo for green card -> skips refreshYellowCardAlerts
+      const greenLocal = coordinator.beginLocalMutation(['CARD_ISSUED'], {
+        entityId: 'g-local',
+        classId: 101,
+      });
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'g-local', classId: 101, cardType: 'green' },
+        });
+      });
+      greenLocal.finish();
+      expect(refreshYellowCardAlerts).not.toHaveBeenCalled();
+      expect(loadClassData).not.toHaveBeenCalled();
+
+      // Local echo for red card -> skips refreshYellowCardAlerts
+      const redLocal = coordinator.beginLocalMutation(['CARD_ISSUED'], {
+        entityId: 'r-local',
+        classId: 101,
+      });
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'r-local', classId: 101, cardType: 'red' },
+        });
+      });
+      redLocal.finish();
+      expect(refreshYellowCardAlerts).not.toHaveBeenCalled();
+
+      // Local echo for yellow card -> refreshes alerts
+      const yellowLocal = coordinator.beginLocalMutation(['CARD_ISSUED'], {
+        entityId: 'y-local',
+        classId: 101,
+      });
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'y-local', classId: 101, cardType: 'yellow' },
+        });
+      });
+      yellowLocal.finish();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(refreshYellowCardAlerts).toHaveBeenCalledTimes(1);
+
+      // Remote green and red cards -> do not refresh alerts
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARDS_BULK_ISSUED',
+          classId: 101,
+          cardType: 'green',
+          cards: [],
+        });
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'r-remote', classId: 101, cardType: 'red' },
+        });
+      });
+      expect(refreshYellowCardAlerts).toHaveBeenCalledTimes(1);
+
+      // Remote CARD_REVOKED without cardType -> conservatively refreshes alerts
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_REVOKED',
+          cardId: 'c-revoked',
+          pupilId: 7,
+        });
+      });
+      expect(refreshYellowCardAlerts).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips loadClassData on remote green card events only when behavior view is active and always dispatches smile:cards-updated', async () => {
+    vi.useFakeTimers();
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+    const cardsUpdatedSpy = vi.fn();
+    window.addEventListener('smile:cards-updated', cardsUpdatedSpy);
+
+    const { rerender, unmount } = renderHook(
+      ({ isBehaviorViewActive }: { isBehaviorViewActive: boolean }) =>
+        useAppLiveSync({
+          selectedClassId: 101,
+          currentUser: mockUser,
+          loadClassData,
+          refreshYellowCardAlerts,
+          setPupils,
+          isBehaviorViewActive,
+        }),
+      { initialProps: { isBehaviorViewActive: true } },
+    );
+
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const ws = MockWebSocket.instances[0]!;
+
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'g-1', classId: 101, cardType: 'green' },
+        });
+        ws.simulateMessage({
+          type: 'CARDS_BULK_ISSUED',
+          classId: 101,
+          cardType: 'green',
+          cards: [],
+        });
+        ws.simulateMessage({
+          type: 'CARD_NOTE_UPDATED',
+          card: { id: 'g-1', classId: 101, cardType: 'green', note: 'Updated' },
+        });
+      });
+
+      expect(loadClassData).not.toHaveBeenCalled();
+      expect(refreshYellowCardAlerts).not.toHaveBeenCalled();
+      expect(cardsUpdatedSpy).toHaveBeenCalledTimes(3);
+
+      // Remote yellow card still calls loadClassData even when behavior view is active
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'y-1', classId: 101, cardType: 'yellow' },
+        });
+      });
+      expect(loadClassData).toHaveBeenCalledTimes(1);
+      expect(refreshYellowCardAlerts).toHaveBeenCalledTimes(1);
+
+      // When behavior view is NOT active (e.g. Bewertung tab), green card still reloads class data
+      rerender({ isBehaviorViewActive: false });
+      act(() => {
+        ws.simulateMessage({
+          type: 'CARD_ISSUED',
+          card: { id: 'g-2', classId: 101, cardType: 'green' },
+        });
+      });
+      expect(loadClassData).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener('smile:cards-updated', cardsUpdatedSpy);
+      unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+  });
+
+  const wrapper = ({ children }: { children: ReactNode }) => <ToastProvider>{children}</ToastProvider>;
+
+  it('shows live toasts for TIMEOUT_RESOLVED, TIMEOUT_NO_SHOW, and TIMEOUT_OVERDUE targeting the class or teacher', async () => {
+    const teacherUser: User = { ...mockUser, teacherId: 42 };
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+    const { unmount } = renderHook(
+      () =>
+        useAppLiveSync({
+          selectedClassId: 101,
+          currentUser: teacherUser,
+          loadClassData,
+          refreshYellowCardAlerts,
+          setPupils,
+        }),
+      { wrapper },
+    );
+
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+
+      const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_RESOLVED',
+          incident: { id: 't-1', classId: 101, pupilId: 5 },
+          pupilName: 'Lukas Berger',
+          className: '3a',
+          sentByTeacherId: 42,
+          resolvedByShort: 'MUE',
+        });
+      });
+      expect(
+        screen.getAllByText(
+          /Rückkehr aus der Lernwerkstatt: Lukas Berger \(Klasse 3a\) ist auf dem Rückweg in die Klasse/i,
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
+
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_NO_SHOW',
+          incident: { id: 't-2', classId: 101, pupilId: 6 },
+          pupilName: 'Mia Huber',
+          className: '3a',
+          sentByTeacherId: 42,
+        });
+      });
+      expect(
+        screen.getAllByText(
+          /Nicht erschienen: Mia Huber \(Klasse 3a\) ist nicht in der Lernwerkstatt angekommen/i,
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
+
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_OVERDUE',
+          incident: { id: 't-3', classId: 202, pupilId: 7 },
+          pupilName: 'Tim Kurz',
+          className: '4b',
+          sentByTeacherId: 42,
+        });
+      });
+      expect(
+        screen.getAllByText(
+          /Überfällig: Tim Kurz \(Klasse 4b\) ist noch nicht in der Lernwerkstatt angekommen/i,
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('does not show a toast when the alert belongs to another class and another teacher', async () => {
+    const teacherUser: User = { ...mockUser, teacherId: 42 };
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+    const { unmount } = renderHook(
+      () =>
+        useAppLiveSync({
+          selectedClassId: 101,
+          currentUser: teacherUser,
+          loadClassData,
+          refreshYellowCardAlerts,
+          setPupils,
+        }),
+      { wrapper },
+    );
+
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+
+      const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_NO_SHOW',
+          incident: { id: 't-99', classId: 999, pupilId: 99 },
+          pupilName: 'Fremdes Kind',
+          className: '4c',
+          sentByTeacherId: 88,
+        });
+      });
+      expect(screen.queryByText(/Fremdes Kind/i)).toBeNull();
+    } finally {
+      unmount();
     }
   });
 });
