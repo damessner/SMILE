@@ -18,7 +18,7 @@ import {
   reorderBehaviorTags,
   updateBehaviorTag,
 } from '../services/api';
-import { Button, Dialog, SegmentedTabs, TabPanel } from './ui';
+import { Button, Dialog, LiveRegion, SegmentedTabs, TabPanel } from './ui';
 import { useToast } from './Toast';
 import { BEHAVIOR_TAG_UPDATED_EVENT } from '../hooks/useBehaviorTags';
 
@@ -300,13 +300,16 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             Aktive Tags ({activeTagsForType.length})
           </h3>
 
-          {loading ? (
-            <p className="text-sm text-on-surface-muted py-4 text-center">Lade Verhaltenstags...</p>
-          ) : activeTagsForType.length === 0 ? (
-            <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
-              Keine aktiven Tags in dieser Kategorie.
-            </p>
-          ) : (
+          <LiveRegion>
+            {loading ? (
+              <p className="text-sm text-on-surface-muted py-4 text-center">Lade Verhaltenstags...</p>
+            ) : activeTagsForType.length === 0 ? (
+              <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
+                Keine aktiven Tags in dieser Kategorie.
+              </p>
+            ) : null}
+          </LiveRegion>
+          {!loading && activeTagsForType.length > 0 && (
             <ul className="space-y-2">
               {activeTagsForType.map((tag, index) => {
                 const isEditing = editingId === tag.id;

@@ -130,7 +130,10 @@ describe('App session and alert recovery', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderApp();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Alerts unavailable');
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert');
+      expect(alerts.some((el) => el.textContent?.includes('Alerts unavailable'))).toBe(true);
+    });
     expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
     errorSpy.mockRestore();
   });
@@ -750,7 +753,10 @@ describe('App offline banner and reconnect outbox', () => {
       });
 
       await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
-      expect(await screen.findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.')).toBeInTheDocument();
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(
+        await within(toastViewport).findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.'),
+      ).toBeInTheDocument();
     } finally {
       offlineOutbox.clear();
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });

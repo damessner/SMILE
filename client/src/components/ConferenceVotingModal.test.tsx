@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConferenceVotingModal } from './ConferenceVotingModal';
@@ -805,5 +805,64 @@ describe('ConferenceVotingModal hardening regressions', () => {
     fireEvent.click(geselleBtn);
     expect(meisterBtn).toHaveAttribute('aria-pressed', 'false');
     expect(geselleBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('announces loading, empty class, and ArrowLeft/ArrowRight walkthrough changes via persistent polite live regions without moving focus', async () => {
+    let resolveLoad!: (value: any) => void;
+    vi.mocked(getConferenceSummary).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLoad = resolve; }),
+    );
+
+    renderModal();
+
+    // Loading state renders inside a polite live region.
+    const loadingMsg = screen.getByText(/Lade Konferenzdaten für Klasse 1A/);
+    const stateLiveRegion = loadingMsg.closest('[role="status"]');
+    expect(stateLiveRegion).toBeInTheDocument();
+    expect(stateLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    // Resolve with two pupils and flush passive effects (including keydown listener).
+    await act(async () => {
+      resolveLoad({
+        totalClassTeachers: 2,
+        isAuthorized: true,
+        summary: [
+          pupil({ id: 10, fullName: 'Anna Muster' }),
+          pupil({ id: 11, fullName: 'Bernd Berger' }),
+        ],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const walkthroughAnnouncer = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('sr-only'));
+    expect(walkthroughAnnouncer).toBeDefined();
+    expect(walkthroughAnnouncer).toHaveAttribute('aria-atomic', 'true');
+    expect(walkthroughAnnouncer).toHaveTextContent('Anna Muster, Schüler*in 1 von 2');
+
+    // Focus stays on the current element while stepping with ArrowRight / ArrowLeft.
+    const closeBtn = screen.getByRole('button', { name: 'Konferenz-Modus schließen' });
+    closeBtn.focus();
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(walkthroughAnnouncer).toHaveTextContent('Bernd Berger, Schüler*in 2 von 2');
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(walkthroughAnnouncer).toHaveTextContent('Anna Muster, Schüler*in 1 von 2');
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Switching to an empty class announces the empty state in the same persistent LiveRegion.
+    mockSummary([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Klasse' }));
+
+    await waitFor(() => {
+      expect(stateLiveRegion).toHaveTextContent(/Keine aktiven Schüler in Klasse 1B gefunden\./);
+    });
   });
 });

@@ -42,3 +42,8 @@ export {
   type StatusBannerDensity,
   type StatusBannerLiveMode,
 } from './StatusBanner';
+export {
+  LiveRegion,
+  type LiveRegionProps,
+  type LiveRegionPoliteness,
+} from './LiveRegion';

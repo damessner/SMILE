@@ -14,7 +14,7 @@ import type {
   BehaviorOverview,
   BehaviorOverviewPupil,
 } from '../services/api';
-import { Button, Checkbox, EmptyState, Skeleton } from './ui';
+import { Button, Checkbox, EmptyState, LiveRegion, Skeleton } from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 
 const MAX_BULK_SELECTION = 60;
@@ -282,6 +282,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   </span>
                 )}
               </p>
+              <LiveRegion visuallyHidden debounceMs={200}>
+                {statusText}
+              </LiveRegion>
             </div>
 
             <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
@@ -397,6 +400,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
       {!loading && grouped.length === 0 && (
         <EmptyState
+          announce
           icon={<Users className="h-6 w-6" aria-hidden="true" />}
           title="Keine Schüler*innen gefunden."
           description="Suche anpassen."

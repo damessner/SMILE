@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { RunRefreshOptions } from '../../app/refreshCoordinator';
+import { LiveRegion } from '../ui';
 import { formatElapsedMinutes } from './dateHelpers';
 
 export interface LernwerkstattPanelProps {
@@ -85,22 +86,25 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
           </div>
         )}
         <div className="pt-4">
-          {loadingTimeouts && activeTimeouts.length === 0 ? (
-            <div className="py-12 text-center text-on-surface-variant text-sm">
-              Lade Time-Out Daten...
-            </div>
-          ) : activeTimeouts.length === 0 ? (
-            <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
-              <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" />
-              <p className="font-bold text-on-surface text-base">
-                Aktuell keine Schüler im Time-Out oder Cool-Down!
-              </p>
-              <p className="text-sm text-on-surface-variant mt-0.5">
-                Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt,
-                erscheint sie/er hier live.
-              </p>
-            </div>
-          ) : (
+          <LiveRegion>
+            {loadingTimeouts && activeTimeouts.length === 0 ? (
+              <div className="py-12 text-center text-on-surface-variant text-sm">
+                Lade Time-Out Daten...
+              </div>
+            ) : activeTimeouts.length === 0 ? (
+              <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
+                <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" aria-hidden="true" />
+                <p className="font-bold text-on-surface text-base">
+                  Aktuell keine Schüler im Time-Out oder Cool-Down!
+                </p>
+                <p className="text-sm text-on-surface-variant mt-0.5">
+                  Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt,
+                  erscheint sie/er hier live.
+                </p>
+              </div>
+            ) : null}
+          </LiveRegion>
+          {activeTimeouts.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {activeTimeouts.map((item) => (
                 <div

@@ -221,4 +221,34 @@ describe('school-wide behaviour overview', () => {
       expect(btn).toHaveTextContent(visibleLabel);
     }
   });
+
+  it('announces filtered statusText via a debounced polite LiveRegion and marks EmptyState with role="status" without moving focus', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    const searchInput = screen.getByRole('textbox', { name: 'Schüler suchen' });
+    searchInput.focus();
+    expect(document.activeElement).toBe(searchInput);
+
+    // Persistent sr-only polite LiveRegion is mounted from initial render.
+    const srStatus = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('sr-only') && el.textContent?.includes('2 von 2'));
+    expect(srStatus).toBeDefined();
+    expect(srStatus).toHaveAttribute('aria-atomic', 'true');
+
+    await user.type(searchInput, 'Unbekannt');
+    expect(document.activeElement).toBe(searchInput);
+
+    // EmptyState announces dynamically via role="status" + aria-atomic="true".
+    const emptyTitle = screen.getByText('Keine Schüler*innen gefunden.');
+    const emptyStatus = emptyTitle.closest('[role="status"]');
+    expect(emptyStatus).toBeInTheDocument();
+    expect(emptyStatus).toHaveAttribute('aria-atomic', 'true');
+
+    // Wait for debounced statusText LiveRegion to update.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(srStatus).toHaveTextContent(/0 von 2 Schüler\*innen/);
+    expect(document.activeElement).toBe(searchInput);
+  });
 });

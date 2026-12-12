@@ -45,6 +45,7 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
+import { FormField, LiveRegion } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
@@ -2443,36 +2444,39 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           </div>
 
           <div className="flex flex-col gap-2">
-            {filteredPupils.length === 0 ? (
-              <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
-                <p>Keine Schüler gefunden für diese Auswahl.</p>
-                <div className="flex items-center justify-center gap-2">
-                  {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery || hideAbsent) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickFilter('all');
-                        setFilterRank('all');
-                        setSearchQuery('');
-                        setHideAbsent(false);
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
-                    >
-                      Filter zurücksetzen
-                    </button>
-                  )}
-                  {quickFilter === 'lw' && (
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('lw')}
-                      className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
-                    >
-                      Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
-                    </button>
-                  )}
+            <LiveRegion>
+              {filteredPupils.length === 0 ? (
+                <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
+                  <p>Keine Schüler gefunden für diese Auswahl.</p>
+                  <div className="flex items-center justify-center gap-2">
+                    {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery || hideAbsent) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickFilter('all');
+                          setFilterRank('all');
+                          setSearchQuery('');
+                          setHideAbsent(false);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
+                      >
+                        Filter zurücksetzen
+                      </button>
+                    )}
+                    {quickFilter === 'lw' && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('lw')}
+                        className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
+                      >
+                        Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : (
+              ) : null}
+            </LiveRegion>
+            {filteredPupils.length > 0 && (
               filteredPupils.map((pupil, index) => {
                 const isExpanded = expandedPupilId === pupil.id;
                 const derived = pupilDerivedById.get(pupil.id);

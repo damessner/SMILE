@@ -429,7 +429,9 @@ describe('a rating write carries the version of the subject it targets', () => {
       await Promise.resolve();
     });
     expect(screen.getByText('Wird gesichert...')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('alert').some((el) => (el.textContent ?? '').trim().length > 0),
+    ).toBe(false);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
@@ -437,7 +439,9 @@ describe('a rating write carries the version of the subject it targets', () => {
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
 
     await act(async () => resolveMathematik());
-    expect(screen.getByRole('alert')).toHaveTextContent('Deutsch offline');
+    expect(
+      screen.getAllByRole('alert').some((el) => el.textContent?.includes('Deutsch offline')),
+    ).toBe(true);
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
   });
 
@@ -465,10 +469,14 @@ describe('a rating write carries the version of the subject it targets', () => {
     });
 
     expect(screen.getByText('Wird gesichert...')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('alert').some((el) => (el.textContent ?? '').trim().length > 0),
+    ).toBe(false);
 
     await act(async () => resolveSecond());
-    expect(screen.getByRole('alert')).toHaveTextContent('first item failed');
+    expect(
+      screen.getAllByRole('alert').some((el) => el.textContent?.includes('first item failed')),
+    ).toBe(true);
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
   });
 
@@ -543,7 +551,9 @@ describe('conference comment autosave', () => {
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
 
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();
     expect(screen.queryByText(/Wird gesichert/)).toBeNull();
   });
@@ -964,7 +974,9 @@ describe('conference comment autosave', () => {
 
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(saveEvaluationComment).toHaveBeenCalledTimes(1);
 
     // Focus the box again and leave it: the pending is still there.
@@ -991,7 +1003,9 @@ describe('conference comment autosave', () => {
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
 
-    expect(await screen.findByText(/Kommentar konnte nicht gespeichert werden/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(saveEvaluationComment).toHaveBeenCalledTimes(2);
     // No badge: the comment is only half on the server.
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();

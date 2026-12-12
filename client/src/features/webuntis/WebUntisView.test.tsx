@@ -952,4 +952,74 @@ describe('WebUntisView', () => {
       expect(th).toHaveAttribute('scope');
     }
   });
+
+  it('exposes polite LiveRegions for timetable sync loading, filtered absence counts (preserving h2), classbook loading, and StatusBanner for permission-denied', async () => {
+    let resolveLessons!: (value: any) => void;
+    vi.mocked(api.getWebUntisTimetable).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLessons = resolve; }),
+    );
+    let rejectEvents!: (error: any) => void;
+    vi.mocked(api.getWebUntisEvents).mockImplementation(
+      () => new Promise((_resolve, reject) => { rejectEvents = reject; }),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+      />,
+    );
+
+    // 1. Timetable sync loading announces inside a polite LiveRegion.
+    const timetableLoading = await screen.findByText('Stundenplan wird aus WebUntis synchronisiert...');
+    const timetableLiveRegion = timetableLoading.closest('[role="status"]');
+    expect(timetableLiveRegion).toBeInTheDocument();
+    expect(timetableLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    resolveLessons({ lessons: [] });
+    await waitFor(() => {
+      expect(screen.queryByText('Stundenplan wird aus WebUntis synchronisiert...')).toBeNull();
+    });
+
+    // 2. Absences sub-tab preserves h2 heading and updates companion sr-only LiveRegion without moving focus.
+    fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+    const heading = await screen.findByRole('heading', { level: 2, name: /Abwesenheiten am/ });
+    expect(heading).toHaveTextContent('(1)');
+
+    const absenceLiveRegion = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('sr-only') && /Abwesenheit/.test(el.textContent ?? ''));
+    expect(absenceLiveRegion).toBeDefined();
+    expect(absenceLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    const absenceSearch = screen.getByLabelText('Abwesenheiten nach Schüler oder Klasse suchen');
+    absenceSearch.focus();
+    fireEvent.change(absenceSearch, { target: { value: 'Niemand' } });
+    expect(document.activeElement).toBe(absenceSearch);
+
+    await waitFor(() => {
+      expect(heading).toHaveTextContent('(0)');
+      expect(absenceLiveRegion).toHaveTextContent(/0 Abwesenheiten am/);
+    });
+    expect(document.activeElement).toBe(absenceSearch);
+
+    // 3. Classbook sub-tab wraps loading in LiveRegion and renders permission-denied via StatusBanner (role="status").
+    fireEvent.click(screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/i }));
+    const eventsLoading = await screen.findByText('Klassenbucheinträge werden aus WebUntis geladen...');
+    const eventsLiveRegion = eventsLoading.closest('[role="status"]');
+    expect(eventsLiveRegion).toBeInTheDocument();
+    expect(eventsLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    const permError = Object.assign(new Error('Keine Berechtigung für Klassenbucheinträge in WebUntis'), {
+      status: 403,
+      code: 'WEBUNTIS_PERMISSION_DENIED',
+    });
+    rejectEvents(permError);
+
+    const permTitle = await screen.findByText('Keine Berechtigung für Klassenbucheinträge');
+    const permBanner = permTitle.closest('[role="status"]');
+    expect(permBanner).toBeInTheDocument();
+    expect(permBanner).toHaveAttribute('aria-atomic', 'true');
+  });
 });
