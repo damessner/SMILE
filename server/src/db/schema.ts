@@ -216,6 +216,10 @@ export const behaviorCards = pgTable('behavior_cards', {
   // Accelerates date-range filtered statistics queries per class.
   index('behavior_cards_class_created_idx').on(t.classId, t.createdAt),
   index('behavior_cards_tag_idx').on(t.tagId),
+  // Accelerates school-wide active yellow-card alert queries.
+  index('behavior_cards_active_type_created_idx')
+    .on(t.cardType, t.createdAt)
+    .where(sql`revoked_at IS NULL`),
 ]);
 
 // 11. Final Confirmed Ranks & Overrides
@@ -316,6 +320,8 @@ export const timetableLessons = pgTable('timetable_lessons', {
 }, (t) => [
   // The "which class am I teaching right now" lookup runs on every page load.
   index('timetable_lessons_teacher_day_idx').on(t.teacherId, t.dayOfWeek),
+  // Serves exact LW duty slot lookups and class-scoped timetable aggregations.
+  index('timetable_lessons_class_day_period_idx').on(t.classId, t.dayOfWeek, t.period),
 ]);
 
 // 14. Timeout Incidents (Lernwerkstatt Time-Out)
@@ -349,6 +355,9 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
   // Accelerates date-range filtered statistics queries per class.
   index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt),
+  // Accelerates school-wide 48-hour timeout history queries ordered by recorded_at/sent_at.
+  index('timeout_incidents_recorded_sent_idx').on(t.recordedAt.desc(), t.sentAt.desc()),
+  index('timeout_incidents_sent_at_idx').on(t.sentAt),
   index('timeout_incidents_tag_idx').on(t.tagId),
   index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
