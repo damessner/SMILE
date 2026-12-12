@@ -610,16 +610,18 @@ export async function applyClassDefault(classId: number, subjectCode: string, de
 export interface StatisticsDateRangeParams {
   startDate?: string | null;
   endDate?: string | null;
+  includeEvaluations?: boolean;
 }
 
 export async function getStatistics(
   classId?: string | number,
-  dateRange?: StatisticsDateRangeParams,
+  options?: StatisticsDateRangeParams,
 ) {
   const params = new URLSearchParams();
   if (classId !== undefined) params.set('classId', String(classId));
-  if (dateRange?.startDate) params.set('startDate', dateRange.startDate);
-  if (dateRange?.endDate) params.set('endDate', dateRange.endDate);
+  if (options?.startDate) params.set('startDate', options.startDate);
+  if (options?.endDate) params.set('endDate', options.endDate);
+  if (options?.includeEvaluations !== true) params.set('includeEvaluations', 'false');
   const qs = params.toString();
   const res = await apiFetch(`/statistics/overview${qs ? `?${qs}` : ''}`);
   return unwrap(res);

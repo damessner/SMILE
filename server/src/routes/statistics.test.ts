@@ -682,6 +682,144 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(badCalendar.statusCode).toBe(400);
     expect(badCalendar.json().error).toMatch(/Ungültiges Enddatum/i);
   });
+
+  it.each(['false', '0'])(
+    'skips evaluation tables and returns lightweight pupils with confirmed ranks when includeEvaluations=%s',
+    async (flagValue) => {
+      database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+      database.rowsByTable.observation_rounds = [
+        { id: 'round-1', createdAt: new Date('2026-10-01T00:00:00Z'), isLocked: false },
+      ];
+      database.rowsByTable.pupils = [
+        { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
+        { id: 102, fullName: 'Ben Problem', classId: 10, className: '3a', grade: 3 },
+      ];
+      database.rowsByTable.behavior_cards = [
+        {
+          id: 'c1',
+          pupilId: 101,
+          classId: 10,
+          cardType: 'green',
+          createdAt: new Date('2026-11-02T08:00:00Z'),
+          revokedAt: null,
+        },
+      ];
+      database.rowsByTable.final_ranks = [
+        {
+          pupilId: 101,
+          roundId: 'round-1',
+          rank: 'Meister',
+          overrideReason: 'Konferenzbeschluss',
+        },
+      ];
+      database.rowsByTable.teaching_assignments = [
+        { classId: 10, subjectCode: 'D', subjectName: 'Deutsch' },
+      ];
+      database.rowsByTable.teachers = [
+        { id: 1, shortName: 'MUS', fullName: 'Max Muster (MUS)', active: true },
+      ];
+      database.rowsByTable.evaluations = [
+        { id: 'ev-1', pupilId: 101, classId: 10, roundId: 'round-1', subjectCode: 'D', teacherId: 1 },
+      ];
+      database.rowsByTable.evaluation_items = [
+        {
+          id: 'it-1',
+          evaluationId: 'ev-1',
+          criterionId: 'crit-1',
+          itemKey: 'org_1',
+          rating: '+',
+          version: 1,
+          updatedByTeacherId: 1,
+          updatedAt: new Date('2026-11-02T08:00:00Z'),
+        },
+      ];
+
+      const forbiddenTables = new Set([
+        'teaching_assignments',
+        'teachers',
+        'evaluations',
+        'evaluation_items',
+      ]);
+      database.onQuery = (record) => {
+        if (forbiddenTables.has(record.table)) {
+          throw new Error(`Unexpected query to ${record.table} when includeEvaluations=${flagValue}`);
+        }
+      };
+
+      const response = await app!.inject({
+        method: 'GET',
+        url: `/api/statistics/overview?includeEvaluations=${flagValue}`,
+      });
+
+      expect(response.statusCode).toBe(200);
+      const data = response.json();
+
+      const queriedTables = new Set(database.queries.map((q) => q.table));
+      for (const table of forbiddenTables) {
+        expect(queriedTables.has(table)).toBe(false);
+      }
+      expect(queriedTables.has('pupil_behavior_actions')).toBe(true);
+      expect(queriedTables.has('final_ranks')).toBe(true);
+
+      expect(data.classes).toEqual([{ id: 10, name: '3a', grade: 3 }]);
+      expect(data.round).toMatchObject({ id: 'round-1', isLocked: false });
+      expect(data.distribution).toEqual({
+        lehrling: 0,
+        geselle: 0,
+        meister: 0,
+        total: 0,
+        percentLehrling: 0,
+        percentGeselle: 0,
+        percentMeister: 0,
+      });
+      expect(data.cardsSummary.totals).toMatchObject({ green: 1, total: 1 });
+      expect(data.tagBreakdown).toEqual([]);
+      expect(data.classBreakdown).toHaveLength(1);
+      expect(data.classBreakdown[0]).toMatchObject({
+        classId: 10,
+        className: '3a',
+        meister: 1,
+        green: 1,
+      });
+      expect(data.gradeProgression).toHaveLength(4);
+      expect(data.gradeProgression.find((g: { grade: number }) => g.grade === 3)).toMatchObject({
+        grade: 3,
+        meister: 1,
+      });
+      expect(data.pupilCardStats).toHaveLength(2);
+      expect(data.scope).toEqual({ restricted: false, schoolWide: true, classIds: null });
+      expect(data.meta).toEqual({ lastUntisSyncAt: null, dateRange: null });
+
+      expect(data.pupils).toEqual([
+        {
+          id: 101,
+          fullName: 'Anna Muster',
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          conferenceDecision: {
+            rank: 'Meister',
+            isConfirmed: true,
+            overrideReason: 'Konferenzbeschluss',
+          },
+          isConfirmed: true,
+          overrideReason: 'Konferenzbeschluss',
+        },
+        {
+          id: 102,
+          fullName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          grade: 3,
+          conferenceDecision: null,
+          isConfirmed: false,
+          overrideReason: null,
+        },
+      ]);
+      expect(data.pupils[0].subjectResults).toBeUndefined();
+      expect(data.pupils[0].teacherVotes).toBeUndefined();
+    },
+  );
 });
 
 describe('date range SQL bounds', () => {
