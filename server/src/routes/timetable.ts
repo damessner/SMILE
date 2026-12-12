@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { teachingAssignments, timetableLessons } from '../db/schema.js';
-import { badRequest, getTeacher, parseIdParam, requireAuth, isHeadmasterUser } from '../lib/guards.js';
+import { badRequest, forbid, getTeacher, parseIdParam, requireAuth, isHeadmasterUser } from '../lib/guards.js';
 import { parsePageParams } from '../lib/pagination.js';
 // The bell schedule lives in lib/period-times.ts: the Lernwerkstatt duty lookup needs the
 // same clock, and two copies of the timetable would eventually disagree about the period.
@@ -25,6 +25,9 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
   /** GET /api/timetable/current — the caller's own lesson right now. */
   fastify.get('/current', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
+    if (user.role === 'pupil') {
+      return forbid(reply, 'Der Stundenplan ist für Lehrkräfte freigegeben.');
+    }
     const query = request.query as { day?: string; period?: string };
 
     // Strict parsing. `Number.parseInt` accepted "1junk", let an overflow-sized day reach
@@ -102,6 +105,9 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
    */
   fastify.get('/teacher/:teacherId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
+    if (user.role === 'pupil') {
+      return forbid(reply, 'Der Stundenplan ist für Lehrkräfte freigegeben.');
+    }
     const { teacherId } = request.params as { teacherId: string };
     const tid = parseIdParam(teacherId, 'teacherId');
     if (!tid) return badRequest(reply, 'Ungültige Lehrpersonen-ID.');
