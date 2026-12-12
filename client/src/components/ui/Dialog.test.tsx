@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { StrictMode, useRef, useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Dialog } from './Dialog';
-import { useDialogA11y } from './useDialogA11y';
+import { hasOpenDialog, useDialogA11y } from './useDialogA11y';
 
 describe('Dialog', () => {
   it('exposes dialog semantics, traps Tab/Shift+Tab, closes on Escape, and restores focus', async () => {
@@ -204,5 +204,121 @@ describe('useDialogA11y', () => {
     // Escape still works after focus recovery
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('tracks open dialogs in the shared registry across open transitions and nested dialogs', async () => {
+    const user = userEvent.setup();
+
+    function NestedDialogHarness() {
+      const [outerOpen, setOuterOpen] = useState(false);
+      const [innerOpen, setInnerOpen] = useState(false);
+
+      return (
+        <div>
+          <button type="button" onClick={() => setOuterOpen(true)}>
+            Open outer
+          </button>
+          {outerOpen && (
+            <Dialog
+              onClose={() => {
+                setInnerOpen(false);
+                setOuterOpen(false);
+              }}
+              labelledBy="outer-dialog-title"
+            >
+              <h2 id="outer-dialog-title">Outer Dialog</h2>
+              <button type="button" onClick={() => setInnerOpen(true)}>
+                Open inner
+              </button>
+              <button type="button" onClick={() => setOuterOpen(false)}>
+                Close outer
+              </button>
+              {innerOpen && (
+                <Dialog onClose={() => setInnerOpen(false)} labelledBy="inner-dialog-title">
+                  <h2 id="inner-dialog-title">Inner Dialog</h2>
+                  <button type="button" onClick={() => setInnerOpen(false)}>
+                    Close inner
+                  </button>
+                </Dialog>
+              )}
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    expect(hasOpenDialog()).toBe(false);
+    render(<NestedDialogHarness />);
+    expect(hasOpenDialog()).toBe(false);
+
+    // Opening outer dialog registers it
+    await user.click(screen.getByRole('button', { name: 'Open outer' }));
+    expect(hasOpenDialog()).toBe(true);
+
+    // Opening nested inner dialog keeps hasOpenDialog() true
+    await user.click(screen.getByRole('button', { name: 'Open inner' }));
+    expect(hasOpenDialog()).toBe(true);
+
+    // Closing inner dialog keeps hasOpenDialog() true while outer remains open
+    await user.click(screen.getByRole('button', { name: 'Close inner' }));
+    expect(hasOpenDialog()).toBe(true);
+
+    // Closing outer dialog removes the last token
+    await user.click(screen.getByRole('button', { name: 'Close outer' }));
+    expect(hasOpenDialog()).toBe(false);
+  });
+
+  it('cleans up registry tokens safely under React StrictMode and open prop toggles', async () => {
+    const user = userEvent.setup();
+
+    function StrictToggleHarness() {
+      const [open, setOpen] = useState(false);
+      const { dialogRef, handleKeyDown } = useDialogA11y({
+        onClose: () => setOpen(false),
+        labelledBy: 'strict-dialog-title',
+        open,
+      });
+
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen((prev) => !prev)}>
+            Toggle strict dialog
+          </button>
+          {open && (
+            <div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="strict-dialog-title"
+              tabIndex={-1}
+              onKeyDown={handleKeyDown}
+            >
+              <h2 id="strict-dialog-title">Strict Dialog</h2>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    expect(hasOpenDialog()).toBe(false);
+    const { unmount } = render(
+      <StrictMode>
+        <StrictToggleHarness />
+      </StrictMode>,
+    );
+    expect(hasOpenDialog()).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Toggle strict dialog' }));
+    expect(hasOpenDialog()).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Toggle strict dialog' }));
+    expect(hasOpenDialog()).toBe(false);
+
+    // Re-open and unmount directly without toggling open to false first
+    await user.click(screen.getByRole('button', { name: 'Toggle strict dialog' }));
+    expect(hasOpenDialog()).toBe(true);
+
+    unmount();
+    expect(hasOpenDialog()).toBe(false);
   });
 });

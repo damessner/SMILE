@@ -46,7 +46,7 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField } from './ui';
+import { FormField, hasOpenDialog } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
@@ -83,6 +83,51 @@ const AllClassesBehaviorPanel = lazy(() =>
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
 const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = 'smile_single_key_shortcuts';
 const MAX_BULK_SELECTION = 60;
+
+const OPEN_DIALOG_SELECTOR = '[aria-modal="true"], [role="dialog"], [role="alertdialog"]';
+const INTERACTIVE_TARGET_SELECTOR = [
+  'input',
+  'textarea',
+  'select',
+  'option',
+  '[role="combobox"]',
+  '[role="listbox"]',
+  '[role="textbox"]',
+  '[role="searchbox"]',
+  '[role="spinbutton"]',
+].join(', ');
+
+function hasActiveDialog(): boolean {
+  if (hasOpenDialog()) return true;
+  if (typeof document === 'undefined') return false;
+  const dialogs = document.querySelectorAll<HTMLElement>(OPEN_DIALOG_SELECTOR);
+  for (const dialog of dialogs) {
+    if (dialog instanceof HTMLDialogElement && !dialog.open) continue;
+    if (dialog.hasAttribute('hidden') || dialog.getAttribute('aria-hidden') === 'true') continue;
+    if (dialog.closest('[hidden], [aria-hidden="true"]')) continue;
+    return true;
+  }
+  return false;
+}
+
+function isInteractiveShortcutTarget(target: EventTarget | null): boolean {
+  const element =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!element) return false;
+  if (element instanceof HTMLElement && element.isContentEditable) return true;
+  const closestEditable = element.closest('[contenteditable]');
+  if (closestEditable && closestEditable.getAttribute('contenteditable') !== 'false') return true;
+  const tagName = element.tagName;
+  if (
+    tagName === 'INPUT' ||
+    tagName === 'TEXTAREA' ||
+    tagName === 'SELECT' ||
+    tagName === 'OPTION'
+  ) {
+    return true;
+  }
+  return element.closest(INTERACTIVE_TARGET_SELECTOR) !== null;
+}
 
 function readShortcutsPreference(): boolean {
   try {
@@ -1576,18 +1621,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // the first visible row in filteredPupils when nothing is expanded.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Never hijack typing.
-      const el = e.target as HTMLElement | null;
+      // A modal is open: the dialog owns the keyboard (blocks both single-key shortcuts and Cmd/Ctrl+K).
       if (
-        el &&
-        (el.tagName === 'INPUT' ||
-          el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
+        activeCardModal ||
+        redCardTarget ||
+        timeoutTarget ||
+        activeProfilePupilId !== null ||
+        hasActiveDialog()
       ) {
         return;
       }
-      // A modal is open: the dialog owns the keyboard.
-      if (activeCardModal || redCardTarget || timeoutTarget || activeProfilePupilId !== null) return;
+      // Never hijack typing or native keyboard navigation in interactive controls.
+      if (isInteractiveShortcutTarget(e.target)) {
+        return;
+      }
       if (isLwView || isAllClassesView) return;
 
       // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
