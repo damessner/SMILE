@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, CheckCircle2, Folder, FolderCheck, Search, Users, X } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { Listbox, ListboxOption, SegmentedTabs } from '../ui';
+import { IconButton, Listbox, ListboxOption, SegmentedTabs } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -160,14 +160,15 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             className="w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
           />
           {searchQuery && (
-            <button
-              type="button"
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label="Filter zurücksetzen"
               onClick={() => setSearchQuery('')}
-              aria-label="Filter zurücksetzen"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-on-surface-muted hover:text-on-surface rounded-md"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-muted hover:text-on-surface"
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           )}
         </div>
       )}

@@ -177,7 +177,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             e.stopPropagation();
             onStartEdit();
           }}
-          className="inline-flex items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-0.5 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-amber-200"
+          className="focus-ring inline-flex min-h-6 items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-1 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-amber-200"
           title={note ? 'Notiz bearbeiten' : 'Notiz nachträglich hinzufügen'}
         >
           {note ? (

@@ -21,6 +21,7 @@ import {
   FileEdit,
   Info,
   ExternalLink,
+  X,
 } from 'lucide-react';
 import type { SchoolClass, User, PupilWithData } from '../../types';
 import {
@@ -1958,14 +1959,15 @@ export function WebUntisView({
                 <ShieldAlert className="w-5 h-5 text-sky-400" />
                 <span>Neuer Klassenbucheintrag in WebUntis</span>
               </h3>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label="Schließen"
                 onClick={() => setIsNewEventModalOpen(false)}
-                aria-label="Schließen"
-                className="text-on-surface-muted hover:text-on-surface text-sm font-bold"
+                className="text-on-surface-muted hover:text-on-surface"
               >
-                ✕
-              </button>
+                <X className="w-4 h-4" />
+              </IconButton>
             </div>
 
             {eventError && (

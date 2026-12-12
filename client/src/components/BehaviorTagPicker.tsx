@@ -82,7 +82,7 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
           <button
             type="button"
             onClick={onManageTags}
-            className="focus-ring inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-2xs font-semibold text-on-surface-muted transition hover:text-on-surface"
+            className="focus-ring inline-flex min-h-6 min-w-6 items-center gap-1 rounded-lg px-1.5 py-1 text-2xs font-semibold text-on-surface-muted transition hover:text-on-surface"
           >
             <Settings2 className="h-3 w-3" aria-hidden="true" />
             <span>Verwalten</span>

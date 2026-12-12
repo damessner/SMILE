@@ -2,7 +2,7 @@ import React from 'react';
 import type { ButtonVariant } from './Button';
 
 export type IconButtonVariant = ButtonVariant;
-export type IconButtonSize = 'sm' | 'md' | 'lg';
+export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 /*
   Reuses the --btn-* component tokens from index.css so light/dark/beamer
@@ -19,6 +19,7 @@ const VARIANT: Record<IconButtonVariant, string> = {
 };
 
 const SIZE: Record<IconButtonSize, string> = {
+  xs: 'min-h-6 min-w-6 p-1 rounded-md',
   sm: 'min-h-[32px] min-w-[32px] p-1.5 rounded-lg',
   md: 'min-h-[36px] min-w-[36px] p-2 rounded-xl',
   lg: 'min-h-[44px] min-w-[44px] p-2.5 rounded-xl',

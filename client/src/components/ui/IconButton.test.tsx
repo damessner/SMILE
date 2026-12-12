@@ -54,4 +54,16 @@ describe('IconButton', () => {
     await user.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('supports compact xs size with 24x24px minimum target bounds', () => {
+    render(
+      <IconButton size="xs" variant="ghost" label="Filter zurücksetzen">
+        <X data-testid="xs-icon" className="w-3.5 h-3.5" />
+      </IconButton>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Filter zurücksetzen' });
+    expect(button).toHaveClass('min-h-6', 'min-w-6', 'p-1', 'rounded-md', 'focus-ring');
+    expect(screen.getByTestId('xs-icon')).toHaveAttribute('aria-hidden', 'true');
+  });
 });
