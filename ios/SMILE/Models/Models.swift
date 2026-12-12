@@ -307,6 +307,8 @@ struct ClassCardItem: Codable, Identifiable, Equatable {
     let teacher_short: String?
     let teacher_name: String?
     let card_type: String // "green" | "yellow" | "red" | "cooldown"
+    let tag_id: String?
+    let tag_label: String?
     let note: String?
     let created_at: String
 }
@@ -320,6 +322,8 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
     let recorded_at: String?
     let retroactive: Bool?
     let task_assignment: String
+    let tag_id: String?
+    let tag_label: String?
     let kind: String? // "timeout" | "cooldown"
     let status: String // "active" | "resolved"
     let pupil_name: String?
@@ -332,6 +336,41 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
     var isCooldown: Bool {
         kind == "cooldown"
     }
+}
+
+// MARK: - School-Wide Behavior Tags & Bulk Cards
+
+struct BehaviorTag: Codable, Identifiable, Equatable {
+    let id: String
+    let targetType: String // "green" | "yellow" | "red" | "timeout" | "cooldown" | "stage_action"
+    let label: String
+    let isActive: Bool
+    let sortOrder: Int
+}
+
+struct BehaviorTagsResponse: Codable, Equatable {
+    let tags: [BehaviorTag]
+}
+
+struct BulkCardTarget: Codable, Equatable {
+    let pupilId: Int
+    let classId: Int
+}
+
+struct BulkCreatedCard: Codable, Identifiable, Equatable {
+    let id: String
+    let pupilId: Int
+    let classId: Int
+    let cardType: String
+    let tagId: String?
+    let tagLabel: String?
+    let note: String?
+}
+
+struct BulkCardsResponse: Codable, Equatable {
+    let cards: [BulkCreatedCard]
+    let alertTriggered: Bool?
+    let alertPupilIds: [Int]?
 }
 
 // MARK: - Schulstatistik (Minimalistic Factual Dashboard)

@@ -453,6 +453,14 @@ final class APIClient: ObservableObject {
         return try await request("/classes/\(classId)/pupils")
     }
 
+    // MARK: - School-Wide Behavior Tags
+
+    func getBehaviorTags() async throws -> [BehaviorTag] {
+        if isDemoMode { return demoService.getBehaviorTags() }
+        let response: BehaviorTagsResponse = try await request("/behavior-tags")
+        return response.tags
+    }
+
     // MARK: - Cards (Grün, Gelb, Rot)
 
     func getClassCards(classId: Int) async throws -> [ClassCardItem] {
@@ -460,13 +468,20 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
-    func issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) async throws {
+    func issueCard(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        tagId: String? = nil
+    ) async throws {
         if isDemoMode {
             demoService.issueCard(
                 pupilId: pupilId,
                 classId: classId,
                 cardType: cardType,
-                note: note?.trimmingCharacters(in: .whitespacesAndNewlines)
+                note: note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                tagId: tagId
             )
             return
         }
@@ -479,7 +494,47 @@ final class APIClient: ObservableObject {
         if let note = note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         _ = try await request("/cards", method: "POST", body: body) as CardResponse
+    }
+
+    func issueBulkCards(
+        items: [BulkCardTarget],
+        cardType: String,
+        note: String?,
+        tagId: String? = nil
+    ) async throws -> BulkCardsResponse {
+        if isDemoMode {
+            return demoService.issueBulkCards(
+                items: items,
+                cardType: cardType,
+                note: note,
+                tagId: tagId
+            )
+        }
+        var body: [String: Any] = [
+            "items": items.map { ["pupilId": $0.pupilId, "classId": $0.classId] },
+            "cardType": cardType
+        ]
+        if let note = note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return try await request("/cards/bulk", method: "POST", body: body)
+    }
+
+    func revokeBulkCards(cardIds: [String]) async throws {
+        if isDemoMode {
+            demoService.revokeBulkCards(cardIds: cardIds)
+            return
+        }
+        struct BulkRevokeResponse: Decodable {}
+        let body: [String: Any] = ["cardIds": cardIds]
+        _ = try await request("/cards/bulk-revoke", method: "POST", body: body) as BulkRevokeResponse
     }
 
     func revokeCard(cardId: String) async throws {
@@ -512,20 +567,33 @@ final class APIClient: ObservableObject {
         pupilId: Int,
         classId: Int,
         taskAssignment: String,
+        tagId: String? = nil,
         retroactiveDate: String? = nil,
         retroactivePeriod: Int? = nil
     ) async throws {
         if isDemoMode {
-            demoService.sendToTimeout(pupilId: pupilId, classId: classId, kind: "timeout", taskAssignment: taskAssignment)
+            demoService.sendToTimeout(
+                pupilId: pupilId,
+                classId: classId,
+                kind: "timeout",
+                taskAssignment: taskAssignment,
+                tagId: tagId
+            )
             return
         }
         struct TimeoutCreated: Decodable {}
         var body: [String: Any] = [
             "pupilId": pupilId,
             "classId": classId,
-            "kind": "timeout",
-            "taskAssignment": taskAssignment
+            "kind": "timeout"
         ]
+        let trimmedTask = taskAssignment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTask.isEmpty {
+            body["taskAssignment"] = trimmedTask
+        }
+        if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if let date = retroactiveDate, let period = retroactivePeriod {
             body["retroactive"] = true
             body["retroactiveDate"] = date
@@ -534,13 +602,14 @@ final class APIClient: ObservableObject {
         _ = try await request("/timeouts", method: "POST", body: body) as TimeoutCreated
     }
 
-    func sendToCooldown(pupilId: Int, classId: Int, note: String?) async throws {
+    func sendToCooldown(pupilId: Int, classId: Int, note: String?, tagId: String? = nil) async throws {
         if isDemoMode {
             demoService.sendToTimeout(
                 pupilId: pupilId,
                 classId: classId,
                 kind: "cooldown",
-                taskAssignment: note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Cool-Down"
+                taskAssignment: note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                tagId: tagId
             )
             return
         }
@@ -552,6 +621,9 @@ final class APIClient: ObservableObject {
         ]
         if let note = note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["taskAssignment"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         _ = try await request("/timeouts", method: "POST", body: body) as CooldownCreated
     }

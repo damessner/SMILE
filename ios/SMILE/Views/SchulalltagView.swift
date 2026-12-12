@@ -10,6 +10,7 @@ struct SchulalltagView: View {
     @State private var pupils: [PupilWithData] = []
     @State private var classCards: [ClassCardItem] = []
     @State private var classTimeouts: [TimeoutIncident] = []
+    @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
 
     @State private var searchQuery = ""
@@ -19,6 +20,51 @@ struct SchulalltagView: View {
 
     @State private var pendingAction: PendingPupilAction?
     @State private var selectedPupilHistory: PupilWithData?
+
+    // Multi-select & bulk card state
+    @State private var isSelectionMode = false
+    @State private var selectedPupilIds: Set<Int> = []
+    @State private var pendingBulkCardType: BulkCardKind?
+    @State private var undoBatch: BulkUndoBatch?
+    @State private var undoDismissTask: Task<Void, Never>?
+    @State private var isUndoingBulk = false
+
+    private static let maxBulkSelection = 60
+
+    enum BulkCardKind: String, Identifiable {
+        case green
+        case yellow
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .green: return "Grüne Karte (Sammelvergabe)"
+            case .yellow: return "Gelbe Karte (Sammelvergabe)"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .green: return "Positive Anerkennung für alle ausgewählten Schüler*innen."
+            case .yellow: return "Verwarnung für alle ausgewählten Schüler*innen."
+            }
+        }
+
+        var accentColor: Color {
+            switch self {
+            case .green: return .green
+            case .yellow: return .yellow
+            }
+        }
+    }
+
+    struct BulkUndoBatch: Identifiable, Equatable {
+        let id = UUID()
+        let cardIds: [String]
+        let cardType: String
+        let count: Int
+    }
 
     struct PendingPupilAction: Identifiable {
         let id = UUID()
@@ -31,6 +77,16 @@ struct SchulalltagView: View {
             case red
             case timeout
             case cooldown
+
+            var targetType: String {
+                switch self {
+                case .green: return "green"
+                case .yellow: return "yellow"
+                case .red: return "red"
+                case .timeout: return "timeout"
+                case .cooldown: return "cooldown"
+                }
+            }
 
             var title: String {
                 switch self {
@@ -124,18 +180,39 @@ struct SchulalltagView: View {
                 List {
                     Section {
                         ForEach(filteredPupils) { pupil in
+                            let isSelected = selectedPupilIds.contains(pupil.id)
                             pupilRow(for: pupil)
                                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                                .listRowBackground(Color(red: 0.06, green: 0.08, blue: 0.13))
+                                .listRowBackground(
+                                    isSelectionMode && isSelected
+                                        ? Color.blue.opacity(0.16)
+                                        : Color(red: 0.06, green: 0.08, blue: 0.13)
+                                )
                         }
                     } header: {
                         HStack {
                             Text("Klasse \(currentClass?.name ?? "") · \(filteredPupils.count) Schüler*innen")
                                 .font(.caption.weight(.bold))
                             Spacer()
-                            Text("Zähler links · Aktion rechts")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                            if isSelectionMode {
+                                let selectableIds = Array(filteredPupils.prefix(Self.maxBulkSelection).map(\.id))
+                                let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy { selectedPupilIds.contains($0) }
+                                Button(allSelected ? "Auswahl leeren" : "Alle auswählen") {
+                                    Haptics.impact(.light)
+                                    if allSelected {
+                                        selectedPupilIds.removeAll()
+                                    } else {
+                                        selectedPupilIds = Set(selectableIds)
+                                    }
+                                }
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.blue)
+                                .textCase(nil)
+                            } else {
+                                Text("Zähler links · Aktion rechts")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -153,12 +230,72 @@ struct SchulalltagView: View {
         .navigationTitle("Schulalltag")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchQuery, prompt: "Schüler*in suchen…")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if user.viewAs != true && !pupils.isEmpty {
+                    Button {
+                        Haptics.impact(.light)
+                        if isSelectionMode {
+                            exitSelectionMode()
+                        } else {
+                            isSelectionMode = true
+                            selectedPupilIds.removeAll()
+                        }
+                    } label: {
+                        Text(isSelectionMode ? "Fertig" : "Auswahl")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(
+                                isSelectionMode ? Color.blue : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(.white)
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if isSelectionMode {
+                bulkActionBar
+            } else if let batch = undoBatch {
+                undoBanner(for: batch)
+            }
+        }
         .sheet(item: $pendingAction) { action in
             if let cid = selectedClassId {
                 ActionConfirmSheet(
                     action: action,
                     classId: cid,
+                    behaviorTags: behaviorTags,
                     onSuccess: {
+                        Task { await loadClassDetails(classId: cid) }
+                    }
+                )
+                .environmentObject(api)
+            }
+        }
+        .sheet(item: $pendingBulkCardType) { bulkKind in
+            if let cid = selectedClassId {
+                let targets = pupils
+                    .filter { selectedPupilIds.contains($0.id) }
+                    .prefix(Self.maxBulkSelection)
+                BulkCardConfirmSheet(
+                    cardKind: bulkKind,
+                    selectedPupils: Array(targets),
+                    classId: cid,
+                    behaviorTags: behaviorTags,
+                    onSuccess: { createdIds in
+                        exitSelectionMode()
+                        if !createdIds.isEmpty {
+                            showUndoBanner(
+                                BulkUndoBatch(
+                                    cardIds: createdIds,
+                                    cardType: bulkKind.rawValue,
+                                    count: createdIds.count
+                                )
+                            )
+                        }
                         Task { await loadClassDetails(classId: cid) }
                     }
                 )
@@ -197,6 +334,9 @@ struct SchulalltagView: View {
             }
         }
         .onChange(of: selectedClassId) { _, newId in
+            // Switching classes always clears active multi-select so teachers never
+            // issue cards to an unintended class.
+            exitSelectionMode()
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
             }
@@ -316,30 +456,245 @@ struct SchulalltagView: View {
         let timeoutCount = classTimeouts.filter { $0.pupil_id == pupil.id && !$0.isCooldown }.count
         let cooldownCount = classTimeouts.filter { $0.pupil_id == pupil.id && $0.isCooldown }.count
         let activeIncident = classTimeouts.first { $0.pupil_id == pupil.id && $0.status == "active" }
+        let isSelected = selectedPupilIds.contains(pupil.id)
 
-        return ViewThatFits(in: .horizontal) {
-            // Wide layout (iPad / Landscape)
-            HStack(spacing: 10) {
-                pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
-                Spacer(minLength: 4)
-                countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
-                actionButtonsBlock(for: pupil, activeIncident: activeIncident)
-            }
+        if isSelectionMode {
+            return AnyView(
+                Button {
+                    togglePupilSelection(pupil.id)
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            Circle()
+                                .fill(isSelected ? Color.blue : Color.clear)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle()
+                                        .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
+                                )
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
 
-            // Compact layout (iPhone Portrait)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
-                    Spacer()
-                    countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(rank.color)
+                            .frame(width: 5, height: 36)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pupil.fullName)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(rank.rawValue)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(rank.color)
+                        }
+
+                        Spacer(minLength: 4)
+                        countersBlock(
+                            green: greenCount,
+                            yellow: yellowCount,
+                            red: redCount,
+                            timeout: timeoutCount,
+                            cooldown: cooldownCount
+                        )
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-                HStack {
-                    Spacer()
+                .buttonStyle(.plain)
+            )
+        }
+
+        return AnyView(
+            ViewThatFits(in: .horizontal) {
+                // Wide layout (iPad / Landscape)
+                HStack(spacing: 10) {
+                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                    Spacer(minLength: 4)
+                    countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
                     actionButtonsBlock(for: pupil, activeIncident: activeIncident)
                 }
+
+                // Compact layout (iPhone Portrait)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                        Spacer()
+                        countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
+                    }
+                    HStack {
+                        Spacer()
+                        actionButtonsBlock(for: pupil, activeIncident: activeIncident)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        )
+    }
+
+    private func togglePupilSelection(_ pupilId: Int) {
+        if selectedPupilIds.contains(pupilId) {
+            Haptics.impact(.light)
+            selectedPupilIds.remove(pupilId)
+        } else if selectedPupilIds.count < Self.maxBulkSelection {
+            Haptics.impact(.light)
+            selectedPupilIds.insert(pupilId)
+        } else {
+            Haptics.notify(.warning)
+        }
+    }
+
+    private func exitSelectionMode() {
+        isSelectionMode = false
+        selectedPupilIds.removeAll()
+    }
+
+    private func showUndoBanner(_ batch: BulkUndoBatch) {
+        undoDismissTask?.cancel()
+        undoBatch = batch
+        undoDismissTask = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            undoBatch = nil
+        }
+    }
+
+    private var bulkActionBar: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(
+                    selectedPupilIds.count >= 50
+                        ? "\(selectedPupilIds.count) / \(Self.maxBulkSelection) ausgewählt"
+                        : "\(selectedPupilIds.count) ausgewählt"
+                )
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+
+                Spacer()
+
+                if !selectedPupilIds.isEmpty {
+                    Button("Auswahl leeren") {
+                        Haptics.impact(.light)
+                        selectedPupilIds.removeAll()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                }
+
+                Button("Abbrechen") {
+                    Haptics.impact(.light)
+                    exitSelectionMode()
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.blue)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.impact(.medium)
+                    pendingBulkCardType = .green
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "hand.thumbsup.fill")
+                        Text("Grüne Karte")
+                            .fontWeight(.bold)
+                    }
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(
+                        selectedPupilIds.isEmpty ? Color.green.opacity(0.25) : Color.green,
+                        in: Capsule()
+                    )
+                    .foregroundStyle(selectedPupilIds.isEmpty ? Color.white.opacity(0.5) : Color.black)
+                }
+                .disabled(selectedPupilIds.isEmpty)
+
+                Button {
+                    Haptics.impact(.medium)
+                    pendingBulkCardType = .yellow
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text("Gelbe Karte")
+                            .fontWeight(.bold)
+                    }
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(
+                        selectedPupilIds.isEmpty ? Color.yellow.opacity(0.25) : Color.yellow,
+                        in: Capsule()
+                    )
+                    .foregroundStyle(selectedPupilIds.isEmpty ? Color.white.opacity(0.5) : Color.black)
+                }
+                .disabled(selectedPupilIds.isEmpty)
             }
         }
-        .padding(.vertical, 4)
+        .padding(14)
+        .background(Color(red: 0.09, green: 0.12, blue: 0.20), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func undoBanner(for batch: BulkUndoBatch) -> some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(batch.cardType == "green" ? Color.green : Color.yellow)
+                .frame(width: 10, height: 10)
+            Text(
+                "\(batch.count) \(batch.cardType == "green" ? "Grüne" : "Gelbe") \(batch.count == 1 ? "Karte" : "Karten") vergeben"
+            )
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            Spacer()
+            Button {
+                guard !isUndoingBulk else { return }
+                isUndoingBulk = true
+                undoDismissTask?.cancel()
+                Task {
+                    defer { isUndoingBulk = false }
+                    do {
+                        try await api.revokeBulkCards(cardIds: batch.cardIds)
+                        Haptics.notify(.success)
+                        undoBatch = nil
+                        if let cid = selectedClassId {
+                            await loadClassDetails(classId: cid)
+                        }
+                    } catch {
+                        Haptics.notify(.error)
+                        errorMessage = error.localizedDescription
+                    }
+                }
+            } label: {
+                Text(isUndoingBulk ? "…" : "Rückgängig")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.blue.opacity(0.25), in: Capsule())
+                    .foregroundStyle(.blue)
+            }
+            .disabled(isUndoingBulk)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color(red: 0.09, green: 0.12, blue: 0.20), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
     }
 
     private func pupilNameTile(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
@@ -514,13 +869,18 @@ struct SchulalltagView: View {
             async let classesReq = api.getClasses()
             async let timetableReq = try? api.getCurrentTimetable()
             async let activeReq = try? api.getActiveTimeouts()
+            async let tagsReq = try? api.getBehaviorTags()
 
             let loadedClasses = try await classesReq
             let loadedTimetable = await timetableReq
             let activeTimeouts = await activeReq
+            let loadedTags = await tagsReq
 
             self.classes = loadedClasses.filter { $0.id != 999 }
             self.timetable = loadedTimetable
+            if let tags = loadedTags {
+                self.behaviorTags = tags
+            }
             if let active = activeTimeouts {
                 onActiveCountChanged(active.count)
             }
@@ -582,6 +942,97 @@ struct SchulalltagView: View {
     }
 }
 
+// MARK: - School-Wide Behavior Tag Grid & History Chip
+
+struct BehaviorTagGrid: View {
+    let targetType: String
+    let tags: [BehaviorTag]
+    @Binding var selectedTagId: String?
+    let accentColor: Color
+
+    private var filteredTags: [BehaviorTag] {
+        tags
+            .filter { $0.targetType == targetType && $0.isActive }
+            .sorted {
+                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                return $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending
+            }
+    }
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
+    var body: some View {
+        if !filteredTags.isEmpty {
+            Section("Schulweite Verhaltenstags") {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(filteredTags) { tag in
+                        let isSelected = selectedTagId == tag.id
+                        Button {
+                            Haptics.impact(.light)
+                            selectedTagId = isSelected ? nil : tag.id
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(tag.label)
+                                    .font(.caption.weight(.semibold))
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
+                                Spacer(minLength: 2)
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(accentColor)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? accentColor.opacity(0.20) : Color.white.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(
+                                        isSelected ? accentColor : Color.white.opacity(0.14),
+                                        lineWidth: isSelected ? 1.5 : 1
+                                    )
+                            )
+                            .foregroundStyle(isSelected ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+}
+
+struct BehaviorTagChip: View {
+    let label: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "tag.fill")
+                .font(.system(size: 9, weight: .bold))
+            Text(label)
+                .font(.caption2.weight(.bold))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.18), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(color.opacity(0.4), lineWidth: 1)
+        )
+        .foregroundStyle(color)
+    }
+}
+
 // MARK: - Action Confirmation Sheet (Card / Time-Out / Cool-Down)
 
 struct ActionConfirmSheet: View {
@@ -590,14 +1041,39 @@ struct ActionConfirmSheet: View {
 
     let action: SchulalltagView.PendingPupilAction
     let classId: Int
+    let behaviorTags: [BehaviorTag]
     let onSuccess: () -> Void
 
+    @State private var selectedTagId: String? = nil
     @State private var note = ""
     @State private var isRetroactive = false
     @State private var retroactiveDate = Date()
     @State private var retroactivePeriod = 1
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+
+    private var requiresTagOrNote: Bool {
+        action.kind == .timeout || action.kind == .red
+    }
+
+    private var hasReason: Bool {
+        selectedTagId != nil || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var noteSectionTitle: String {
+        switch action.kind {
+        case .timeout:
+            return selectedTagId == nil
+                ? "Arbeitsauftrag / Notiz (Pflichtfeld ohne Tag)"
+                : "Arbeitsauftrag / Notiz (optional)"
+        case .red:
+            return selectedTagId == nil
+                ? "Begründung / Vorfall (Pflichtfeld ohne Tag)"
+                : "Zusätzliche Notiz (optional)"
+        default:
+            return "Notiz / Begründung (optional)"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -629,7 +1105,14 @@ struct ActionConfirmSheet: View {
                     }
                 }
 
-                Section(action.kind == .timeout ? "Arbeitsauftrag für die Lernwerkstatt (Pflichtfeld)" : "Notiz / Begründung (optional)") {
+                BehaviorTagGrid(
+                    targetType: action.kind.targetType,
+                    tags: behaviorTags,
+                    selectedTagId: $selectedTagId,
+                    accentColor: action.kind.accentColor
+                )
+
+                Section(noteSectionTitle) {
                     TextField(
                         action.kind == .timeout
                             ? "z. B. Buch S. 42 Nr. 1–4 fertigstellen"
@@ -670,7 +1153,7 @@ struct ActionConfirmSheet: View {
                         Task { await submit() }
                     }
                     .fontWeight(.bold)
-                    .disabled(isSubmitting || (action.kind == .timeout && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .disabled(isSubmitting || (requiresTagOrNote && !hasReason))
                 }
             }
         }
@@ -685,11 +1168,11 @@ struct ActionConfirmSheet: View {
         do {
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId)
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId)
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId)
             case .timeout:
                 let formatter = DateFormatter()
                 formatter.dateFormat = "yyyy-MM-dd"
@@ -699,14 +1182,119 @@ struct ActionConfirmSheet: View {
                     pupilId: action.pupil.id,
                     classId: classId,
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                    tagId: selectedTagId,
                     retroactiveDate: dateKey,
                     retroactivePeriod: periodVal
                 )
             case .cooldown:
-                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note)
+                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
             }
             Haptics.notify(.success)
             onSuccess()
+            dismiss()
+        } catch {
+            Haptics.notify(.error)
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Bulk Card Confirmation Sheet (Green / Yellow)
+
+struct BulkCardConfirmSheet: View {
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+
+    let cardKind: SchulalltagView.BulkCardKind
+    let selectedPupils: [PupilWithData]
+    let classId: Int
+    let behaviorTags: [BehaviorTag]
+    let onSuccess: ([String]) -> Void
+
+    @State private var selectedTagId: String? = nil
+    @State private var note = ""
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(cardKind.accentColor.opacity(0.2))
+                            .frame(width: 44, height: 44)
+                            .overlay(
+                                Image(systemName: cardKind == .green ? "hand.thumbsup.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(cardKind.accentColor)
+                            )
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(selectedPupils.count) Schüler*innen ausgewählt")
+                                .font(.headline)
+                            Text(cardKind.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(selectedPupils.map(\.fullName).joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+
+                if let error = errorMessage {
+                    Section {
+                        Text(error)
+                            .foregroundStyle(.red)
+                            .font(.footnote)
+                    }
+                }
+
+                BehaviorTagGrid(
+                    targetType: cardKind.rawValue,
+                    tags: behaviorTags,
+                    selectedTagId: $selectedTagId,
+                    accentColor: cardKind.accentColor
+                )
+
+                Section("Notiz / Begründung (optional)") {
+                    TextField("Gemeinsame Notiz für alle ausgewählten Schüler*innen…", text: $note, axis: .vertical)
+                        .lineLimit(3...5)
+                }
+            }
+            .navigationTitle(cardKind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Abbrechen") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Speichern") {
+                        Task { await submit() }
+                    }
+                    .fontWeight(.bold)
+                    .disabled(isSubmitting || selectedPupils.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func submit() async {
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            let targets = selectedPupils.map { BulkCardTarget(pupilId: $0.id, classId: classId) }
+            let response = try await api.issueBulkCards(
+                items: targets,
+                cardType: cardKind.rawValue,
+                note: note,
+                tagId: selectedTagId
+            )
+            Haptics.notify(.success)
+            onSuccess(response.cards.map(\.id))
             dismiss()
         } catch {
             Haptics.notify(.error)
@@ -801,6 +1389,9 @@ struct PupilHistorySheet: View {
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(.secondary)
                                     }
+                                    if let tagLabel = card.tag_label, !tagLabel.isEmpty {
+                                        BehaviorTagChip(label: tagLabel, color: cardColor(card.card_type))
+                                    }
                                     if let note = card.note, !note.isEmpty {
                                         Text(note)
                                             .font(.caption)
@@ -855,7 +1446,10 @@ struct PupilHistorySheet: View {
                                             in: Capsule()
                                         )
                                 }
-                                if !item.task_assignment.isEmpty {
+                                if let tagLabel = item.tag_label, !tagLabel.isEmpty {
+                                    BehaviorTagChip(label: tagLabel, color: item.isCooldown ? .cyan : .orange)
+                                }
+                                if !item.task_assignment.isEmpty && item.task_assignment != item.tag_label {
                                     Text(item.task_assignment)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)

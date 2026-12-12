@@ -642,6 +642,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             },
             cardType: { enum: ['green', 'yellow'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -650,10 +651,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const { items, cardType, note } = (request.body ?? {}) as {
+      const { items, cardType, note, tagId } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
         cardType?: string;
         note?: string | null;
+        tagId?: string | null;
       };
 
       if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
@@ -676,6 +678,17 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       if (!noteResult) return;
       const cleanNote = noteResult.note;
 
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, typedCard);
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
+      }
+
+      const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
+
       const actorId = requirePersistedTeacherActor(user, reply);
       if (actorId === null) return;
 
@@ -689,7 +702,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         userTeacherId: user.teacherId,
         note: cleanNote,
         bulk: true,
+        includeTagFields: true,
+        tag: selectedTag,
       });
+
+      const createdCardsWithTag = createdCards.map((card) => ({
+        ...card,
+        tagLabel: selectedTag?.label ?? null,
+      }));
 
       const alertPupilIds =
         typedCard === 'yellow'
@@ -697,7 +717,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           : [];
       const alertPupilSet = new Set(alertPupilIds);
 
-      for (const [cid, classCards] of groupByClass(createdCards)) {
+      for (const [cid, classCards] of groupByClass(createdCardsWithTag)) {
         const classAlertPupilIds = classCards
           .map((c) => c.pupilId)
           .filter((pid) => alertPupilSet.has(pid));
@@ -717,12 +737,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName])),
         actorId,
         user.id,
-        cleanNote,
+        combinedNote,
         { bulk: true },
       );
 
       return reply.status(201).send({
-        cards: createdCards,
+        cards: createdCardsWithTag,
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
       });
