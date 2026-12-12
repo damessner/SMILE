@@ -338,6 +338,28 @@ class DemoReviewService {
         )
     }
 
+    fun checkInTimeout(id: String) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        timeouts[idx] = old.copy(
+            arrivedAt = isoString(Instant.now()),
+            checkedInBy = 1,
+            checkedInByShort = "MES",
+        )
+    }
+
+    fun markTimeoutNoShow(id: String, resolutionNote: String?) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        timeouts[idx] = old.copy(
+            status = "no_show",
+            resolvedAt = isoString(Instant.now()),
+            resolutionNote = resolutionNote ?: "Nicht in der Lernwerkstatt erschienen",
+        )
+    }
+
     fun saveEvaluation(pupilId: Int, classId: Int, subjectCode: String, rank: String, submit: Boolean) {
         val idx = evaluations.indexOfFirst {
             it.pupilId == pupilId && it.subjectCode.equals(subjectCode, ignoreCase = true)

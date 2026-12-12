@@ -292,7 +292,10 @@ data class TimeoutIncident(
     val retroactive: Boolean? = null,
     @SerialName("task_assignment") val taskAssignment: String,
     val kind: String? = null, // "timeout" | "cooldown"
-    val status: String, // "active" | "resolved"
+    val status: String, // "active" | "resolved" | "no_show"
+    @SerialName("arrived_at") val arrivedAt: String? = null,
+    @SerialName("checked_in_by") val checkedInBy: Int? = null,
+    @SerialName("checked_in_by_short") val checkedInByShort: String? = null,
     @SerialName("pupil_name") val pupilName: String? = null,
     @SerialName("class_name") val className: String? = null,
     @SerialName("sent_by_short") val sentByShort: String? = null,
@@ -301,6 +304,8 @@ data class TimeoutIncident(
     @SerialName("resolution_note") val resolutionNote: String? = null,
 ) {
     val isCooldown: Boolean get() = kind == "cooldown"
+    val isArrived: Boolean get() = !arrivedAt.isNullOrBlank()
+    val isNoShow: Boolean get() = status == "no_show"
 }
 
 // MARK: - Schulstatistik

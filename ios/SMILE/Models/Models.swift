@@ -321,7 +321,10 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
     let retroactive: Bool?
     let task_assignment: String
     let kind: String? // "timeout" | "cooldown"
-    let status: String // "active" | "resolved"
+    let status: String // "active" | "resolved" | "no_show"
+    let arrived_at: String?
+    let checked_in_by: Int?
+    let checked_in_by_short: String?
     let pupil_name: String?
     let class_name: String?
     let sent_by_short: String?
@@ -331,6 +334,15 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
 
     var isCooldown: Bool {
         kind == "cooldown"
+    }
+
+    var isArrived: Bool {
+        guard let arrived = arrived_at else { return false }
+        return !arrived.isEmpty
+    }
+
+    var isNoShow: Bool {
+        status == "no_show"
     }
 }
 

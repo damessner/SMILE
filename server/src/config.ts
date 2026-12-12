@@ -432,6 +432,12 @@ export const config = {
    */
   behaviourSchoolWide: readBool('BEHAVIOUR_SCHOOL_WIDE', true),
 
+  /**
+   * Grace period (in minutes) before an active Lernwerkstatt referral without
+   * arrival check-in is flagged as overdue via TIMEOUT_OVERDUE WebSocket alert.
+   */
+  timeoutTransitGraceMinutes: readInt('TIMEOUT_TRANSIT_GRACE_MINUTES', 5),
+
   // --- Microsoft Teams staff-channel notifications --------------------------
   /**
    * Incoming-webhook URL from a Teams Workflow ("Send webhook alerts to a
@@ -548,6 +554,7 @@ export function assertServerConfig(): void {
     ['YELLOW_CARD_RANK_LOSS_THRESHOLD', config.yellowCardRankLossThreshold],
     ['ESCALATION_STEP', config.escalationStep],
     ['RETROACTIVE_TIMEOUT_MAX_DAYS', config.retroactiveTimeoutMaxDays],
+    ['TIMEOUT_TRANSIT_GRACE_MINUTES', config.timeoutTransitGraceMinutes],
     ['WEBUNTIS_TIMEOUT_MS', config.webuntis.timeoutMs],
     ['WEBUNTIS_SYNC_INTERVAL_MS', config.webuntis.sync.intervalMs],
     ['WEBUNTIS_SYNC_MAX_ATTEMPTS', config.webuntis.sync.maxAttempts],

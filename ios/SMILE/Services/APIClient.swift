@@ -581,6 +581,31 @@ final class APIClient: ObservableObject {
         _ = try await request("/timeouts/\(id)/resolve", method: "POST", body: body) as ResolveResponse
     }
 
+    func checkInTimeout(id: String) async throws {
+        if isDemoMode {
+            demoService.checkInTimeout(id: id)
+            return
+        }
+        struct CheckInResponse: Decodable {}
+        _ = try await request("/timeouts/\(id)/check-in", method: "POST", body: [:]) as CheckInResponse
+    }
+
+    func markTimeoutNoShow(id: String, resolutionNote: String? = nil) async throws {
+        if isDemoMode {
+            demoService.markTimeoutNoShow(
+                id: id,
+                resolutionNote: resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            return
+        }
+        struct NoShowResponse: Decodable {}
+        var body: [String: Any] = [:]
+        if let note = resolutionNote, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["resolutionNote"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        _ = try await request("/timeouts/\(id)/no-show", method: "POST", body: body) as NoShowResponse
+    }
+
     // MARK: - Schulstatistik
 
     func getStatistics(classId: String = "all") async throws -> StatisticsResponse {

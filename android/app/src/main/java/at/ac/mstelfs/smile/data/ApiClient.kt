@@ -612,6 +612,25 @@ class ApiClient(private val appContext: Context) {
         performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body)
     }
 
+    suspend fun checkInTimeout(id: String) {
+        if (isDemoMode.value) {
+            demoService.checkInTimeout(id)
+            return
+        }
+        performNoContent("/timeouts/$id/check-in", method = "POST", bodyJson = "{}")
+    }
+
+    suspend fun markTimeoutNoShow(id: String, resolutionNote: String? = null) {
+        if (isDemoMode.value) {
+            demoService.markTimeoutNoShow(id, resolutionNote?.trim())
+            return
+        }
+        val body = jsonBody {
+            resolutionNote?.trim()?.takeIf { it.isNotEmpty() }?.let { put("resolutionNote", it) }
+        }
+        performNoContent("/timeouts/$id/no-show", method = "POST", bodyJson = body)
+    }
+
     // MARK: - Schulstatistik
 
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse {

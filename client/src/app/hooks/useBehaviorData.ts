@@ -35,7 +35,10 @@ export interface TimeoutItem {
   retroactive?: boolean;
   task_assignment: string;
   kind?: 'timeout' | 'cooldown';
-  status: 'active' | 'resolved';
+  status: 'active' | 'resolved' | 'no_show';
+  arrived_at?: string | null;
+  checked_in_by?: number | null;
+  checked_in_by_short?: string | null;
   red_card_id?: string;
   pupil_name: string;
   class_name: string;

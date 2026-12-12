@@ -68,6 +68,7 @@ fun LernwerkstattScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
+    var noShowItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
     var resolveError by remember { mutableStateOf<String?>(null) }
 
@@ -96,7 +97,10 @@ fun LernwerkstattScreen(
         }
     }
 
-    val items = if (showHistory) historyItems else activeItems
+    val inTransitItems = activeItems.filter { !it.isArrived }
+    val inRoomItems = activeItems.filter { it.isArrived }
+    val sortedActiveItems = inTransitItems + inRoomItems
+    val items = if (showHistory) historyItems else sortedActiveItems
 
     Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
         // Segmented control
@@ -108,7 +112,7 @@ fun LernwerkstattScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SegmentButton(
-                text = "Aktuell in der LW (${activeItems.size})",
+                text = "Aktiv (${activeItems.size})",
                 selected = !showHistory,
                 modifier = Modifier.weight(1f),
             ) { showHistory = false }
@@ -117,6 +121,35 @@ fun LernwerkstattScreen(
                 selected = showHistory,
                 modifier = Modifier.weight(1f),
             ) { showHistory = true }
+        }
+
+        if (!showHistory) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SmileSurfaceCard)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Unterwegs: ${inTransitItems.size}",
+                    color = Orange,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(Orange.copy(alpha = 0.16f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Text(
+                    "Im Raum: ${inRoomItems.size}",
+                    color = Green,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(Green.copy(alpha = 0.16f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
         }
 
         errorMessage?.let {
@@ -158,6 +191,25 @@ fun LernwerkstattScreen(
                 items(items, key = { it.id }) { item ->
                     IncidentRow(
                         item = item,
+                        onCheckIn = {
+                            Haptics.run { view.impact() }
+                            scope.launch {
+                                errorMessage = null
+                                try {
+                                    api.checkInTimeout(item.id)
+                                    Haptics.run { view.notify(true) }
+                                    loadData()
+                                } catch (e: Exception) {
+                                    Haptics.run { view.notify(false) }
+                                    errorMessage = e.localizedMessage
+                                }
+                            }
+                        },
+                        onNoShow = {
+                            Haptics.run { view.impact() }
+                            resolveError = null
+                            noShowItem = item
+                        },
                         onResolve = {
                             Haptics.run { view.impact() }
                             resolutionNote = ""
@@ -168,6 +220,49 @@ fun LernwerkstattScreen(
                 }
             }
         }
+    }
+
+    // No-show confirmation dialog
+    noShowItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { noShowItem = null },
+            containerColor = SmileSurfaceCard,
+            title = { Text("Nicht erschienen?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${item.pupilName ?: "Schüler*in #${item.pupilId}"} als nicht erschienen markieren? Die sendende Lehrkraft wird benachrichtigt.",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                    )
+                    resolveError?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            resolveError = null
+                            try {
+                                api.markTimeoutNoShow(item.id)
+                                Haptics.run { view.notify(true) }
+                                noShowItem = null
+                                loadData()
+                            } catch (e: Exception) {
+                                Haptics.run { view.notify(false) }
+                                resolveError = e.localizedMessage
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C)),
+                ) {
+                    Text("Nicht erschienen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noShowItem = null }) { Text("Abbrechen") }
+            },
+        )
     }
 
     // Resolve dialog
@@ -239,7 +334,12 @@ private fun SegmentButton(text: String, selected: Boolean, modifier: Modifier = 
 }
 
 @Composable
-private fun IncidentRow(item: TimeoutIncident, onResolve: () -> Unit) {
+private fun IncidentRow(
+    item: TimeoutIncident,
+    onCheckIn: () -> Unit,
+    onNoShow: () -> Unit,
+    onResolve: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -266,6 +366,30 @@ private fun IncidentRow(item: TimeoutIncident, onResolve: () -> Unit) {
                     color = if (item.isCooldown) Cyan else Orange,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
+                )
+            }
+            if (item.status == "active") {
+                Spacer(Modifier.width(6.dp))
+                val stateColor = if (item.isArrived) Green else Orange
+                Text(
+                    if (item.isArrived) "Im Raum" else "Unterwegs",
+                    color = stateColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(stateColor.copy(alpha = 0.18f), CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            } else if (item.isNoShow) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Nicht erschienen",
+                    color = Color(0xFFF87171),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(Color(0xFFBE123C).copy(alpha = 0.22f), CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
             item.className?.let { clsName ->
@@ -297,21 +421,55 @@ private fun IncidentRow(item: TimeoutIncident, onResolve: () -> Unit) {
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatIso(item.sentAt), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                if (item.isArrived && item.arrivedAt != null) {
+                    "Angekommen: ${formatIso(item.arrivedAt)}"
+                } else {
+                    formatIso(item.sentAt)
+                },
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 10.sp,
+            )
             Spacer(Modifier.weight(1f))
             if (item.status == "active") {
-                Button(
-                    onClick = onResolve,
-                    colors = ButtonDefaults.buttonColors(containerColor = Green),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Abschließen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (!item.isArrived) {
+                    Button(
+                        onClick = onCheckIn,
+                        colors = ButtonDefaults.buttonColors(containerColor = Orange, contentColor = Color(0xFF2A1700)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Angekommen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = onNoShow,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("Nicht erschienen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = onResolve,
+                        colors = ButtonDefaults.buttonColors(containerColor = Green),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Zurück in die Klasse", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             } else if (!item.resolutionNote.isNullOrEmpty()) {
-                Text("Rückmeldung: ${item.resolutionNote}", color = Green, fontSize = 10.sp)
+                Text(
+                    "Rückmeldung: ${item.resolutionNote}",
+                    color = if (item.isNoShow) Color(0xFFF87171) else Green,
+                    fontSize = 10.sp,
+                )
             }
         }
     }

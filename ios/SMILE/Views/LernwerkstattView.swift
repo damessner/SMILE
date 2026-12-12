@@ -11,16 +11,47 @@ struct LernwerkstattView: View {
     @State private var errorMessage: String?
 
     @State private var resolvingItem: TimeoutIncident?
+    @State private var noShowItem: TimeoutIncident?
     @State private var resolutionNote = ""
     @State private var resolveError: String?
 
+    private var inTransitItems: [TimeoutIncident] {
+        activeItems.filter { !$0.isArrived }
+    }
+
+    private var inRoomItems: [TimeoutIncident] {
+        activeItems.filter { $0.isArrived }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Ansicht", selection: $showHistory) {
-                Text("Aktuell in der LW (\(activeItems.count))").tag(false)
-                Text("Verlauf (\(historyItems.count))").tag(true)
+            VStack(spacing: 10) {
+                Picker("Ansicht", selection: $showHistory) {
+                    Text("Aktiv (\(activeItems.count))").tag(false)
+                    Text("Verlauf (\(historyItems.count))").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                if !showHistory {
+                    HStack(spacing: 8) {
+                        Label("Unterwegs: \(inTransitItems.count)", systemImage: "figure.walk")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
+
+                        Label("Im Raum: \(inRoomItems.count)", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.green.opacity(0.16), in: Capsule())
+
+                        Spacer()
+                    }
+                }
             }
-            .pickerStyle(.segmented)
             .padding()
             .background(Color(red: 0.05, green: 0.07, blue: 0.12))
 
@@ -31,7 +62,7 @@ struct LernwerkstattView: View {
                     .padding(8)
             }
 
-            let items = showHistory ? historyItems : activeItems
+            let items = showHistory ? historyItems : (inTransitItems + inRoomItems)
 
             if isLoading && items.isEmpty {
                 Spacer()
@@ -65,6 +96,25 @@ struct LernwerkstattView: View {
         .background(Color(red: 0.03, green: 0.04, blue: 0.07))
         .navigationTitle("Lernwerkstatt")
         .navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "Nicht erschienen?",
+            isPresented: Binding(
+                get: { noShowItem != nil },
+                set: { if !$0 { noShowItem = nil } }
+            ),
+            presenting: noShowItem
+        ) { item in
+            Button("Nicht erschienen", role: .destructive) {
+                Task {
+                    await completeNoShow(item)
+                }
+            }
+            Button("Abbrechen", role: .cancel) {
+                noShowItem = nil
+            }
+        } message: { item in
+            Text("\(item.pupil_name ?? "Schüler*in #\(item.pupil_id)") als nicht erschienen markieren? Die sendende Lehrkraft wird benachrichtigt.")
+        }
         .sheet(item: $resolvingItem) { item in
             NavigationStack {
                 Form {
@@ -119,7 +169,7 @@ struct LernwerkstattView: View {
 
     private func incidentRow(_ item: TimeoutIncident) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: item.isCooldown ? "snowflake" : "clock.fill")
                         .foregroundStyle(item.isCooldown ? .cyan : .orange)
@@ -130,6 +180,22 @@ struct LernwerkstattView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background((item.isCooldown ? Color.cyan : Color.orange).opacity(0.18), in: Capsule())
+
+                if item.status == "active" {
+                    Text(item.isArrived ? "Im Raum" : "Unterwegs")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background((item.isArrived ? Color.green : Color.orange).opacity(0.18), in: Capsule())
+                        .foregroundStyle(item.isArrived ? .green : .orange)
+                } else if item.isNoShow {
+                    Text("Nicht erschienen")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.red.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.red)
+                }
 
                 if let clsName = item.class_name {
                     Text("Klasse \(clsName)")
@@ -165,30 +231,60 @@ struct LernwerkstattView: View {
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
             }
 
-            HStack {
-                Text(formatTimestamp(item.sent_at))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(
+                    item.isArrived && item.arrived_at != nil
+                        ? "Angekommen: \(formatTimestamp(item.arrived_at!))"
+                        : formatTimestamp(item.sent_at)
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
 
                 Spacer()
 
                 if item.status == "active" {
-                    Button {
-                        Haptics.impact(.medium)
-                        resolutionNote = ""
-                        resolveError = nil
-                        resolvingItem = item
-                    } label: {
-                        Label("Abschließen", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.bold))
+                    if !item.isArrived {
+                        Button {
+                            Haptics.impact(.medium)
+                            Task {
+                                await completeCheckIn(item)
+                            }
+                        } label: {
+                            Label("Angekommen", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.bold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.small)
+
+                        Button(role: .destructive) {
+                            Haptics.impact(.medium)
+                            noShowItem = item
+                        } label: {
+                            Text("Nicht erschienen")
+                                .font(.caption.weight(.bold))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                        .controlSize(.small)
+                    } else {
+                        Button {
+                            Haptics.impact(.medium)
+                            resolutionNote = ""
+                            resolveError = nil
+                            resolvingItem = item
+                        } label: {
+                            Label("Zurück in die Klasse", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.bold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.small)
                 } else if let resNote = item.resolution_note, !resNote.isEmpty {
                     Text("Rückmeldung: \(resNote)")
                         .font(.caption2)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(item.isNoShow ? .red : .green)
                 }
             }
         }
@@ -209,6 +305,31 @@ struct LernwerkstattView: View {
             self.historyItems = history ?? []
             onActiveCountChanged(active.count)
         } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func completeCheckIn(_ item: TimeoutIncident) async {
+        errorMessage = nil
+        do {
+            try await api.checkInTimeout(id: item.id)
+            Haptics.notify(.success)
+            await loadData()
+        } catch {
+            Haptics.notify(.error)
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func completeNoShow(_ item: TimeoutIncident) async {
+        errorMessage = nil
+        do {
+            try await api.markTimeoutNoShow(id: item.id)
+            Haptics.notify(.success)
+            noShowItem = nil
+            await loadData()
+        } catch {
+            Haptics.notify(.error)
             errorMessage = error.localizedDescription
         }
     }

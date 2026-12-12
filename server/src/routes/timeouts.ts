@@ -48,6 +48,56 @@ function isUniqueConstraintError(error: unknown, indexName: string): boolean {
   return pg.code === '23505' && (!pg.constraint || pg.constraint === indexName);
 }
 
+interface TimeoutBroadcastMeta {
+  pupilName: string | null;
+  className: string | null;
+  sentByTeacherId: number;
+  resolvedByShort: string | null;
+  resolutionNote: string | null;
+}
+
+async function loadTimeoutBroadcastMeta(
+  incident: {
+    pupilId: number;
+    classId: number;
+    sentByTeacherId: number;
+    resolutionNote?: string | null;
+  },
+  actorTeacherId: number | null | undefined,
+): Promise<TimeoutBroadcastMeta> {
+  let pupilName: string | null = null;
+  let className: string | null = null;
+  let resolvedByShort: string | null = null;
+  try {
+    const res = await getPool().query(
+      `SELECT p.full_name AS pupil_name,
+              sc.name AS class_name,
+              t.short_name AS actor_short
+         FROM pupils p
+         JOIN school_classes sc ON sc.id = $2
+         LEFT JOIN teachers t ON t.id = $3
+        WHERE p.id = $1
+        LIMIT 1`,
+      [incident.pupilId, incident.classId, actorTeacherId ?? null],
+    );
+    const row = res.rows[0] as
+      | { pupil_name?: string | null; class_name?: string | null; actor_short?: string | null }
+      | undefined;
+    pupilName = row?.pupil_name ?? null;
+    className = row?.class_name ?? null;
+    resolvedByShort = row?.actor_short ?? null;
+  } catch {
+    // Non-fatal: still broadcast the incident row even if metadata lookup fails.
+  }
+  return {
+    pupilName,
+    className,
+    sentByTeacherId: incident.sentByTeacherId,
+    resolvedByShort,
+    resolutionNote: incident.resolutionNote ?? null,
+  };
+}
+
 export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * POST /api/timeouts — send a pupil to the Lernwerkstatt.
@@ -424,6 +474,8 @@ ti.class_id,
 ti.sent_by_teacher_id,
 ti.sent_at,
 ti.expires_at,
+ti.arrived_at,
+ti.checked_in_by,
 ti.task_assignment,
 ti.tag_id,
 bt.label AS tag_label,
@@ -433,11 +485,13 @@ ti.red_card_id,
 p.full_name AS pupil_name,
 sc.name   AS class_name,
 COALESCE(t.short_name, 'SL') AS sent_by_short,
-COALESCE(t.full_name, 'Schulleitung') AS sent_by_name
+COALESCE(t.full_name, 'Schulleitung') AS sent_by_name,
+ct.short_name AS checked_in_by_short
 FROM timeout_incidents ti
 JOIN pupils p         ON p.id  = ti.pupil_id
 JOIN school_classes sc ON sc.id = ti.class_id
 LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
+LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
 LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
  WHERE ti.status = 'active'
  -- A bell release is bounded by expires_at. A Time-Out recorded outside the bell schedule
@@ -535,11 +589,194 @@ error:
 
     if (!resolved) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
 
-    broadcastToClass(existing.classId, { type: 'TIMEOUT_RESOLVED', incident: resolved });
-    broadcastToClass(LW_CLASS_ID, { type: 'TIMEOUT_RESOLVED', incident: resolved });
+    const meta = await loadTimeoutBroadcastMeta(resolved, safeTeacherId(user.teacherId));
+    const event = { type: 'TIMEOUT_RESOLVED' as const, incident: resolved, ...meta };
+    broadcastToClass(existing.classId, event);
+    broadcastToClass(LW_CLASS_ID, event);
 
     return reply.send({ success: true, incident: resolved });
   });
+
+  /**
+   * POST /api/timeouts/:id/check-in — confirm that a referred pupil arrived in the Lernwerkstatt.
+   *
+   * Uses the same authorization rules as `/:id/resolve` (issuing teacher or `canActOnTimeout`).
+   */
+  fastify.post(
+    '/:id/check-in',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const { id } = request.params as { id: string };
+      if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+
+      const [existing] = await db
+        .select()
+        .from(timeoutIncidents)
+        .where(eq(timeoutIncidents.id, id))
+        .limit(1);
+      if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+      if (existing.status !== 'active') {
+        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
+      }
+
+      const isIssuer =
+        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+        return reply.status(403).send({
+          error:
+            'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+        });
+      }
+
+      if (existing.arrivedAt) {
+        return reply.send({ success: true, incident: existing });
+      }
+
+      const checkedIn = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(timeoutIncidents)
+          .set({
+            arrivedAt: new Date(),
+            checkedInBy: safeTeacherId(user.teacherId),
+          })
+          .where(
+            and(
+              eq(timeoutIncidents.id, id),
+              eq(timeoutIncidents.status, 'active'),
+              sql`${timeoutIncidents.arrivedAt} IS NULL`,
+            ),
+          )
+          .returning();
+
+        if (!updated) return null;
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'TIMEOUT_CHECKED_IN',
+          entity: 'timeout_incident',
+          entityId: id,
+          payload: {
+            pupilId: existing.pupilId,
+            classId: existing.classId,
+            checkedInByIssuer: isIssuer,
+          },
+        });
+
+        return updated;
+      });
+
+      if (!checkedIn) {
+        const [current] = await db
+          .select()
+          .from(timeoutIncidents)
+          .where(eq(timeoutIncidents.id, id))
+          .limit(1);
+        if (current && current.status === 'active' && current.arrivedAt) {
+          return reply.send({ success: true, incident: current });
+        }
+        return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
+      }
+
+      const meta = await loadTimeoutBroadcastMeta(checkedIn, safeTeacherId(user.teacherId));
+      const event = { type: 'TIMEOUT_CHECKED_IN' as const, incident: checkedIn, ...meta };
+      broadcastToClass(existing.classId, event);
+      broadcastToClass(LW_CLASS_ID, event);
+
+      return reply.send({ success: true, incident: checkedIn });
+    },
+  );
+
+  /**
+   * POST /api/timeouts/:id/no-show — mark an active referral as not arrived in the Lernwerkstatt.
+   *
+   * Uses the same authorization rules as `/:id/resolve` (issuing teacher or `canActOnTimeout`).
+   */
+  fastify.post(
+    '/:id/no-show',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            resolutionNote: { type: 'string', nullable: true, maxLength: 2000 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const { id } = request.params as { id: string };
+      if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+
+      const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string | null };
+      const cleanNote = resolutionNote?.trim();
+      if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
+
+      const [existing] = await db
+        .select()
+        .from(timeoutIncidents)
+        .where(eq(timeoutIncidents.id, id))
+        .limit(1);
+      if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+      if (existing.status !== 'active') {
+        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
+      }
+
+      const isIssuer =
+        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+        return reply.status(403).send({
+          error:
+            'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+        });
+      }
+
+      const noShow = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(timeoutIncidents)
+          .set({
+            status: 'no_show',
+            resolvedAt: new Date(),
+            resolvedBy: safeTeacherId(user.teacherId),
+            resolutionNote: cleanNote || 'Nicht in der Lernwerkstatt erschienen',
+          })
+          .where(and(eq(timeoutIncidents.id, id), eq(timeoutIncidents.status, 'active')))
+          .returning();
+
+        if (!updated) return null;
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'TIMEOUT_NO_SHOW',
+          entity: 'timeout_incident',
+          entityId: id,
+          payload: {
+            pupilId: existing.pupilId,
+            classId: existing.classId,
+            markedByIssuer: isIssuer,
+          },
+        });
+
+        return updated;
+      });
+
+      if (!noShow) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
+
+      const meta = await loadTimeoutBroadcastMeta(noShow, safeTeacherId(user.teacherId));
+      const event = { type: 'TIMEOUT_NO_SHOW' as const, incident: noShow, ...meta };
+      broadcastToClass(existing.classId, event);
+      broadcastToClass(LW_CLASS_ID, event);
+
+      return reply.send({ success: true, incident: noShow });
+    },
+  );
 
   /**
    * DELETE /api/timeouts/:id — remove a mistaken Time-Out entry (e.g. entered twice).
@@ -649,17 +886,21 @@ error:
               bt.label AS tag_label,
               ti.kind,
               ti.status,
+              ti.arrived_at,
+              ti.checked_in_by,
               ti.resolved_at,
               ti.resolved_by,
               ti.resolution_note,
               p.full_name AS pupil_name,
               sc.name   AS class_name,
               COALESCE(t.short_name, 'SL')  AS sent_by_short,
+              ct.short_name AS checked_in_by_short,
               rt.short_name AS resolved_by_short
          FROM timeout_incidents ti
          JOIN pupils p          ON p.id  = ti.pupil_id
          JOIN school_classes sc ON sc.id = ti.class_id
          LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
+         LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
          LEFT JOIN teachers rt ON rt.id = ti.resolved_by
          LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE (ti.sent_at >= NOW() - INTERVAL '48 hours'
@@ -700,12 +941,16 @@ error:
               bt.label AS tag_label,
               ti.kind,
               ti.status,
+              ti.arrived_at,
+              ti.checked_in_by,
               ti.resolved_at,
               ti.resolved_by,
               ti.resolution_note,
-              t.short_name AS sent_by_short
+              t.short_name AS sent_by_short,
+              ct.short_name AS checked_in_by_short
          FROM timeout_incidents ti
          LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
+         LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
          LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE ti.class_id = $1
         ORDER BY ti.sent_at DESC

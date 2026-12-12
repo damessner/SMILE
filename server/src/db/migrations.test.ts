@@ -133,4 +133,15 @@ describe('schema is owned by the committed migrations', () => {
       expect(schemaSource, indexName).toContain(`index('${indexName}').on(t.tagId)`);
     }
   });
+
+  it('migration history adds arrived_at and checked_in_by to timeout_incidents', () => {
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?timeout_incidents"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?arrived_at"?\s+TIMESTAMP/i,
+    );
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?timeout_incidents"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?checked_in_by"?\s+INTEGER/i,
+    );
+    expect(schemaSource).toContain("arrivedAt: timestamp('arrived_at')");
+    expect(schemaSource).toContain("checkedInBy: integer('checked_in_by')");
+  });
 });
