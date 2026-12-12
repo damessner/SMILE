@@ -182,7 +182,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     selectedClassId: currentClass?.id ?? null,
     onActiveTimeoutCountChange,
     coordinator,
-    isLiveConnected,
+    isLiveConnected: Boolean(isLiveConnected),
     isLwView,
   });
   const {

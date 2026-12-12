@@ -53,6 +53,7 @@ vi.mock('./services/api', () => ({
 }));
 
 let latestOnRatingUpdated: ((event: LiveSyncEvent) => void) | undefined;
+let mockLiveConnected = true;
 
 vi.mock('./hooks/useLiveSync', () => ({
   useLiveSync: (
@@ -62,7 +63,7 @@ vi.mock('./hooks/useLiveSync', () => ({
   ) => {
     latestOnRatingUpdated = onRatingUpdated;
     return {
-      isConnected: true,
+      isConnected: mockLiveConnected,
       canRate: true,
       connectionError: null,
       softLocks: new Map(),
@@ -147,6 +148,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
   beforeEach(() => {
     vi.resetAllMocks();
     latestOnRatingUpdated = undefined;
+    mockLiveConnected = true;
     localStorage.clear();
     localStorage.setItem(whatsNewStorageKey('teacher1'), 'true');
     window.history.replaceState(null, '', '/');
@@ -180,6 +182,11 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
     resetActiveRubricConfig();
     localStorage.clear();
     window.history.replaceState(null, '', '/');
@@ -230,7 +237,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassCards).toHaveBeenCalledWith(1);
       expect(api.getClassTimeouts).toHaveBeenCalledWith(1);
       expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
     });
 
     // Finish Hop 2 & Hop 3 so Schulalltag mounts.
@@ -258,7 +265,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     expect(api.getClassCards).toHaveBeenCalledTimes(1);
     expect(api.getClassTimeouts).toHaveBeenCalledTimes(1);
     expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
   });
 
   it('starts class roster and behavior fetches in Hop 2 (2 hops total) when ?class= is present in the URL', async () => {
@@ -288,7 +295,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassCards).toHaveBeenCalledWith(2);
       expect(api.getClassTimeouts).toHaveBeenCalledWith(2);
       expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
-      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+      expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
     });
 
     await act(async () => {
@@ -468,5 +475,75 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassPupils).toHaveBeenCalledTimes(3);
       expect(api.getClassCards).toHaveBeenCalledTimes(3);
     });
+  });
+
+  it('skips background timeout polling while connected, fetches history on demand in Lernwerkstatt view, and falls back to 15s polling when disconnected', async () => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+
+    // 1. Connected in class view: initial load fetches active timeouts only, no background polls over 60s.
+    vi.useFakeTimers();
+    const firstRender = renderApp();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    // 2. Switching to Lernwerkstatt view fetches timeout history on demand.
+    const lwButton = screen.getByTitle('Lernwerkstatt (LW)');
+    fireEvent.click(lwButton);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+
+    // Still connected in LW view: no background polling over another 60s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(1);
+
+    firstRender.unmount();
+
+    // 3. Disconnected in class view: falls back to 15-second polling for active timeouts (without history).
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutHistory).mockClear();
+    mockLiveConnected = false;
+
+    renderApp();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(api.getActiveTimeouts).toHaveBeenCalledTimes(3);
+    expect(api.getTimeoutHistory).toHaveBeenCalledTimes(0);
   });
 });

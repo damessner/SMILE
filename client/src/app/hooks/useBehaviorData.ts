@@ -53,8 +53,8 @@ export interface UseBehaviorDataOptions {
   selectedClassId: number | null;
   onActiveTimeoutCountChange?: (count: number) => void;
   coordinator?: RefreshCoordinator;
-  isLiveConnected?: boolean;
-  isLwView?: boolean;
+  isLiveConnected: boolean;
+  isLwView: boolean;
 }
 
 export interface UseBehaviorDataResult {
@@ -83,8 +83,8 @@ export function useBehaviorData({
   selectedClassId,
   onActiveTimeoutCountChange,
   coordinator: providedCoordinator,
-  isLiveConnected = false,
-  isLwView = true,
+  isLiveConnected,
+  isLwView,
 }: UseBehaviorDataOptions): UseBehaviorDataResult {
   const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
   const coordinator = providedCoordinator ?? fallbackCoordinator;
