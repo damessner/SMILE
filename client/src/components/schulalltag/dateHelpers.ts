@@ -12,3 +12,10 @@ export function earliestRetroactiveDateKey(): string {
   date.setDate(date.getDate() - (RETROACTIVE_TIMEOUT_DAYS - 1));
   return localDateKey(date);
 }
+
+export function formatElapsedMinutes(isoDate: string): string {
+  const parsed = Date.parse(isoDate);
+  if (!Number.isFinite(parsed)) return 'aktiv';
+  const mins = Math.max(1, Math.round((Date.now() - parsed) / 60000));
+  return `${mins} min`;
+}

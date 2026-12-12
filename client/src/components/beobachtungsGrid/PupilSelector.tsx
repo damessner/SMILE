@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, CheckCircle2, Folder, FolderCheck, Search, Users, X } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { Listbox, ListboxOption, SegmentedTabs } from '../ui';
+import { IconButton, Listbox, ListboxOption, SegmentedTabs } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -74,11 +74,11 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             value: 'offen',
             label: 'Offen',
             icon: <Folder className="w-3.5 h-3.5" aria-hidden="true" />,
-            activeClassName: 'bg-amber-500 text-on-accent shadow-md font-bold',
+            activeClassName: 'bg-(--btn-primary-bg) text-(--btn-primary-fg) shadow-md font-bold',
             badge: (
               <span
                 className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                  folderTab === 'offen' ? 'bg-surface-0/20 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
+                  folderTab === 'offen' ? 'bg-surface-0/20 text-(--btn-primary-fg)' : 'bg-surface-2 text-on-surface-muted'
                 }`}
               >
                 {openCount}
@@ -89,11 +89,11 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             value: 'bewertet',
             label: 'Bewertet',
             icon: <FolderCheck className="w-3.5 h-3.5" aria-hidden="true" />,
-            activeClassName: 'bg-emerald-500 text-on-accent shadow-md font-bold',
+            activeClassName: 'bg-(--btn-success-bg) text-(--btn-success-fg) shadow-md font-bold',
             badge: (
               <span
                 className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                  folderTab === 'bewertet' ? 'bg-surface-0/20 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
+                  folderTab === 'bewertet' ? 'bg-surface-0/20 text-(--btn-success-fg)' : 'bg-surface-2 text-on-surface-muted'
                 }`}
               >
                 {submittedCount}
@@ -113,7 +113,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           onChange={(mode) => onToggleGroupFilter?.(mode)}
           className="grid grid-cols-2 gap-1 p-1 bg-surface-0/80 rounded-2xl border border-hairline mb-2.5"
           itemClassName="min-h-[40px] py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition"
-          activeItemClassName="bg-sky-500 text-on-accent shadow-md font-bold"
+          activeItemClassName="bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-bold"
           inactiveItemClassName="text-on-surface-muted hover:text-on-surface"
           items={[
             {
@@ -157,17 +157,18 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Schüler*in filtern..."
             aria-label="Schüler*in filtern"
-            className="w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+            className="field w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 text-sm focus:border-amber-400"
           />
           {searchQuery && (
-            <button
-              type="button"
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label="Filter zurücksetzen"
               onClick={() => setSearchQuery('')}
-              aria-label="Filter zurücksetzen"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-on-surface-muted hover:text-on-surface rounded-md"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-muted hover:text-on-surface"
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           )}
         </div>
       )}
@@ -222,21 +223,21 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-sm truncate block leading-tight">{p.fullName}</span>
-                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-positive shrink-0" />}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
                     {activeSubjectCode && p.assignedGroups?.[activeSubjectCode] && (
-                      <span className="text-2xs px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-800/60 text-sky-300 font-mono">
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-800/60 text-info font-mono">
                         {p.assignedGroups[activeSubjectCode]}
                       </span>
                     )}
                     {p.greenCardCount > 0 && (
-                      <span className="text-2xs text-emerald-400 font-bold">
+                      <span className="text-2xs text-positive font-bold">
                         ★ {p.greenCardCount}
                       </span>
                     )}
                     {p.yellowCardCount > 0 && (
-                      <span className="text-2xs text-amber-400 font-bold">
+                      <span className="text-2xs text-caution font-bold">
                         ▲ {p.yellowCardCount}
                       </span>
                     )}

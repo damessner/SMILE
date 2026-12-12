@@ -13,9 +13,9 @@
  * `npm install` and take the school system down. It is a developer-workstation guard
  * only; the production equivalent is the rotation procedure in docs/SECURITY.md.
  */
-import { readFileSync, existsSync, statSync, readdirSync } from 'fs';
-import { join, dirname, relative } from 'path';
-import { fileURLToPath } from 'url';
+import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
