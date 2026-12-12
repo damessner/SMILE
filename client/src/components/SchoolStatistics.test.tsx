@@ -694,11 +694,11 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('all');
+      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
     });
-    expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
 
     // Clicking a class pill increments classSelectVersion -> syncs to class 10
     rerender(
@@ -712,8 +712,11 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('10');
+      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
     });
-    expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute('aria-current', 'true');
 
     // User switches back to school-wide 'all'
     fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
