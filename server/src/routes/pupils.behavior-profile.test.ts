@@ -532,6 +532,7 @@ describe('PUPIL_ROSTER_CHANGED broadcasts on pupil mutations', () => {
     });
   });
 
+<<<<<<< HEAD
   it('refuses DELETE /api/pupils/:id/behavior-actions/:actionId for a pupil-role account with matching teacherId', async () => {
     const actionId = '11111111-1111-1111-1111-111111111111';
     state.behaviorActions = [
@@ -631,6 +632,37 @@ describe('POST /api/pupils/:id/behavior-actions archived guard', () => {
       type: 'PUPIL_ROSTER_CHANGED',
       classId: 10,
       pupilId: 12,
+    });
+  });
+
+  it('selects resolved_by_short on timeout_incidents in behavior-profile', async () => {
+    state.timeouts = [
+      {
+        id: 'to-1',
+        sent_at: '2026-10-10T09:00:00.000Z',
+        task_assignment: 'Mathe S. 42',
+        kind: 'timeout',
+        status: 'resolved',
+        resolved_at: '2026-10-10T09:45:00.000Z',
+        resolution_note: 'Aufgaben sauber gelöst',
+        sent_by_short: 'HUB',
+        resolved_by_short: 'MUE',
+      },
+    ];
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/pupils/11/behavior-profile',
+      headers: { cookie: cookieHeader() },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const timeoutQuery = state.queries.find((q) => q.sql.includes('FROM timeout_incidents'));
+    expect(timeoutQuery?.sql).toContain('rt.short_name AS resolved_by_short');
+    expect(timeoutQuery?.sql).toContain('LEFT JOIN teachers rt ON rt.id = ti.resolved_by');
+    expect(res.json().timeouts[0]).toMatchObject({
+      resolution_note: 'Aufgaben sauber gelöst',
+      resolved_by_short: 'MUE',
     });
   });
 });

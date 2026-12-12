@@ -239,6 +239,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [timeoutTarget, setTimeoutTarget] = useState<TimeoutTargetState | null>(null);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
 
+  // Release Time-Out / Cool-Down Modal
+  const [releaseTarget, setReleaseTarget] = useState<{
+    id: string;
+    pupilName: string;
+    className: string;
+    kind: 'timeout' | 'cooldown';
+    taskAssignment: string;
+  } | null>(null);
+  const [releaseNote, setReleaseNote] = useState('');
+  const [submittingRelease, setSubmittingRelease] = useState(false);
+
   // Quick inline note submission state per pupil
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -1077,31 +1088,32 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [],
   );
 
-  // Resolve Time-Out / Cool-Down in LW
-  const handleResolveTimeout = async (
-    id: string,
-    pupilName: string,
-    kind: 'timeout' | 'cooldown' = 'timeout',
-  ) => {
-    const isCooldown = kind === 'cooldown';
-    const ok = await confirm({
-      title: `${pupilName} zurück in die Klasse?`,
-      message: isCooldown
-        ? 'Der Cool-Down wird beendet.'
-        : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
-      confirmLabel: 'Zurück schicken',
-      tone: 'default',
+  // Open release modal for Time-Out / Cool-Down in LW
+  const handleOpenReleaseTimeout = (item: TimeoutItem) => {
+    setReleaseNote('');
+    setReleaseTarget({
+      id: item.id,
+      pupilName: item.pupil_name,
+      className: item.class_name,
+      kind: item.kind === 'cooldown' ? 'cooldown' : 'timeout',
+      taskAssignment: item.task_assignment || '',
     });
-    if (!ok) return;
+  };
 
+  // Resolve Time-Out / Cool-Down in LW
+  const handleConfirmReleaseTimeout = async () => {
+    if (!releaseTarget || submittingRelease) return;
+
+    setSubmittingRelease(true);
+    const trimmedNote = releaseNote.trim();
+    const { id, pupilName } = releaseTarget;
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
       entityId: id,
     });
     try {
-      await resolveTimeout(
-        id,
-        isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
-      );
+      await resolveTimeout(id, trimmedNote || undefined);
+      setReleaseTarget(null);
+      setReleaseNote('');
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
@@ -1110,6 +1122,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Zurückschicken');
     } finally {
+      setSubmittingRelease(false);
       mutation.finish();
     }
   };
@@ -2031,13 +2044,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleResolveTimeout(
-                          currentClassIntervention.id,
-                          currentClassIntervention.pupil_name,
-                          currentClassIntervention.kind,
-                        )
-                      }
+                      onClick={() => handleOpenReleaseTimeout(currentClassIntervention)}
                       className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
@@ -2358,9 +2365,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             loadingTimeouts={loadingTimeouts}
             timeoutsError={timeoutsError}
             onRefresh={(options) => void loadTimeoutsData(options)}
-            onResolveTimeout={(id, pupilName, kind) =>
-              void handleResolveTimeout(id, pupilName, kind)
-            }
+            onResolveTimeout={(id) => {
+              const item = activeTimeouts.find((t) => t.id === id);
+              if (item) handleOpenReleaseTimeout(item);
+            }}
             canDeleteTimeout={canDeleteTimeout}
             onDeleteTimeout={(id, pupilName) => void handleDeleteTimeout(id, pupilName)}
           />
@@ -3182,12 +3190,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           setActiveCardModal(null);
           setRedCardTarget(null);
           setTimeoutTarget(null);
+          setReleaseTarget(null);
           setActiveProfilePupilId(null);
         }}
         resetKeys={[
           Boolean(activeCardModal),
           Boolean(redCardTarget),
           Boolean(timeoutTarget),
+          Boolean(releaseTarget),
           activeProfilePupilId,
         ]}
       >
@@ -3198,12 +3208,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 setActiveCardModal(null);
                 setRedCardTarget(null);
                 setTimeoutTarget(null);
+                setReleaseTarget(null);
                 setActiveProfilePupilId(null);
               }}
             />
           }
         >
-        {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
+        {Boolean(activeCardModal || redCardTarget || timeoutTarget || releaseTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
             canManageTags={canManageBehaviorTags}
@@ -3220,6 +3231,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             onCloseTimeout={() => setTimeoutTarget(null)}
             submittingTimeout={submittingTimeout}
             onConfirmTimeout={handleConfirmTimeout}
+            releaseTarget={releaseTarget}
+            onCloseRelease={() => {
+              setReleaseTarget(null);
+              setReleaseNote('');
+            }}
+            releaseNote={releaseNote}
+            onReleaseNoteChange={setReleaseNote}
+            submittingRelease={submittingRelease}
+            onConfirmRelease={handleConfirmReleaseTimeout}
           />
         )}
 

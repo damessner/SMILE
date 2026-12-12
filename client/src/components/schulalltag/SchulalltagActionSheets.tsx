@@ -71,6 +71,14 @@ export interface TimeoutConfirmPayload {
   retroPeriod: number;
 }
 
+export interface ReleaseTimeoutTargetState {
+  id: string;
+  pupilName: string;
+  className: string;
+  kind: 'timeout' | 'cooldown';
+  taskAssignment: string;
+}
+
 interface SchulalltagActionSheetsProps {
   behaviorTags?: BehaviorTag[];
   canManageTags?: boolean;
@@ -87,6 +95,12 @@ interface SchulalltagActionSheetsProps {
   onCloseTimeout: () => void;
   submittingTimeout: boolean;
   onConfirmTimeout: (payload: TimeoutConfirmPayload) => void;
+  releaseTarget?: ReleaseTimeoutTargetState | null;
+  onCloseRelease?: () => void;
+  releaseNote?: string;
+  onReleaseNoteChange?: (value: string) => void;
+  submittingRelease?: boolean;
+  onConfirmRelease?: () => void;
 }
 
 /**
@@ -109,6 +123,12 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   onCloseTimeout,
   submittingTimeout,
   onConfirmTimeout,
+  releaseTarget = null,
+  onCloseRelease,
+  releaseNote = '',
+  onReleaseNoteChange,
+  submittingRelease = false,
+  onConfirmRelease,
 }) => {
   // Local draft state for green/yellow card modal
   const [cardNote, setCardNote] = useState('');
@@ -615,6 +635,92 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                           ? 'Time-Out nachtragen'
                           : 'Ins Time-Out schicken'}
                   </span>
+                </button>
+              </div>
+            </div>
+          </Dialog>
+        );
+      })()}
+
+      {/* Modal: Release pupil back to class from Lernwerkstatt with optional feedback */}
+      {releaseTarget && onCloseRelease && onConfirmRelease && (() => {
+        const isCooldown = releaseTarget.kind === 'cooldown';
+        return (
+          <Dialog
+            onClose={() => {
+              if (!submittingRelease) onCloseRelease();
+            }}
+            labelledBy="schulalltag-release-modal-title"
+            align="sheet"
+            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
+              <h3 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
+                Zurück in die Klasse
+              </h3>
+              <button
+                type="button"
+                aria-label="Schließen"
+                disabled={submittingRelease}
+                onClick={onCloseRelease}
+                className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-surface-0/70 border border-hairline p-3.5 space-y-1">
+                <p className={`text-sm font-bold ${isCooldown ? 'text-info' : 'text-accent'}`}>
+                  {releaseTarget.pupilName} · Klasse {releaseTarget.className} ·{' '}
+                  {isCooldown ? 'Cool-Down' : 'Time-Out'}
+                </p>
+                {releaseTarget.taskAssignment.trim().length > 0 && (
+                  <p className="text-sm text-on-surface-variant">
+                    {isCooldown ? 'Notiz:' : 'Arbeitsauftrag:'}{' '}
+                    <span className="text-on-surface">{releaseTarget.taskAssignment}</span>
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <FormField
+                  label="Rückmeldung aus der Lernwerkstatt (optional)"
+                  labelClassName="text-sm font-semibold text-on-surface block mb-1.5"
+                  className=""
+                >
+                  <textarea
+                    rows={4}
+                    maxLength={2000}
+                    value={releaseNote}
+                    onChange={(e) => onReleaseNoteChange?.(e.target.value)}
+                    placeholder="z. B. Arbeitsauftrag ruhig erledigt…"
+                    className="w-full p-3.5 rounded-2xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-accent focus-ring resize-none"
+                  />
+                </FormField>
+                <div className="flex justify-end mt-1">
+                  <span className="text-2xs text-on-surface-muted tabular">
+                    {releaseNote.length} / 2000
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={submittingRelease}
+                  onClick={onCloseRelease}
+                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingRelease}
+                  onClick={onConfirmRelease}
+                  className="px-5 py-2.5 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm transition shadow-sm disabled:opacity-40"
+                >
+                  {submittingRelease ? 'Speichere...' : 'Zurück schicken'}
                 </button>
               </div>
             </div>

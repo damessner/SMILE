@@ -1259,32 +1259,62 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('uses plain German Lernwerkstatt copy and opens a non-danger confirm dialog focused on Zurück schicken', async () => {
+    it('uses plain German Lernwerkstatt copy, opens the release modal sheet, and submits empty or custom Rückmeldung', async () => {
       const api = await import('../services/api');
+      vi.mocked(api.resolveTimeout).mockClear();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
-      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([
+        {
+          id: 'h1',
+          pupil_id: 2,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: new Date().toISOString(),
+          task_assignment: 'Mathe S. 12',
+          kind: 'timeout',
+          status: 'resolved',
+          pupil_name: 'Jonas Weber',
+          class_name: '2a',
+          sent_by_short: 'TST',
+          sent_by_name: 'Test',
+          resolved_by_short: 'MUE',
+          resolution_note: 'Aufgaben vollständig und ruhig bearbeitet',
+        },
+      ]);
 
       renderLwView(1);
 
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
+      expect(
+        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · von MUE/),
+      ).toBeInTheDocument();
 
       const returnBtn = await screen.findByRole('button', {
         name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
       });
-      fireEvent.click(returnBtn);
+      await userEvent.click(returnBtn);
 
-      const dialog = await screen.findByRole('alertdialog');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Zurück in die Klasse')).toBeInTheDocument();
+      expect(within(dialog).getByText(/Anna Multi · Klasse 3a · Time-Out/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Arbeitsblatt/)).toBeInTheDocument();
+      expect(within(dialog).getByText('0 / 2000')).toBeInTheDocument();
+
+      const feedbackInput = within(dialog).getByLabelText(
+        'Rückmeldung aus der Lernwerkstatt (optional)',
+      );
+      await userEvent.type(feedbackInput, '  Ruhig und sauber gearbeitet.  ');
+      expect(within(dialog).getByText('32 / 2000')).toBeInTheDocument();
+
       const confirmBtn = within(dialog).getByRole('button', { name: 'Zurück schicken' });
-      expect(confirmBtn).toHaveFocus();
       expect(confirmBtn.className).not.toContain('bg-rose-600');
-      expect(dialog.querySelector('svg')).toBeNull();
 
-      fireEvent.click(confirmBtn);
+      await userEvent.click(confirmBtn);
       await waitFor(() => {
         expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith(
           't1',
-          'Arbeitsauftrag in Lernwerkstatt erledigt',
+          'Ruhig und sauber gearbeitet.',
         );
       });
     });
@@ -1456,10 +1486,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Rückkehr' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Zurück schicken' }));
       await waitFor(() => {
-        expect(api.resolveTimeout).toHaveBeenCalledWith(
-          'to-2',
-          'Arbeitsauftrag in Lernwerkstatt erledigt',
-        );
+        expect(api.resolveTimeout).toHaveBeenCalledWith('to-2', undefined);
       });
     });
 

@@ -301,9 +301,11 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
       ),
       getPool().query(
         `SELECT ti.id, ti.sent_at, ti.recorded_at, ti.retroactive, ti.task_assignment, ti.tag_id, bt.label AS tag_label, ti.kind, ti.status, ti.resolved_at, ti.resolution_note,
-                t.short_name AS sent_by_short
+                t.short_name AS sent_by_short,
+                rt.short_name AS resolved_by_short
            FROM timeout_incidents ti
            LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
+           LEFT JOIN teachers rt ON rt.id = ti.resolved_by
            LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
           WHERE ti.pupil_id = $1
           ORDER BY ti.sent_at DESC`,
