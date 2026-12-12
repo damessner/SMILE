@@ -24,13 +24,6 @@ SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-# Allow importing capture_guide_assets even when paramiko is not installed locally.
-if 'paramiko' not in sys.modules:
-    fake_paramiko = types.ModuleType('paramiko')
-    fake_paramiko.SSHClient = MagicMock
-    fake_paramiko.RejectPolicy = MagicMock
-    sys.modules['paramiko'] = fake_paramiko
-
 import capture_guide_assets as mod
 
 
