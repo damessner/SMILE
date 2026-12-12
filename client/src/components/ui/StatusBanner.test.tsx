@@ -123,6 +123,32 @@ describe('StatusBanner primitive', () => {
     fireEvent.click(dismissButton);
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it('renders inline dismiss controls with at least 24x24px target bounds and gap-1.5 separation', () => {
+    const onDismiss = vi.fn();
+    render(
+      <StatusBanner
+        density="inline"
+        tone="warning"
+        action={<button type="button">Details</button>}
+        onDismiss={onDismiss}
+        dismissLabel="Hinweis schließen"
+      >
+        Aktion erforderlich
+      </StatusBanner>,
+    );
+
+    const region = screen.getByRole('status');
+    expect(region).toHaveAttribute('aria-atomic', 'true');
+    expect(region).toHaveClass('gap-1.5');
+
+    const dismissButton = screen.getByRole('button', { name: 'Hinweis schließen' });
+    expect(dismissButton).toHaveClass('min-h-6', 'min-w-6', 'inline-flex', 'items-center', 'justify-center', 'focus-ring');
+    expect(dismissButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.click(dismissButton);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Migrated components expose expected WCAG 2.2 live-region semantics', () => {
@@ -249,8 +275,6 @@ describe('Migrated components expose expected WCAG 2.2 live-region semantics', (
       onSubmit: vi.fn(),
       onReset: vi.fn(),
       onReopen: vi.fn(),
-      onOpenCardDrawer: vi.fn(),
-      onOpenKelPdf: vi.fn(),
     };
 
     const { rerender } = render(<PupilHeader {...baseProps} />);

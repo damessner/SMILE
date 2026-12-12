@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock, broadcastMock, broadcastToClassMock, queueEscalationUpdateMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -30,16 +30,29 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   ),
   canActOnTimeout: vi.fn<(user: unknown, classId: number) => Promise<boolean>>(async () => false),
   dbSelectMock: vi.fn<() => any[]>(() => []),
+  dbUpdateSetMock: vi.fn((_values?: Record<string, unknown>) => undefined),
+  dbLeftJoinMock: vi.fn((_table?: unknown, _on?: unknown) => undefined),
   dbUpdateReturningMock: vi.fn<() => any[]>(() => []),
   dbInsertValuesMock: vi.fn((_row?: unknown) => undefined),
   classAccessMock: vi.fn(async () => ({ exists: true, canRecord: true })),
+  globalAccessMock: vi.fn<(user: unknown) => Promise<{ classIds: number[] | null }>>(async () => ({
+    classIds: null,
+  })),
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
-  getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
+  getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId, classId: 3, fullName: 'Lukas Berger' })),
+  broadcastMock: vi.fn(),
+  broadcastToClassMock: vi.fn(),
+  queueEscalationUpdateMock: vi.fn(),
 }));
 
 function makeChain(result: any) {
   const p: any = Promise.resolve(result);
   p.from = () => p;
+  p.leftJoin = (table: unknown, on: unknown) => {
+    dbLeftJoinMock(table, on);
+    return p;
+  };
+  p.innerJoin = () => p;
   p.where = () => p;
   p.limit = () => p;
   p.orderBy = () => p;
@@ -52,11 +65,14 @@ function makeChain(result: any) {
 const dbMock: any = {
   select: vi.fn(() => makeChain(dbSelectMock())),
   update: vi.fn(() => ({
-    set: vi.fn(() => ({
-      where: vi.fn(() => ({
-        returning: vi.fn(async () => dbUpdateReturningMock()),
-      })),
-    })),
+    set: vi.fn((values: Record<string, unknown>) => {
+      dbUpdateSetMock(values);
+      return {
+        where: vi.fn(() => ({
+          returning: vi.fn(async () => dbUpdateReturningMock()),
+        })),
+      };
+    }),
   })),
   insert: vi.fn(() => ({
     values: vi.fn((row: unknown) => {
@@ -85,14 +101,26 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   return {
     ...actual,
     getClassAccess: classAccessMock,
+    getGlobalAccess: globalAccessMock,
     findPupilInClass: findPupilMock,
     getPupil: getPupilMock,
   };
 });
 
 vi.mock('../ws/live-sync.js', () => ({
-  broadcastToClass: vi.fn(),
+  broadcastToClass: (...args: any[]) => {
+    broadcastMock(...args);
+    broadcastToClassMock(...args);
+  },
 }));
+
+vi.mock('../lib/notification-events.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/notification-events.js')>();
+  return {
+    ...actual,
+    queueTimeoutEscalationUpdateNotification: queueEscalationUpdateMock,
+  };
+});
 
 let app: FastifyInstance | null = null;
 /** Swapped per test to decide which identity `authenticate` puts on the request. */
@@ -135,8 +163,9 @@ beforeEach(() => {
   dbSelectMock.mockReturnValue([]);
   dbUpdateReturningMock.mockReturnValue([]);
   classAccessMock.mockResolvedValue({ exists: true, canRecord: true } as never);
+  globalAccessMock.mockResolvedValue({ classIds: null });
   findPupilMock.mockResolvedValue({ id: 5 } as never);
-  getPupilMock.mockResolvedValue({ id: 5 } as never);
+  getPupilMock.mockResolvedValue({ id: 5, classId: 3, fullName: 'Lukas Berger' } as never);
 });
 
 const get = (url = '/api/timeouts/active') => app!.inject({ method: 'GET', url });
@@ -194,6 +223,55 @@ describe('GET /api/timeouts/active — scoping', () => {
 
     const res = await get();
     expect(res.json()).toEqual([{ id: 'x', pupil_name: 'Musterkind' }]);
+  });
+});
+
+describe('GET /api/timeouts/history — scoping', () => {
+  const getHistory = () => app!.inject({ method: 'GET', url: '/api/timeouts/history' });
+
+  it('applies the class scope inside SQL before LIMIT 50 for regular teachers', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(params).toEqual([false, [3, 4], 50, 0]);
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $3'));
+  });
+
+  it('grants an on-duty teacher an unrestricted cross-class history read', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    queryMock.mockResolvedValue({
+      rows: [{ id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' }],
+    });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    const [, params] = queryMock.mock.calls[0]!;
+    expect(params).toEqual([true, null, 50, 0]);
+    expect(res.json()).toEqual([
+      { id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' },
+    ]);
+  });
+
+  it('short-circuits without querying when a non-duty teacher has no assigned classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pupil caller with 403 without querying', async () => {
+    currentUser = { id: 'p1', username: 'pupil', role: 'pupil', teacherId: 7 };
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: null, forbidden: true });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 });
 
@@ -270,10 +348,57 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     expect(res.statusCode).toBe(403);
   });
 
+  it('refuses a pupil-role account even when its teacherId matches sentByTeacherId', async () => {
+    currentUser = { id: 'pupil-user-1', username: 'pupil_linked', role: 'pupil', teacherId: 42 };
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, sentByTeacherId: 42 }]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await post(VALID_ID, { resolutionNote: 'verification-marker' });
+    expect(res.statusCode).toBe(403);
+    expect(canActOnTimeout).toHaveBeenCalledWith(currentUser, sampleIncident.classId);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+    expect(dbInsertValuesMock).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed id before touching the database', async () => {
     const res = await post('not-a-uuid');
     expect(res.statusCode).toBe(400);
     expect(canActOnTimeout).not.toHaveBeenCalled();
+  });
+
+  it('persists a kind-aware fallback note when resolving a timeout or cooldown with an empty note', async () => {
+    canActOnTimeout.mockResolvedValue(true);
+
+    // Timeout with empty note -> Arbeitsauftrag in Lernwerkstatt erledigt
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout', status: 'resolved' }]);
+    const timeoutRes = await post(VALID_ID, { resolutionNote: '   ' });
+    expect(timeoutRes.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Arbeitsauftrag in Lernwerkstatt erledigt' }),
+    );
+
+    // Cooldown with empty note -> Cool-Down beendet
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown', status: 'resolved' }]);
+    const cooldownRes = await post(VALID_ID, {});
+    expect(cooldownRes.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Cool-Down beendet' }),
+    );
+  });
+
+  it('trims and persists a custom resolutionNote', async () => {
+    canActOnTimeout.mockResolvedValue(true);
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, status: 'resolved' }]);
+
+    const res = await post(VALID_ID, { resolutionNote: '  Aufgaben sauber gelöst  ' });
+    expect(res.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Aufgaben sauber gelöst' }),
+    );
   });
 });
 
@@ -412,6 +537,215 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
     expect(sql).not.toContain('sc.id = ti.class_id');
   });
 
+  it('returns aligned snake_case timeoutsHistory, teacher short names, and partitions lifecycle statuses', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 5,
+          pupil_name: 'Lukas Berger',
+          class_id: 3,
+          class_name: '2A',
+          total_timeouts: 6,
+          last_timeout_at: new Date('2026-12-08T09:15:00Z'),
+        },
+      ],
+    });
+    dbSelectMock
+      .mockReturnValueOnce([
+        {
+          id: 'esc-3',
+          pupilId: 5,
+          milestoneCount: 3,
+          handledBy: 42,
+          handledAt: new Date('2026-12-09T10:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+          notes: 'Nachholtermin absolviert',
+          status: 'completed',
+          parentContactedAt: new Date('2026-12-08T11:00:00Z'),
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          scheduledFor: new Date('2026-12-09T13:00:00Z'),
+          completedAt: new Date('2026-12-09T14:30:00Z'),
+          reopenedAt: null,
+          reopenedBy: null,
+          reopenedByShort: null,
+          reopenReason: null,
+          updatedAt: new Date('2026-12-09T14:30:00Z'),
+        },
+        {
+          id: 'esc-6',
+          pupilId: 5,
+          milestoneCount: 6,
+          handledBy: 42,
+          handledAt: new Date('2026-12-10T10:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+          notes: 'Mutter angerufen',
+          status: 'scheduled',
+          parentContactedAt: new Date('2026-12-10T10:00:00Z'),
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          scheduledFor: new Date('2026-12-15T13:00:00Z'),
+          completedAt: null,
+          reopenedAt: null,
+          reopenedBy: null,
+          reopenedByShort: null,
+          reopenReason: null,
+          updatedAt: new Date('2026-12-10T10:00:00Z'),
+        },
+      ])
+      .mockReturnValueOnce([
+        {
+          id: 'to-1',
+          pupilId: 5,
+          sentAt: new Date('2026-12-08T09:15:00Z'),
+          taskAssignment: 'Mathe S. 42 Nr. 1-4',
+          status: 'resolved',
+          resolvedAt: new Date('2026-12-08T10:00:00Z'),
+          sentByShort: 'MUE',
+          sentByName: 'Müller',
+        },
+      ]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(1);
+    expect(body.pendingEscalations).toHaveLength(1);
+    expect(body.handledEscalations).toHaveLength(1);
+
+    expect(body.pendingEscalations[0]).toMatchObject({
+      pupilId: 5,
+      milestoneCount: 6,
+      status: 'scheduled',
+      contactChannel: 'phone',
+      contactAttempts: 1,
+      handledByShort: 'SLC',
+    });
+    expect(body.pendingEscalations[0].timeoutsHistory[0]).toMatchObject({
+      id: 'to-1',
+      sentAt: '2026-12-08T09:15:00.000Z',
+      taskAssignment: 'Mathe S. 42 Nr. 1-4',
+      sentByShort: 'MUE',
+    });
+    expect(body.handledEscalations[0]).toMatchObject({
+      pupilId: 5,
+      milestoneCount: 3,
+      status: 'completed',
+      handledByShort: 'SLC',
+      handledByName: 'Dir. Gruber',
+      completedAt: '2026-12-09T14:30:00.000Z',
+    });
+  });
+
+  it('PATCH /api/timeouts/escalations rejects non-leaders with 403', async () => {
+    currentUser = { id: 'u-teacher', username: 'teacher', role: 'teacher', teacherId: 42 };
+    const res = await app!.inject({
+      method: 'PATCH',
+      url: '/api/timeouts/escalations',
+      payload: { pupilId: 5, milestoneCount: 3, contactChannel: 'phone' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /api/timeouts/escalations schedules makeup, logs audit, broadcasts WS, and queues email', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
+    dbSelectMock
+      .mockReturnValueOnce([{ count: 3 }])
+      .mockReturnValueOnce([]);
+
+    const res = await app!.inject({
+      method: 'PATCH',
+      url: '/api/timeouts/escalations',
+      payload: {
+        pupilId: 5,
+        milestoneCount: 3,
+        contactChannel: 'phone',
+        logContactAttempt: true,
+        scheduledFor: '2026-12-15T13:00:00.000Z',
+        notes: 'Mutter erreicht',
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+    const inserted = dbInsertValuesMock.mock.calls.map(([row]) => row as any);
+    const escRow = inserted.find((r) => r?.milestoneCount === 3 && r?.pupilId === 5);
+    expect(escRow).toMatchObject({
+      status: 'scheduled',
+      contactChannel: 'phone',
+      contactAttempts: 1,
+      notes: 'Mutter erreicht',
+    });
+    const auditRow = inserted.find((r) => r?.action === 'TIMEOUT_ESCALATION_UPDATED');
+    expect(auditRow).toBeDefined();
+    expect(broadcastToClassMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ type: 'TIMEOUT_ESCALATION_UPDATED', pupilId: 5, milestoneCount: 3 }),
+    );
+    expect(broadcastToClassMock).toHaveBeenCalledWith(
+      999,
+      expect.objectContaining({ type: 'TIMEOUT_ESCALATION_UPDATED', pupilId: 5, milestoneCount: 3 }),
+    );
+    expect(queueEscalationUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'scheduled', classId: 3, pupilId: 5, milestoneCount: 3 }),
+    );
+  });
+
+  it('PATCH /api/timeouts/escalations reopens a completed milestone with audit log, WS broadcast, and email', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
+    dbSelectMock
+      .mockReturnValueOnce([{ count: 3 }])
+      .mockReturnValueOnce([
+        {
+          id: 'esc-3',
+          pupilId: 5,
+          milestoneCount: 3,
+          status: 'completed',
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          scheduledFor: new Date('2026-12-09T13:00:00Z'),
+          completedAt: new Date('2026-12-09T14:30:00Z'),
+          notes: 'Abgeschlossen',
+        },
+      ]);
+
+    const res = await app!.inject({
+      method: 'PATCH',
+      url: '/api/timeouts/escalations',
+      payload: {
+        pupilId: 5,
+        milestoneCount: 3,
+        status: 'open',
+        reopenReason: 'Nachholtermin versäumt',
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const inserted = dbInsertValuesMock.mock.calls.map(([row]) => row as any);
+    const escRow = inserted.find((r) => r?.milestoneCount === 3 && r?.pupilId === 5);
+    expect(escRow).toMatchObject({
+      status: 'open',
+      completedAt: null,
+      reopenedBy: 42,
+      reopenReason: 'Nachholtermin versäumt',
+    });
+    const auditRow = inserted.find((r) => r?.action === 'TIMEOUT_ESCALATION_REOPENED');
+    expect(auditRow).toBeDefined();
+    expect(queueEscalationUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'reopened',
+        classId: 3,
+        pupilId: 5,
+        milestoneCount: 3,
+        reopenReason: 'Nachholtermin versäumt',
+      }),
+    );
+  });
+
   it('rejects retroactive duplicate constraint errors (23505) atomically with 409', async () => {
     currentUser = { id: 'u2', username: 'teacher', role: 'teacher', teacherId: 42 };
     dbMock.transaction.mockRejectedValueOnce(
@@ -452,5 +786,382 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain('2 Time-Outs');
+  });
+
+  it('joins teachers via leftJoin and returns camelCase timeoutsHistory and handledEscalations metadata', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin' };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 101,
+          pupil_name: 'Maximilian Huber',
+          class_id: 12,
+          class_name: '2A',
+          total_timeouts: 6,
+        },
+      ],
+    });
+    // First db.select: allEscalations (milestone 3 already handled, milestone 6 still pending)
+    dbSelectMock
+      .mockReturnValueOnce([
+        {
+          pupilId: 101,
+          milestoneCount: 3,
+          handledAt: '2026-12-01T10:00:00.000Z',
+          handledByShort: 'SLC',
+          handledByName: 'Schulleitung (SLC)',
+          notes: 'Eltern telefonisch verständigt',
+        },
+      ])
+      // Second db.select: allTimeouts
+      .mockReturnValueOnce([
+        {
+          id: 'to-1',
+          pupilId: 101,
+          sentAt: '2026-12-10T08:15:00.000Z',
+          taskAssignment: 'Arbeitsblatt Bruchrechnen S. 14 fertigstellen',
+          status: 'resolved',
+          resolvedAt: '2026-12-10T09:00:00.000Z',
+          sentByShort: 'ZIA',
+        },
+        {
+          id: 'to-2',
+          pupilId: 101,
+          sentAt: '2026-12-04T10:30:00.000Z',
+          taskAssignment: 'Lesetext zusammenfassen',
+          status: 'resolved',
+          resolvedAt: null,
+          sentByShort: null,
+        },
+      ]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+
+    // allEscalations leftJoins handledBy and reopenedBy teachers, and allTimeouts leftJoins sentByTeacherId.
+    expect(dbLeftJoinMock).toHaveBeenCalledTimes(3);
+
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(1);
+
+    expect(body.handledEscalations).toMatchObject([
+      {
+        pupilId: 101,
+        pupilName: 'Maximilian Huber',
+        className: '2A',
+        milestoneCount: 3,
+        handledAt: '2026-12-01T10:00:00.000Z',
+        handledByShort: 'SLC',
+        handledByName: 'Schulleitung (SLC)',
+        notes: 'Eltern telefonisch verständigt',
+        totalTimeouts: 6,
+      },
+    ]);
+
+    expect(body.pendingEscalations).toHaveLength(1);
+    expect(body.pendingEscalations[0]).toMatchObject({
+      pupilId: 101,
+      pupilName: 'Maximilian Huber',
+      classId: 12,
+      className: '2A',
+      milestoneCount: 6,
+      totalTimeouts: 6,
+    });
+    expect(body.pendingEscalations[0].timeoutsHistory).toEqual([
+      {
+        id: 'to-1',
+        pupilId: 101,
+        sentAt: '2026-12-10T08:15:00.000Z',
+        taskAssignment: 'Arbeitsblatt Bruchrechnen S. 14 fertigstellen',
+        status: 'resolved',
+        resolvedAt: '2026-12-10T09:00:00.000Z',
+        sentByShort: 'ZIA',
+      },
+      {
+        id: 'to-2',
+        pupilId: 101,
+        sentAt: '2026-12-04T10:30:00.000Z',
+        taskAssignment: 'Lesetext zusammenfassen',
+        status: 'resolved',
+        resolvedAt: null,
+        sentByShort: null,
+      },
+    ]);
+  });
+
+  it('preserves handled escalation with null teacher metadata when leftJoin finds no teacher', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin' };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 202,
+          pupil_name: 'Anna Gruber',
+          class_id: 14,
+          class_name: '3B',
+          total_timeouts: 3,
+        },
+      ],
+    });
+    dbSelectMock
+      .mockReturnValueOnce([
+        {
+          pupilId: 202,
+          milestoneCount: 3,
+          handledAt: '2026-12-02T11:00:00.000Z',
+          handledByShort: null,
+          handledByName: null,
+          notes: 'Gespräch geführt',
+        },
+      ])
+      .mockReturnValueOnce([]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(0);
+    expect(body.handledEscalations).toMatchObject([
+      {
+        pupilId: 202,
+        pupilName: 'Anna Gruber',
+        className: '3B',
+        milestoneCount: 3,
+        handledAt: '2026-12-02T11:00:00.000Z',
+        handledByShort: null,
+        handledByName: null,
+        notes: 'Gespräch geführt',
+        totalTimeouts: 3,
+      },
+    ]);
+  });
+});
+
+describe('GET /api/timeouts/history — backward compatibility, filtering, and class scoping', () => {
+  const getHistory = (qs = '') =>
+    app!.inject({ method: 'GET', url: `/api/timeouts/history${qs ? `?${qs}` : ''}` });
+
+  it('preserves the default 48-hour window and 50-row limit when no query params are supplied', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+    queryMock.mockResolvedValue({
+      rows: [
+        {
+          id: 'h1',
+          pupil_name: 'Jonas Weber',
+          resolution_note: 'Arbeitsauftrag ruhig erledigt',
+          resolved_by_short: 'HUB',
+        },
+      ],
+    });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toHaveLength(1);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain("INTERVAL '48 hours'");
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $3'));
+    expect(params).toEqual([false, [3, 4], 50, 0]);
+  });
+
+  it('short-circuits with an empty array when the caller has no authorized classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getHistory('q=Lukas&kind=timeout');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('applies q, classId, kind, from, to, limit, and offset in SQL while keeping class scope before LIMIT', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+
+    const res = await getHistory(
+      'q=Lukas%25_test&classId=3&kind=cooldown&from=2026-10-01&to=2026-10-15&limit=120&offset=10',
+    );
+    expect(res.statusCode).toBe(200);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).not.toContain("INTERVAL '48 hours'");
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(sql).toContain('ti.sent_at >= $3::timestamptz');
+    expect(sql).toContain('ti.sent_at <= $4::timestamptz');
+    expect(sql).toContain("p.full_name ILIKE $5 ESCAPE '\\'");
+    expect(sql).toContain('sc.id = $6');
+    expect(sql).toContain('ti.kind = $7');
+    expect(sql).toContain('LIMIT $8');
+    expect(sql).toContain('OFFSET $9');
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $8'));
+    expect(params).toEqual([
+      false,
+      [3, 4],
+      '2026-10-01T00:00:00.000Z',
+      '2026-10-15T23:59:59.999Z',
+      '%Lukas\\%\\_test%',
+      3,
+      'cooldown',
+      120,
+      10,
+    ]);
+  });
+
+  it('caps limit at 200', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const res = await getHistory('limit=999');
+    expect(res.statusCode).toBe(200);
+    const [, params] = queryMock.mock.calls[0]!;
+    expect(params).toEqual([true, null, 200, 0]);
+  });
+
+  it('rejects invalid query parameters with 400 before touching the database', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+    for (const qs of [
+      'classId=abc',
+      'kind=red',
+      'from=2026-02-31',
+      'to=not-a-date',
+      'from=2026-10-20&to=2026-10-01',
+      'limit=0',
+      'limit=-5',
+      'offset=-1',
+    ]) {
+      const res = await getHistory(qs);
+      expect(res.statusCode, `expected 400 for ${qs}`).toBe(400);
+    }
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation workflow', () => {
+  beforeEach(() => {
+    dbMock.transaction.mockReset();
+    dbMock.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback(dbMock));
+  });
+
+  const VALID_ID = '11111111-2222-3333-4444-555555555555';
+  const activeIncident = {
+    id: VALID_ID,
+    status: 'active',
+    classId: 3,
+    pupilId: 5,
+    sentByTeacherId: 12,
+    sentAt: new Date('2026-10-07T08:00:00.000Z'),
+    arrivedAt: null,
+    checkedInBy: null,
+  };
+
+  it('selects arrived_at, checked_in_by, and checked_in_by_short in GET /api/timeouts/active', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const res = await get();
+    expect(res.statusCode).toBe(200);
+    const [sql] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('ti.arrived_at');
+    expect(sql).toContain('ti.checked_in_by');
+    expect(sql).toContain('checked_in_by_short');
+  });
+
+  it('checks in an active timeout, writes TIMEOUT_CHECKED_IN audit, and broadcasts to class and LW', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(true);
+    const arrivedAt = new Date('2026-10-07T08:03:00.000Z');
+    const checkedInIncident = { ...activeIncident, arrivedAt, checkedInBy: 42 };
+    dbUpdateReturningMock.mockReturnValue([checkedInIncident]);
+    queryMock.mockResolvedValueOnce({
+      rows: [{ pupil_name: 'Anna Muster', class_name: '3a', actor_short: 'MUE' }],
+    });
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({
+      success: true,
+      incident: { id: VALID_ID, checkedInBy: 42 },
+    });
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_CHECKED_IN')).toBe(true);
+    expect(broadcastMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'TIMEOUT_CHECKED_IN',
+        pupilName: 'Anna Muster',
+        className: '3a',
+        sentByTeacherId: 12,
+      }),
+    );
+    expect(broadcastMock).toHaveBeenCalledWith(
+      999,
+      expect.objectContaining({ type: 'TIMEOUT_CHECKED_IN' }),
+    );
+  });
+
+  it('is idempotent when the incident was already checked in', async () => {
+    const alreadyCheckedIn = {
+      ...activeIncident,
+      arrivedAt: new Date('2026-10-07T08:02:00.000Z'),
+      checkedInBy: 42,
+    };
+    dbSelectMock.mockReturnValue([alreadyCheckedIn]);
+    canActOnTimeout.mockResolvedValue(true);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ success: true, incident: { id: VALID_ID, checkedInBy: 42 } });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses check-in with 403 when caller is neither issuer nor allowed to act', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('marks an active timeout as no_show, writes TIMEOUT_NO_SHOW audit, and broadcasts enriched alert', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(true);
+    const noShowIncident = {
+      ...activeIncident,
+      status: 'no_show',
+      resolvedAt: new Date('2026-10-07T08:10:00.000Z'),
+      resolvedBy: 42,
+      resolutionNote: 'Nicht in der Lernwerkstatt erschienen',
+    };
+    dbUpdateReturningMock.mockReturnValue([noShowIncident]);
+    queryMock.mockResolvedValueOnce({
+      rows: [{ pupil_name: 'Anna Muster', class_name: '3a', actor_short: 'MUE' }],
+    });
+
+    const res = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${VALID_ID}/no-show`,
+      payload: { resolutionNote: 'Nicht in der Lernwerkstatt erschienen' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      success: true,
+      incident: { id: VALID_ID, status: 'no_show' },
+    });
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_NO_SHOW')).toBe(true);
+    expect(broadcastMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'TIMEOUT_NO_SHOW',
+        pupilName: 'Anna Muster',
+        className: '3a',
+        sentByTeacherId: 12,
+        resolvedByShort: 'MUE',
+        resolutionNote: 'Nicht in der Lernwerkstatt erschienen',
+      }),
+    );
+    expect(broadcastMock).toHaveBeenCalledWith(
+      999,
+      expect.objectContaining({ type: 'TIMEOUT_NO_SHOW' }),
+    );
+  });
+
+  it('refuses no-show with 403 when caller is neither issuer nor allowed to act', async () => {
+    dbSelectMock.mockReturnValue([activeIncident]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/no-show`, payload: {} });
+    expect(res.statusCode).toBe(403);
   });
 });

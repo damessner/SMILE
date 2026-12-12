@@ -266,6 +266,49 @@ data class BehaviorOverview(
     val pupils: List<BehaviorOverviewPupil>,
 )
 
+// MARK: - Behavior Tags & Bulk Cards
+
+@Serializable
+data class BehaviorTag(
+    val id: String,
+    val targetType: String, // "green" | "yellow" | "red" | "timeout" | "cooldown"
+    val label: String,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class BehaviorTagsResponse(
+    val tags: List<BehaviorTag> = emptyList(),
+)
+
+@Serializable
+data class BulkCardTarget(
+    val pupilId: Int,
+    val classId: Int,
+)
+
+@Serializable
+data class BulkIssuedCardItem(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val teacherId: Int? = null,
+    val cardType: String, // "green" | "yellow"
+    val note: String? = null,
+    val createdAt: String,
+    val revokedAt: String? = null,
+)
+
+@Serializable
+data class BulkIssueCardsResponse(
+    val cards: List<BulkIssuedCardItem>,
+    val alertTriggered: Boolean = false,
+    val alertPupilIds: List<Int>? = null,
+)
+
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 @Serializable
@@ -277,6 +320,8 @@ data class ClassCardItem(
     @SerialName("teacher_short") val teacherShort: String? = null,
     @SerialName("teacher_name") val teacherName: String? = null,
     @SerialName("card_type") val cardType: String, // "green" | "yellow" | "red" | "cooldown"
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
     val note: String? = null,
     @SerialName("created_at") val createdAt: String,
 )
@@ -291,8 +336,13 @@ data class TimeoutIncident(
     @SerialName("recorded_at") val recordedAt: String? = null,
     val retroactive: Boolean? = null,
     @SerialName("task_assignment") val taskAssignment: String,
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
     val kind: String? = null, // "timeout" | "cooldown"
-    val status: String, // "active" | "resolved"
+    val status: String, // "active" | "resolved" | "no_show"
+    @SerialName("arrived_at") val arrivedAt: String? = null,
+    @SerialName("checked_in_by") val checkedInBy: Int? = null,
+    @SerialName("checked_in_by_short") val checkedInByShort: String? = null,
     @SerialName("pupil_name") val pupilName: String? = null,
     @SerialName("class_name") val className: String? = null,
     @SerialName("sent_by_short") val sentByShort: String? = null,
@@ -301,7 +351,29 @@ data class TimeoutIncident(
     @SerialName("resolution_note") val resolutionNote: String? = null,
 ) {
     val isCooldown: Boolean get() = kind == "cooldown"
+    val isArrived: Boolean get() = !arrivedAt.isNullOrBlank()
+    val isNoShow: Boolean get() = status == "no_show"
 }
+
+// MARK: - School-Wide Bulk Card Results
+
+@Serializable
+data class BulkCreatedCard(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val cardType: String,
+    val tagId: String? = null,
+    val tagLabel: String? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class BulkCardsResponse(
+    val cards: List<BulkCreatedCard> = emptyList(),
+    val alertTriggered: Boolean = false,
+    val alertPupilIds: List<Int> = emptyList(),
+)
 
 // MARK: - Schulstatistik
 

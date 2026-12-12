@@ -9,7 +9,6 @@ Steps (in order):
   4. Snapshot the current /opt/smile so a rollback is possible
 Nothing is changed beyond creating backups.
 """
-import base64
 import os
 import sys
 import time
@@ -17,14 +16,17 @@ import time
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
 STAMP = time.strftime('%Y%m%d-%H%M%S')
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pg_env_helper import pg_env_prelude
+from ssh_utils import (
+    SSHConfigurationError,
+    build_pct_exec_command,
+    connect_proxmox_ssh,
+    exec_ssh_command,
+    load_proxmox_config,
+)
 
 
 def build_migration_state_script():
@@ -65,27 +67,18 @@ ls -la "$f"
 
 
 def main():
-    key_file = os.path.expanduser('~/.ssh/id_ed25519')
-    if not PASSWORD and not os.path.exists(key_file):
-        print('PROXMOX_PASSWORD not set and ~/.ssh/id_ed25519 not found', file=sys.stderr)
+    config = load_proxmox_config()
+    try:
+        ssh = connect_proxmox_ssh(config)
+    except SSHConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
         sys.exit(1)
-
-    from ssh_utils import create_ssh_client
-
-    ssh = create_ssh_client()
-    connect_kwargs = {'timeout': 20}
-    if PASSWORD:
-        connect_kwargs['password'] = PASSWORD
-    elif os.path.exists(key_file):
-        connect_kwargs['key_filename'] = key_file
-    ssh.connect(HOST, username=USER, **connect_kwargs)
 
     def run(label, cmd, timeout=180):
         print(f'\n=== {label} ===')
-        stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
-        rc = stdout.channel.recv_exit_status()
-        out = stdout.read().decode('utf-8', errors='replace').strip()
-        err = stderr.read().decode('utf-8', errors='replace').strip()
+        rc, raw_out, raw_err = exec_ssh_command(ssh, cmd, timeout=timeout)
+        out = raw_out.strip()
+        err = raw_err.strip()
         if out:
             print(out)
         if err:
@@ -94,20 +87,22 @@ def main():
         return rc, out
 
     def run_script(label, script, timeout=180):
-        b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
-        return run(label, f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"', timeout=timeout)
+        return run(label, build_pct_exec_command(config.container_id, script), timeout=timeout)
 
     try:
         run_script('1. migration state', build_migration_state_script())
 
-        run('2. migration files shipped locally',
-            f'pct exec {CID} -- bash -c "ls -la /opt/smile/server/drizzle/ 2>&1 | head"')
+        run_script(
+            '2. migration files shipped locally',
+            'ls -la /opt/smile/server/drizzle/ 2>&1 | head',
+        )
 
-        run('3. npm registry reachable from container? (deploy runs npm install)',
-            f"""pct exec {CID} -- bash -c '
-              timeout 20 npm ping 2>&1 | tail -3
-              echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{{http_code}}" https://registry.npmjs.org/ 2>&1)"
-            '""")
+        run_script(
+            '3. npm registry reachable from container? (deploy runs npm install)',
+            """timeout 20 npm ping 2>&1 | tail -3
+echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{http_code}" https://registry.npmjs.org/ 2>&1)"
+""",
+        )
 
         run_script('4. duplicate check for the new UNIQUE indexes (blocks migration if violated)',
                    build_duplicate_check_script())
@@ -115,13 +110,14 @@ def main():
         # --- Backups -------------------------------------------------------
         run_script('5. take pg_dump backup', build_pg_dump_script(STAMP))
 
-        run('6. snapshot /opt/smile for rollback',
-            f"""pct exec {CID} -- bash -c '
-              mkdir -p /var/backups/smile
-              tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
-                -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
-              ls -la /var/backups/smile/
-            '""")
+        run_script(
+            '6. snapshot /opt/smile for rollback',
+            f"""mkdir -p /var/backups/smile
+tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
+  -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
+ls -la /var/backups/smile/
+""",
+        )
 
     finally:
         ssh.close()
