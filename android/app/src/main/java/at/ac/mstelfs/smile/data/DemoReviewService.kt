@@ -58,21 +58,6 @@ class DemoReviewService {
         DemoPupilSeed(id = 202, classId = 2, fullName = "Test Jonas", baseRank = "Geselle"),
     )
 
-    private val behaviorTags = listOf(
-        BehaviorTag(id = "demo-tag-g1", targetType = "green", label = "Gute Mitarbeit", sortOrder = 1),
-        BehaviorTag(id = "demo-tag-g2", targetType = "green", label = "Hilfsbereit", sortOrder = 2),
-        BehaviorTag(id = "demo-tag-g3", targetType = "green", label = "Teamarbeit", sortOrder = 3),
-        BehaviorTag(id = "demo-tag-y1", targetType = "yellow", label = "Material vergessen", sortOrder = 1),
-        BehaviorTag(id = "demo-tag-y2", targetType = "yellow", label = "Unterrichtsstörung", sortOrder = 2),
-        BehaviorTag(id = "demo-tag-y3", targetType = "yellow", label = "Hausübung fehlt", sortOrder = 3),
-        BehaviorTag(id = "demo-tag-r1", targetType = "red", label = "Grobe Regelverletzung", sortOrder = 1),
-        BehaviorTag(id = "demo-tag-r2", targetType = "red", label = "Respektloses Verhalten", sortOrder = 2),
-        BehaviorTag(id = "demo-tag-t1", targetType = "timeout", label = "Wiederholte Störung", sortOrder = 1),
-        BehaviorTag(id = "demo-tag-t2", targetType = "timeout", label = "Arbeitsverweigerung", sortOrder = 2),
-        BehaviorTag(id = "demo-tag-c1", targetType = "cooldown", label = "Kurze Auszeit", sortOrder = 1),
-        BehaviorTag(id = "demo-tag-c2", targetType = "cooldown", label = "Beruhigungsphase", sortOrder = 2),
-    )
-
     private val cards = mutableListOf<ClassCardItem>()
     private val timeouts = mutableListOf<TimeoutIncident>()
     private val evaluations = mutableListOf<Evaluation>()

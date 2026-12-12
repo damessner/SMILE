@@ -281,7 +281,7 @@ data class BehaviorTag(
 
 @Serializable
 data class BehaviorTagsResponse(
-    val tags: List<BehaviorTag>,
+    val tags: List<BehaviorTag> = emptyList(),
 )
 
 @Serializable
@@ -350,27 +350,7 @@ data class TimeoutIncident(
     val isCooldown: Boolean get() = kind == "cooldown"
 }
 
-// MARK: - School-Wide Behavior Tags & Bulk Cards
-
-@Serializable
-data class BehaviorTag(
-    val id: String,
-    val targetType: String, // "green" | "yellow" | "red" | "timeout" | "cooldown" | "stage_action"
-    val label: String,
-    val isActive: Boolean = true,
-    val sortOrder: Int = 0,
-)
-
-@Serializable
-data class BehaviorTagsResponse(
-    val tags: List<BehaviorTag> = emptyList(),
-)
-
-@Serializable
-data class BulkCardTarget(
-    val pupilId: Int,
-    val classId: Int,
-)
+// MARK: - School-Wide Bulk Card Results
 
 @Serializable
 data class BulkCreatedCard(

@@ -330,7 +330,6 @@ fun SchulalltagScreen(
                                 Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        }
                     }
                 }
 
@@ -467,8 +466,7 @@ fun SchulalltagScreen(
                             Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                         }
                     }
-                }
-            } else if (filteredPupils.isEmpty()) {
+                } else if (filteredPupils.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
@@ -1169,16 +1167,6 @@ private fun ActionConfirmContent(
     var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(action.kind) {
-        if (tags.isEmpty()) {
-            tags = try {
-                api.getBehaviorTags(action.kind.tagTargetType)
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-    }
 
     val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
     val isRedCard = action.kind == PendingPupilAction.ActionKind.RedCard

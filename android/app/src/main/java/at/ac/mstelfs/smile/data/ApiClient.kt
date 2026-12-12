@@ -612,9 +612,6 @@ class ApiClient(private val appContext: Context) : SmileApi {
     suspend fun issueBulkCards(
         items: List<BulkCardTarget>,
         cardType: String,
-    suspend fun issueBulkCards(
-        items: List<BulkCardTarget>,
-        cardType: String,
         note: String? = null,
         tagId: String? = null,
     ): BulkCardsResponse {
@@ -758,7 +755,6 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
-        tagId: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
