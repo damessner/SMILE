@@ -54,6 +54,8 @@ import { formatElapsedMinutes, localDateKey } from './schulalltag/dateHelpers';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
 import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
+import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
 import {
   issueCard,
   issueBulkCards,
@@ -145,6 +147,7 @@ function getInitials(name: string): string {
 
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
+  classes,
   pupils,
   currentUser,
   onRefreshClassData,
@@ -239,16 +242,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [timeoutTarget, setTimeoutTarget] = useState<TimeoutTargetState | null>(null);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
 
-  // Release Time-Out / Cool-Down Modal
-  const [releaseTarget, setReleaseTarget] = useState<{
-    id: string;
-    pupilName: string;
-    className: string;
-    kind: 'timeout' | 'cooldown';
-    taskAssignment: string;
-  } | null>(null);
-  const [releaseNote, setReleaseNote] = useState('');
-  const [submittingRelease, setSubmittingRelease] = useState(false);
+  // Resolve Time-Out / Cool-Down modal state
+  const [resolveTarget, setResolveTarget] = useState<TimeoutItem | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [submittingResolve, setSubmittingResolve] = useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
   // Quick inline note submission state per pupil
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
@@ -1088,41 +1087,40 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [],
   );
 
-  // Open release modal for Time-Out / Cool-Down in LW
-  const handleOpenReleaseTimeout = (item: TimeoutItem) => {
-    setReleaseNote('');
-    setReleaseTarget({
-      id: item.id,
-      pupilName: item.pupil_name,
-      className: item.class_name,
-      kind: item.kind === 'cooldown' ? 'cooldown' : 'timeout',
-      taskAssignment: item.task_assignment || '',
-    });
+  // Open structured resolution modal for an active Time-Out / Cool-Down
+  const handleOpenResolveModal = (item: TimeoutItem) => {
+    setResolveTarget(item);
+    setResolveNote('');
+    setResolveError(null);
   };
 
-  // Resolve Time-Out / Cool-Down in LW
-  const handleConfirmReleaseTimeout = async () => {
-    if (!releaseTarget || submittingRelease) return;
+  // Submit resolution modal with optional custom feedback note
+  const handleConfirmResolve = async () => {
+    if (!resolveTarget || submittingResolve) return;
+    const target = resolveTarget;
+    const isCooldown = target.kind === 'cooldown';
+    const trimmedNote = resolveNote.trim();
+    const noteToSend = trimmedNote || (isCooldown ? 'Cool-Down beendet' : undefined);
 
-    setSubmittingRelease(true);
-    const trimmedNote = releaseNote.trim();
-    const { id, pupilName } = releaseTarget;
+    setSubmittingResolve(true);
+    setResolveError(null);
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
-      entityId: id,
+      entityId: target.id,
     });
     try {
-      await resolveTimeout(id, trimmedNote || undefined);
-      setReleaseTarget(null);
-      setReleaseNote('');
+      await resolveTimeout(target.id, noteToSend);
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
       ]);
-      toast.success(`${pupilName} ist zurück in der Klasse.`);
+      setHistoryRefreshKey((k) => k + 1);
+      setResolveTarget(null);
+      setResolveNote('');
+      toast.success(`${target.pupil_name} ist zurück in der Klasse.`);
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Zurückschicken');
+      setResolveError(e?.message || 'Fehler beim Zurückschicken');
     } finally {
-      setSubmittingRelease(false);
+      setSubmittingResolve(false);
       mutation.finish();
     }
   };
@@ -1155,6 +1153,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       ];
       if (currentClass) tasks.push(loadClassTimeouts(currentClass.id));
       await Promise.all(tasks);
+      setHistoryRefreshKey((k) => k + 1);
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Löschen');
@@ -2044,7 +2043,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenReleaseTimeout(currentClassIntervention)}
+                      onClick={() => handleOpenResolveModal(currentClassIntervention)}
                       className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
@@ -2352,6 +2351,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       {/* LERNWERKSTATT (LW) LIVE VIEW FOR SUPERVISORS                          */}
       {/* ===================================================================== */}
       {isLwView ? (
+<<<<<<< HEAD
         <Suspense
           fallback={
             <div className="p-8 text-center text-sm text-on-surface-muted">
@@ -2371,6 +2371,172 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             }}
             canDeleteTimeout={canDeleteTimeout}
             onDeleteTimeout={(id, pupilName) => void handleDeleteTimeout(id, pupilName)}
+=======
+        <div className="space-y-4">
+          <div className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-critical animate-pulse" />
+                  <h1 className="text-lg font-bold text-on-surface">
+                    Lernwerkstatt – Aktive Time-Out &amp; Cool-Down Schüler*innen
+                  </h1>
+                </div>
+                <p className="text-sm text-on-surface-variant mt-0.5">
+                  Disziplinäre Time-Outs und folgenfreie Cool-Downs aus den Klassen.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-surface-3 text-sm font-semibold text-on-surface tabular">
+                  Aktuell im Raum: <strong className="text-critical">{activeTimeouts.length}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadTimeoutsData({ rerunIfInFlight: true });
+                    setHistoryRefreshKey((k) => k + 1);
+                  }}
+                  className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
+                >
+                  Aktualisieren
+                </button>
+              </div>
+            </div>
+
+            {/* Active Timeouts Grid */}
+            {timeoutsError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl bg-critical/10 border border-critical/35 px-4 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+                  <p className="text-sm text-critical-soft font-medium">{timeoutsError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadTimeoutsData()}
+                  disabled={loadingTimeouts}
+                  className="pressable focus-ring shrink-0 px-3 py-1.5 rounded-lg bg-critical/15 hover:bg-critical/25 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
+                >
+                  Neu laden
+                </button>
+              </div>
+            )}
+            <div className="pt-4">
+              {loadingTimeouts && activeTimeouts.length === 0 ? (
+                <div className="py-12 text-center text-on-surface-variant text-sm">
+                  Lade Time-Out Daten...
+                </div>
+              ) : activeTimeouts.length === 0 ? (
+                <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
+                  <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" />
+                  <p className="font-bold text-on-surface text-base">Aktuell keine Schüler im Time-Out oder Cool-Down!</p>
+                  <p className="text-sm text-on-surface-variant mt-0.5">
+                    Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt, erscheint sie/er hier live.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {activeTimeouts.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`bg-surface-2 border ${item.kind === 'cooldown' ? 'border-info/50' : 'border-critical/50'} rounded-2xl p-4 shadow-md flex flex-col justify-between`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                          <div>
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className={`px-2 py-0.5 rounded-full text-2xs font-bold inline-flex items-center gap-1 ${item.kind === 'cooldown' ? 'bg-info/20 text-info' : 'bg-critical/20 text-critical-soft animate-pulse'}`}>
+                                {item.kind === 'cooldown' ? (
+                                  <><Snowflake className="w-3 h-3" aria-hidden="true" /> Cool-Down aktiv</>
+                                ) : (
+                                  <><Clock className="w-3 h-3" aria-hidden="true" /> Time-Out aktiv</>
+                                )}
+                              </span>
+                              <span className="text-sm font-semibold text-on-surface-variant">
+                                Klasse {item.class_name}
+                              </span>
+                            </div>
+                            <h2 className="text-lg font-bold text-on-surface">
+                              {item.pupil_name}
+                            </h2>
+                          </div>
+
+                          <div className="text-right text-2xs text-on-surface-variant tabular">
+                            <div>von <strong className="text-accent">{item.sent_by_short}</strong></div>
+                            <div className="mt-0.5">
+                              {new Date(item.sent_at).toLocaleTimeString('de-AT', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })} Uhr · {formatElapsedMinutes(item.sent_at)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3 mb-3.5">
+                          <div className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${item.kind === 'cooldown' ? 'text-info' : 'text-accent'}`}>
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>{item.kind === 'cooldown' ? 'Notiz / Beobachtung:' : 'Arbeitsauftrag:'}</span>
+                          </div>
+                          <p className="text-sm text-on-surface leading-relaxed selectable">
+                            &bdquo;{item.task_assignment}&ldquo;
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenResolveModal(item)}
+                          className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>
+                            {item.kind === 'cooldown'
+                              ? 'Cool-Down beenden / Zurück in die Klasse'
+                              : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
+                          </span>
+                        </button>
+                        {canDeleteTimeout(item) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTimeout(item.id, item.pupil_name)}
+                            className="icon-button pressable focus-ring text-critical-soft shrink-0"
+                            title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
+                            aria-label={`Time-Out von ${item.pupil_name} löschen`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <LernwerkstattHistoryPanel
+            defaultHistory={timeoutHistory}
+            classes={classes}
+            refreshKey={historyRefreshKey}
+            canDeleteTimeout={canDeleteTimeout}
+            onDeleteTimeout={handleDeleteTimeout}
+          />
+        </div>
+      ) : isAllClassesView ? (
+        <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
+          <AllClassesBehaviorPanel
+            data={allClassesData}
+            loading={allClassesLoading}
+            error={allClassesError}
+            onRefresh={() => void loadAllClasses()}
+            onAction={handleAllClassesAction}
+            onBulkAction={handleAllClassesBulkAction}
+            selectionResetKey={allClassesSelectionResetKey}
+>>>>>>> origin/stitch/web-resolution-modal-history-export-jm1-52aedf9a-1510-43a5-bc0d-5ea67282ff63
           />
         </Suspense>
       ) : isAllClassesView ? (
@@ -3184,20 +3350,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
       )}
 
+      {resolveTarget && (
+        <ResolveTimeoutModal
+          target={resolveTarget}
+          note={resolveNote}
+          onNoteChange={setResolveNote}
+          submitting={submittingResolve}
+          error={resolveError}
+          onClose={() => {
+            setResolveTarget(null);
+            setResolveNote('');
+            setResolveError(null);
+          }}
+          onSubmit={handleConfirmResolve}
+        />
+      )}
+
       <ChunkErrorBoundary
         variant="modal"
         onClose={() => {
           setActiveCardModal(null);
           setRedCardTarget(null);
           setTimeoutTarget(null);
-          setReleaseTarget(null);
           setActiveProfilePupilId(null);
         }}
         resetKeys={[
           Boolean(activeCardModal),
           Boolean(redCardTarget),
           Boolean(timeoutTarget),
-          Boolean(releaseTarget),
           activeProfilePupilId,
         ]}
       >
@@ -3208,13 +3388,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 setActiveCardModal(null);
                 setRedCardTarget(null);
                 setTimeoutTarget(null);
-                setReleaseTarget(null);
                 setActiveProfilePupilId(null);
               }}
             />
           }
         >
-        {Boolean(activeCardModal || redCardTarget || timeoutTarget || releaseTarget) && (
+        {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
             canManageTags={canManageBehaviorTags}
@@ -3231,15 +3410,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             onCloseTimeout={() => setTimeoutTarget(null)}
             submittingTimeout={submittingTimeout}
             onConfirmTimeout={handleConfirmTimeout}
-            releaseTarget={releaseTarget}
-            onCloseRelease={() => {
-              setReleaseTarget(null);
-              setReleaseNote('');
-            }}
-            releaseNote={releaseNote}
-            onReleaseNoteChange={setReleaseNote}
-            submittingRelease={submittingRelease}
-            onConfirmRelease={handleConfirmReleaseTimeout}
           />
         )}
 

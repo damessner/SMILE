@@ -54,11 +54,8 @@ vi.mock('../services/api', () => ({
   }),
   savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
   deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
-<<<<<<< HEAD
   getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
-=======
   getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
->>>>>>> origin/stitch/persist-behavior-tags-bulk-inline-jm0-ec7ebd76-ba71-4443-83d1-0f53cda56e8e
 }));
 
 const CLASS_ID = 3;
@@ -1259,7 +1256,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('uses plain German Lernwerkstatt copy, opens the release modal sheet, and submits empty or custom Rückmeldung', async () => {
+    it('uses plain German Lernwerkstatt copy and opens the Zurück in die Klasse modal with preset chips and optional feedback', async () => {
       const api = await import('../services/api');
       vi.mocked(api.resolveTimeout).mockClear();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
@@ -1299,24 +1296,49 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(within(dialog).getByText('Zurück in die Klasse')).toBeInTheDocument();
       expect(within(dialog).getByText(/Anna Multi · Klasse 3a · Time-Out/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Arbeitsblatt/)).toBeInTheDocument();
-      expect(within(dialog).getByText('0 / 2000')).toBeInTheDocument();
 
-      const feedbackInput = within(dialog).getByLabelText(
-        'Rückmeldung aus der Lernwerkstatt (optional)',
-      );
-      await userEvent.type(feedbackInput, '  Ruhig und sauber gearbeitet.  ');
-      expect(within(dialog).getByText('32 / 2000')).toBeInTheDocument();
+      const textarea = within(dialog).getByLabelText(
+        /Rückmeldung aus der Lernwerkstatt \(optional\)/i,
+      ) as HTMLTextAreaElement;
+      expect(textarea.maxLength).toBe(2000);
 
-      const confirmBtn = within(dialog).getByRole('button', { name: 'Zurück schicken' });
-      expect(confirmBtn.className).not.toContain('bg-rose-600');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }));
+      expect(textarea.value).toBe('Arbeitsauftrag ruhig erledigt');
 
-      await userEvent.click(confirmBtn);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
       await waitFor(() => {
         expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith(
           't1',
-          'Ruhig und sauber gearbeitet.',
+          'Arbeitsauftrag ruhig erledigt',
         );
       });
+    });
+
+    it('keeps the resolution modal open with an inline error when resolveTimeout fails', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+      vi.mocked(api.resolveTimeout).mockRejectedValueOnce(new Error('Keine Aufsichtsberechtigung'));
+
+      renderLwView(1);
+
+      const returnBtn = await screen.findByRole('button', {
+        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
+      });
+      fireEvent.click(returnBtn);
+
+      const dialog = await screen.findByRole('dialog');
+      const textarea = within(dialog).getByLabelText(
+        /Rückmeldung aus der Lernwerkstatt \(optional\)/i,
+      );
+      fireEvent.change(textarea, { target: { value: '  Ruhig gearbeitet  ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
+
+      await waitFor(() => {
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Keine Aufsichtsberechtigung');
+      });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(vi.mocked(api.resolveTimeout)).toHaveBeenCalledWith('t1', 'Ruhig gearbeitet');
     });
 
     it('renders distinct German labels for 2+ yellow cards and red cards in the legend', async () => {
@@ -1484,7 +1506,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(screen.getByText(/Deutsch Lesetext/)).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Rückkehr' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Zurück schicken' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
       await waitFor(() => {
         expect(api.resolveTimeout).toHaveBeenCalledWith('to-2', undefined);
       });
