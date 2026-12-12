@@ -62,8 +62,11 @@ vi.mock('./email.js', async (importOriginal) => {
 import {
   buildEventEmail,
   buildTimeoutEscalationEmail,
+  buildTimeoutEscalationUpdateEmail,
   queueClassEventNotification,
+  queueClassEventNotifications,
   queueTimeoutEscalationNotification,
+  queueTimeoutEscalationUpdateNotification,
 } from './notification-events.js';
 
 const base = {
@@ -411,5 +414,177 @@ describe('queue notification delivery with timeout history', () => {
     const sent = sendMailMock.mock.calls[0][0];
     expect(sent.to).toEqual(['admin@example.test']);
     expect(sent.text).toContain('Time-Outs insgesamt: 3');
+  });
+});
+
+describe('queueClassEventNotifications batching and bounded concurrency', () => {
+  beforeEach(() => {
+    sendMailMock.mockReset();
+    sendMailMock.mockResolvedValue(true);
+    selectMock.mockClear();
+    selectResults.queue = [];
+    capturedWheres.length = 0;
+    configState.leadershipTo = ['slc@ms-telfs.at', 'med@ms-telfs.at'];
+  });
+
+  it('resolves subscribers, classes, and teacher once for 60 cards and bounds SMTP concurrency', async () => {
+    selectResults.queue = [
+      [
+        {
+          classId: 3,
+          email: 'kv3@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'KV3',
+          teacherActive: true,
+          green: false,
+          yellow: true,
+          red: true,
+          timeout: false,
+          cooldown: false,
+        },
+        {
+          classId: 4,
+          email: 'kv4@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'KV4',
+          teacherActive: true,
+          green: false,
+          yellow: true,
+          red: true,
+          timeout: false,
+          cooldown: false,
+        },
+      ], // 1. subscriptions
+      [
+        { id: 3, name: '3a' },
+        { id: 4, name: '4b' },
+      ], // 2. school_classes
+      [{ id: 42, fullName: 'Max Mustermann' }], // 3. teachers
+    ];
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    sendMailMock.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight -= 1;
+      return true;
+    });
+
+    const events = Array.from({ length: 60 }, (_, idx) => ({
+      type: 'yellow' as const,
+      classId: idx < 30 ? 3 : 4,
+      pupilName: `Pupil ${idx + 1}`,
+      teacherId: 42,
+      note: 'Sammelvergabe',
+      occurredAt: new Date('2026-11-03T10:00:00Z'),
+    }));
+
+    queueClassEventNotifications(events);
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(60), { timeout: 5000 });
+    expect(selectMock).toHaveBeenCalledTimes(3);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(5);
+
+    const firstMail = sendMailMock.mock.calls[0]![0];
+    expect(firstMail.to).toEqual(['kv3@ms-telfs.at']);
+    expect(firstMail.subject).toContain('Gelbe Karte');
+    expect(firstMail.subject).toContain('Pupil 1 (3a)');
+    expect(firstMail.text).toContain('Max Mustermann');
+  });
+
+  it('short-circuits after 1 query when no subscribers match a 60-card batch', async () => {
+    selectResults.queue = [[]];
+
+    const events = Array.from({ length: 60 }, (_, idx) => ({
+      type: 'yellow' as const,
+      classId: 3,
+      pupilName: `Pupil ${idx + 1}`,
+      teacherId: 42,
+    }));
+
+    queueClassEventNotifications(events);
+    await vi.waitFor(() => expect(selectMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(sendMailMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('timeout escalation update notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectResults.queue = [];
+  });
+
+  it('builds localized emails for scheduled, completed, and reopened escalation updates', () => {
+    const scheduled = buildTimeoutEscalationUpdateEmail(
+      {
+        action: 'scheduled',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        contactChannel: 'phone',
+        scheduledFor: new Date('2026-12-15T13:00:00Z'),
+        notes: 'Mutter erreicht',
+        occurredAt: new Date('2026-12-10T09:00:00Z'),
+      },
+      '2A',
+      'Dir. Gruber',
+    );
+    expect(scheduled.subject).toContain('Nachholtermin vereinbart');
+    expect(scheduled.subject).toContain('3. Time-Out');
+    expect(scheduled.text).toContain('Kontaktkanal: Telefon');
+    expect(scheduled.text).toContain('Nachholtermin:');
+
+    const reopened = buildTimeoutEscalationUpdateEmail(
+      {
+        action: 'reopened',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        reopenReason: 'Termin versäumt',
+        notes: 'Neuer Termin nötig',
+        occurredAt: new Date('2026-12-16T09:00:00Z'),
+      },
+      '2A',
+      'Dir. Gruber',
+    );
+    expect(reopened.subject).toContain('Eskalation wieder geöffnet');
+    expect(reopened.text).toContain('Grund für Wiederöffnung: Termin versäumt');
+  });
+
+  it('queues homeroom notifications for active subscribed teachers and swallows SMTP failures', async () => {
+    selectResults.queue = [
+      [
+        { email: 'kv-2a@example.test', userRole: 'head_teacher', teacherActive: true },
+        { email: 'pupil@example.test', userRole: 'pupil', teacherActive: null },
+      ],
+      [{ name: '2A' }],
+      [{ fullName: 'Dir. Gruber' }],
+    ];
+    sendMailMock.mockRejectedValueOnce(new Error('SMTP offline'));
+
+    expect(() =>
+      queueTimeoutEscalationUpdateNotification({
+        action: 'completed',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        notes: 'Erledigt',
+      }),
+    ).not.toThrow();
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(1));
+    expect(sendMailMock.mock.calls[0][0].to).toEqual(['kv-2a@example.test']);
+    expect(sendMailMock.mock.calls[0][0].subject).toContain('Nachholtermin abgeschlossen');
   });
 });

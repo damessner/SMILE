@@ -446,7 +446,9 @@ describe('a rating write carries the version of the subject it targets', () => {
       await Promise.resolve();
     });
     expect(screen.getByText('Wird gesichert...')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('alert').some((el) => (el.textContent ?? '').trim().length > 0),
+    ).toBe(false);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
@@ -454,7 +456,9 @@ describe('a rating write carries the version of the subject it targets', () => {
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
 
     await act(async () => resolveMathematik());
-    expect(screen.getByRole('alert')).toHaveTextContent('Deutsch offline');
+    expect(
+      screen.getAllByRole('alert').some((el) => el.textContent?.includes('Deutsch offline')),
+    ).toBe(true);
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
   });
 
@@ -490,10 +494,14 @@ describe('a rating write carries the version of the subject it targets', () => {
     });
 
     expect(screen.getByText('Wird gesichert...')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('alert').some((el) => (el.textContent ?? '').trim().length > 0),
+    ).toBe(false);
 
     await act(async () => resolveSecond());
-    expect(screen.getByRole('alert')).toHaveTextContent('first item failed');
+    expect(
+      screen.getAllByRole('alert').some((el) => el.textContent?.includes('first item failed')),
+    ).toBe(true);
     expect(screen.queryByText(/Gesichert \(/)).not.toBeInTheDocument();
   });
 
@@ -569,8 +577,8 @@ describe('conference comment autosave', () => {
     await user.tab();
 
     expect(
-      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
-    ).toBeInTheDocument();
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();
     expect(screen.queryByText(/Wird gesichert/)).toBeNull();
   });
@@ -1002,8 +1010,8 @@ describe('conference comment autosave', () => {
     await user.type(commentBox(), 'Sehr motiviert');
     await user.tab();
     expect(
-      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
-    ).toBeInTheDocument();
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(saveEvaluationComment).toHaveBeenCalledTimes(1);
 
     // Focus the box again and leave it: the pending is still there.
@@ -1031,8 +1039,8 @@ describe('conference comment autosave', () => {
     await user.tab();
 
     expect(
-      await screen.findByText(/Kommentar konnte nicht gespeichert werden/),
-    ).toBeInTheDocument();
+      (await screen.findAllByText(/Kommentar konnte nicht gespeichert werden/)).length,
+    ).toBeGreaterThan(0);
     expect(saveEvaluationComment).toHaveBeenCalledTimes(2);
     // No badge: the comment is only half on the server.
     expect(screen.queryByText(/^Gesichert \(/)).toBeNull();
@@ -1831,6 +1839,44 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
         await Promise.resolve();
       });
       expect(onReopenPupil).toHaveBeenCalledWith(1, 'D');
+    });
+
+    it('exposes toggle group semantics on SubjectSwitcher and QuickGradeCard and aria-expanded/aria-controls on the Beobachtungsbogen accordion', () => {
+      renderGrid({
+        mySubjects: [GERMAN, MATHS],
+        pupils: [pupil(1, 'Anna Muster', [evaluation('D'), evaluation('M')])],
+      });
+
+      // SubjectSwitcher group with aria-pressed (defaults to Gesamt when teaching multiple subjects)
+      const subjectGroup = screen.getByRole('group', { name: /Fachauswahl/i });
+      const allBtn = within(subjectGroup).getByRole('button', { name: /Gesamt/i });
+      const deutschBtn = within(subjectGroup).getByRole('button', { name: /Deutsch/i });
+      expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(deutschBtn).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(deutschBtn);
+      expect(allBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(deutschBtn).toHaveAttribute('aria-pressed', 'true');
+
+      // QuickGradeCard group with nullable aria-pressed
+      const quickGradeGroup = screen.getByRole('group', { name: /Schnellbewertung/i });
+      const lehrlingBtn = within(quickGradeGroup).getByRole('button', { name: /Lehrling/i });
+      const geselleBtn = within(quickGradeGroup).getByRole('button', { name: /Geselle/i });
+      const meisterBtn = within(quickGradeGroup).getByRole('button', { name: /Meister/i });
+      expect(lehrlingBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(geselleBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(meisterBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Beobachtungsbogen accordion button aria-expanded and aria-controls
+      const accordionBtn = screen.getByRole('button', { name: /Beobachtungsbogen/i });
+      expect(accordionBtn).toHaveAttribute('aria-expanded', 'true');
+      const controlsId = accordionBtn.getAttribute('aria-controls');
+      expect(controlsId).toBeTruthy();
+      expect(document.getElementById(controlsId!)).toBeInTheDocument();
+
+      fireEvent.click(accordionBtn);
+      expect(accordionBtn).toHaveAttribute('aria-expanded', 'false');
+      expect(document.getElementById(controlsId!)).toBeNull();
     });
   });
 });

@@ -15,7 +15,7 @@ export const DEFAULT_PAGE_LIMIT = 100;
 export const MAX_PAGE_LIMIT = 500;
 
 /** Largest offset accepted; keeps the value well inside what PostgreSQL OFFSET takes. */
-export const MAX_PAGE_OFFSET = 2_147_483_647;
+const MAX_PAGE_OFFSET = 2_147_483_647;
 
 /** Digits only, no sign, whitespace or decimal point. Length keeps the value a safe integer. */
 const DIGITS = /^[0-9]{1,15}$/;

@@ -139,7 +139,7 @@ prune_tier() {
   # that the previous, finer tier has already finished with.
   local period="$1" min_age_days="$2" label="$3"
   declare -A kept_bucket=()
-  local pruned=0 name ts epoch bucket age_seconds cutoff now_epoch
+  local pruned=0 name ts epoch bucket cutoff now_epoch
 
   now_epoch="$(date -u +%s)"
   cutoff=$(( now_epoch - min_age_days * 86400 ))

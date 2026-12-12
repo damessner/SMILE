@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useRef, useState } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Dialog } from './Dialog';
 import { useDialogA11y } from './useDialogA11y';
+import { ToastProvider, useToast } from '../Toast';
+import { ConfirmProvider, useConfirm } from '../ConfirmDialog';
 
 function DialogToggleHarness() {
   const [open, setOpen] = useState(false);
@@ -159,6 +161,57 @@ describe('Dialog', () => {
 
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
+
+  it('mounts printIsolated dialogs via portal under document.body with data-print-modal-root="true" while preserving a11y', async () => {
+    const user = userEvent.setup();
+
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for portal dialog lifecycle.
+    function PortalHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open print dialog
+          </button>
+          {open && (
+            <Dialog onClose={() => setOpen(false)} labelledBy="print-dialog-title" printIsolated>
+              <h2 id="print-dialog-title">Printable Report</h2>
+              <button type="button">Print</button>
+              <button type="button">Close</button>
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    const { container } = render(<PortalHarness />);
+    expect(document.querySelector('[data-print-modal-root="true"]')).toBeNull();
+
+    const trigger = screen.getByRole('button', { name: 'Open print dialog' });
+    await user.click(trigger);
+
+    const portalRoot = document.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    expect(container.contains(portalRoot)).toBe(false);
+
+    const dialog = screen.getByRole('dialog', { name: 'Printable Report' });
+    expect(portalRoot?.contains(dialog)).toBe(true);
+
+    const printBtn = screen.getByRole('button', { name: 'Print' });
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    expect(printBtn).toHaveFocus();
+
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-print-modal-root="true"]')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
 });
 
 describe('useDialogA11y', () => {
@@ -204,5 +257,237 @@ describe('useDialogA11y', () => {
     // Escape still works after focus recovery
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('dialogStack portal, inertness, and toast exemption', () => {
+  it('portals Dialog to document.body, sets inert and aria-hidden="true" on #root, and restores exact prior attributes on close', async () => {
+    const user = userEvent.setup();
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    const siblingEl = document.createElement('aside');
+    siblingEl.setAttribute('aria-hidden', 'false');
+    document.body.appendChild(siblingEl);
+
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for dialog inertness test.
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open portal dialog
+          </button>
+          {open && (
+            <Dialog onClose={() => setOpen(false)} labelledBy="portal-title">
+              <h2 id="portal-title">Portal Dialog</h2>
+              <button type="button">Inside action</button>
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    try {
+      render(<Harness />, { container: rootEl });
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+      expect(siblingEl).toHaveAttribute('aria-hidden', 'false');
+
+      await user.click(screen.getByRole('button', { name: 'Open portal dialog' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Portal Dialog' });
+      expect(rootEl.contains(dialog)).toBe(false);
+      expect(dialog.parentElement?.parentElement).toBe(document.body);
+      expect(rootEl).toHaveAttribute('inert');
+      expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+      expect(siblingEl).toHaveAttribute('inert');
+      expect(siblingEl).toHaveAttribute('aria-hidden', 'true');
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+      expect(siblingEl).not.toHaveAttribute('inert');
+      expect(siblingEl).toHaveAttribute('aria-hidden', 'false');
+    } finally {
+      rootEl.remove();
+      siblingEl.remove();
+    }
+  });
+
+  it('stacks ConfirmDialog over Dialog, inerts the parent modal, routes Escape only to top dialog, and restores parent interactivity', async () => {
+    const user = userEvent.setup();
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for stacked dialogs test.
+    function StackedHarness() {
+      const [parentOpen, setParentOpen] = useState(false);
+      const confirm = useConfirm();
+      return (
+        <div>
+          <button type="button" onClick={() => setParentOpen(true)}>
+            Open parent
+          </button>
+          {parentOpen && (
+            <Dialog onClose={() => setParentOpen(false)} labelledBy="parent-title">
+              <h2 id="parent-title">Parent Modal</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  void confirm({
+                    title: 'Really delete?',
+                    confirmLabel: 'Delete',
+                    tone: 'danger',
+                  });
+                }}
+              >
+                Delete item
+              </button>
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <ConfirmProvider>
+          <StackedHarness />
+        </ConfirmProvider>,
+        { container: rootEl },
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Open parent' }));
+      const parentDialog = screen.getByRole('dialog', { name: 'Parent Modal' });
+      const parentPortal = parentDialog.parentElement!;
+      expect(rootEl).toHaveAttribute('inert');
+      expect(parentPortal).not.toHaveAttribute('inert');
+
+      const deleteBtn = screen.getByRole('button', { name: 'Delete item' });
+      await user.click(deleteBtn);
+
+      const confirmDialog = screen.getByRole('alertdialog', { name: 'Really delete?' });
+      expect(confirmDialog.parentElement).not.toHaveAttribute('inert');
+      expect(parentPortal).toHaveAttribute('inert');
+      expect(parentPortal).toHaveAttribute('aria-hidden', 'true');
+      expect(rootEl).toHaveAttribute('inert');
+
+      // First Escape closes only ConfirmDialog; parent modal becomes interactive again while #root stays inert
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Parent Modal' })).toBeInTheDocument();
+      expect(parentPortal).not.toHaveAttribute('inert');
+      expect(parentPortal).not.toHaveAttribute('aria-hidden');
+      expect(rootEl).toHaveAttribute('inert');
+      expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+      expect(deleteBtn).toHaveFocus();
+
+      // Second Escape closes parent modal and restores #root
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+    } finally {
+      rootEl.remove();
+    }
+  });
+
+  it('keeps ToastViewport exempt from inert and closes top-most dialog on Escape while focus is on a toast', async () => {
+    const user = userEvent.setup();
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for toast-over-dialog test.
+    function ToastDialogHarness() {
+      const [open, setOpen] = useState(true);
+      const toast = useToast();
+      return (
+        <div>
+          {open && (
+            <Dialog onClose={() => setOpen(false)} labelledBy="toast-dialog-title">
+              <h2 id="toast-dialog-title">Modal With Toast</h2>
+              <button type="button" onClick={() => toast.error('Netzwerkfehler')}>
+                Trigger toast
+              </button>
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <ToastProvider>
+          <ToastDialogHarness />
+        </ToastProvider>,
+        { container: rootEl },
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Trigger toast' }));
+
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(toastViewport).toHaveAttribute('data-dialog-inert-exempt', 'true');
+      expect(toastViewport).not.toHaveAttribute('inert');
+      expect(toastViewport).not.toHaveAttribute('aria-hidden');
+      expect(rootEl).toHaveAttribute('inert');
+
+      // Focus the toast dismiss button and press Escape -> top-most dialog closes
+      const dismissToastBtn = screen.getByRole('button', { name: 'Meldung schließen' });
+      dismissToastBtn.focus();
+      expect(dismissToastBtn).toHaveFocus();
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+    } finally {
+      rootEl.remove();
+    }
+  });
+
+  it('ignores Escape when defaultPrevented or isComposing is true and cleans up cleanly under React StrictMode', () => {
+    const onClose = vi.fn();
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    try {
+      const { unmount } = render(
+        <StrictMode>
+          <Dialog onClose={onClose} labelledBy="strict-title">
+            <h2 id="strict-title">Strict Dialog</h2>
+            <input aria-label="Eingabe" />
+          </Dialog>
+        </StrictMode>,
+        { container: rootEl },
+      );
+
+      expect(rootEl).toHaveAttribute('inert');
+      expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+
+      const input = screen.getByLabelText('Eingabe');
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+      expect(onClose).not.toHaveBeenCalled();
+
+      const preventedEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      preventedEvent.preventDefault();
+      document.dispatchEvent(preventedEvent);
+      expect(onClose).not.toHaveBeenCalled();
+
+      unmount();
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+    } finally {
+      rootEl.remove();
+    }
   });
 });

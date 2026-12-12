@@ -1,6 +1,8 @@
 import React from 'react';
-import { Check, Settings2, Tag } from 'lucide-react';
+import { Check, Settings2 } from 'lucide-react';
 import type { BehaviorTag, BehaviorTagTargetType } from '../types';
+
+export { BehaviorTagBadge, type BehaviorTagBadgeProps } from './BehaviorTagBadge';
 
 export const BEHAVIOR_TAG_TARGET_LABELS: Record<BehaviorTagTargetType, string> = {
   green: 'Grüne Karte',
@@ -12,30 +14,21 @@ export const BEHAVIOR_TAG_TARGET_LABELS: Record<BehaviorTagTargetType, string> =
 };
 
 const ACTIVE_CHIP_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm',
-  yellow: 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm',
-  red: 'bg-rose-500/20 border-rose-400 text-rose-200 shadow-sm',
-  timeout: 'bg-orange-500/20 border-orange-400 text-orange-200 shadow-sm',
-  cooldown: 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm',
-  stage_action: 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm',
+  green: 'bg-emerald-500/20 border-emerald-400 text-positive shadow-sm',
+  yellow: 'bg-amber-500/20 border-amber-400 text-caution shadow-sm',
+  red: 'bg-rose-500/20 border-rose-400 text-critical shadow-sm',
+  timeout: 'bg-orange-500/20 border-orange-400 text-warning shadow-sm',
+  cooldown: 'bg-sky-500/20 border-sky-400 text-info shadow-sm',
+  stage_action: 'bg-amber-500/20 border-amber-400 text-caution shadow-sm',
 };
 
 const ACTIVE_CHECK_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'text-emerald-300',
-  yellow: 'text-amber-300',
-  red: 'text-rose-300',
-  timeout: 'text-orange-300',
-  cooldown: 'text-sky-300',
-  stage_action: 'text-amber-300',
-};
-
-const BADGE_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300',
-  yellow: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
-  red: 'bg-rose-500/15 border-rose-500/35 text-rose-300',
-  timeout: 'bg-orange-500/15 border-orange-500/35 text-orange-300',
-  cooldown: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
-  stage_action: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
+  green: 'text-positive',
+  yellow: 'text-caution',
+  red: 'text-critical',
+  timeout: 'text-warning',
+  cooldown: 'text-info',
+  stage_action: 'text-caution',
 };
 
 export interface BehaviorTagPickerProps {
@@ -82,7 +75,7 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
           <button
             type="button"
             onClick={onManageTags}
-            className="focus-ring inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-2xs font-semibold text-on-surface-muted transition hover:text-on-surface"
+            className="focus-ring inline-flex min-h-6 min-w-6 items-center gap-1 rounded-lg px-1.5 py-1 text-2xs font-semibold text-on-surface-muted transition hover:text-on-surface"
           >
             <Settings2 className="h-3 w-3" aria-hidden="true" />
             <span>Verwalten</span>
@@ -130,28 +123,5 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
         </p>
       )}
     </div>
-  );
-};
-
-export interface BehaviorTagBadgeProps {
-  label?: string | null;
-  targetType?: BehaviorTagTargetType;
-  className?: string;
-}
-
-/** Compact pill badge displaying an attached school-wide behavior tag in history views. */
-export const BehaviorTagBadge: React.FC<BehaviorTagBadgeProps> = ({
-  label,
-  targetType = 'green',
-  className = '',
-}) => {
-  if (!label) return null;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-bold leading-tight ${BADGE_STYLES[targetType]} ${className}`}
-    >
-      <Tag className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-      <span>{label}</span>
-    </span>
   );
 };

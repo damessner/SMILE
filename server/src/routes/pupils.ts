@@ -328,9 +328,11 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
         ),
         getPool().query(
           `SELECT ti.id, ti.sent_at, ti.recorded_at, ti.retroactive, ti.task_assignment, ti.tag_id, bt.label AS tag_label, ti.kind, ti.status, ti.resolved_at, ti.resolution_note,
-                t.short_name AS sent_by_short
+                t.short_name AS sent_by_short,
+                rt.short_name AS resolved_by_short
            FROM timeout_incidents ti
            LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
+           LEFT JOIN teachers rt ON rt.id = ti.resolved_by
            LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
           WHERE ti.pupil_id = $1
           ORDER BY ti.sent_at DESC`,
@@ -463,6 +465,12 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
           'Keine Berechtigung zum Dokumentieren von Verhaltensmaßnahmen für diese Klasse.',
         );
       }
+      if (pupil.isArchived) {
+        return badRequest(
+          reply,
+          'Für archivierte Schüler*innen können keine Verhaltensmaßnahmen dokumentiert werden.',
+        );
+      }
 
       const { stageLevel, stageTitle, notes, tagId, status } = (request.body ?? {}) as {
         stageLevel?: number;
@@ -578,7 +586,10 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
       if (!existing) return reply.status(404).send({ error: 'Maßnahme nicht gefunden' });
 
       const access = await getClassAccess(user, pupil.classId);
-      const isAuthor = user.teacherId != null && existing.teacherId === user.teacherId;
+      const isAuthor =
+        user.role !== 'pupil' &&
+        hasPersistedTeacherActor(user.teacherId) &&
+        existing.teacherId === user.teacherId;
       if (!isAuthor && !access.isKv && !access.isHeadmaster && !access.isAdmin) {
         return forbid(
           reply,

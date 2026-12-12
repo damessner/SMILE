@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { findStrayBackups } from '../verify-env.mjs';
-import path from 'path';
-import fs from 'fs';
-import os from 'os';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 
 describe('verify-env backup detection', () => {
   it('finds matching archives below four nested directories', () => {

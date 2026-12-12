@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Tag, X } from 'lucide-react';
 import type { BehaviorTag, BehaviorTagTargetType } from '../types';
 import {
@@ -8,7 +8,7 @@ import {
   reorderBehaviorTags,
   updateBehaviorTag,
 } from '../services/api';
-import { Dialog } from './ui/Dialog';
+import { Button, Dialog, LiveRegion, SegmentedTabs, TabPanel } from './ui';
 import { useToast } from './Toast';
 import { BEHAVIOR_TAG_UPDATED_EVENT } from '../hooks/useBehaviorTags';
 
@@ -48,6 +48,20 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
   const [editingLabel, setEditingLabel] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const renameButtonRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const pendingFocusTagIdRef = useRef<string | null>(null);
+
+  const cancelRename = useCallback((tagId: string) => {
+    pendingFocusTagIdRef.current = tagId;
+    setEditingId(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (editingId !== null || pendingFocusTagIdRef.current === null) return;
+    const tagId = pendingFocusTagIdRef.current;
+    pendingFocusTagIdRef.current = null;
+    renameButtonRefs.current.get(tagId)?.focus();
+  }, [editingId]);
 
   const notifyChanged = useCallback(() => {
     window.dispatchEvent(new Event(BEHAVIOR_TAG_UPDATED_EVENT));
@@ -86,7 +100,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
     [tags, activeType],
   );
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newLabel.trim();
     if (!trimmed) return;
@@ -187,7 +201,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-b border-hairline">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-caution flex items-center justify-center">
             <Tag className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
@@ -211,43 +225,42 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
 
       {/* Category Tabs */}
       <div className="shrink-0 px-6 py-3 border-b border-hairline bg-surface-0/40">
-        <div
-          role="tablist"
+        <SegmentedTabs<BehaviorTagTargetType>
+          mode="tabs"
+          variant="custom"
+          idPrefix="behavior-tag-manager"
           aria-label="Tag-Kategorien"
+          value={activeType}
+          onChange={(nextType) => {
+            setActiveType(nextType);
+            setEditingId(null);
+          }}
           className="flex flex-wrap items-center gap-1.5"
-        >
-          {TARGET_TABS.map((tab) => {
+          itemClassName="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition"
+          activeItemClassName="bg-surface-2 text-on-surface border border-hairline-strong shadow-sm"
+          inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2/50 border border-transparent"
+          items={TARGET_TABS.map((tab) => {
             const count = tags.filter((t) => t.targetType === tab.type && t.isActive).length;
-            const selected = activeType === tab.type;
-            return (
-              <button
-                key={tab.type}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => {
-                  setActiveType(tab.type);
-                  setEditingId(null);
-                }}
-                className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                  selected
-                    ? 'bg-surface-2 text-on-surface border border-hairline-strong shadow-sm'
-                    : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2/50 border border-transparent'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${tab.dotClass}`} aria-hidden="true" />
-                <span>{tab.label}</span>
+            return {
+              value: tab.type,
+              label: tab.label,
+              icon: <span className={`w-2 h-2 rounded-full ${tab.dotClass}`} aria-hidden="true" />,
+              badge: (
                 <span className="px-1.5 py-0.5 rounded-full bg-surface-1 text-2xs text-on-surface-muted tabular">
                   {count}
                 </span>
-              </button>
-            );
+              ),
+            };
           })}
-        </div>
+        />
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
+      <TabPanel
+        idPrefix="behavior-tag-manager"
+        value={activeType}
+        className="flex-1 overflow-y-auto px-6 py-4 space-y-5"
+      >
         {/* Create new tag form */}
         <form onSubmit={handleCreate} className="flex items-center gap-2">
           <input
@@ -257,16 +270,18 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             maxLength={80}
             placeholder="Neuen Tag anlegen (z.B. Konstruktive Gruppenarbeit)..."
             aria-label="Neuen Verhaltenstag anlegen"
-            className="focus-ring flex-1 rounded-xl border border-hairline-strong bg-surface-0 px-3.5 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+            className="field focus-ring flex-1 rounded-xl bg-surface-0 px-3.5 py-2 text-sm focus:border-amber-400"
           />
-          <button
+          <Button
             type="submit"
+            variant="primary"
+            size="sm"
             disabled={creating || !newLabel.trim()}
-            className="pressable focus-ring inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-sm font-bold text-on-accent transition disabled:opacity-40"
+            className="rounded-xl px-4 py-2 gap-1.5"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Hinzufügen</span>
-          </button>
+          </Button>
         </form>
 
         {/* Active tags list */}
@@ -275,13 +290,18 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             Aktive Tags ({activeTagsForType.length})
           </h3>
 
-          {loading ? (
-            <p className="text-sm text-on-surface-muted py-4 text-center">Lade Verhaltenstags...</p>
-          ) : activeTagsForType.length === 0 ? (
-            <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
-              Keine aktiven Tags in dieser Kategorie.
-            </p>
-          ) : (
+          <LiveRegion>
+            {loading ? (
+              <p className="text-sm text-on-surface-muted py-4 text-center">
+                Lade Verhaltenstags...
+              </p>
+            ) : activeTagsForType.length === 0 ? (
+              <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
+                Keine aktiven Tags in dieser Kategorie.
+              </p>
+            ) : null}
+          </LiveRegion>
+          {!loading && activeTagsForType.length > 0 && (
             <ul className="space-y-2">
               {activeTagsForType.map((tag, index) => {
                 const isEditing = editingId === tag.id;
@@ -292,7 +312,17 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                     className="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface-0/60 px-3.5 py-2.5"
                   >
                     {isEditing ? (
-                      <div className="flex-1 flex items-center gap-2">
+                      // biome-ignore lint/a11y/noStaticElementInteractions: Captures Escape key bubbling from the inline rename input and action buttons.
+                      <div
+                        className="flex-1 flex items-center gap-2"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            cancelRename(tag.id);
+                          }
+                        }}
+                      >
                         <input
                           type="text"
                           value={editingLabel}
@@ -305,23 +335,25 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                               e.preventDefault();
                               void handleSaveRename(tag);
                             } else if (e.key === 'Escape') {
-                              setEditingId(null);
+                              e.preventDefault();
+                              e.stopPropagation();
+                              cancelRename(tag.id);
                             }
                           }}
-                          className="focus-ring flex-1 rounded-lg border border-amber-500/40 bg-surface-1 px-2.5 py-1 text-sm text-on-surface"
+                          className="field focus-ring flex-1 rounded-lg bg-surface-1 px-2.5 py-1 text-sm"
                         />
                         <button
                           type="button"
                           onClick={() => void handleSaveRename(tag)}
                           disabled={isBusy}
                           aria-label="Speichern"
-                          className="focus-ring p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition"
+                          className="focus-ring p-1.5 rounded-lg bg-emerald-500/20 text-positive hover:bg-emerald-500/30 transition"
                         >
                           <Check className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEditingId(null)}
+                          onClick={() => cancelRename(tag.id)}
                           aria-label="Abbrechen"
                           className="focus-ring p-1.5 rounded-lg bg-surface-2 text-on-surface-muted hover:text-on-surface transition"
                         >
@@ -355,6 +387,13 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            ref={(el) => {
+                              if (el) {
+                                renameButtonRefs.current.set(tag.id, el);
+                              } else {
+                                renameButtonRefs.current.delete(tag.id);
+                              }
+                            }}
                             type="button"
                             onClick={() => {
                               setEditingId(tag.id);
@@ -363,7 +402,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} umbenennen`}
                             title="Umbenennen"
-                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-variant hover:text-amber-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-variant hover:text-caution transition"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -373,7 +412,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} archivieren`}
                             title="Archivieren (bestehende Einträge bleiben erhalten)"
-                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-rose-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-critical transition"
                           >
                             <Archive className="w-3.5 h-3.5" />
                           </button>
@@ -420,7 +459,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             </ul>
           </div>
         )}
-      </div>
+      </TabPanel>
 
       {/* Footer */}
       <div className="shrink-0 flex items-center justify-end px-6 py-3 border-t border-hairline bg-surface-0/40">

@@ -158,7 +158,7 @@ describe('rating write authorization', () => {
 
 describe('live-sync module source', () => {
   it('does not read identity from the message payload', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     // The subscribe handler must not copy teacherId/teacherName/userId off the payload.
@@ -172,7 +172,7 @@ describe('live-sync module source', () => {
   });
 
   it('does not use the removed client-supplied teacherId guard', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     // The vulnerable form was `if (client.teacherId) { ...verify... }`, where the field
@@ -186,7 +186,7 @@ describe('live-sync module source', () => {
   });
 
   it('does not depend on a global WebSocket class for readyState', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     // `WebSocket.OPEN` throws ReferenceError on Node 20 where the global is absent.
@@ -195,7 +195,7 @@ describe('live-sync module source', () => {
   });
 
   it('broadcasts presence using the server-derived name, not the payload', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     const focusBlock = src.slice(
@@ -207,7 +207,7 @@ describe('live-sync module source', () => {
   });
 
   it('strictly validates WebSocket integer identifiers and contains no Number.parseInt', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     // Number.parseInt is replaced with parsePositiveInt
@@ -217,7 +217,7 @@ describe('live-sync module source', () => {
   });
 
   it('strictly validates subject codes and enforces canRateSubject on live ratings', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('./live-sync.ts', import.meta.url), 'utf8');
 
     expect(src).toContain('normalizeKnownSubject');
@@ -225,9 +225,9 @@ describe('live-sync module source', () => {
   });
 
   it('keeps every server-emitted event in the client handler and omits obsolete aliases', async () => {
-    const fs = await import('fs');
-    const path = await import('path');
-    const { fileURLToPath } = await import('url');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
 
     // Discover the producers instead of listing them. The hand-written list omitted
     // `routes/pupils.ts` (six PUPIL_ROSTER_CHANGED broadcasts) and

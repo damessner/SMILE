@@ -90,7 +90,7 @@ export function Listbox<V extends ListboxValue = ListboxValue>({
   };
 
   return (
-    <ListboxContext.Provider
+    <ListboxContext
       value={{
         selectedValue: value,
         activeTabStopValue,
@@ -101,7 +101,7 @@ export function Listbox<V extends ListboxValue = ListboxValue>({
       <div role="listbox" onKeyDown={handleKeyDown} {...rest}>
         {children}
       </div>
-    </ListboxContext.Provider>
+    </ListboxContext>
   );
 }
 

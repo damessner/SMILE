@@ -1,5 +1,11 @@
 import { config } from '../../config.js';
-import { enqueueWebUntisOutbox, type ClassregEventKind } from './outbox.js';
+import {
+  cancelPendingWebUntisOutboxByKey,
+  enqueueWebUntisOutbox,
+  enqueueWebUntisOutboxBatch,
+  type ClassregEventKind,
+  type EnqueueOutboxInput,
+} from './outbox.js';
 
 export interface DisciplinarySyncPayload {
   pupilId: number;
@@ -48,21 +54,13 @@ function reportEnqueueFailure(err: unknown): void {
   );
 }
 
-/**
- * Queue a Klassenbucheintrag mirror without blocking the caller.
- *
- * The write is persisted in `webuntis_sync_outbox` and retried by the background
- * worker. The previous `setImmediate` dispatch lost the entry on the first
- * network error and on every restart.
- */
-export function queueWebUntisClassregEvent(payload: DisciplinarySyncPayload): void {
-  if (!config.webuntis.autoSyncDisciplinary) return;
-  if (!payload.teacherUserId) return;
+function buildClassregUpsertInput(payload: DisciplinarySyncPayload): EnqueueOutboxInput | null {
+  if (!payload.teacherUserId) return null;
 
   const when = payload.occurredAt ?? new Date();
   const { date, time } = localDateParts(when);
 
-  void enqueueWebUntisOutbox({
+  return {
     userId: payload.teacherUserId ?? null,
     kind: 'classreg_upsert',
     idempotencyKey: payload.sourceId ? `classreg:upsert:${payload.sourceId}` : null,
@@ -77,25 +75,17 @@ export function queueWebUntisClassregEvent(payload: DisciplinarySyncPayload): vo
       note: payload.note ?? null,
       sourceId: payload.sourceId,
     },
-  }).catch(reportEnqueueFailure);
+  };
 }
 
-/**
- * Queue a correction after a card was revoked.
- *
- * WebUntis exposes no verified delete endpoint for class-register entries, so a
- * compensating entry is the honest option: it names the original entry as
- * withdrawn instead of leaving a false accusation in the official record.
- */
-export function queueWebUntisClassregCorrection(payload: DisciplinarySyncPayload): void {
-  if (!config.webuntis.autoSyncDisciplinary) return;
-  if (!payload.teacherUserId) return;
+function buildClassregCorrectionInput(payload: DisciplinarySyncPayload): EnqueueOutboxInput | null {
+  if (!payload.teacherUserId) return null;
 
   const when = payload.occurredAt ?? new Date();
   const { date, time } = localDateParts(when);
   const original = classregText(payload.type, payload.note);
 
-  void enqueueWebUntisOutbox({
+  return {
     userId: payload.teacherUserId ?? null,
     kind: 'classreg_correction',
     idempotencyKey: payload.sourceId ? `classreg:correction:${payload.sourceId}` : null,
@@ -110,5 +100,96 @@ export function queueWebUntisClassregCorrection(payload: DisciplinarySyncPayload
       note: payload.note ?? null,
       sourceId: payload.sourceId,
     },
-  }).catch(reportEnqueueFailure);
+  };
+}
+
+/**
+ * Queue a Klassenbucheintrag mirror without blocking the caller.
+ *
+ * The write is persisted in `webuntis_sync_outbox` and retried by the background
+ * worker. The previous `setImmediate` dispatch lost the entry on the first
+ * network error and on every restart.
+ */
+export function queueWebUntisClassregEvent(payload: DisciplinarySyncPayload): void {
+  if (!config.webuntis.autoSyncDisciplinary) return;
+  const entry = buildClassregUpsertInput(payload);
+  if (!entry) return;
+
+  void enqueueWebUntisOutbox(entry).catch(reportEnqueueFailure);
+}
+
+/**
+ * Batch version of {@link queueWebUntisClassregEvent} for bulk card creation.
+ * Enqueues all rows in one multi-row outbox insert while keeping per-card idempotency keys.
+ */
+export function queueWebUntisClassregEvents(
+  payloads: ReadonlyArray<DisciplinarySyncPayload>,
+): void {
+  if (!config.webuntis.autoSyncDisciplinary || payloads.length === 0) return;
+
+  const entries = payloads
+    .map(buildClassregUpsertInput)
+    .filter((entry): entry is EnqueueOutboxInput => entry !== null);
+  if (entries.length === 0) return;
+
+  void enqueueWebUntisOutboxBatch(entries).catch(reportEnqueueFailure);
+}
+
+/**
+ * Queue a correction after a card was revoked.
+ *
+ * WebUntis exposes no verified delete endpoint for class-register entries, so a
+ * compensating entry is the honest option: it names the original entry as
+ * withdrawn instead of leaving a false accusation in the official record.
+ */
+export function queueWebUntisClassregCorrection(payload: DisciplinarySyncPayload): void {
+  if (!config.webuntis.autoSyncDisciplinary) return;
+  const entry = buildClassregCorrectionInput(payload);
+  if (!entry) return;
+
+  void enqueueWebUntisOutbox(entry).catch(reportEnqueueFailure);
+}
+
+/**
+ * Batch version of {@link queueWebUntisClassregCorrection} for bulk card revocation.
+ * Enqueues all compensating rows in one multi-row outbox insert while keeping per-card idempotency keys.
+ */
+export function queueWebUntisClassregCorrections(
+  payloads: ReadonlyArray<DisciplinarySyncPayload>,
+): void {
+  if (!config.webuntis.autoSyncDisciplinary || payloads.length === 0) return;
+
+  const entries = payloads
+    .map(buildClassregCorrectionInput)
+    .filter((entry): entry is EnqueueOutboxInput => entry !== null);
+  if (entries.length === 0) return;
+
+  void enqueueWebUntisOutboxBatch(entries).catch(reportEnqueueFailure);
+}
+
+/**
+ * Reconcile WebUntis after a disciplinary SMILE record (e.g. Time-Out) is deleted.
+ *
+ * If the original `classreg_upsert` row is still `pending` or `failed`, delete it
+ * before it is sent so no spurious entry reaches WebUntis. Otherwise (already
+ * `done`, currently `processing`, or absent), enqueue a `[Korrektur]` entry.
+ *
+ * Never rejects: any failure is logged through `reportEnqueueFailure` so local
+ * deletion is never blocked.
+ */
+export async function reconcileWebUntisClassregDeletion(
+  payload: DisciplinarySyncPayload,
+): Promise<void> {
+  if (!config.webuntis.autoSyncDisciplinary) return;
+  try {
+    if (payload.sourceId) {
+      const cancelled = await cancelPendingWebUntisOutboxByKey(
+        `classreg:upsert:${payload.sourceId}`,
+      );
+      if (cancelled) return;
+    }
+    queueWebUntisClassregCorrection(payload);
+  } catch (err) {
+    reportEnqueueFailure(err);
+  }
 }

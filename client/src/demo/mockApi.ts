@@ -342,7 +342,10 @@ const ACTIVE_TIMEOUTS = [
     pupil_id: 103,
     class_id: 3,
     sent_by_teacher_id: 12,
-    sent_at: todayAt(11, 5),
+    sent_at: new Date(Date.now() - 8 * 60_000).toISOString(),
+    arrived_at: null,
+    checked_in_by: null,
+    checked_in_by_short: null,
     task_assignment:
       'Stillarbeit: Kapitel 5 lesen, 3 Fragen schriftlich beantworten. Danach Rücksprache mit MED.',
     kind: 'timeout',
@@ -357,7 +360,10 @@ const ACTIVE_TIMEOUTS = [
     pupil_id: 201,
     class_id: 1,
     sent_by_teacher_id: 7,
-    sent_at: todayAt(11, 20),
+    sent_at: new Date(Date.now() - 12 * 60_000).toISOString(),
+    arrived_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+    checked_in_by: 7,
+    checked_in_by_short: 'MED',
     task_assignment: 'Kurze Auszeit im Lernraum, danach wieder in die Klasse.',
     kind: 'cooldown',
     status: 'active',
@@ -854,6 +860,76 @@ const FIXTURES: Record<string, unknown> = {
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
   getTimeoutEscalations: { totalPendingCount: 2, escalations: [] },
   getStatistics: STATISTICS,
+  getStatisticsIncidents: (query: Record<string, unknown> = {}) => {
+    const sampleItems = [
+      {
+        id: 'demo-inc-1',
+        source: 'card' as const,
+        type: 'yellow' as const,
+        pupilId: 103,
+        pupilName: 'Anna Hofer',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-stoerung',
+        tagLabel: 'Unterrichtsstörung',
+        note: 'Wiederholtes Zwischenrufen während der Gruppenarbeit.',
+        timestamp: new Date(2026, 10, 3, 11, 15, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+      },
+      {
+        id: 'demo-inc-2',
+        source: 'card' as const,
+        type: 'red' as const,
+        pupilId: 105,
+        pupilName: 'Lukas Berger',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'SLC',
+        tagId: 'tag-stoerung',
+        tagLabel: 'Unterrichtsstörung',
+        note: 'Verweigerung der Aufgabenbearbeitung trotz Ermahnung.',
+        timestamp: new Date(2026, 10, 3, 11, 22, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+      },
+      {
+        id: 'demo-inc-3',
+        source: 'timeout' as const,
+        type: 'timeout' as const,
+        pupilId: 103,
+        pupilName: 'Anna Hofer',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-hausuebung',
+        tagLabel: 'Hausübung vergessen',
+        note: 'Arbeitsauftrag Lernwerkstatt S. 14',
+        timestamp: new Date(2026, 10, 3, 11, 28, 0).toISOString(),
+        weekday: 2,
+        period: 4,
+        status: 'resolved',
+      },
+    ];
+    const q = typeof query.q === 'string' ? query.q.trim().toLowerCase() : '';
+    const filtered = q
+      ? sampleItems.filter((item) =>
+          [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        )
+      : sampleItems;
+    return {
+      items: filtered,
+      total: filtered.length,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    };
+  },
   getBehaviorOverview: BEHAVIOR_OVERVIEW,
   getPupilBehaviorProfile: (pupilId: number) => behaviorProfile(pupilId),
   getWebUntisStatus: { connected: false, environment: 'live', schoolName: 'MS Telfs' },
@@ -865,6 +941,8 @@ const FIXTURES: Record<string, unknown> = {
   getAdminUsers: { users: [] },
   listBackups: { backups: [] },
   getAuditLog: { entries: [], total: 0 },
+  apiFetch: () =>
+    new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
   issueCard: (pupilId: number, classId: number, cardType: string, note?: string) => ({
     card: {
       id: `card-new-${Date.now()}`,
@@ -875,10 +953,72 @@ const FIXTURES: Record<string, unknown> = {
       created_at: new Date().toISOString(),
     },
   }),
+  issueBulkCards: (
+    items: Array<{ pupilId: number; classId: number }>,
+    cardType: string,
+    note?: string,
+  ) => ({
+    cards: (items ?? []).map((item, i) => ({
+      id: `card-bulk-${Date.now()}-${i}`,
+      pupilId: item.pupilId,
+      classId: item.classId,
+      teacherId: DEMO_USER.teacherId,
+      cardType,
+      note: note ?? null,
+      createdAt: new Date().toISOString(),
+      revokedAt: null,
+    })),
+    alertTriggered: false,
+    alertPupilIds: [],
+  }),
   revokeCard: { ok: true },
+  revokeBulkCards: (cardIds: string[]) => ({
+    success: true,
+    cards: [],
+    revokedCount: Array.isArray(cardIds) ? cardIds.length : 0,
+  }),
+  getBehaviorTags: { tags: [] },
+  createBehaviorTag: (data: { targetType?: string; label?: string; sortOrder?: number }) => ({
+    tag: {
+      id: `tag-new-${Date.now()}`,
+      targetType: data?.targetType ?? 'green',
+      label: data?.label ?? '',
+      sortOrder: data?.sortOrder ?? 0,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
+  updateBehaviorTag: (
+    id: string,
+    data?: { label?: string; isActive?: boolean; sortOrder?: number },
+  ) => ({
+    tag: {
+      id,
+      targetType: 'green',
+      label: data?.label ?? '',
+      sortOrder: data?.sortOrder ?? 0,
+      isActive: data?.isActive ?? true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
+  reorderBehaviorTags: { success: true },
+  archiveBehaviorTag: (id: string) => ({
+    tag: {
+      id,
+      targetType: 'green',
+      label: '',
+      sortOrder: 0,
+      isActive: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
   sendToTimeout: { id: `to-new-${Date.now()}` },
   sendToCooldown: { id: `to-new-${Date.now()}` },
   resolveTimeout: { ok: true },
+  deleteTimeout: { ok: true },
   saveStatus: { ok: true },
   saveEvaluationComment: { ok: true },
   submitEvaluation: { ok: true },
@@ -901,6 +1041,7 @@ const FIXTURES: Record<string, unknown> = {
   resetStartPassword: { ok: true },
   logout: undefined,
   acknowledgeTimeoutEscalation: { ok: true },
+  updateTimeoutEscalation: { ok: true },
   restoreBackup: { ok: true },
   exportBackup: { ok: true },
   verifyBackup: { ok: true },
@@ -913,6 +1054,31 @@ const FIXTURES: Record<string, unknown> = {
   connectWebUntisAccount: { ok: true },
   disconnectWebUntisAccount: { ok: true },
   retryWebUntisOutbox: { ok: true },
+  checkInTimeout: (id: string) => {
+    const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
+    if (item && !item.arrived_at) {
+      item.arrived_at = new Date().toISOString();
+      item.checked_in_by = 7;
+      item.checked_in_by_short = 'MED';
+    }
+    return { success: true, incident: item ?? null };
+  },
+  noShowTimeout: (id: string) => {
+    const idx = ACTIVE_TIMEOUTS.findIndex((t) => t.id === id);
+    if (idx >= 0) {
+      const [removed] = ACTIVE_TIMEOUTS.splice(idx, 1);
+      if (removed) {
+        TIMEOUT_HISTORY.unshift({
+          ...removed,
+          status: 'no_show',
+          resolved_at: new Date().toISOString(),
+          resolution_note: 'Nicht in der Lernwerkstatt erschienen',
+        });
+      }
+      return { success: true, incident: removed ?? null };
+    }
+    return { success: true, incident: null };
+  },
 };
 
 function stub(name: string) {
@@ -929,6 +1095,7 @@ function stub(name: string) {
 // Re-exports matching the real module's surface
 // ---------------------------------------------------------------------------
 
+export const apiFetch = stub('apiFetch');
 export const login = stub('login');
 export const logout = stub('logout');
 export const getMe = stub('getMe');
@@ -946,8 +1113,15 @@ export const addPupil = stub('addPupil');
 export const updatePupil = stub('updatePupil');
 export const archivePupil = stub('archivePupil');
 export const issueCard = stub('issueCard');
+export const issueBulkCards = stub('issueBulkCards');
 export const revokeCard = stub('revokeCard');
+export const revokeBulkCards = stub('revokeBulkCards');
 export const updateCardNote = stub('updateCardNote');
+export const getBehaviorTags = stub('getBehaviorTags');
+export const createBehaviorTag = stub('createBehaviorTag');
+export const updateBehaviorTag = stub('updateBehaviorTag');
+export const reorderBehaviorTags = stub('reorderBehaviorTags');
+export const archiveBehaviorTag = stub('archiveBehaviorTag');
 export const getYellowCardAlerts = stub('getYellowCardAlerts');
 export const getClassCards = stub('getClassCards');
 export const getPupilCardHistory = stub('getPupilCardHistory');
@@ -963,16 +1137,21 @@ export const batchUpdateItems = stub('batchUpdateItems');
 export const conferenceOverride = stub('conferenceOverride');
 export const applyClassDefault = stub('applyClassDefault');
 export const getStatistics = stub('getStatistics');
+export const getStatisticsIncidents = stub('getStatisticsIncidents');
 export const getBehaviorOverview = stub('getBehaviorOverview');
 export const getCurrentTimetable = stub('getCurrentTimetable');
 export const sendToTimeout = stub('sendToTimeout');
 export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
 export const resolveTimeout = stub('resolveTimeout');
+export const deleteTimeout = stub('deleteTimeout');
+export const checkInTimeout = stub('checkInTimeout');
+export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
 export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');
+export const updateTimeoutEscalation = stub('updateTimeoutEscalation');
 export const listBackups = stub('listBackups');
 export const restoreBackup = stub('restoreBackup');
 export const exportBackup = stub('exportBackup');
@@ -994,3 +1173,20 @@ export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+export const apiJson = stub('apiJson');
+export const getPasswordResetStatus = async (): Promise<{ enabled: boolean }> => ({
+  enabled: false,
+});
+export const requestSelfServicePasswordReset = stub('requestSelfServicePasswordReset');
+export const confirmPasswordReset = stub('confirmPasswordReset');
+
+// ---------------------------------------------------------------------------
+// Compile-time export parity check against `services/api`
+// ---------------------------------------------------------------------------
+
+type RealApiModule = typeof import('../services/api');
+type MockApiModule = typeof import('./mockApi');
+type AssertNoMissingExports<T extends never> = T;
+export type _MockApiParityCheck = AssertNoMissingExports<
+  Exclude<keyof RealApiModule, keyof MockApiModule>
+>;

@@ -1,6 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { AlertTriangle, Users } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '../../components/ui';
+import { ChunkErrorBoundary } from '../../components/ChunkErrorBoundary';
+import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Skeleton } from '../../components/ui/Skeleton';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
@@ -10,14 +14,14 @@ import type { TimetableSnapshot } from '../helpers';
 import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
 
-const BeobachtungsGrid = lazy(() =>
+const BeobachtungsGrid = lazyWithRetry(() =>
   import('../../components/BeobachtungsGrid').then((m) => ({ default: m.BeobachtungsGrid })),
 );
 
-const SchoolStatistics = lazy(() =>
+const SchoolStatistics = lazyWithRetry(() =>
   import('../../components/SchoolStatistics').then((m) => ({ default: m.SchoolStatistics })),
 );
-const WebUntisView = lazy(() =>
+const WebUntisView = lazyWithRetry(() =>
   import('../../features/webuntis/WebUntisView').then((m) => ({ default: m.WebUntisView })),
 );
 
@@ -51,9 +55,13 @@ export interface MainContentProps {
   schulalltagView?: 'class' | 'lw' | 'all';
   onSchulalltagViewChange?: (view: 'class' | 'lw' | 'all') => void;
   onLwActiveCountChange?: (count: number) => void;
+  statisticsScope?: 'all' | number;
+  onStatisticsScopeChange?: (scope: 'all' | number) => void;
+  onStatisticsClassesLoaded?: (classes: Array<{ id: number; name: string; grade: number }>) => void;
   grid: GridLiveProps;
   modals: AppModals;
   onSelectClass: (classId: number) => void;
+  onNavigateToClass?: (classId: number) => void;
   onReloadClass: () => void | Promise<void>;
   onRetryClassList: () => void;
   onRetryClass: () => void;
@@ -87,9 +95,13 @@ export function MainContent({
   schulalltagView,
   onSchulalltagViewChange,
   onLwActiveCountChange,
+  statisticsScope,
+  onStatisticsScopeChange,
+  onStatisticsClassesLoaded,
   grid,
   modals,
   onSelectClass,
+  onNavigateToClass,
   onReloadClass,
   onRetryClassList,
   onRetryClass,
@@ -101,42 +113,50 @@ export function MainContent({
 
   if (activeTab === 'statistics') {
     return (
-      <Suspense
-        fallback={
-          <div className="p-8 text-center text-sm text-on-surface-muted">
-            Statistik wird geladen...
-          </div>
-        }
-      >
-        <SchoolStatistics
-          currentUser={currentUser}
-          classes={classes}
-          selectedClassId={selectedClassId}
-          classSelectVersion={classSelectVersion}
-          onSelectClass={onSelectClass}
-        />
-      </Suspense>
+      <ChunkErrorBoundary variant="panel" headingLevel={1} resetKeys={[activeTab, selectedClassId]}>
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-sm text-on-surface-muted">
+              Statistik wird geladen...
+            </div>
+          }
+        >
+          <SchoolStatistics
+            currentUser={currentUser}
+            classes={classes}
+            scope={statisticsScope}
+            onScopeChange={onStatisticsScopeChange}
+            onAvailableClassesChange={onStatisticsClassesLoaded}
+            selectedClassId={selectedClassId}
+            classSelectVersion={classSelectVersion}
+            onSelectClass={onSelectClass}
+            onNavigateToClass={onNavigateToClass}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   if (activeTab === 'webuntis') {
     return (
-      <Suspense
-        fallback={
-          <div className="p-8 text-center text-sm text-on-surface-muted">
-            WebUntis wird geladen...
-          </div>
-        }
-      >
-        <WebUntisView
-          currentClass={currentClass}
-          classes={classes}
-          selectedClassId={selectedClassId}
-          classSelectVersion={classSelectVersion}
-          onSelectClass={onSelectClass}
-          currentUser={currentUser}
-          pupils={pupils}
-        />
-      </Suspense>
+      <ChunkErrorBoundary variant="panel" headingLevel={1} resetKeys={[activeTab, selectedClassId]}>
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-sm text-on-surface-muted">
+              WebUntis wird geladen...
+            </div>
+          }
+        >
+          <WebUntisView
+            currentClass={currentClass}
+            classes={classes}
+            selectedClassId={selectedClassId}
+            classSelectVersion={classSelectVersion}
+            onSelectClass={onSelectClass}
+            currentUser={currentUser}
+            pupils={pupils}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   if (
@@ -147,8 +167,8 @@ export function MainContent({
     // does not jump when the roster lands.
     return (
       <div
-        className="space-y-3"
         role="status"
+        className="space-y-3"
         aria-busy="true"
         aria-label="Klassendaten werden geladen"
       >
@@ -185,7 +205,7 @@ export function MainContent({
     return (
       <EmptyState
         headingLevel={1}
-        icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+        icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassendaten nicht verfügbar."
         description={classLoadError}
         action={
@@ -200,7 +220,7 @@ export function MainContent({
     return (
       <EmptyState
         headingLevel={1}
-        icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+        icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassenliste nicht verfügbar."
         description={classListError}
         action={
@@ -241,7 +261,7 @@ export function MainContent({
       return (
         <EmptyState
           headingLevel={1}
-          icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+          icon={<AlertTriangle className="h-6 w-6 text-critical" />}
           title="Klassenliste nicht verfügbar."
           description={classListError}
           action={
@@ -279,7 +299,7 @@ export function MainContent({
         {classLoadError && (
           <div
             role="alert"
-            className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 flex items-center justify-between gap-3"
+            className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-caution flex items-center justify-between gap-3"
           >
             <span>{classLoadError}</span>
             <button
@@ -291,36 +311,42 @@ export function MainContent({
             </button>
           </div>
         )}
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-sm text-on-surface-muted">
-              Bewertungsraster wird geladen...
-            </div>
-          }
+        <ChunkErrorBoundary
+          variant="panel"
+          headingLevel={2}
+          resetKeys={[activeTab, selectedClassId]}
         >
-          <BeobachtungsGrid
-            pupils={pupils}
-            criteria={criteria}
-            softLocks={grid.softLocks}
-            conflict={grid.conflict}
-            onClearConflict={grid.onClearConflict}
-            onSendFocus={grid.onSendFocus}
-            onSendBlur={grid.onSendBlur}
-            onRate={grid.onRate}
-            onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
-            onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
-            isLockedByConference={isLockedByConference}
-            canRate={canRateCurrentClass}
-            canAccessRaster={currentClass?.canAccessRaster}
-            submissionDeadline={submissionDeadline}
-            mySubjects={currentClass?.mySubjects}
-            selectedPupilIdProp={ratingPupilId}
-            onSubmitPupil={onSubmitPupil}
-            onReopenPupil={onReopenPupil}
-            onBatchUpdate={onBatchUpdate}
-            currentTeacherId={currentUser.teacherId}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-sm text-on-surface-muted">
+                Bewertungsraster wird geladen...
+              </div>
+            }
+          >
+            <BeobachtungsGrid
+              pupils={pupils}
+              criteria={criteria}
+              softLocks={grid.softLocks}
+              conflict={grid.conflict}
+              onClearConflict={grid.onClearConflict}
+              onSendFocus={grid.onSendFocus}
+              onSendBlur={grid.onSendBlur}
+              onRate={grid.onRate}
+              onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
+              onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
+              isLockedByConference={isLockedByConference}
+              canRate={canRateCurrentClass}
+              canAccessRaster={currentClass?.canAccessRaster}
+              submissionDeadline={submissionDeadline}
+              mySubjects={currentClass?.mySubjects}
+              selectedPupilIdProp={ratingPupilId}
+              onSubmitPupil={onSubmitPupil}
+              onReopenPupil={onReopenPupil}
+              onBatchUpdate={onBatchUpdate}
+              currentTeacherId={currentUser.teacherId}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       </div>
     );
   }

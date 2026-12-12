@@ -1,10 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
-import type { User } from '../../types';
+import type { BehaviorTag, User } from '../../types';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { updateCardNote } from '../../services/api';
-import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
+import {
+  isBrowserOffline,
+  isOfflineOrNetworkError,
+  isRecoverableMutationError,
+} from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
 import { useToast } from '../Toast';
+import { Button } from '../ui/Button';
+
+const LazyBehaviorTagPicker = lazyWithRetry(() =>
+  import('../BehaviorTagPicker').then((m) => ({ default: m.BehaviorTagPicker })),
+);
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
 
@@ -25,12 +35,14 @@ interface CardNoteEditorProps {
   cardId: string;
   cardType: EditableCardType;
   note?: string | null;
+  tagId?: string | null;
+  behaviorTags?: BehaviorTag[];
   hasTag?: boolean;
   canEdit: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
-  onSaved: (updatedNote: string | null) => Promise<void> | void;
+  onSaved: (updatedNote: string | null, updatedTagId?: string | null) => Promise<void> | void;
   emptyLabel?: string;
 }
 
@@ -41,6 +53,8 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   cardId,
   cardType,
   note,
+  tagId,
+  behaviorTags = [],
   hasTag = false,
   canEdit,
   isEditing,
@@ -50,44 +64,64 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   emptyLabel = '(Keine Notiz)',
 }) => {
   const toast = useToast();
+  const initialTagId = tagId ?? null;
   const [draft, setDraft] = useState(note ?? '');
+  const [draftTagId, setDraftTagId] = useState<string | null>(initialTagId);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (isEditing) {
       setDraft(note ?? '');
+      setDraftTagId(tagId ?? null);
     }
-  }, [isEditing, note]);
+  }, [isEditing, note, tagId]);
 
-  const persistNote = async (nextNote: string | null) => {
-    if (isBrowserOffline()) {
+  const persistNote = async (
+    nextNote: string | null,
+    nextTagId: string | null,
+    tagChanged: boolean,
+  ) => {
+    const saveCall = () =>
+      tagChanged ? updateCardNote(cardId, nextNote, nextTagId) : updateCardNote(cardId, nextNote);
+    const savedTagArg = tagChanged ? nextTagId : undefined;
+    const enqueueNoteEdit = () => {
       offlineOutbox.enqueue({
-        kind: 'note',
+        kind: 'card_note_edit',
         label: 'Kartennotiz aktualisieren',
+        detail: nextNote ?? '(Notiz entfernt)',
         path: `/cards/${cardId}/note`,
-        execute: () => updateCardNote(cardId, nextNote),
-        onSuccess: async () => {
-          await onSaved(nextNote);
+        payload: {
+          cardId,
+          note: nextNote,
+          ...(tagChanged ? { tagId: nextTagId } : {}),
         },
       });
       onCancelEdit();
-      toast.info('Notiz in Warteschlange gespeichert.');
+      toast.info('Notiz lokal in Warteschlange gespeichert.');
+    };
+
+    if (isBrowserOffline()) {
+      enqueueNoteEdit();
       return;
     }
 
     setSaving(true);
     try {
-      await updateCardNote(cardId, nextNote);
-      await onSaved(nextNote);
+      await saveCall();
+      await onSaved(nextNote, savedTagArg);
       toast.success('Notiz gespeichert.');
     } catch (e: any) {
+      if (isOfflineOrNetworkError(e)) {
+        enqueueNoteEdit();
+        return;
+      }
       const msg = e?.message || 'Notiz konnte nicht gespeichert werden.';
       if (isRecoverableMutationError(e)) {
         toast.error(msg, {
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => persistNote(nextNote),
+            onClick: () => persistNote(nextNote, nextTagId, tagChanged),
           },
         });
       } else {
@@ -100,26 +134,39 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    if (cardType === 'red' && !trimmed && !hasTag) {
+    const hasEffectiveTag = draftTagId !== null || (tagId == null && hasTag);
+    if (cardType === 'red' && !trimmed && !hasEffectiveTag) {
       toast.error(
-        'Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
+        'Für eine Rote Karte ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
       );
       return;
     }
 
     const nextNote = trimmed || null;
-    await persistNote(nextNote);
+    const tagChanged = draftTagId !== initialTagId;
+    await persistNote(nextNote, draftTagId, tagChanged);
   };
 
   if (isEditing) {
     return (
-      // biome-ignore lint/a11y/noStaticElementInteractions: Stops click bubbling from inline note editor to parent pupil card.
-      // biome-ignore lint/a11y/useKeyWithClickEvents: Stops click bubbling only; keyboard interactions are handled by inner controls.
-      <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
+      // biome-ignore lint/a11y/noStaticElementInteractions: Stops pointer click propagation to parent card row while editing.
+      // biome-ignore lint/a11y/useKeyWithClickEvents: Not an interactive control; only stops click propagation to parent card row.
+      <div className="mt-2 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+        {behaviorTags.length > 0 && (
+          <Suspense fallback={null}>
+            <LazyBehaviorTagPicker
+              compact
+              targetType={cardType}
+              tags={behaviorTags}
+              selectedTagId={draftTagId}
+              onSelectTag={setDraftTagId}
+            />
+          </Suspense>
+        )}
         <textarea
           rows={2}
           maxLength={2000}
-          // biome-ignore lint/a11y/noAutofocus: Moves focus into the inline editor when the user explicitly activates edit mode.
+          // biome-ignore lint/a11y/noAutofocus: Focuses the inline note editor immediately upon entering edit mode.
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={
@@ -139,7 +186,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             }
           }}
           disabled={saving}
-          className="w-full rounded-xl border border-amber-500/40 bg-surface-1/90 px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+          className="field w-full rounded-xl bg-surface-1/90 px-3 py-2 text-sm focus:border-amber-400"
         />
         <div className="flex items-center justify-end gap-1.5">
           <button
@@ -151,15 +198,16 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Abbrechen</span>
           </button>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-2xs font-bold text-on-accent transition hover:bg-amber-400 disabled:opacity-50"
+            className="min-h-0 gap-1 px-2.5 py-1 text-2xs"
           >
             <Check className="h-3 w-3" aria-hidden="true" />
             <span>{saving ? 'Speichere...' : 'Speichern'}</span>
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -179,7 +227,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
             e.stopPropagation();
             onStartEdit();
           }}
-          className="inline-flex items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-0.5 text-2xs font-semibold text-amber-300 transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-amber-200"
+          className="focus-ring inline-flex min-h-6 items-center gap-1 rounded-lg border border-hairline-strong/80 bg-surface-1/70 px-2 py-1 text-2xs font-semibold text-caution transition hover:border-amber-500/40 hover:bg-surface-2 hover:text-caution"
           title={note ? 'Notiz bearbeiten' : 'Notiz nachträglich hinzufügen'}
         >
           {note ? (

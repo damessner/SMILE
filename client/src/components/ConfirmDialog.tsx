@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
 /**
@@ -50,10 +51,10 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo(() => confirm, [confirm]);
 
   return (
-    <ConfirmContext.Provider value={api}>
+    <ConfirmContext value={api}>
       {children}
       {request && <ConfirmDialog {...request} onSettle={settle} />}
-    </ConfirmContext.Provider>
+    </ConfirmContext>
   );
 }
 
@@ -92,18 +93,18 @@ function ConfirmDialog({
       <div className="flex items-start gap-3 mb-4">
         {danger && (
           <div
-            className="shrink-0 w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400
+            className="shrink-0 w-10 h-10 rounded-xl bg-critical/15 text-critical
                             flex items-center justify-center"
           >
             <AlertTriangle className="w-5 h-5" aria-hidden="true" />
           </div>
         )}
-        <h3
+        <h2
           id="confirm-title"
           className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight"
         >
           {title}
-        </h3>
+        </h2>
       </div>
 
       {message && (
@@ -113,28 +114,22 @@ function ConfirmDialog({
       )}
 
       <div className="flex gap-3">
-        <button
-          type="button"
+        <Button
           ref={cancelRef}
+          variant="secondary"
           onClick={() => onSettle(false)}
-          className="focus-ring flex-1 min-h-[44px] px-4 rounded-xl bg-surface-2 border border-hairline-strong
-                       text-on-surface font-bold hover:bg-surface-3 transition"
+          className="flex-1"
         >
           {cancelLabel}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           ref={confirmRef}
+          variant={danger ? 'danger' : 'primary'}
           onClick={() => onSettle(true)}
-          className={`focus-ring flex-1 min-h-[44px] px-4 rounded-xl font-bold text-on-surface transition
-              ${
-                danger
-                  ? 'bg-rose-600 hover:bg-rose-500 shadow-lg shadow-sm'
-                  : 'bg-amber-500 hover:bg-amber-400 text-on-accent'
-              }`}
+          className="flex-1"
         >
           {confirmLabel}
-        </button>
+        </Button>
       </div>
     </Dialog>
   );

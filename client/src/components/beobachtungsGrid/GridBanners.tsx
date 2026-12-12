@@ -17,19 +17,19 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
       aria-live="polite"
       className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-surface-1/95 border border-emerald-500/50 shadow-2xl backdrop-blur-md text-on-surface text-sm animate-fade-in fade-in slide-in-from-top-4 duration-300"
     >
-      <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+      <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-positive flex items-center justify-center shrink-0">
         <CheckCircle2 className="w-5 h-5" />
       </div>
       <div>
         <p className="font-bold text-on-surface leading-tight">
           {notice.pendingSubjects ? (
             <>
-              <span className="text-amber-300">{notice.pupilName}</span>{' '}
+              <span className="text-caution">{notice.pupilName}</span>{' '}
               {notice.submittedAny ? 'teilweise eingereicht' : 'noch offen'}
             </>
           ) : (
             <>
-              <span className="text-emerald-300">{notice.pupilName}</span> erfolgreich eingereicht!
+              <span className="text-positive">{notice.pupilName}</span> erfolgreich eingereicht!
             </>
           )}
         </p>
@@ -39,13 +39,13 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
               Offen: {notice.pendingSubjects.join(', ')}. Bitte ergänzen und erneut einreichen.
             </span>
           ) : notice.allDone ? (
-            <span className="text-amber-300 font-bold">
+            <span className="text-caution font-bold">
               🎉 Alle Schüler dieser Klasse sind jetzt bewertet!
             </span>
           ) : (
             <span>
               ➔ Automatisch weiter zu:{' '}
-              <strong className="text-amber-300">{notice.nextPupilName}</strong>
+              <strong className="text-caution">{notice.nextPupilName}</strong>
             </span>
           )}
         </p>
@@ -83,7 +83,7 @@ export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClea
           OK
         </button>
       }
-      className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-0 bg-amber-500 text-on-accent font-bold shadow-lg animate-bounce"
+      className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-0 bg-accent text-on-accent font-bold shadow-lg animate-bounce"
     >
       <span className="text-sm">{conflict.message}</span>
     </StatusBanner>
@@ -96,8 +96,8 @@ interface GridLockBannerProps {
 }
 
 const LOCK_BANNER_TONE_CLASSES: Record<Exclude<GridLockTone, null>, string> = {
-  warning: 'bg-amber-500/10 border-amber-400/30 text-amber-200',
-  danger: 'bg-rose-500/15 border-rose-500/35 text-rose-200',
+  warning: 'bg-amber-500/10 border-amber-400/30 text-caution',
+  danger: 'bg-rose-500/15 border-rose-500/35 text-critical',
   info: 'bg-surface-2/80 border-hairline-strong text-on-surface',
 };
 

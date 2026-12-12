@@ -5,13 +5,15 @@ generate_export_reports.py — Generates print-ready HTML (1 page per class) and
 Usage:
     python3 scripts/generate_export_reports.py --html /path/to/report.html --md /path/to/report.md
 """
-import os
-import sys
 import argparse
 import datetime
 import html
-import psycopg2
+import os
+import sys
 from collections import defaultdict
+
+import psycopg2
+
 
 def get_db_uri():
     db_uri = os.environ.get("DATABASE_URL")
@@ -19,7 +21,7 @@ def get_db_uri():
         return db_uri.strip()
 
     if os.path.exists("/opt/smile/.env"):
-        with open("/opt/smile/.env", "r", encoding="utf-8") as f:
+        with open("/opt/smile/.env", encoding="utf-8") as f:
             for line in f:
                 if line.strip().startswith("DATABASE_URL="):
                     val = line.strip().split("=", 1)[1].strip('"').strip("'")
@@ -29,7 +31,7 @@ def get_db_uri():
     for env_path in ["/etc/smile/backup.env", "scripts/backup.env"]:
         if os.path.exists(env_path):
             vals = {}
-            with open(env_path, "r", encoding="utf-8") as f:
+            with open(env_path, encoding="utf-8") as f:
                 for line in f:
                     parts = line.strip().split("=", 1)
                     if len(parts) == 2:
@@ -53,10 +55,10 @@ def is_positive_rating(r):
 
 def escape_md(val):
     if not val:
-        return "–"
+        return "\u2013"
     clean = str(val).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
     clean = clean.replace("|", r"\|").strip()
-    return clean if clean else "–"
+    return clean or "\u2013"
 
 def fetch_school_data(conn):
     cur = conn.cursor()
@@ -73,7 +75,7 @@ def fetch_school_data(conn):
         row = cur.fetchone()
         if row and row[0] > 0:
             rubric_total = row[0]
-    except Exception:
+    except psycopg2.Error:
         conn.rollback()
         cur = conn.cursor()
         rubric_total = 18
@@ -130,7 +132,7 @@ def fetch_school_data(conn):
 
 def generate_markdown(classes, pupils, pupil_evals, rubric_total, timestamp_str):
     lines = []
-    lines.append(f"# SMILE Konferenz-Gesamtübersicht")
+    lines.append("# SMILE Konferenz-Gesamtübersicht")
     lines.append(f"**Mittelschule Telfs Weissenbach** · Stand: {timestamp_str}\n")
 
     pupils_by_class = defaultdict(list)
@@ -138,7 +140,7 @@ def generate_markdown(classes, pupils, pupil_evals, rubric_total, timestamp_str)
         pupils_by_class[p[1]].append(p)
 
     for c in classes:
-        cid, cname, cgrade, ht1, ht2 = c
+        cid, cname, _cgrade, ht1, ht2 = c
         cpupils = pupils_by_class.get(cid, [])
         kv_str = ", ".join(filter(bool, [ht1, ht2])) or "k.A."
 
@@ -156,10 +158,7 @@ def generate_markdown(classes, pupils, pupil_evals, rubric_total, timestamp_str)
                 rank_str = f"**{confirmed_rank}** (bestätigt)"
             else:
                 props = [v["proposed"] for v in pevals.values() if v.get("proposed")]
-                if props:
-                    rank_str = f"{', '.join(set(props))} (Vorschlag)"
-                else:
-                    rank_str = "offen"
+                rank_str = f"{', '.join(set(props))} (Vorschlag)" if props else "offen"
 
             sub_strs = []
             comments = []
@@ -169,9 +168,9 @@ def generate_markdown(classes, pupils, pupil_evals, rubric_total, timestamp_str)
                 if ev["comment"]:
                     comments.append(f"{sub}: {ev['comment']}")
 
-            sub_display = ", ".join(sub_strs) if sub_strs else "–"
+            sub_display = ", ".join(sub_strs) if sub_strs else "\u2013"
             cards_display = f"🟢{green} 🟡{yellow} 🔴{red}" + (f" ⏱️{timeouts}" if timeouts > 0 else "")
-            comment_display = "; ".join(comments) if comments else "–"
+            comment_display = "; ".join(comments) if comments else "\u2013"
 
             lines.append(
                 f"| {idx} | {escape_md(pname)} | {escape_md(rank_str)} | "
@@ -354,7 +353,7 @@ def generate_html(classes, pupils, pupil_evals, rubric_total, timestamp_str):
 """)
 
     for c in classes:
-        cid, cname, cgrade, ht1, ht2 = c
+        cid, cname, _cgrade, ht1, ht2 = c
         cpupils = pupils_by_class.get(cid, [])
         kv_str = ", ".join(filter(bool, [ht1, ht2])) or "k.A."
 
@@ -426,7 +425,7 @@ def generate_html(classes, pupils, pupil_evals, rubric_total, timestamp_str):
                     comments.append(f"<em>{html.escape(sub)}:</em> {html.escape(ev['comment'])}")
 
             subs_html = "<br>".join(sub_spans) if sub_spans else '<span style="color:#94a3b8;">keine</span>'
-            comments_html = "<br>".join(comments) if comments else '<span style="color:#94a3b8;">–</span>'
+            comments_html = "<br>".join(comments) if comments else '<span style="color:#94a3b8;">\u2013</span>'
 
             # Cards
             cards_list = []
@@ -438,7 +437,7 @@ def generate_html(classes, pupils, pupil_evals, rubric_total, timestamp_str):
                 cards_list.append(f'<span style="color:#dc2626; font-weight:bold;">🔴 {red}</span>')
             if timeouts > 0:
                 cards_list.append(f'<span style="color:#9333ea; font-weight:bold;">⏱️ {timeouts}</span>')
-            cards_html = " ".join(cards_list) if cards_list else '<span style="color:#94a3b8;">–</span>'
+            cards_html = " ".join(cards_list) if cards_list else '<span style="color:#94a3b8;">\u2013</span>'
 
             html_parts.append(f"""
         <tr>
@@ -481,7 +480,7 @@ def main():
     try:
         conn = psycopg2.connect(db_uri)
         conn.set_client_encoding('UTF8')
-    except Exception as e:
+    except psycopg2.Error as e:
         sys.stderr.write(f"Database connection failed: {e}\n")
         sys.exit(1)
 

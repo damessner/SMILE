@@ -164,14 +164,28 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
       teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
     };
 
-    render(
-      <TeacherClassReportHarness
-        currentClass={currentClass}
-        pupils={[anna]}
-        criteria={SIX_CRITERIA}
-        currentUser={currentUser}
-      />,
-    );
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for focus-restoration lifecycle.
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Bericht öffnen
+          </button>
+          {open && (
+            <TeacherClassReportModal
+              currentClass={currentClass}
+              pupils={[anna]}
+              criteria={SIX_CRITERIA}
+              currentUser={currentUser}
+              onClose={() => setOpen(false)}
+            />
+          )}
+        </div>
+      );
+    }
+
+    render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Bericht öffnen' });
     await user.click(trigger);
 
@@ -212,7 +226,7 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
       teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
     };
 
-    const { container, rerender } = render(
+    const { baseElement, rerender } = render(
       <TeacherClassReportModal
         currentClass={currentClass}
         pupils={[anna]}
@@ -231,10 +245,18 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.queryByText(/03\.11\.2026/)).toBeNull();
     expect(screen.queryByText(/30\.10\.2026/)).toBeNull();
 
+    // Mounted in top-level print portal root with high-contrast SMILE brand heading
+    const portalRoot = baseElement.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    const brandHeading = screen.getByText('SMILE');
+    expect(brandHeading.className).toContain('text-accent');
+    expect(brandHeading.className).not.toContain('text-on-accent');
+
     // Shared print shell classes
-    expect(container.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
+    expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
     expect(
-      container.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible'),
+      baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible'),
     ).not.toBeNull();
 
     // Comment cell overrides truncation for print media
@@ -259,34 +281,84 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
     expect(screen.getAllByText(/Nicht festgelegt/).length).toBeGreaterThanOrEqual(2);
   });
-});
 
-function TeacherClassReportHarness({
-  currentClass,
-  pupils,
-  criteria,
-  currentUser,
-}: {
-  currentClass: React.ComponentProps<typeof TeacherClassReportModal>['currentClass'];
-  pupils: React.ComponentProps<typeof TeacherClassReportModal>['pupils'];
-  criteria: React.ComponentProps<typeof TeacherClassReportModal>['criteria'];
-  currentUser: React.ComponentProps<typeof TeacherClassReportModal>['currentUser'];
-}) {
-  const [open, setOpen] = React.useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(true)}>
-        Bericht öffnen
-      </button>
-      {open && (
-        <TeacherClassReportModal
-          currentClass={currentClass}
-          pupils={pupils}
-          criteria={criteria}
-          currentUser={currentUser}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
+  it('renders a sequential h2 -> h3 -> h4 heading outline with no h1 inside the modal', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /1-Seiten Lehrer-Export \(Druckansicht Klasse 3a\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 3,
+        name: /Lehrer-Klassenübersicht & Bewertungsprotokoll/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Deutsch (D)' })).toBeInTheDocument();
+  });
+
+  it('exposes accessible table caption, column scopes, and left-aligned pupil row headers', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByRole('table', { name: 'Deutsch (D)' });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(6);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(1);
+    expect(rowHeaders[0]).toHaveTextContent('Anna Multi');
+    expect(rowHeaders[0]).toHaveClass('text-left', 'font-bold');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
+  });
+});

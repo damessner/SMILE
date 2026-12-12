@@ -12,11 +12,15 @@
  *     <label>, or direct <FormField> ownership
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
+ *   - <Meter decorative> elements must not wrap children inside `aria-hidden="true"`
+ *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
+ *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
+ *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
  *
  * Run: npm run lint:a11y --workspace=client
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -177,37 +181,225 @@ function isControlLabeled(attrs, insideLabel, directChildOfFormField) {
   return false;
 }
 
-const violations = [];
+function getHeadingLevel(tag) {
+  const match = /^h([1-6])$/.exec(tag);
+  return match ? Number(match[1]) : null;
+}
 
-for (const file of walk(SRC)) {
-  const rel = relative(SRC, file).split('\\').join('/');
-  const sourceText = readFileSync(file, 'utf8');
-  const sf = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const HAIRLINE_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?hairline(?:-strong)?(?:\/\d+)?$/;
+const LOW_OPACITY_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?[a-z0-9-]+\/(\d+)$/;
+
+function collectClassNameTokens(attrs) {
+  const classAttr = getAttr(attrs, 'className');
+  if (!classAttr || !classAttr.initializer) return [];
+  const chunks = [];
+  function walkExpr(node) {
+    if (!node) return;
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      chunks.push(node.text);
+      return;
+    }
+    ts.forEachChild(node, walkExpr);
+  }
+  walkExpr(classAttr.initializer);
+  return chunks.flatMap((chunk) => chunk.trim().split(/\s+/).filter(Boolean));
+}
+
+function findLowContrastControlBorders(attrs) {
+  const bad = [];
+  for (const token of collectClassNameTokens(attrs)) {
+    if (HAIRLINE_BORDER_RE.test(token)) {
+      bad.push(token);
+      continue;
+    }
+    const opacityMatch = LOW_OPACITY_BORDER_RE.exec(token);
+    if (opacityMatch && Number(opacityMatch[1]) < 100) {
+      bad.push(token);
+    }
+  }
+  return bad;
+}
+
+function isInteractiveBorderedControl(tag, attrs) {
+  if (tag === 'input') {
+    const typeAttr = getAttr(attrs, 'type');
+    return getStaticStringValue(typeAttr) !== 'hidden';
+  }
+  if (tag === 'select' || tag === 'textarea') return true;
+  const roleAttr = getAttr(attrs, 'role');
+  return getStaticStringValue(roleAttr) === 'checkbox';
+}
+
+function hasCaptionChild(children) {
+  for (const child of children) {
+    if (ts.isJsxElement(child) && child.openingElement.tagName.getText() === 'caption') {
+      return true;
+    }
+    if (ts.isJsxFragment(child) && hasCaptionChild(child.children)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isTruthyBooleanAttr(attr) {
+  if (!attr) return false;
+  if (!attr.initializer) return true;
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    return expr.kind === ts.SyntaxKind.TrueKeyword;
+  }
+  return false;
+}
+
+function hasNonEmptyJsxChildren(children) {
+  for (const child of children) {
+    if (ts.isJsxText(child)) {
+      if (child.getText().trim().length > 0) return true;
+      continue;
+    }
+    if (ts.isJsxExpression(child)) {
+      if (!child.expression) continue;
+      const expr = unwrapParens(child.expression);
+      if (
+        expr.kind === ts.SyntaxKind.NullKeyword ||
+        expr.kind === ts.SyntaxKind.UndefinedKeyword ||
+        expr.kind === ts.SyntaxKind.FalseKeyword
+      ) {
+        continue;
+      }
+      return true;
+    }
+    if (ts.isJsxFragment(child)) {
+      if (hasNonEmptyJsxChildren(child.children)) return true;
+      continue;
+    }
+    if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getIdReferenceKey(attr) {
+  if (!attr || !attr.initializer) return null;
+  const staticVal = getStaticStringValue(attr);
+  if (staticVal !== null) return `str:${staticVal}`;
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    if (ts.isIdentifier(expr)) {
+      return `ident:${expr.text}`;
+    }
+  }
+  return null;
+}
+
+export function lintSourceText(sourceText, rel = 'fixture.tsx') {
+  const sf = ts.createSourceFile(rel, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const fileViolations = [];
+  const dialogRefs = [];
+  const idElements = new Map();
 
   function lineOf(node) {
     return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   }
 
+  function recordHeadingAndDialogMeta(node, tag, attrs, ctx) {
+    const at = `${rel}:${lineOf(node)}`;
+    const idKey = getIdReferenceKey(getAttr(attrs, 'id'));
+    if (idKey && !idElements.has(idKey)) {
+      idElements.set(idKey, { tag, line: lineOf(node) });
+    }
+
+    const isDialogComponent = tag === 'Dialog';
+    const roleVal = getStaticStringValue(getAttr(attrs, 'role'));
+    const isDialogRole = roleVal === 'dialog' || roleVal === 'alertdialog';
+
+    if (isDialogComponent) {
+      const refKey = getIdReferenceKey(getAttr(attrs, 'labelledBy'));
+      if (refKey) {
+        dialogRefs.push({ key: refKey, line: lineOf(node), kind: '<Dialog>' });
+      }
+    } else if (isDialogRole) {
+      const refKey = getIdReferenceKey(getAttr(attrs, 'aria-labelledby'));
+      if (refKey) {
+        dialogRefs.push({ key: refKey, line: lineOf(node), kind: `role="${roleVal}"` });
+      }
+    }
+
+    const headingLevel = getHeadingLevel(tag);
+    if (headingLevel !== null) {
+      if (headingLevel === 1 && ctx.insideDialog) {
+        fileViolations.push(
+          `${at}  <h1> inside dialog or PrintReportModalShell — use <h2> for dialog titles and <h3>+ for nested headings`,
+        );
+      }
+      if (headingLevel === 1 && ctx.insideMap) {
+        fileViolations.push(
+          `${at}  <h1> inside .map() callback — avoid duplicate page-level headings in mapped lists`,
+        );
+      }
+      if (ctx.headingScope.lastLevel !== null && headingLevel > ctx.headingScope.lastLevel + 1) {
+        fileViolations.push(
+          `${at}  heading <h${headingLevel}> skips level after <h${ctx.headingScope.lastLevel}> — use sequential heading levels (WCAG 1.3.1)`,
+        );
+      }
+      ctx.headingScope.lastLevel = headingLevel;
+    }
+
+    return ctx.insideDialog || isDialogComponent || isDialogRole || tag === 'PrintReportModalShell';
+  }
+
   function visit(node, ctx) {
+    if (ts.isCallExpression(node)) {
+      const isMapCall =
+        ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'map';
+      visit(node.expression, { ...ctx, directChildOfFormField: false });
+      for (const arg of node.arguments) {
+        visit(arg, {
+          ...ctx,
+          directChildOfFormField: false,
+          insideMap: ctx.insideMap || isMapCall,
+        });
+      }
+      return;
+    }
+
     if (ts.isJsxElement(node)) {
       const tag = node.openingElement.tagName.getText();
       const attrs = node.openingElement.attributes;
       const at = `${rel}:${lineOf(node)}`;
+      const nextInsideDialog = recordHeadingAndDialogMeta(node, tag, attrs, ctx);
 
       if (tag === 'label') {
         const hasFor = Boolean(getAttr(attrs, 'htmlFor'));
         if (!hasFor && !hasControlDescendant(node)) {
-          violations.push(`${at}  <label> without htmlFor or nested form control`);
+          fileViolations.push(`${at}  <label> without htmlFor or nested form control`);
         }
         for (const child of node.children) {
-          visit(child, { insideLabel: true, directChildOfFormField: false });
+          visit(child, {
+            ...ctx,
+            insideLabel: true,
+            directChildOfFormField: false,
+            insideDialog: nextInsideDialog,
+          });
         }
         return;
       }
 
       if (tag === 'FormField') {
         for (const child of node.children) {
-          visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: true });
+          visit(child, {
+            ...ctx,
+            directChildOfFormField: true,
+            insideDialog: nextInsideDialog,
+          });
         }
         return;
       }
@@ -216,14 +408,23 @@ for (const file of walk(SRC)) {
         const labelAttr = getAttr(attrs, 'label');
         const staticVal = getStaticStringValue(labelAttr);
         if (!labelAttr || (staticVal !== null && staticVal.trim().length === 0)) {
-          violations.push(`${at}  <IconButton> requires a non-empty label prop`);
+          fileViolations.push(`${at}  <IconButton> requires a non-empty label prop`);
         }
       }
 
       if (tag === 'select' || tag === 'textarea') {
         if (!isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
+          );
+        }
+      }
+
+      if (isInteractiveBorderedControl(tag, attrs)) {
+        const badBorders = findLowContrastControlBorders(attrs);
+        if (badBorders.length > 0) {
+          fileViolations.push(
+            `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
           );
         }
       }
@@ -237,14 +438,46 @@ for (const file of walk(SRC)) {
           !hasSpreadAttr(attrs) &&
           !hasVisibleTextOrNonIconChild(node.children)
         ) {
-          violations.push(
+          fileViolations.push(
             `${at}  icon-only <button> without aria-label or aria-labelledby — use IconButton`,
           );
         }
       }
 
+      if (tag === 'table') {
+        const hasAccessibleName =
+          hasCaptionChild(node.children) ||
+          Boolean(getAttr(attrs, 'aria-label')) ||
+          Boolean(getAttr(attrs, 'aria-labelledby')) ||
+          hasSpreadAttr(attrs);
+        if (!hasAccessibleName) {
+          violations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
+        }
+      }
+
+      if (tag === 'th') {
+        if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
+          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+        }
+      }
+
+      if (tag === 'Meter') {
+        if (
+          isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
+          (hasNonEmptyJsxChildren(node.children) || Boolean(getAttr(attrs, 'children')))
+        ) {
+          violations.push(
+            `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
+          );
+        }
+      }
+
       for (const child of node.children) {
-        visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: false });
+        visit(child, {
+          ...ctx,
+          directChildOfFormField: false,
+          insideDialog: nextInsideDialog,
+        });
       }
       return;
     }
@@ -253,12 +486,40 @@ for (const file of walk(SRC)) {
       const tag = node.tagName.getText();
       const attrs = node.attributes;
       const at = `${rel}:${lineOf(node)}`;
+      recordHeadingAndDialogMeta(node, tag, attrs, ctx);
+
+      if (tag === 'table') {
+        const hasAccessibleName =
+          Boolean(getAttr(attrs, 'aria-label')) ||
+          Boolean(getAttr(attrs, 'aria-labelledby')) ||
+          hasSpreadAttr(attrs);
+        if (!hasAccessibleName) {
+          violations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
+        }
+      }
+
+      if (tag === 'th') {
+        if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
+          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+        }
+      }
+
+      if (tag === 'Meter') {
+        if (
+          isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
+          Boolean(getAttr(attrs, 'children'))
+        ) {
+          violations.push(
+            `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
+          );
+        }
+      }
 
       if (tag === 'IconButton') {
         const labelAttr = getAttr(attrs, 'label');
         const staticVal = getStaticStringValue(labelAttr);
         if (!labelAttr || (staticVal !== null && staticVal.trim().length === 0)) {
-          violations.push(`${at}  <IconButton> requires a non-empty label prop`);
+          fileViolations.push(`${at}  <IconButton> requires a non-empty label prop`);
         }
       }
 
@@ -266,26 +527,65 @@ for (const file of walk(SRC)) {
         const typeAttr = getAttr(attrs, 'type');
         const isHidden = getStaticStringValue(typeAttr) === 'hidden';
         if (!isHidden && !isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
+          );
+        }
+      }
+
+      if (isInteractiveBorderedControl(tag, attrs)) {
+        const badBorders = findLowContrastControlBorders(attrs);
+        if (badBorders.length > 0) {
+          fileViolations.push(
+            `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
           );
         }
       }
       return;
     }
 
-    ts.forEachChild(node, (child) =>
-      visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: false }),
-    );
+    ts.forEachChild(node, (child) => visit(child, { ...ctx, directChildOfFormField: false }));
   }
 
-  visit(sf, { insideLabel: false, directChildOfFormField: false });
+  for (const stmt of sf.statements) {
+    visit(stmt, {
+      insideLabel: false,
+      directChildOfFormField: false,
+      insideDialog: false,
+      insideMap: false,
+      headingScope: { lastLevel: null },
+    });
+  }
+
+  for (const ref of dialogRefs) {
+    const target = idElements.get(ref.key);
+    if (target && target.tag !== 'h2') {
+      fileViolations.push(
+        `${rel}:${target.line}  dialog title referenced by ${ref.kind} uses <${target.tag}> instead of <h2>`,
+      );
+    }
+  }
+
+  return fileViolations;
 }
 
-if (violations.length > 0) {
-  console.error(`lint:a11y — ${violations.length} violation(s):\n`);
-  for (const v of violations) console.error('  ' + v);
-  process.exit(1);
-}
+const isCliEntry =
+  Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-console.log('lint:a11y — clean.');
+if (isCliEntry) {
+  const violations = [];
+
+  for (const file of walk(SRC)) {
+    const rel = relative(SRC, file).split('\\').join('/');
+    const sourceText = readFileSync(file, 'utf8');
+    violations.push(...lintSourceText(sourceText, rel));
+  }
+
+  if (violations.length > 0) {
+    console.error(`lint:a11y — ${violations.length} violation(s):\n`);
+    for (const v of violations) console.error('  ' + v);
+    process.exit(1);
+  }
+
+  console.log('lint:a11y — clean.');
+}

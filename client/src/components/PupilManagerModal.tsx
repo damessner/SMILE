@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { UserPlus, Edit2, Archive, X, Check } from 'lucide-react';
 import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog, FormField, IconButton } from './ui';
+import { Button, Dialog, FormField, IconButton } from './ui';
 import { PupilWithData, SchoolClass } from '../types';
 
 interface PupilManagerModalProps {
@@ -28,8 +28,30 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
     classId: number;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const editNameInputRef = useRef<HTMLInputElement>(null);
+  const editButtonRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const pendingFocusPupilIdRef = useRef<number | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
+
+  const cancelEdit = useCallback((pupilId: number) => {
+    pendingFocusPupilIdRef.current = pupilId;
+    setEditingPupil(null);
+  }, []);
+
+  const editingPupilId = editingPupil?.id ?? null;
+
+  useLayoutEffect(() => {
+    if (editingPupilId !== null) {
+      editNameInputRef.current?.focus();
+      return;
+    }
+    if (pendingFocusPupilIdRef.current !== null) {
+      const pupilId = pendingFocusPupilIdRef.current;
+      pendingFocusPupilIdRef.current = null;
+      editButtonRefs.current.get(pupilId)?.focus();
+    }
+  }, [editingPupilId]);
 
   const handleAdd = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -103,9 +125,9 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between pb-4 border-b border-hairline mb-4">
         <div>
-          <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">
+          <h2 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">
             Schülerverwaltung
-          </h3>
+          </h2>
           <p className="text-sm text-on-surface-muted">
             Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren
           </p>
@@ -128,17 +150,19 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
             value={newFullName}
             onChange={(e) => setNewFullName(e.target.value)}
             placeholder="Neuer Schülername (z.B. Mustermann Max)"
-            className="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted text-sm focus:border-amber-400"
+            className="field w-full px-4 py-2.5 rounded-xl text-sm focus:border-amber-400"
           />
         </FormField>
-        <button
+        <Button
           type="submit"
+          variant="primary"
+          size="sm"
           disabled={loading}
-          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow"
+          className="rounded-xl px-4 py-2.5 gap-1.5"
         >
           <UserPlus className="w-4 h-4" />
           <span>Hinzufügen</span>
-        </button>
+        </Button>
       </form>
 
       {/* Pupil List */}
@@ -152,15 +176,26 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
               className="flex items-center justify-between p-3 rounded-2xl bg-surface-2/60 border border-hairline-strong/60 text-sm"
             >
               {isEditing ? (
-                <div className="flex items-center gap-2 flex-1 mr-2">
+                // biome-ignore lint/a11y/noStaticElementInteractions: Captures Escape key bubbling from the inline rename input and action buttons.
+                <div
+                  className="flex items-center gap-2 flex-1 mr-2"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      cancelEdit(p.id);
+                    }
+                  }}
+                >
                   <FormField label="Schülername" visuallyHiddenLabel className="flex-1">
                     <input
+                      ref={editNameInputRef}
                       type="text"
                       value={editingPupil.fullName}
                       onChange={(e) =>
                         setEditingPupil({ ...editingPupil, fullName: e.target.value })
                       }
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                      className="field w-full px-3 py-1.5 rounded-lg bg-surface-1 text-sm"
                     />
                   </FormField>
                   <FormField label="Klasse" visuallyHiddenLabel>
@@ -169,7 +204,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       onChange={(e) =>
                         setEditingPupil({ ...editingPupil, classId: parseInt(e.target.value, 10) })
                       }
-                      className="px-2 py-1.5 rounded-lg bg-surface-1 border border-hairline-strong text-on-surface text-sm"
+                      className="field px-2 py-1.5 rounded-lg bg-surface-1 text-sm"
                     >
                       {classes.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -178,20 +213,14 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       ))}
                     </select>
                   </FormField>
-                  <IconButton
-                    label="Speichern"
-                    variant="success"
-                    size="sm"
-                    onClick={handleUpdate}
-                    className="bg-emerald-500 text-on-accent hover:bg-emerald-400"
-                  >
+                  <IconButton label="Speichern" variant="success" size="sm" onClick={handleUpdate}>
                     <Check className="w-4 h-4" />
                   </IconButton>
                   <IconButton
                     label="Abbrechen"
                     variant="secondary"
                     size="sm"
-                    onClick={() => setEditingPupil(null)}
+                    onClick={() => cancelEdit(p.id)}
                     className="bg-surface-3 text-on-surface-variant hover:bg-surface-highest border-transparent"
                   >
                     <X className="w-4 h-4" />
@@ -202,6 +231,13 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                   <span className="font-semibold text-on-surface">{p.fullName}</span>
                   <div className="flex items-center gap-2">
                     <IconButton
+                      ref={(el) => {
+                        if (el) {
+                          editButtonRefs.current.set(p.id, el);
+                        } else {
+                          editButtonRefs.current.delete(p.id);
+                        }
+                      }}
                       label="Bearbeiten / Klasse wechseln"
                       tooltip
                       size="sm"
@@ -217,7 +253,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       tooltip
                       size="sm"
                       onClick={() => handleArchive(p.id, p.fullName)}
-                      className="text-on-surface-muted hover:text-red-400 hover:bg-surface-3"
+                      className="text-on-surface-muted hover:text-critical hover:bg-surface-3"
                     >
                       <Archive className="w-4 h-4" />
                     </IconButton>

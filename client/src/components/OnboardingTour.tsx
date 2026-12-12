@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Award,
@@ -26,7 +27,7 @@ import { User } from '../types';
 import { isTabVisible, type AppTab } from '../app/types';
 import { isSchoolLeadershipUser } from '../app/helpers';
 import { markOnboardingTourSeen } from '../lib/onboarding';
-import { IconButton, Meter, useDialogA11y } from './ui';
+import { Button, IconButton, Meter, useDialogA11y } from './ui';
 
 export interface OnboardingTourProps {
   isOpen: boolean;
@@ -203,7 +204,7 @@ function buildTourSteps(options: {
     },
     {
       id: 'cards',
-      targetSelectors: ['[data-tour="card-actions"]'],
+      targetSelectors: ['[data-tour="card-actions"]', '[data-tour="pupil-row"]'],
       requiredTab: 'schulalltag',
       requiredSchulalltagView: 'class',
       title: 'Verhaltenskarten im Unterricht',
@@ -241,7 +242,7 @@ function buildTourSteps(options: {
   if (bewertungVisible) {
     steps.push({
       id: 'bewertung',
-      targetSelectors: ['[data-tour="start-rating-button"]'],
+      targetSelectors: ['[data-tour="rating-classes"]', '[data-tour="class-selector"]'],
       requiredTab: 'bewertung',
       title: 'Einstufung für die Konferenz',
       subtitle: 'Hauptfächer (D, M, E) & Nicht-Hauptfächer',
@@ -386,8 +387,15 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     }
   }, [isOpen]);
 
-  const safeStepIndex = Math.min(currentStep, steps.length - 1);
+  const safeStepIndex = Math.min(currentStep, Math.max(0, steps.length - 1));
   const step = steps[safeStepIndex]!;
+
+  // Keep currentStep clamped if the filtered step list shrinks while open.
+  useEffect(() => {
+    if (currentStep !== safeStepIndex) {
+      setCurrentStep(safeStepIndex);
+    }
+  }, [currentStep, safeStepIndex]);
 
   const handleFinish = useCallback(() => {
     if (!currentUser?.viewAs) {
@@ -433,14 +441,71 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     open: isOpen,
   });
 
+  const prevButtonRef = useRef<HTMLButtonElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const finishButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingBoundaryFocusRef = useRef<'next' | 'finish' | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: safeStepIndex intentionally triggers boundary focus restoration after step transitions.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const target = pendingBoundaryFocusRef.current;
+    if (!target) return;
+    pendingBoundaryFocusRef.current = null;
+    if (target === 'next') {
+      nextButtonRef.current?.focus();
+    } else if (target === 'finish') {
+      finishButtonRef.current?.focus();
+    }
+  }, [isOpen, safeStepIndex]);
+
   if (!isOpen) return null;
+
+  const handlePrevStep = () => {
+    if (safeStepIndex <= 0) return;
+    const nextIndex = safeStepIndex - 1;
+    if (
+      nextIndex === 0 &&
+      (document.activeElement === prevButtonRef.current || safeStepIndex === 1)
+    ) {
+      pendingBoundaryFocusRef.current = 'next';
+    } else if (
+      safeStepIndex === steps.length - 1 &&
+      document.activeElement === finishButtonRef.current
+    ) {
+      pendingBoundaryFocusRef.current = 'next';
+    }
+    setCurrentStep(nextIndex);
+  };
+
+  const handleNextStep = () => {
+    if (safeStepIndex >= steps.length - 1) return;
+    const nextIndex = safeStepIndex + 1;
+    if (nextIndex === steps.length - 1) {
+      pendingBoundaryFocusRef.current = 'finish';
+    }
+    setCurrentStep(nextIndex);
+  };
 
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     handleDialogKeyDown(event);
     if (event.key === 'ArrowRight' && safeStepIndex < steps.length - 1) {
-      setCurrentStep((s) => Math.min(steps.length - 1, s + 1));
+      const nextIndex = safeStepIndex + 1;
+      if (nextIndex === steps.length - 1 && document.activeElement === nextButtonRef.current) {
+        pendingBoundaryFocusRef.current = 'finish';
+      }
+      setCurrentStep(nextIndex);
     } else if (event.key === 'ArrowLeft' && safeStepIndex > 0) {
-      setCurrentStep((s) => Math.max(0, s - 1));
+      const nextIndex = safeStepIndex - 1;
+      if (nextIndex === 0 && document.activeElement === prevButtonRef.current) {
+        pendingBoundaryFocusRef.current = 'next';
+      } else if (
+        safeStepIndex === steps.length - 1 &&
+        document.activeElement === finishButtonRef.current
+      ) {
+        pendingBoundaryFocusRef.current = 'next';
+      }
+      setCurrentStep(nextIndex);
     }
   };
   // Calculate layout
@@ -496,7 +561,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         ? 'left-0'
         : 'left-1/2 -translate-x-1/2';
 
-  return (
+  const tourContent = (
     <div className="fixed inset-0 z-50 animate-fade-in">
       {/* 1. Backdrop or Spotlight Cutout */}
       {cutout ? (
@@ -591,7 +656,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           {/* Thin Amber-to-Positive Progress Bar */}
           <div className="w-full h-1 bg-surface-highest overflow-hidden">
             <Meter
-              className="h-full bg-gradient-to-r from-accent-dim to-positive transition-all duration-300"
+              className="h-full bg-linear-to-r from-accent-dim to-positive transition-all duration-300"
               value={((safeStepIndex + 1) / steps.length) * 100}
               label="Einführungstour Fortschritt"
               valueText={`Schritt ${safeStepIndex + 1} von ${steps.length}`}
@@ -642,8 +707,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           {/* Footer Navigation Bar */}
           <div className="flex items-center justify-between gap-3 px-5 py-3 bg-surface-1 border-t border-hairline rounded-b-2xl">
             {/* Progress Dots */}
-            <fieldset
-              className="flex items-center gap-1.5 border-0 p-0 m-0"
+            <nav
+              className="flex items-center gap-0.5"
               aria-label={`Fortschritt: Schritt ${safeStepIndex + 1} von ${steps.length}`}
             >
               {steps.map((s, i) => (
@@ -652,46 +717,57 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   type="button"
                   onClick={() => setCurrentStep(i)}
                   aria-label={`Gehe zu Schritt ${i + 1}`}
-                  className={`focus-ring h-1.5 rounded-full transition-all ${
-                    i === safeStepIndex
-                      ? 'w-6 bg-accent-dim'
-                      : 'w-1.5 bg-hairline-strong hover:bg-on-surface-variant'
-                  }`}
-                />
+                  className="group focus-ring min-w-6 min-h-6 inline-flex items-center justify-center rounded-full"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === safeStepIndex
+                        ? 'w-6 bg-accent-dim'
+                        : 'w-1.5 bg-hairline-strong group-hover:bg-on-surface-variant'
+                    }`}
+                  />
+                </button>
               ))}
-            </fieldset>
+            </nav>
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2">
               {safeStepIndex > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep((s) => Math.max(0, s - 1))}
-                  className="pressable focus-ring px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-3 flex items-center gap-1 whitespace-nowrap transition"
+                <Button
+                  ref={prevButtonRef}
+                  variant="ghost"
+                  size="sm"
+                  onClick={handlePrevStep}
+                  className="whitespace-nowrap gap-1"
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Zurück</span>
-                </button>
+                </Button>
               )}
 
               {safeStepIndex < steps.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep((s) => Math.min(steps.length - 1, s + 1))}
-                  className="pressable focus-ring px-4 py-1.5 rounded-lg bg-accent-dim hover:brightness-110 text-on-accent font-semibold text-sm flex items-center gap-1 whitespace-nowrap shadow-sm transition"
+                <Button
+                  ref={nextButtonRef}
+                  variant="primary"
+                  size="sm"
+                  onClick={handleNextStep}
+                  className="whitespace-nowrap gap-1"
                 >
                   <span>Weiter</span>
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  ref={finishButtonRef}
+                  variant="success"
+                  size="sm"
                   onClick={handleFinish}
-                  className="pressable focus-ring px-4 py-1.5 rounded-lg bg-positive hover:brightness-110 text-surface-lowest font-semibold text-sm flex items-center gap-1.5 whitespace-nowrap shadow-sm transition"
+                  className="whitespace-nowrap gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   <span>SMILE starten</span>
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -699,4 +775,6 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(tourContent, document.body) : tourContent;
 };

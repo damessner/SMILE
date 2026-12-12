@@ -1,24 +1,36 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { twMerge } from 'tailwind-merge';
+import clsx from 'clsx';
+import { IconButton } from './IconButton';
 
 export type StatusBannerTone = 'error' | 'warning' | 'success' | 'info';
 export type StatusBannerDensity = 'banner' | 'inline';
 export type StatusBannerLiveMode = 'assertive' | 'polite' | 'off';
 
-const BANNER_TONE_CLASSES: Record<StatusBannerTone, string> = {
-  error: 'bg-critical/10 border-critical/30 text-critical',
-  warning: 'bg-caution/10 border-caution/30 text-caution',
-  success: 'bg-positive/10 border-positive/30 text-positive',
-  info: 'bg-info/10 border-info/30 text-info',
+const BANNER_BG_CLASSES: Record<StatusBannerTone, string> = {
+  error: 'bg-critical/10',
+  warning: 'bg-caution/10',
+  success: 'bg-positive/10',
+  info: 'bg-info/10',
 };
 
-const INLINE_TONE_CLASSES: Record<StatusBannerTone, string> = {
+const BANNER_BORDER_CLASSES: Record<StatusBannerTone, string> = {
+  error: 'border-critical/30',
+  warning: 'border-caution/30',
+  success: 'border-positive/30',
+  info: 'border-info/30',
+};
+
+const TEXT_TONE_CLASSES: Record<StatusBannerTone, string> = {
   error: 'text-critical',
   warning: 'text-caution',
   success: 'text-positive',
   info: 'text-info',
 };
+
+function hasToken(className: string | undefined, pattern: RegExp): boolean {
+  return Boolean(className && pattern.test(className));
+}
 
 export interface StatusBannerProps extends Omit<React.HTMLAttributes<HTMLElement>, 'children'> {
   tone?: StatusBannerTone;
@@ -83,14 +95,24 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
     return <Tag {...liveProps} {...rest} className="sr-only" />;
   }
 
+  const hasCustomTextColor = hasToken(
+    className,
+    /(?:^|\s)text-(?!(?:2xs|xs|sm|base|lg|xl|2xl|left|center|right|justify|wrap|nowrap|balance|pretty|ellipsis|clip)(?:\s|$))/,
+  );
+
   if (density === 'inline') {
+    const hasCustomTextSize = hasToken(
+      className,
+      /(?:^|\s)text-(?:2xs|xs|sm|base|lg|xl|2xl)(?:\s|$)/,
+    );
     return (
       <Tag
         {...liveProps}
         {...rest}
-        className={twMerge(
-          'inline-flex items-center gap-1 text-2xs font-bold',
-          INLINE_TONE_CLASSES[tone],
+        className={clsx(
+          'inline-flex items-center gap-1.5 font-bold',
+          !hasCustomTextSize && 'text-2xs',
+          !hasCustomTextColor && TEXT_TONE_CLASSES[tone],
           className,
         )}
       >
@@ -102,29 +124,48 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
         <span>{children}</span>
         {action && <span className="inline-flex shrink-0 items-center">{action}</span>}
         {onDismiss && (
-          <button
-            type="button"
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={dismissLabel}
             onClick={onDismiss}
-            aria-label={dismissLabel}
-            className="focus-ring rounded p-0.5 text-current opacity-80 transition hover:opacity-100"
+            className="text-current opacity-80 hover:opacity-100"
           >
-            <X className="h-3 w-3" aria-hidden="true" />
-          </button>
+            <X className="h-3 w-3" />
+          </IconButton>
         )}
       </Tag>
     );
   }
 
   const hasChrome = Boolean(icon || action || onDismiss);
+  const hasCustomRadius = hasToken(className, /(?:^|\s)rounded(?:-|\s|$)/);
+  const hasCustomPaddingX = hasToken(className, /(?:^|\s)px?-/);
+  const hasCustomPaddingY = hasToken(className, /(?:^|\s)py?-/);
+  const hasCustomBg = hasToken(className, /(?:^|\s)bg-/);
+  const hasCustomBorderColor = hasToken(
+    className,
+    /(?:^|\s)border-(?!(?:0|2|4|8|x-|y-|t-|b-|l-|r-|solid|dashed|dotted|double|none|collapse|separate)(?:\s|$))/,
+  );
+  const hasCustomTextSize = hasToken(
+    className,
+    /(?:^|\s)text-(?:2xs|xs|sm|base|lg|xl|2xl)(?:\s|$)/,
+  );
 
   return (
     <Tag
       {...liveProps}
       {...rest}
-      className={twMerge(
-        'rounded-xl border px-3 py-2.5 text-sm',
+      className={clsx(
+        'border',
+        !hasCustomRadius && 'rounded-xl',
+        !hasCustomPaddingX && 'px-3',
+        !hasCustomPaddingY && 'py-2.5',
+        !hasCustomTextSize && 'text-sm',
         hasChrome && 'flex items-center justify-between gap-3',
-        BANNER_TONE_CLASSES[tone],
+        !hasCustomBg && BANNER_BG_CLASSES[tone],
+        !hasCustomBorderColor && BANNER_BORDER_CLASSES[tone],
+        !hasCustomTextColor && TEXT_TONE_CLASSES[tone],
         className,
       )}
     >

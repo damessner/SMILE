@@ -35,6 +35,8 @@ const mockModals: AppModals = {
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,
   setBehaviorTagManagerOpen: vi.fn(),
+  webUntisConnectOpen: false,
+  setWebUntisConnectOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 
@@ -128,16 +130,20 @@ describe('AppHeader user menu accessibility', () => {
     // initial focus must land on the first visible desktop item.
     const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
     const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
+    const webUntisAccount = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
     const onboardingTour = screen.getByRole('menuitem', { name: 'Einführungstour starten' });
     const pdfExport = screen.getByRole('menuitem', { name: 'Gesamtexport aller Klassen (PDF)' });
     const logout = screen.getByRole('menuitem', { name: 'Abmelden' });
 
     expect(document.activeElement).toBe(pupilMgmt);
 
-    // ArrowDown moves to E-Mail-Benachrichtigungen, skips sm:hidden theme toggle -> Einführungstour starten,
+    // ArrowDown moves to E-Mail-Benachrichtigungen -> WebUntis-Konto, skips sm:hidden theme toggle -> Einführungstour starten,
     // then skips sm:hidden Hilfe & Änderungen -> Gesamtexport aller Klassen (PDF).
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(notifications);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(webUntisAccount);
 
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(onboardingTour);
@@ -180,7 +186,12 @@ function createMobileModals(): AppModals {
     setWhatsNewOpen: vi.fn(),
     onboardingOpen: false,
     setOnboardingOpen: vi.fn(),
+    webUntisConnectOpen: false,
+    setWebUntisConnectOpen: vi.fn(),
+    behaviorTagManagerOpen: false,
+    setBehaviorTagManagerOpen: vi.fn(),
     closeAll: vi.fn(),
+    resetModals: vi.fn(),
   } as unknown as AppModals;
 }
 
@@ -243,6 +254,10 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
 
     fireEvent.click(lightItem);
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(localStorage.getItem('smile_theme')).toBe('light');
+    expect(
+      screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' }),
+    ).not.toBeInTheDocument();
 
     // Re-open menu and switch back to dark mode.
     fireEvent.click(avatarBtn);
@@ -251,6 +266,7 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
 
     fireEvent.click(darkItem);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(localStorage.getItem('smile_theme')).toBe('dark');
   });
 
   it('sizes leadership shortcut buttons at 44px minimum touch targets', () => {
@@ -263,5 +279,193 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     expect(confBtn.className).toContain('min-w-[44px]');
     expect(mahnungenBtn.className).toContain('min-h-[44px]');
     expect(mahnungenBtn.className).toContain('min-w-[44px]');
+  });
+
+  it('shows WebUntis-Konto menu item with failure badge and opens WebUntisConnectModal on click', () => {
+    const modals = createMobileModals();
+    renderMobileHeader({ modals, webUntisFailedCount: 2, webUntisConnected: false });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+
+    const item = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
+    expect(item).toHaveTextContent('2 Fehler');
+
+    fireEvent.click(item);
+    expect(modals.setWebUntisConnectOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('shows Verbunden badge when WebUntis is connected with no failures and hides item in viewAs mode', () => {
+    const { rerender } = renderMobileHeader({ webUntisFailedCount: 0, webUntisConnected: true });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+    expect(screen.getByRole('menuitem', { name: /WebUntis-Konto/ })).toHaveTextContent('Verbunden');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={{
+            id: 'u1',
+            username: 'msmith',
+            role: 'teacher',
+            mustChangePassword: false,
+            viewAs: true,
+          }}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isConnected={true}
+          connectionError={null}
+          canAccessConference={false}
+          isSchoolLeadership={false}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          webUntisFailedCount={0}
+          webUntisConnected={false}
+          modals={createMobileModals()}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    expect(screen.queryByRole('menuitem', { name: /WebUntis-Konto/ })).toBeNull();
+  });
+
+  it('shows the pending escalation badge on the mobile avatar trigger for school leadership', () => {
+    renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 2 });
+
+    const trigger = screen.getByRole('button', {
+      name: 'Konto und Werkzeuge (2 offene Time-Out-Eskalationen)',
+    });
+    const badge = trigger.querySelector('span.bg-critical.text-surface-lowest');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent('2');
+    expect(badge).toHaveClass('sm:hidden');
+  });
+
+  it('uses singular wording when there is exactly one pending escalation', () => {
+    renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 1 });
+
+    const trigger = screen.getByRole('button', {
+      name: 'Konto und Werkzeuge (1 offene Time-Out-Eskalation)',
+    });
+    const badge = trigger.querySelector('span.bg-critical.text-surface-lowest');
+    expect(badge).toHaveTextContent('1');
+  });
+
+  it('omits the mobile escalation badge when pendingTimeoutCount is 0 or user is not school leadership', () => {
+    const { unmount } = renderMobileHeader({ isSchoolLeadership: true, pendingTimeoutCount: 0 });
+    let trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    expect(trigger.querySelector('span.bg-critical')).toBeNull();
+    unmount();
+
+    renderMobileHeader({
+      currentUser: {
+        id: 'u2',
+        username: 'teacher',
+        role: 'teacher',
+        mustChangePassword: false,
+        teacher: { id: 2, shortName: 'TH', fullName: 'Test Teacher' },
+      } as AppHeaderProps['currentUser'],
+      canAccessConference: false,
+      isSchoolLeadership: false,
+      pendingTimeoutCount: 3,
+    });
+
+    trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
+    expect(trigger.querySelector('span.bg-critical')).toBeNull();
+  });
+
+  it('exposes accessible names for Konferenz and Mahnungen below xl and removes contradictory aria-pressed on ThemeToggle', () => {
+    renderMobileHeader({ pendingTimeoutCount: 3 });
+
+    const confBtn = screen.getByRole('button', { name: 'Konferenz' });
+    const confLabel = confBtn.querySelector('span');
+    expect(confLabel?.className).toContain('sr-only');
+    expect(confLabel?.className).toContain('xl:not-sr-only');
+    expect(confLabel?.className).not.toContain('hidden');
+
+    const mahnungenBtn = screen.getByRole('button', { name: /Mahnungen/ });
+    const mahnungenLabel = mahnungenBtn.querySelector('span');
+    expect(mahnungenLabel?.className).toContain('sr-only');
+    expect(mahnungenLabel?.className).toContain('xl:not-sr-only');
+    expect(mahnungenLabel?.className).not.toContain('hidden');
+
+    const themeBtn = screen.getByRole('button', { name: 'Helles Design aktivieren' });
+    expect(themeBtn).toHaveAttribute('type', 'button');
+    expect(themeBtn).not.toHaveAttribute('aria-pressed');
+
+    fireEvent.click(themeBtn);
+    const darkThemeBtn = screen.getByRole('button', { name: 'Dunkles Design aktivieren' });
+    expect(darkThemeBtn).not.toHaveAttribute('aria-pressed');
+  });
+
+  it('starts the live-sync button aria-label with its visible label in Live, Sync, and Störung states', () => {
+    const { rerender } = renderMobileHeader({
+      isOnline: true,
+      isConnected: true,
+      connectionError: null,
+      queuedCount: 0,
+    });
+    const liveBtn = screen.getByRole('button', { name: /^Live/ });
+    expect(liveBtn).toHaveTextContent('Live');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={leadershipUser}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isOnline={true}
+          isConnected={false}
+          connectionError={null}
+          queuedCount={0}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          modals={mockModals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const syncBtn = screen.getByRole('button', { name: /^Sync/ });
+    expect(syncBtn).toHaveTextContent('Sync');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={leadershipUser}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isOnline={false}
+          isConnected={false}
+          connectionError={null}
+          queuedCount={2}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          modals={mockModals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+    const faultBtn = screen.getByRole('button', { name: /^Störung · 2 offen/ });
+    expect(faultBtn).toHaveTextContent('Störung · 2 offen');
   });
 });

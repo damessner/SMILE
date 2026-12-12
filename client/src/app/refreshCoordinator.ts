@@ -42,7 +42,15 @@ const LOCAL_ECHO_WINDOW_MS = 2_000;
 const DUPLICATE_TIMEOUT_WITH_ID_WINDOW_MS = 1_000;
 const DUPLICATE_TIMEOUT_NO_ID_WINDOW_MS = 500;
 
-const TIMEOUT_EVENT_TYPES = new Set(['TIMEOUT_ISSUED', 'TIMEOUT_RESOLVED', 'TIMEOUT_DELETED']);
+const TIMEOUT_EVENT_TYPES = new Set([
+  'TIMEOUT_ISSUED',
+  'TIMEOUT_CHECKED_IN',
+  'TIMEOUT_RESOLVED',
+  'TIMEOUT_NO_SHOW',
+  'TIMEOUT_OVERDUE',
+  'TIMEOUT_DELETED',
+  'TIMEOUT_ESCALATION_UPDATED',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -66,12 +74,14 @@ function extractEventMetadata(event: LiveSyncEvent): {
   const raw = event as Record<string, unknown>;
   const card = isRecord(raw.card) ? raw.card : undefined;
   const incident = isRecord(raw.incident) ? raw.incident : undefined;
+  const escalation = isRecord(raw.escalation) ? raw.escalation : undefined;
 
   const entityId =
     readString(card?.id) ??
     readString(raw.cardId) ??
     readString(incident?.id) ??
     readString(raw.incidentId) ??
+    readString(escalation?.id) ??
     readString(raw.id);
 
   const pupilId =
@@ -79,6 +89,7 @@ function extractEventMetadata(event: LiveSyncEvent): {
     readNumber(card?.pupil_id) ??
     readNumber(incident?.pupilId) ??
     readNumber(incident?.pupil_id) ??
+    readNumber(escalation?.pupilId) ??
     readNumber(raw.pupilId);
 
   const classId =

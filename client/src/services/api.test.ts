@@ -6,6 +6,7 @@ import {
   batchUpdateItems,
   changePassword,
   getClasses,
+  getStatistics,
   getYellowCardAlerts,
   login,
   logout,
@@ -269,5 +270,22 @@ describe('API session and alert errors', () => {
         writable: true,
       });
     }
+  });
+
+  it('requests statistics overview with includeEvaluations=false by default and supports opt-in', async () => {
+    fetchMock.mockResolvedValue(response(200, { classes: [] }));
+
+    await getStatistics('all');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/statistics/overview?classId=all&includeEvaluations=false',
+    );
+
+    await getStatistics(10, { startDate: '2026-10-01', endDate: '2026-10-31' });
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      '/api/statistics/overview?classId=10&startDate=2026-10-01&endDate=2026-10-31&includeEvaluations=false',
+    );
+
+    await getStatistics(10, { includeEvaluations: true });
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/statistics/overview?classId=10');
   });
 });

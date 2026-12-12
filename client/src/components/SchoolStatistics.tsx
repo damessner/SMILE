@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef, useCallback } from 'react';
 import {
   BarChart3,
   Search,
@@ -18,9 +18,21 @@ import {
   Minus,
   ChevronDown,
   Tag,
+  X,
+  Link2,
+  Check,
+  ArrowUpRight,
 } from 'lucide-react';
-import { getStatistics } from '../services/api';
-import { PupilProfileModal } from './PupilProfileModal';
+import {
+  getStatistics,
+  getStatisticsIncidents,
+  type StatisticsIncidentItem,
+} from '../services/api';
+import {
+  PupilProfileModal,
+  type PupilHistoryEntryType,
+  type PupilHistoryFilter,
+} from './PupilProfileModal';
 import { BEHAVIOR_TAG_TARGET_LABELS } from './BehaviorTagPicker';
 import {
   Button,
@@ -31,6 +43,7 @@ import {
   Meter,
   Skeleton,
   SortableHeader,
+  StackedBar,
   type ChipTone,
 } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
@@ -132,10 +145,15 @@ export interface StatData {
 
 export interface SchoolStatisticsProps {
   initialClassId?: number | null;
+  /** Controlled active scope from App/ClassNavBar ('all' or a numeric classId). */
+  scope?: 'all' | number;
+  onScopeChange?: (scope: 'all' | number) => void;
+  onAvailableClassesChange?: (classes: Array<{ id: number; name: string; grade: number }>) => void;
   selectedClassId?: number | null;
   classSelectVersion?: number;
   classes?: SchoolClass[];
   onSelectClass?: (classId: number) => void;
+  onNavigateToClass?: (classId: number) => void;
   currentUser?: User;
 }
 
@@ -159,7 +177,7 @@ const computeSegments = (
   const pct = (n: number) => Math.round((n / sum) * 100);
 
   return [
-    { key: 'green', label: 'Grün', count: green, pct: pct(green), colorClass: 'bg-emerald-500' },
+    { key: 'green', label: 'Grün', count: green, pct: pct(green), colorClass: 'bg-positive' },
     { key: 'yellow', label: 'Gelb', count: yellow, pct: pct(yellow), colorClass: 'bg-amber-400' },
     { key: 'red', label: 'Rot', count: red, pct: pct(red), colorClass: 'bg-rose-500' },
     {
@@ -244,40 +262,66 @@ interface BarItem {
   title?: string;
 }
 
-const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: string }> = ({
-  items,
-  colsClass,
-  activeClass,
-}) => {
+const MiniBars: React.FC<{
+  items: BarItem[];
+  colsClass: string;
+  activeClass: string;
+  selectedKey?: string | number | null;
+  onSelect?: (item: BarItem) => void;
+  ariaLabel?: string;
+}> = ({ items, colsClass, activeClass, selectedKey = null, onSelect, ariaLabel }) => {
   const maxCount = Math.max(1, ...items.map((x) => x.count));
   return (
-    <div className={`grid ${colsClass} gap-2 pt-2`}>
+    <ul aria-label={ariaLabel} className={`grid ${colsClass} gap-2 pt-2 list-none m-0 p-0`}>
       {items.map((d) => {
         const barHeightPct = Math.round((d.count / maxCount) * 100);
+        const isSelected = selectedKey !== null && selectedKey === d.key;
         return (
-          <div key={d.key} className="flex flex-col items-center" title={d.title}>
-            <div className="w-full h-24 bg-surface-0/60 rounded-xl p-1 flex items-end justify-center border border-hairline">
-              <Meter
-                vertical
-                decorative
-                value={Math.max(8, barHeightPct)}
-                className={`w-full rounded-lg transition-all duration-500 flex items-center justify-center text-2xs font-bold ${
-                  d.count > 0
-                    ? `${activeClass} text-on-accent shadow-sm`
-                    : 'bg-surface-2 text-on-surface-muted'
+          <li key={d.key} className="flex flex-col items-center">
+            <button
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelect?.(d)}
+              className={`w-full flex flex-col items-center rounded-xl p-1 transition focus-ring cursor-pointer ${
+                isSelected ? 'bg-accent/10 ring-2 ring-accent' : 'hover:bg-surface-2/50'
+              }`}
+              title={d.title}
+            >
+              <div
+                className={`w-full h-24 bg-surface-0/60 rounded-xl p-1 flex items-end justify-center border transition ${
+                  isSelected ? 'border-accent' : 'border-hairline'
                 }`}
               >
-                {d.count > 0 ? d.count : 0}
-              </Meter>
-            </div>
-            <span className="text-sm font-bold text-on-surface-variant mt-2">{d.label}</span>
-            {d.sub && (
-              <span className="text-2xs text-on-surface-muted truncate max-w-full">{d.sub}</span>
-            )}
-          </div>
+                <Meter
+                  vertical
+                  decorative
+                  value={Math.max(8, barHeightPct)}
+                  className={`w-full rounded-lg transition-all duration-500 ${
+                    d.count > 0 ? `${activeClass} shadow-sm` : 'bg-surface-2'
+                  }`}
+                />
+              </div>
+              <span
+                className={`text-sm font-bold mt-2 ${isSelected ? 'text-accent' : 'text-on-surface-variant'}`}
+              >
+                {d.label}
+              </span>
+              {d.sub && (
+                <span className="text-2xs text-on-surface-muted truncate max-w-full">{d.sub}</span>
+              )}
+              <span
+                className={`text-2xs font-bold tabular mt-0.5 ${
+                  d.count > 0 ? 'text-on-surface' : 'text-on-surface-muted'
+                }`}
+              >
+                {d.count}
+                <span className="sr-only"> {d.count === 1 ? 'Vorfall' : 'Vorfälle'}</span>
+              </span>
+            </button>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 };
 
@@ -287,7 +331,11 @@ const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: str
 --------------------------------------------------------------------------- */
 const HEAT_DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr'];
 
-const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
+const DayPeriodHeatmap: React.FC<{
+  matrix: number[][];
+  selectedCell?: { day: number; period: number } | null;
+  onSelectCell?: (day: number, period: number) => void;
+}> = ({ matrix, selectedCell = null, onSelectCell }) => {
   const periods = [0, 1, 2, 3, 4, 5];
   const flat = matrix.flat();
   const max = Math.max(1, ...flat);
@@ -302,54 +350,98 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
   }
 
   return (
-    <div>
-      <div className="grid grid-cols-[2rem_repeat(6,minmax(2.25rem,1fr))_2.75rem] gap-1 items-center">
-        {/* header row: period labels */}
-        <span />
-        {periods.map((p) => (
-          <span
-            key={p}
-            className="text-center text-2xs font-bold text-on-surface-muted"
-            title={`${p + 1}. Stunde`}
-          >
-            {p + 1}.
-          </span>
-        ))}
-        <span className="text-center text-2xs font-bold text-on-surface-muted">Σ</span>
-
-        {matrix.map((row, d) => (
-          <React.Fragment key={HEAT_DAYS[d]}>
-            <span className="text-2xs font-bold text-on-surface-muted">{HEAT_DAYS[d]}</span>
-            {periods.map((p) => {
-              const count = row[p] ?? 0;
-              const intensity = count / max;
-              return (
-                <div
-                  key={p}
-                  className="heat-cell"
-                  style={{ '--heat': intensity.toFixed(3) } as React.CSSProperties}
-                  data-hot={intensity > 0.55 ? '' : undefined}
-                  title={`${HEAT_DAYS[d]}, ${p + 1}. Stunde: ${count} Vorfall${count === 1 ? '' : 'e'}`}
-                >
-                  {count > 0 ? count : ''}
-                </div>
-              );
-            })}
-            <span className="text-center text-2xs font-black text-on-surface-variant tabular">
-              {rowSums[d]}
-            </span>
-          </React.Fragment>
-        ))}
-
-        {/* footer row: column sums */}
-        <span />
-        {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-black text-on-surface-variant tabular">
-            {colSums[p] > 0 ? colSums[p] : ''}
-          </span>
-        ))}
-        <span className="text-center text-2xs font-black text-accent tabular">{total}</span>
-      </div>
+    <div className="overflow-x-auto">
+      <table className="w-full border-separate border-spacing-1 table-fixed">
+        <caption className="sr-only">Vorfälle im Wochen- und Stundenraster</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="w-8 text-left text-2xs font-bold text-on-surface-muted">
+              <span className="sr-only">Wochentag</span>
+            </th>
+            {periods.map((p) => (
+              <th
+                key={p}
+                scope="col"
+                className="text-center text-2xs font-bold text-on-surface-muted"
+                title={`${p + 1}. Stunde`}
+              >
+                {p + 1}.<span className="sr-only"> Stunde</span>
+              </th>
+            ))}
+            <th
+              scope="col"
+              className="w-11 text-center text-2xs font-bold text-on-surface-muted"
+              title="Summe"
+            >
+              <span aria-hidden="true">Σ</span>
+              <span className="sr-only">Summe</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {matrix.map((row, d) => (
+            <tr key={HEAT_DAYS[d] ?? `day-${d}`}>
+              <th scope="row" className="text-left text-2xs font-bold text-on-surface-muted">
+                {HEAT_DAYS[d]}
+              </th>
+              {periods.map((p) => {
+                const count = row[p] ?? 0;
+                const intensity = count / max;
+                const dayNum = d + 1;
+                const periodNum = p + 1;
+                const isSelected =
+                  selectedCell !== null &&
+                  selectedCell.day === dayNum &&
+                  selectedCell.period === periodNum;
+                return (
+                  <td key={p} className="p-0">
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => onSelectCell?.(dayNum, periodNum)}
+                      className={`heat-cell w-full focus-ring cursor-pointer ${
+                        isSelected ? 'ring-2 ring-accent border-accent shadow-sm' : ''
+                      }`}
+                      style={{ '--heat': intensity.toFixed(3) } as React.CSSProperties}
+                      data-hot={intensity > 0.55 ? '' : undefined}
+                      title={`${HEAT_DAYS[d]}, ${periodNum}. Stunde: ${count} Vorfall${count === 1 ? '' : 'e'}`}
+                    >
+                      {count > 0 ? (
+                        <>
+                          {count}
+                          <span className="sr-only"> {count === 1 ? 'Vorfall' : 'Vorfälle'}</span>
+                        </>
+                      ) : (
+                        <span className="sr-only">0 Vorfälle</span>
+                      )}
+                    </button>
+                  </td>
+                );
+              })}
+              <td className="text-center text-2xs font-black text-on-surface-variant tabular">
+                {rowSums[d]}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" className="text-left text-2xs font-bold text-on-surface-muted">
+              <span aria-hidden="true">Σ</span>
+              <span className="sr-only">Summe</span>
+            </th>
+            {periods.map((p) => (
+              <td
+                key={p}
+                className="text-center text-2xs font-black text-on-surface-variant tabular"
+              >
+                {colSums[p] > 0 ? colSums[p] : <span className="sr-only">0</span>}
+              </td>
+            ))}
+            <td className="text-center text-2xs font-black text-accent tabular">{total}</td>
+          </tr>
+        </tfoot>
+      </table>
 
       <div className="flex items-center gap-2 mt-3 text-2xs text-on-surface-muted">
         <span>wenige</span>
@@ -370,7 +462,18 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
 const HotspotsPanel: React.FC<{
   classBreakdown: ClassBreakdownItem[];
   pupilCardStats: PupilCardStat[];
-}> = ({ classBreakdown, pupilCardStats }) => {
+  selectedClassId?: string;
+  onSelectClass?: (classId: number) => void;
+  onNavigateToClass?: (classId: number) => void;
+  onSelectPupil?: (pupilId: number) => void;
+}> = ({
+  classBreakdown,
+  pupilCardStats,
+  selectedClassId,
+  onSelectClass,
+  onNavigateToClass,
+  onSelectPupil,
+}) => {
   const withRatio = classBreakdown
     .map((cb) => ({ cb, ratio: cb.pupilCount > 0 ? cb.totalIncidents / cb.pupilCount : 0 }))
     .filter((x) => x.cb.totalIncidents > 0)
@@ -385,11 +488,13 @@ const HotspotsPanel: React.FC<{
 
   if (!hotspot && topPupils.length === 0) return null;
 
+  const hotspotActive = hotspot !== null && selectedClassId === String(hotspot.cb.classId);
+
   return (
     <div className="surface-1 rounded-2xl p-4 shadow-lg">
       <div className="flex items-center gap-2 mb-3">
         <Flame className="w-4 h-4 text-critical" />
-        <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h3>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h2>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
@@ -397,16 +502,42 @@ const HotspotsPanel: React.FC<{
             Klasse mit den meisten Vorfällen pro Schüler
           </p>
           {hotspot ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-sm text-accent font-bold">
-                {hotspot.cb.className}
-              </span>
-              <span className="text-sm text-on-surface-variant">
-                {hotspot.cb.totalIncidents}{' '}
-                {hotspot.cb.totalIncidents === 1 ? 'Vorfall' : 'Vorfälle'} bei{' '}
-                {hotspot.cb.pupilCount} Schülern
-              </span>
-              <Chip tone="rose">Ø {hotspot.ratio.toFixed(1)}/Schüler</Chip>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                aria-current={hotspotActive ? 'true' : undefined}
+                onClick={() => onSelectClass?.(hotspot.cb.classId)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition focus-ring cursor-pointer ${
+                  hotspotActive
+                    ? 'bg-accent/15 border-accent ring-1 ring-accent'
+                    : 'bg-accent/5 border-accent/40 hover:bg-accent/10'
+                }`}
+              >
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-sm text-accent font-bold">
+                    {hotspot.cb.className}
+                  </span>
+                  <span className="text-sm text-on-surface-variant">
+                    {hotspot.cb.totalIncidents}{' '}
+                    {hotspot.cb.totalIncidents === 1 ? 'Vorfall' : 'Vorfälle'} bei{' '}
+                    {hotspot.cb.pupilCount} Schülern
+                  </span>
+                  <Chip tone="rose">Ø {hotspot.ratio.toFixed(1)}/Schüler</Chip>
+                </div>
+                <ChevronRight className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+              </button>
+              {onNavigateToClass && (
+                <div className="print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToClass(hotspot.cb.classId)}
+                    className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline focus-ring rounded-lg px-1.5 py-0.5 cursor-pointer"
+                  >
+                    <span>Klasse {hotspot.cb.className} im Schulalltag öffnen</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-sm text-on-surface-muted">Keine Vorfälle vorhanden.</p>
@@ -419,17 +550,27 @@ const HotspotsPanel: React.FC<{
           {topPupils.length > 0 ? (
             <ul className="space-y-1">
               {topPupils.map(({ p, incidents }, i) => (
-                <li key={p.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-5 text-2xs font-black text-on-surface-muted tabular">
-                    {i + 1}.
-                  </span>
-                  <span className="font-bold text-on-surface truncate">{p.fullName}</span>
-                  <span className="text-2xs text-on-surface-muted">{p.className}</span>
-                  <span className="ml-auto">
-                    <Chip tone={p.red > 0 || p.timeout > 0 ? 'rose' : 'amber'}>
-                      {incidents} {incidents === 1 ? 'Vorfall' : 'Vorfälle'}
-                    </Chip>
-                  </span>
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectPupil?.(p.id)}
+                    className="w-full flex items-center gap-2 text-sm px-2 py-1.5 rounded-xl hover:bg-surface-2/60 transition text-left focus-ring cursor-pointer"
+                  >
+                    <span className="w-5 text-2xs font-black text-on-surface-muted tabular">
+                      {i + 1}.
+                    </span>
+                    <span className="font-bold text-on-surface truncate">{p.fullName}</span>
+                    <span className="text-2xs text-on-surface-muted">{p.className}</span>
+                    <span className="ml-auto flex items-center gap-1 shrink-0">
+                      <Chip tone={p.red > 0 || p.timeout > 0 ? 'rose' : 'amber'}>
+                        {incidents} {incidents === 1 ? 'Vorfall' : 'Vorfälle'}
+                      </Chip>
+                      <ChevronRight
+                        className="w-3.5 h-3.5 text-on-surface-muted print:hidden"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -443,7 +584,7 @@ const HotspotsPanel: React.FC<{
 };
 
 const TAG_TONE_MAP: Record<BehaviorTagTargetType, { chip: ChipTone; bar: string }> = {
-  green: { chip: 'green', bar: 'bg-emerald-500' },
+  green: { chip: 'green', bar: 'bg-positive' },
   yellow: { chip: 'amber', bar: 'bg-amber-400' },
   red: { chip: 'rose', bar: 'bg-rose-500' },
   timeout: { chip: 'orange', bar: 'bg-orange-500' },
@@ -451,7 +592,11 @@ const TAG_TONE_MAP: Record<BehaviorTagTargetType, { chip: ChipTone; bar: string 
   stage_action: { chip: 'amber', bar: 'bg-amber-400' },
 };
 
-const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) => {
+const TagBreakdownPanel: React.FC<{
+  items: TagBreakdownItem[];
+  selectedTagId?: string | null;
+  onSelectTag?: (item: TagBreakdownItem) => void;
+}> = ({ items, selectedTagId = null, onSelectTag }) => {
   if (items.length === 0) return null;
   const maxCount = Math.max(1, ...items.map((item) => item.count));
 
@@ -460,9 +605,9 @@ const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) =
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <Tag className="w-4 h-4 text-accent" />
-          <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
             Häufigste Verhaltenstags
-          </h3>
+          </h2>
         </div>
         <span className="text-2xs text-on-surface-muted">
           {items.reduce((sum, item) => sum + item.count, 0)} getaggte Einträge
@@ -476,10 +621,18 @@ const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) =
             bar: 'bg-amber-400',
           };
           const pct = Math.max(8, Math.round((item.count / maxCount) * 100));
+          const isSelected = selectedTagId === item.tagId;
           return (
-            <div
+            <button
               key={item.tagId}
-              className="rounded-xl bg-surface-0/60 border border-hairline px-3 py-2.5 space-y-1.5"
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelectTag?.(item)}
+              className={`w-full text-left rounded-xl border px-3 py-2.5 space-y-1.5 transition focus-ring cursor-pointer ${
+                isSelected
+                  ? 'bg-accent/10 border-accent ring-2 ring-accent/60'
+                  : 'bg-surface-0/60 border-hairline hover:bg-surface-2/50 hover:border-accent/40'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -500,7 +653,7 @@ const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) =
               <div className="h-1.5">
                 <Meter track decorative value={pct} className={tone.bar} />
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -580,39 +733,181 @@ const RANK_SORT_ORDER: Record<string, number> = {
   Geselle: 2,
   Meister: 3,
 };
+
+interface DrilldownFilter {
+  day?: number;
+  period?: number;
+  tagId?: string;
+  tagLabel?: string;
+  cardType?: PupilHistoryEntryType;
+}
+
+const VALID_CARD_TYPES = new Set<PupilHistoryEntryType>([
+  'green',
+  'yellow',
+  'red',
+  'timeout',
+  'cooldown',
+]);
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const INCIDENT_TYPE_META: Record<PupilHistoryEntryType, { label: string; tone: ChipTone }> = {
+  green: { label: 'Grüne Karte', tone: 'green' },
+  yellow: { label: 'Gelbe Karte', tone: 'amber' },
+  red: { label: 'Rote Karte', tone: 'rose' },
+  timeout: { label: 'Time-Out', tone: 'orange' },
+  cooldown: { label: 'Cool-Down', tone: 'sky' },
+};
+
+const WEEKDAY_SHORT: Record<number, string> = {
+  1: 'Mo',
+  2: 'Di',
+  3: 'Mi',
+  4: 'Do',
+  5: 'Fr',
+};
+
+function readInitialUrlState() {
+  if (typeof window === 'undefined') {
+    return {
+      classId: null as string | null,
+      startDate: '',
+      endDate: '',
+      drilldown: null as DrilldownFilter | null,
+      hasStatsParams: false,
+    };
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawClass = params.get('class');
+    const classId = rawClass && /^\d+$/.test(rawClass) ? rawClass : null;
+    const rawStart = params.get('startDate');
+    const startDate = rawStart && ISO_DATE_RE.test(rawStart) ? rawStart : '';
+    const rawEnd = params.get('endDate');
+    const endDate = rawEnd && ISO_DATE_RE.test(rawEnd) ? rawEnd : '';
+
+    const rawDay = params.get('day');
+    const dayNum = rawDay && /^[1-5]$/.test(rawDay) ? Number(rawDay) : undefined;
+    const rawPeriod = params.get('period');
+    const periodNum = rawPeriod && /^[1-6]$/.test(rawPeriod) ? Number(rawPeriod) : undefined;
+    const rawTagId = params.get('tagId')?.trim() || undefined;
+    const rawCardType = params.get('cardType')?.trim() as PupilHistoryEntryType | undefined;
+    const cardType = rawCardType && VALID_CARD_TYPES.has(rawCardType) ? rawCardType : undefined;
+
+    const drilldown: DrilldownFilter | null =
+      dayNum !== undefined ||
+      periodNum !== undefined ||
+      rawTagId !== undefined ||
+      cardType !== undefined
+        ? {
+            ...(dayNum !== undefined ? { day: dayNum } : {}),
+            ...(periodNum !== undefined ? { period: periodNum } : {}),
+            ...(rawTagId !== undefined ? { tagId: rawTagId } : {}),
+            ...(cardType !== undefined ? { cardType } : {}),
+          }
+        : null;
+
+    const hasStatsParams = Boolean(
+      classId || startDate || endDate || drilldown || params.get('tab') === 'statistics',
+    );
+    return { classId, startDate, endDate, drilldown, hasStatsParams };
+  } catch {
+    return {
+      classId: null,
+      startDate: '',
+      endDate: '',
+      drilldown: null,
+      hasStatsParams: false,
+    };
+  }
+}
+
+function formatIncidentTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const day = WEEKDAY_SHORT[d.getDay()];
+  const datePart = d.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' });
+  const timePart = d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+  return day ? `${day}, ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
+}
+
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
+  scope,
+  onScopeChange,
+  onAvailableClassesChange,
   selectedClassId: externalSelectedClassId,
   classSelectVersion = 0,
   classes,
   onSelectClass,
+  onNavigateToClass,
   currentUser,
 }) => {
+  const initialUrl = useMemo(() => readInitialUrlState(), []);
+  const shouldSyncUrlRef = useRef(initialUrl.hasStatsParams);
+
   const [data, setData] = useState<StatData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadGenerationRef = useRef(0);
+  const onAvailableClassesChangeRef = useRef(onAvailableClassesChange);
+  onAvailableClassesChangeRef.current = onAvailableClassesChange;
 
-  const [selectedClassId, setSelectedClassId] = useState<string>(() =>
-    initialClassId != null ? String(initialClassId) : 'all',
-  );
+  const isControlled = scope !== undefined;
+  const [localScope, setLocalScope] = useState<'all' | number>(() => {
+    if (initialClassId !== undefined) {
+      return initialClassId != null ? initialClassId : 'all';
+    }
+    if (initialUrl.classId === 'all') return 'all';
+    if (initialUrl.classId) {
+      const parsed = Number(initialUrl.classId);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return 'all';
+  });
+  const activeScope: 'all' | number = isControlled ? scope : localScope;
+  const selectedClassId = activeScope === 'all' ? 'all' : String(activeScope);
   const lastClassSelectVersionRef = useRef(classSelectVersion);
 
   useEffect(() => {
-    if (classSelectVersion > lastClassSelectVersionRef.current && externalSelectedClassId != null) {
-      withViewTransition(() => setSelectedClassId(String(externalSelectedClassId)));
+    if (
+      !isControlled &&
+      classSelectVersion > lastClassSelectVersionRef.current &&
+      externalSelectedClassId != null
+    ) {
+      withViewTransition(() => setLocalScope(externalSelectedClassId));
     }
     lastClassSelectVersionRef.current = classSelectVersion;
-  }, [classSelectVersion, externalSelectedClassId]);
+  }, [isControlled, classSelectVersion, externalSelectedClassId]);
 
-  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('all');
-  const [customStartDate, setCustomStartDate] = useState<string>('');
-  const [customEndDate, setCustomEndDate] = useState<string>('');
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>(() =>
+    initialUrl.startDate || initialUrl.endDate ? 'custom' : 'all',
+  );
+  const [customStartDate, setCustomStartDate] = useState<string>(initialUrl.startDate);
+  const [customEndDate, setCustomEndDate] = useState<string>(initialUrl.endDate);
   const [searchQuery, setSearchQuery] = useState('');
   const [pupilFilter, setPupilFilter] = useState<
     'all' | 'has_cards' | 'green' | 'yellow' | 'red' | 'timeout'
   >('all');
-  const [selectedPupilForModal, setSelectedPupilForModal] = useState<number | null>(null);
+  const [modalTarget, setModalTarget] = useState<{
+    pupilId: number;
+    initialTab?: 'pyramid' | 'actions' | 'history';
+    initialHistoryFilter?: PupilHistoryFilter;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Drill-down drawer state
+  const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(initialUrl.drilldown);
+  const [drawerQuery, setDrawerQuery] = useState('');
+  const [drawerItems, setDrawerItems] = useState<StatisticsIncidentItem[]>([]);
+  const [drawerTotal, setDrawerTotal] = useState(0);
+  const [drawerHasMore, setDrawerHasMore] = useState(false);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerLoadingMore, setDrawerLoadingMore] = useState(false);
+  const [drawerError, setDrawerError] = useState<string | null>(null);
+  const drawerGenerationRef = useRef(0);
+
   // Default: pupils with the most positive feedback first — the positive is the
   // headline of this view, incidents are one click away via the column headers.
   const [sortKey, setSortKey] = useState<PupilSortKey>('green');
@@ -627,6 +922,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     }
     return computePresetDateRange(periodPreset);
   }, [periodPreset, customStartDate, customEndDate]);
+
+  const rangeErrorId = useId();
 
   const customRangeError = useMemo(() => {
     if (
@@ -655,6 +952,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           : await getStatistics(cid);
       if (generation !== loadGenerationRef.current) return;
       setData(res);
+      if (Array.isArray(res.classes)) {
+        onAvailableClassesChangeRef.current?.(res.classes);
+      }
     } catch (e) {
       if (generation !== loadGenerationRef.current) return;
       console.error(e);
@@ -666,11 +966,180 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload statistics whenever class or resolved date range changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Re-fetches statistics whenever class or date range changes.
   useEffect(() => {
     if (customRangeError) return;
     void fetchData(selectedClassId, resolvedRange.startDate, resolvedRange.endDate);
   }, [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, customRangeError]);
+
+  // Sync active filter & drill-down state with window.location.search via history.replaceState
+  useEffect(() => {
+    if (typeof window === 'undefined' || !shouldSyncUrlRef.current) return;
+    try {
+      const url = new URL(window.location.href);
+      const setOrDelete = (key: string, val: string | null | undefined) => {
+        if (val && val !== '') url.searchParams.set(key, val);
+        else url.searchParams.delete(key);
+      };
+      setOrDelete('class', selectedClassId !== 'all' ? selectedClassId : null);
+      setOrDelete('startDate', resolvedRange.startDate);
+      setOrDelete('endDate', resolvedRange.endDate);
+      setOrDelete('tagId', drilldown?.tagId ?? null);
+      setOrDelete('day', drilldown?.day != null ? String(drilldown.day) : null);
+      setOrDelete('period', drilldown?.period != null ? String(drilldown.period) : null);
+      setOrDelete('cardType', drilldown?.cardType ?? null);
+      const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+      const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextRelative !== currentRelative) {
+        window.history.replaceState(window.history.state, '', nextRelative);
+      }
+    } catch {
+      // Ignore history restrictions in sandboxed/test frames.
+    }
+  }, [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, drilldown]);
+
+  const loadDrilldownIncidents = useCallback(
+    async (filter: DrilldownFilter, offset = 0, append = false) => {
+      const generation = ++drawerGenerationRef.current;
+      if (append) setDrawerLoadingMore(true);
+      else setDrawerLoading(true);
+      setDrawerError(null);
+      try {
+        const res = await getStatisticsIncidents({
+          classId: selectedClassId,
+          startDate: resolvedRange.startDate,
+          endDate: resolvedRange.endDate,
+          weekday: filter.day ?? null,
+          period: filter.period ?? null,
+          tagId: filter.tagId ?? null,
+          cardType: filter.cardType ?? null,
+          q: drawerQuery.trim() || null,
+          limit: 50,
+          offset,
+        });
+        if (generation !== drawerGenerationRef.current) return;
+        setDrawerItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        setDrawerTotal(res.total);
+        setDrawerHasMore(res.hasMore);
+      } catch (e) {
+        if (generation !== drawerGenerationRef.current) return;
+        setDrawerError(
+          e instanceof Error ? e.message : 'Die Vorfälle konnten nicht geladen werden.',
+        );
+      } finally {
+        if (generation === drawerGenerationRef.current) {
+          setDrawerLoading(false);
+          setDrawerLoadingMore(false);
+        }
+      }
+    },
+    [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, drawerQuery],
+  );
+
+  useEffect(() => {
+    if (!drilldown || customRangeError) {
+      return;
+    }
+    void loadDrilldownIncidents(drilldown, 0, false);
+  }, [drilldown, customRangeError, loadDrilldownIncidents]);
+
+  const updateDrilldown = (next: DrilldownFilter | null) => {
+    shouldSyncUrlRef.current = true;
+    setDrawerQuery('');
+    setDrilldown(next);
+  };
+
+  const handleToggleWeekday = (item: BarItem) => {
+    const day = Number(item.key);
+    if (!Number.isInteger(day)) return;
+    if (drilldown?.day === day && drilldown.period === undefined && !drilldown.tagId) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ day });
+    }
+  };
+
+  const handleTogglePeriod = (item: BarItem) => {
+    const period = Number(item.key);
+    if (!Number.isInteger(period)) return;
+    if (drilldown?.period === period && drilldown.day === undefined && !drilldown.tagId) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ period });
+    }
+  };
+
+  const handleToggleHeatmapCell = (day: number, period: number) => {
+    if (drilldown?.day === day && drilldown?.period === period && !drilldown.tagId) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ day, period });
+    }
+  };
+
+  const handleToggleTag = (item: TagBreakdownItem) => {
+    if (drilldown?.tagId === item.tagId) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ tagId: item.tagId, tagLabel: item.label });
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    shouldSyncUrlRef.current = true;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'statistics');
+      if (selectedClassId !== 'all') url.searchParams.set('class', selectedClassId);
+      else url.searchParams.delete('class');
+      if (resolvedRange.startDate) url.searchParams.set('startDate', resolvedRange.startDate);
+      else url.searchParams.delete('startDate');
+      if (resolvedRange.endDate) url.searchParams.set('endDate', resolvedRange.endDate);
+      else url.searchParams.delete('endDate');
+      if (drilldown?.tagId) url.searchParams.set('tagId', drilldown.tagId);
+      else url.searchParams.delete('tagId');
+      if (drilldown?.day != null) url.searchParams.set('day', String(drilldown.day));
+      else url.searchParams.delete('day');
+      if (drilldown?.period != null) url.searchParams.set('period', String(drilldown.period));
+      else url.searchParams.delete('period');
+      if (drilldown?.cardType) url.searchParams.set('cardType', drilldown.cardType);
+      else url.searchParams.delete('cardType');
+      const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(window.history.state, '', nextRelative);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url.toString());
+      }
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in insecure/test contexts.
+    }
+  };
+
+  const resolvedDrilldownTagLabel = useMemo(() => {
+    if (!drilldown?.tagId) return null;
+    if (drilldown.tagLabel) return drilldown.tagLabel;
+    return data?.tagBreakdown?.find((t) => t.tagId === drilldown.tagId)?.label ?? drilldown.tagId;
+  }, [drilldown, data?.tagBreakdown]);
+
+  const drilldownTitle = useMemo(() => {
+    if (!drilldown) return '';
+    const parts: string[] = [];
+    if (drilldown.day != null && drilldown.period != null) {
+      parts.push(`${WEEKDAY_SHORT[drilldown.day] ?? drilldown.day} · ${drilldown.period}. Stunde`);
+    } else if (drilldown.day != null) {
+      parts.push(WEEKDAY_SHORT[drilldown.day] ?? `Tag ${drilldown.day}`);
+    } else if (drilldown.period != null) {
+      parts.push(`${drilldown.period}. Stunde`);
+    }
+    if (resolvedDrilldownTagLabel) {
+      parts.push(resolvedDrilldownTagLabel);
+    }
+    if (drilldown.cardType) {
+      parts.push(INCIDENT_TYPE_META[drilldown.cardType].label);
+    }
+    return parts.length > 0 ? `Vorfälle: ${parts.join(' · ')}` : 'Vorfälle';
+  }, [drilldown, resolvedDrilldownTagLabel]);
 
   const handlePrint = () => {
     window.print();
@@ -678,16 +1147,24 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
   /** Class switch cross-fades the whole stats region (view transition). */
   const selectClass = (cid: string) => {
-    withViewTransition(() => setSelectedClassId(cid));
-    if (cid !== 'all') {
-      const numericId = Number(cid);
-      if (Number.isFinite(numericId) && (!classes || classes.some((cls) => cls.id === numericId))) {
-        onSelectClass?.(numericId);
+    const nextScope: 'all' | number = cid === 'all' ? 'all' : Number(cid);
+    if (nextScope !== 'all' && !Number.isFinite(nextScope)) return;
+    shouldSyncUrlRef.current = true;
+    withViewTransition(() => {
+      if (!isControlled) {
+        setLocalScope(nextScope);
+      }
+      onScopeChange?.(nextScope);
+    });
+    if (nextScope !== 'all') {
+      if (!classes || classes.some((cls) => cls.id === nextScope)) {
+        onSelectClass?.(nextScope);
       }
     }
   };
 
   const selectPeriodPreset = (preset: PeriodPreset) => {
+    shouldSyncUrlRef.current = true;
     withViewTransition(() => {
       if (preset === 'custom' && !customStartDate && !customEndDate) {
         const fallback =
@@ -959,8 +1436,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       chipTone: 'green',
       count: totals.green,
       sub: 'Grüne Karten',
-      colorClass: 'bg-emerald-500',
-      textClass: 'text-emerald-300',
+      colorClass: 'bg-positive',
+      textClass: 'text-positive',
       highlight: true,
     },
     {
@@ -972,7 +1449,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       count: totals.yellow,
       sub: 'Gelbe Karten',
       colorClass: 'bg-amber-400',
-      textClass: 'text-amber-300',
+      textClass: 'text-caution',
     },
     {
       key: 'red',
@@ -983,7 +1460,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       count: totals.red,
       sub: 'Rote Karten',
       colorClass: 'bg-rose-500',
-      textClass: 'text-rose-300',
+      textClass: 'text-critical',
     },
     {
       key: 'timeout',
@@ -994,7 +1471,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       count: totals.timeout,
       sub: 'Time-Out Vorfälle',
       colorClass: 'bg-orange-500',
-      textClass: 'text-orange-300',
+      textClass: 'text-warning',
     },
     {
       key: 'cooldown',
@@ -1005,7 +1482,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       count: totals.cooldown,
       sub: 'Beruhigungsphasen',
       colorClass: 'bg-sky-400',
-      textClass: 'text-sky-300',
+      textClass: 'text-info',
     },
     {
       key: 'positiveShare',
@@ -1015,8 +1492,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       chipTone: 'green',
       count: totals.green,
       sub: 'Anteil grüner Karten an allen Einträgen',
-      colorClass: 'bg-emerald-500',
-      textClass: 'text-emerald-300',
+      colorClass: 'bg-positive',
+      textClass: 'text-positive',
       format: (c, total) => (total > 0 ? `${Math.round((c / total) * 100)}%` : '—'),
     },
   ];
@@ -1025,7 +1502,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh]">
         <EmptyState
-          icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+          icon={<AlertTriangle className="h-6 w-6 text-critical" />}
           title="Statistik nicht verfügbar"
           description={loadError}
           action={
@@ -1043,8 +1520,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     // pushed the whole dashboard down when the data arrived.
     return (
       <div
-        className="space-y-4"
         role="status"
+        className="space-y-4"
         aria-busy="true"
         aria-label="Schulstatistik wird geladen"
       >
@@ -1183,7 +1660,20 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleCopyShareLink()}
+              title="Aktuelle Filteransicht als Link kopieren"
+            >
+              {copiedLink ? (
+                <Check className="w-3.5 h-3.5 text-positive" />
+              ) : (
+                <Link2 className="w-3.5 h-3.5 text-accent" />
+              )}
+              <span>{copiedLink ? 'Kopiert!' : 'Link kopieren'}</span>
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -1200,37 +1690,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
         </div>
 
-        {/* Filter Rows: class & period segmented controls */}
+        {/* Period Filter Row: class selection lives in the sticky ClassNavBar above */}
         <div className="pt-3 flex flex-col gap-2.5">
-          {/* Row 1: Class Segmented Control */}
-          <div className="overflow-x-auto no-scrollbar">
-            <fieldset className="segmented w-max border-0 p-0 m-0" aria-label="Klassenauswahl">
-              <button
-                type="button"
-                className="segmented-item pressable focus-ring"
-                aria-current={selectedClassId === 'all' ? 'true' : undefined}
-                onClick={() => selectClass('all')}
-              >
-                Alle Klassen (Schulweit)
-              </button>
-              {data?.classes.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="segmented-item pressable focus-ring"
-                  aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
-                  onClick={() => selectClass(String(c.id))}
-                >
-                  Klasse {c.name}
-                </button>
-              ))}
-            </fieldset>
-          </div>
-
-          {/* Row 2: Period Segmented Control + Inline Custom Date Inputs */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="overflow-x-auto no-scrollbar">
-              <fieldset className="segmented w-max border-0 p-0 m-0" aria-label="Zeitraumauswahl">
+              {/* biome-ignore lint/a11y/useSemanticElements: Segmented preset button group styled without fieldset layout constraints. */}
+              <div className="segmented w-max" role="group" aria-label="Zeitraumauswahl">
                 {PERIOD_PRESETS.map((preset) => (
                   <button
                     key={preset.key}
@@ -1242,7 +1707,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                     {preset.label}
                   </button>
                 ))}
-              </fieldset>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1259,7 +1724,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                       aria-label="Von"
                       value={customStartDate}
                       max={customEndDate || undefined}
-                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      onChange={(e) => {
+                        shouldSyncUrlRef.current = true;
+                        setCustomStartDate(e.target.value);
+                      }}
+                      aria-invalid={Boolean(customRangeError) || undefined}
+                      aria-describedby={customRangeError ? rangeErrorId : undefined}
                       className="field focus-ring px-2 py-1 text-2xs tabular"
                     />
                   </label>
@@ -1274,7 +1744,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                       aria-label="Bis"
                       value={customEndDate}
                       min={customStartDate || undefined}
-                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      onChange={(e) => {
+                        shouldSyncUrlRef.current = true;
+                        setCustomEndDate(e.target.value);
+                      }}
+                      aria-invalid={Boolean(customRangeError) || undefined}
+                      aria-describedby={customRangeError ? rangeErrorId : undefined}
                       className="field focus-ring px-2 py-1 text-2xs tabular"
                     />
                   </label>
@@ -1289,7 +1764,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
 
           {customRangeError && (
-            <p role="alert" className="text-2xs text-critical">
+            <p id={rangeErrorId} role="alert" className="text-2xs text-critical">
               {customRangeError}
             </p>
           )}
@@ -1297,728 +1772,936 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       </div>
 
       {/* Everything below cross-fades on a class switch (vt-stats region). */}
-      <div className="vt-stats space-y-4">
-        {/* KPI Cards: Pure Factual Numbers */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {kpiDefs.map((def) => (
-            <KpiCard key={def.key} def={def} total={totals.total} />
-          ))}
-        </div>
-
-        {/* Global distribution bar with legend chips */}
-        <div className="surface-1 rounded-2xl p-4 shadow-lg">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
-                Gesamte Farb- &amp; Vorfallsverteilung
-              </h3>
-              <span className="text-2xs text-on-surface-muted">({totals.total} Einträge)</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Chip
-                tone="green"
-                icon={<span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />}
-              >
-                Grün: {totals.green}
-              </Chip>
-              <Chip tone="amber" icon={<span className="w-2.5 h-2.5 rounded-full bg-amber-400" />}>
-                Gelb: {totals.yellow}
-              </Chip>
-              <Chip tone="rose" icon={<span className="w-2.5 h-2.5 rounded-full bg-rose-500" />}>
-                Rot: {totals.red}
-              </Chip>
-              <Chip
-                tone="orange"
-                icon={<span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
-              >
-                Time-Out: {totals.timeout}
-              </Chip>
-              <Chip tone="sky" icon={<span className="w-2.5 h-2.5 rounded-full bg-sky-400" />}>
-                Cool-Down: {totals.cooldown}
-              </Chip>
-            </div>
+      <div className={drilldown ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : undefined}>
+        <div className={`vt-stats space-y-4 ${drilldown ? 'xl:col-span-8 min-w-0' : ''}`}>
+          {/* KPI Cards: Pure Factual Numbers */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {kpiDefs.map((def) => (
+              <KpiCard key={def.key} def={def} total={totals.total} />
+            ))}
           </div>
 
-          {/* The Colorful Stacked Bar */}
-          <div className="w-full h-7 bg-surface-0 rounded-xl overflow-hidden flex p-0.5 gap-0.5 border border-hairline shadow-inner">
-            {globalSegments.length > 0 ? (
-              globalSegments.map((seg) => (
-                <Meter
-                  key={seg.key}
-                  decorative
-                  value={seg.pct}
-                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-on-accent text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
-                  title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
+          {/* Global distribution bar with legend chips */}
+          <div className="surface-1 rounded-2xl p-4 shadow-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-accent" />
+                <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                  Gesamte Farb- &amp; Vorfallsverteilung
+                </h2>
+                <span className="text-2xs text-on-surface-muted">({totals.total} Einträge)</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Chip tone="green" icon={<span className="w-2.5 h-2.5 rounded-full bg-positive" />}>
+                  Grün: {totals.green}
+                </Chip>
+                <Chip
+                  tone="amber"
+                  icon={<span className="w-2.5 h-2.5 rounded-full bg-amber-400" />}
                 >
-                  {seg.pct >= 8 && `${seg.pct}%`}
-                </Meter>
-              ))
-            ) : (
-              <div className="w-full flex items-center justify-center text-sm text-on-surface-muted">
-                Keine Karten oder Vorfälle erfasst
+                  Gelb: {totals.yellow}
+                </Chip>
+                <Chip tone="rose" icon={<span className="w-2.5 h-2.5 rounded-full bg-rose-500" />}>
+                  Rot: {totals.red}
+                </Chip>
+                <Chip
+                  tone="orange"
+                  icon={<span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
+                >
+                  Time-Out: {totals.timeout}
+                </Chip>
+                <Chip tone="sky" icon={<span className="w-2.5 h-2.5 rounded-full bg-sky-400" />}>
+                  Cool-Down: {totals.cooldown}
+                </Chip>
+              </div>
+            </div>
+
+            {/* The Colorful Stacked Bar */}
+            <StackedBar
+              segments={globalSegments}
+              label="Gesamte Farb- und Vorfallsverteilung"
+              emptyText="Keine Karten oder Vorfälle erfasst"
+              showInlinePct
+              className="h-7 rounded-xl shadow-inner"
+              segmentClassName="rounded-lg transition-all duration-300 hover:brightness-110"
+              emptyClassName="text-sm"
+            />
+
+            {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
+            {totals.total > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                <span className="text-2xs text-on-surface-muted">
+                  Positiv : Intervention = {ratioText} (Ziel: mindestens 4 : 1)
+                </span>
+                <Chip tone={goalMet ? 'green' : 'amber'}>
+                  {goalMet ? 'Ziel erreicht' : 'Noch unter Ziel'}
+                </Chip>
               </div>
             )}
           </div>
 
-          {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
-          {totals.total > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-              <span className="text-2xs text-on-surface-muted">
-                Positiv : Intervention = {ratioText} (Ziel: mindestens 4 : 1)
+          {/* Hotspots: busiest class per pupil + top 3 pupils */}
+          <HotspotsPanel
+            classBreakdown={data?.classBreakdown ?? []}
+            pupilCardStats={data?.pupilCardStats ?? []}
+            selectedClassId={selectedClassId}
+            onSelectClass={(cid) => selectClass(String(cid))}
+            onNavigateToClass={onNavigateToClass}
+            onSelectPupil={(pupilId) =>
+              setModalTarget({
+                pupilId,
+                initialTab: 'history',
+                initialHistoryFilter:
+                  resolvedRange.startDate || resolvedRange.endDate
+                    ? {
+                        startDate: resolvedRange.startDate ?? undefined,
+                        endDate: resolvedRange.endDate ?? undefined,
+                      }
+                    : undefined,
+              })
+            }
+          />
+
+          {/* School-wide behavior tag breakdown */}
+          <TagBreakdownPanel
+            items={data?.tagBreakdown ?? []}
+            selectedTagId={drilldown?.tagId ?? null}
+            onSelectTag={handleToggleTag}
+          />
+
+          {/* Class Overview Table with distribution bars; row click filters */}
+          <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
+            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-accent" />
+                <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                  Klassenübersicht (Karten &amp; Vorfälle)
+                </h2>
+              </div>
+              <span className="text-2xs text-on-surface-muted hidden sm:inline">
+                Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
               </span>
-              <Chip tone={goalMet ? 'green' : 'amber'}>
-                {goalMet ? 'Ziel erreicht' : 'Noch unter Ziel'}
-              </Chip>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <caption className="sr-only">Klassenübersicht (Karten und Vorfälle)</caption>
+                <thead>
+                  <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
+                    <th scope="col" className="py-2.5 px-3">
+                      Klasse
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center">
+                      Schüler
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center text-positive">
+                      🟢 Grün
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center text-caution">
+                      🟡 Gelb
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center text-critical">
+                      🔴 Rot
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center text-warning">
+                      ⏱️ Time-Out
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center text-info">
+                      ❄️ Cool-Down
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-center font-bold">
+                      Gesamt
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 text-center"
+                      title="Karten pro Schüler (Mittelwert)"
+                    >
+                      Ø/S
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 w-48 text-center">
+                      Farbverteilung
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline/60">
+                  {gradeGroups.length > 0 ? (
+                    gradeGroups.map(({ grade, agg, items }) => {
+                      const segments = computeSegments(
+                        agg.green,
+                        agg.yellow,
+                        agg.red,
+                        agg.timeout,
+                        agg.cooldown,
+                      );
+
+                      const collapsed = collapsedGrades.has(grade);
+
+                      return (
+                        <React.Fragment key={grade}>
+                          {/* Jahrgang summary row: click toggles the class rows */}
+                          <tr
+                            onClick={() => toggleGrade(grade)}
+                            title={`${grade}. Jahrgang ein-/ausklappen`}
+                            className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
+                          >
+                            <th
+                              scope="row"
+                              className="py-2 px-3 text-left font-bold text-on-surface"
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={!collapsed}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleGrade(grade);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
+                              >
+                                <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                  {grade}. Jg.
+                                </span>
+                                <span className="text-on-surface-muted text-2xs">
+                                  {items.length} Klassen · {agg.pupilCount} Sch.
+                                </span>
+                                {collapsed ? (
+                                  <ChevronRight
+                                    className="w-3.5 h-3.5 text-on-surface-muted"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <ChevronDown
+                                    className="w-3.5 h-3.5 text-on-surface-muted"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            </th>
+                            <td className="py-2 px-3 text-center text-on-surface-muted">
+                              {agg.pupilCount}
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-positive">
+                              {agg.green}
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-caution">
+                              {agg.yellow}
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-critical">
+                              {agg.red}
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-warning">
+                              {agg.timeout}
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-info">
+                              {agg.cooldown}
+                            </td>
+                            <td className="py-2 px-3 text-center font-black text-on-surface tabular">
+                              {agg.totalCards}
+                            </td>
+                            <td className="py-2 px-3 text-center text-on-surface-muted tabular">
+                              {agg.pupilCount > 0
+                                ? (agg.totalCards / agg.pupilCount).toFixed(1)
+                                : '—'}
+                            </td>
+                            <td className="py-2 px-3">
+                              <StackedBar
+                                segments={segments}
+                                label={`${grade}. Jg.`}
+                                className="h-4 rounded-lg"
+                                segmentClassName="rounded-sm"
+                              />
+                            </td>
+                          </tr>
+                          {!collapsed &&
+                            items.map((cb) => {
+                              const segs = computeSegments(
+                                cb.green,
+                                cb.yellow,
+                                cb.red,
+                                cb.timeout,
+                                cb.cooldown,
+                              );
+                              return (
+                                <tr
+                                  key={cb.classId}
+                                  onClick={() => selectClass(String(cb.classId))}
+                                  title={`Auf Klasse ${cb.className} filtern`}
+                                  className="hover:bg-surface-2/40 cursor-pointer transition"
+                                >
+                                  <th
+                                    scope="row"
+                                    className="py-2 pl-8 pr-3 text-left font-bold text-on-surface"
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-current={
+                                        selectedClassId === String(cb.classId) ? 'true' : undefined
+                                      }
+                                      aria-label={`Auf Klasse ${cb.className} filtern`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        selectClass(String(cb.classId));
+                                      }}
+                                      className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
+                                    >
+                                      <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
+                                        {cb.className}
+                                      </span>
+                                      <ChevronRight
+                                        className="w-3.5 h-3.5 text-on-surface-muted"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </th>
+                                  <td className="py-2 px-3 text-center text-on-surface-muted">
+                                    {cb.pupilCount}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-bold text-positive">
+                                    {cb.green}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-bold text-caution">
+                                    {cb.yellow}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-bold text-critical">
+                                    {cb.red}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-bold text-warning">
+                                    {cb.timeout}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-bold text-info">
+                                    {cb.cooldown}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-black text-on-surface tabular">
+                                    {cb.totalCards}
+                                  </td>
+                                  <td className="py-2 px-3 text-center text-on-surface-muted tabular">
+                                    {cb.pupilCount > 0
+                                      ? (cb.totalCards / cb.pupilCount).toFixed(1)
+                                      : '—'}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    <StackedBar
+                                      segments={segs}
+                                      label={`Klasse ${cb.className}`}
+                                      className="h-4 rounded-lg"
+                                      segmentClassName="rounded-sm"
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </React.Fragment>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={10} className="py-6 text-center text-on-surface-muted">
+                        Keine Klassen gefunden.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Temporal Incidents Analysis (Weekday & Period) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Weekday Distribution */}
+            <div className="surface-1 rounded-2xl p-4 shadow-lg">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-accent" />
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                    Vorfälle nach Wochentag
+                  </h2>
+                </div>
+                <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
+              </div>
+              {weekdayItems.length > 0 ? (
+                <MiniBars
+                  items={weekdayItems}
+                  colsClass="grid-cols-5"
+                  activeClass="bg-accent"
+                  selectedKey={drilldown?.day ?? null}
+                  onSelect={handleToggleWeekday}
+                  ariaLabel="Vorfälle nach Wochentag"
+                />
+              ) : (
+                <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
+              )}
+            </div>
+
+            {/* Period Distribution */}
+            <div className="surface-1 rounded-2xl p-4 shadow-lg">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-warning" />
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                    Vorfälle nach Unterrichtsstunde
+                  </h2>
+                </div>
+                <span className="text-2xs text-on-surface-muted">1. bis 6. Stunde</span>
+              </div>
+              {periodItems.length > 0 ? (
+                <MiniBars
+                  items={periodItems}
+                  colsClass="grid-cols-6"
+                  activeClass="bg-orange-500"
+                  selectedKey={drilldown?.period ?? null}
+                  onSelect={handleTogglePeriod}
+                  ariaLabel="Vorfälle nach Unterrichtsstunde"
+                />
+              ) : (
+                <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
+              )}
+            </div>
+          </div>
+
+          {/* Weekday × period heatmap (server matrix) */}
+          {data?.cardsSummary?.incidentsByDayPeriod && (
+            <div className="surface-1 rounded-2xl p-4 shadow-lg">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-critical" />
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                    Heatmap: Wochentag × Unterrichtsstunde
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs text-on-surface-muted">
+                    Gelbe/rote Karten &amp; Time-Outs
+                  </span>
+                  {heatPeak && <Chip tone="amber">Schwerpunkt: {heatPeak}</Chip>}
+                </div>
+              </div>
+              <DayPeriodHeatmap
+                matrix={data.cardsSummary.incidentsByDayPeriod}
+                selectedCell={
+                  drilldown?.day != null && drilldown?.period != null
+                    ? { day: drilldown.day, period: drilldown.period }
+                    : null
+                }
+                onSelectCell={handleToggleHeatmapCell}
+              />
             </div>
           )}
-        </div>
 
-        {/* Hotspots: busiest class per pupil + top 3 pupils */}
-        <HotspotsPanel
-          classBreakdown={data?.classBreakdown ?? []}
-          pupilCardStats={data?.pupilCardStats ?? []}
-        />
+          {/* Pupil-Level Overview (searchable, filterable, sortable table) */}
+          <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
+            <div className="p-3 border-b border-hairline flex flex-col sm:flex-row items-center justify-between gap-2.5">
+              <FormField
+                label="Schüler nach Name suchen"
+                visuallyHiddenLabel
+                className="w-full sm:w-72"
+              >
+                {(fieldProps) => (
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <input
+                      {...fieldProps}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Schüler nach Name suchen..."
+                      className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
+                    />
+                  </div>
+                )}
+              </FormField>
 
-        {/* School-wide behavior tag breakdown */}
-        <TagBreakdownPanel items={data?.tagBreakdown ?? []} />
-
-        {/* Class Overview Table with distribution bars; row click filters */}
-        <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
-          <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
-                Klassenübersicht (Karten &amp; Vorfälle)
-              </h3>
+              <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
+                <div className="segmented w-max">
+                  {pupilFilterDefs.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      className="segmented-item pressable focus-ring"
+                      aria-pressed={pupilFilter === f.key}
+                      onClick={() => setPupilFilter(f.key)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={exportCsv}
+                  title="Gefilterte Schülerliste als CSV herunterladen"
+                  className="shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 text-positive" />
+                  <span>CSV</span>
+                </Button>
+              </div>
             </div>
-            <span className="text-2xs text-on-surface-muted hidden sm:inline">
-              Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
-            </span>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
-                  <th className="py-2.5 px-3">Klasse</th>
-                  <th className="py-2.5 px-3 text-center">Schüler</th>
-                  <th className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
-                  <th className="py-2.5 px-3 text-center text-amber-400">🟡 Gelb</th>
-                  <th className="py-2.5 px-3 text-center text-rose-400">🔴 Rot</th>
-                  <th className="py-2.5 px-3 text-center text-orange-400">⏱️ Time-Out</th>
-                  <th className="py-2.5 px-3 text-center text-sky-400">❄️ Cool-Down</th>
-                  <th className="py-2.5 px-3 text-center font-bold">Gesamt</th>
-                  <th className="py-2.5 px-3 text-center" title="Karten pro Schüler (Mittelwert)">
-                    Ø/S
-                  </th>
-                  <th className="py-2.5 px-3 w-48 text-center">Farbverteilung</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline/60">
-                {gradeGroups.length > 0 ? (
-                  gradeGroups.map(({ grade, agg, items }) => {
-                    const segments = computeSegments(
-                      agg.green,
-                      agg.yellow,
-                      agg.red,
-                      agg.timeout,
-                      agg.cooldown,
-                    );
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <caption className="sr-only">
+                  Schülerübersicht (Karten, Vorfälle und Maßnahmen)
+                </caption>
+                <thead>
+                  <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
+                    <SortableHeader
+                      label="Klasse"
+                      sortLabel="Nach Klasse sortieren"
+                      sortKey="className"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-left"
+                    />
+                    <SortableHeader
+                      label="Schüler"
+                      sortLabel="Nach Schüler sortieren"
+                      sortKey="fullName"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-left"
+                    />
+                    <SortableHeader
+                      label="Rang"
+                      sortLabel="Nach Rang sortieren"
+                      sortKey="rank"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center"
+                      title="Bestätigter SMILE-Rang"
+                    />
+                    <SortableHeader
+                      label="Mahnstufe"
+                      sortLabel="Nach Mahnstufe sortieren"
+                      sortKey="stage"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center"
+                      title="Aktuelle Stufe aus Karten & Time-Outs"
+                    />
+                    <SortableHeader
+                      label="🟢 Grün"
+                      sortLabel="Nach Grün sortieren"
+                      sortKey="green"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center text-positive"
+                    />
+                    <SortableHeader
+                      label="🟡 Gelb"
+                      sortLabel="Nach Gelb sortieren"
+                      sortKey="yellow"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center text-caution"
+                    />
+                    <SortableHeader
+                      label="🔴 Rot"
+                      sortLabel="Nach Rot sortieren"
+                      sortKey="red"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center text-critical"
+                    />
+                    <SortableHeader
+                      label="⏱️ Time-Out"
+                      sortLabel="Nach Time-Out sortieren"
+                      sortKey="timeout"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center text-warning"
+                    />
+                    <SortableHeader
+                      label="❄️ Cool-Down"
+                      sortLabel="Nach Cool-Down sortieren"
+                      sortKey="cooldown"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center text-info"
+                    />
+                    <SortableHeader
+                      label="Gesamt"
+                      sortLabel="Nach Gesamt sortieren"
+                      sortKey="total"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center font-bold"
+                    />
+                    <SortableHeader
+                      label="Trend 14T"
+                      sortLabel="Nach Trend 14T sortieren"
+                      sortKey="trend14d"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center"
+                      title="Trend der letzten 14 Tage vs. die 14 davor"
+                    />
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 text-center w-44"
+                      title="Zuletzt erfasste pädagogische Maßnahme"
+                    >
+                      Maßnahme
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 w-40 text-center">
+                      Farbverteilung
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-right">
+                      Aktion
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline/60">
+                  {sortedPupils.length > 0 ? (
+                    sortedPupils.map((p) => {
+                      const segments = computeSegments(
+                        p.green,
+                        p.yellow,
+                        p.red,
+                        p.timeout,
+                        p.cooldown,
+                      );
 
-                    const tooltipText =
-                      segments.length > 0
-                        ? `${grade}. Jg.: ` +
-                          segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                        : `${grade}. Jg.: Keine Einträge`;
-
-                    const collapsed = collapsedGrades.has(grade);
-
-                    return (
-                      <React.Fragment key={grade}>
-                        {/* Jahrgang summary row: click toggles the class rows */}
-                        <tr
-                          onClick={() => toggleGrade(grade)}
-                          title={`${grade}. Jahrgang ein-/ausklappen`}
-                          className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
-                        >
-                          <td className="py-2 px-3 font-bold text-on-surface">
-                            <button
-                              type="button"
-                              aria-expanded={!collapsed}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleGrade(grade);
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
-                            >
-                              <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                                {grade}. Jg.
-                              </span>
-                              <span className="text-on-surface-muted text-2xs">
-                                {items.length} Klassen · {agg.pupilCount} Sch.
-                              </span>
-                              {collapsed ? (
-                                <ChevronRight
-                                  className="w-3.5 h-3.5 text-on-surface-muted"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <ChevronDown
-                                  className="w-3.5 h-3.5 text-on-surface-muted"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </button>
+                      return (
+                        <tr key={p.id} className="hover:bg-surface-2/30 transition">
+                          <td className="py-2 px-3">
+                            <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent font-bold">
+                              {p.className}
+                            </span>
                           </td>
-                          <td className="py-2 px-3 text-center text-on-surface-muted">
-                            {agg.pupilCount}
+                          <th scope="row" className="py-2 px-3 text-left font-bold text-on-surface">
+                            {p.fullName}
+                          </th>
+                          <td className="py-2 px-3 text-center">
+                            {(() => {
+                              const r = rankByPupil.get(p.id);
+                              if (!r)
+                                return <span className="text-on-surface-muted text-2xs">—</span>;
+                              return (
+                                <Chip
+                                  tone={
+                                    r === 'Meister' ? 'amber' : r === 'Geselle' ? 'sky' : 'rose'
+                                  }
+                                >
+                                  {r}
+                                </Chip>
+                              );
+                            })()}
                           </td>
-                          <td className="py-2 px-3 text-center font-bold text-emerald-400">
-                            {agg.green}
+                          <td className="py-2 px-3 text-center">
+                            {p.stage && p.stage.level < 0 ? (
+                              <Chip
+                                tone={p.stage.level <= -5 ? 'rose' : 'amber'}
+                                title={`Stufe ${p.stage.level}: ${p.stage.title}`}
+                              >
+                                {p.stage.title}
+                              </Chip>
+                            ) : (
+                              <span className="text-on-surface-muted text-2xs">—</span>
+                            )}
                           </td>
-                          <td className="py-2 px-3 text-center font-bold text-amber-400">
-                            {agg.yellow}
+                          <td className="py-2 px-3 text-center font-bold text-positive tabular">
+                            {p.green}
                           </td>
-                          <td className="py-2 px-3 text-center font-bold text-rose-400">
-                            {agg.red}
+                          <td className="py-2 px-3 text-center font-bold text-caution tabular">
+                            {p.yellow}
                           </td>
-                          <td className="py-2 px-3 text-center font-bold text-orange-400">
-                            {agg.timeout}
+                          <td className="py-2 px-3 text-center font-bold text-critical tabular">
+                            {p.red}
                           </td>
-                          <td className="py-2 px-3 text-center font-bold text-sky-400">
-                            {agg.cooldown}
+                          <td className="py-2 px-3 text-center font-bold text-warning tabular">
+                            {p.timeout}
+                          </td>
+                          <td className="py-2 px-3 text-center font-bold text-info tabular">
+                            {p.cooldown}
                           </td>
                           <td className="py-2 px-3 text-center font-black text-on-surface tabular">
-                            {agg.totalCards}
+                            {p.total}
                           </td>
-                          <td className="py-2 px-3 text-center text-on-surface-muted tabular">
-                            {agg.pupilCount > 0
-                              ? (agg.totalCards / agg.pupilCount).toFixed(1)
-                              : '—'}
+                          <td className="py-2 px-3 text-center">
+                            {p.trend14d ? (
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-2xs font-bold tabular ${
+                                  p.trend14d.delta > 0
+                                    ? 'text-critical'
+                                    : p.trend14d.delta < 0
+                                      ? 'text-positive'
+                                      : 'text-on-surface-muted'
+                                }`}
+                                title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
+                              >
+                                {p.trend14d.delta > 0 ? (
+                                  <TrendingUp className="w-3 h-3" />
+                                ) : p.trend14d.delta < 0 ? (
+                                  <TrendingDown className="w-3 h-3" />
+                                ) : (
+                                  <Minus className="w-3 h-3" />
+                                )}
+                                {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
+                              </span>
+                            ) : (
+                              <span className="text-on-surface-muted text-2xs">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            {p.lastAction ? (
+                              <span
+                                className="text-2xs text-on-surface-variant"
+                                title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
+                              >
+                                {p.lastAction.stageTitle}
+                              </span>
+                            ) : (
+                              <span className="text-on-surface-muted text-2xs">—</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
-                            <div
-                              className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                              title={tooltipText}
-                            >
-                              {segments.length > 0 ? (
-                                segments.map((seg) => (
-                                  <Meter
-                                    key={seg.key}
-                                    decorative
-                                    value={seg.pct}
-                                    className={`${seg.colorClass} rounded-sm`}
-                                  />
-                                ))
-                              ) : (
-                                <div className="w-full text-center text-2xs text-on-surface-muted">
-                                  —
-                                </div>
-                              )}
-                            </div>
+                            <StackedBar
+                              segments={segments}
+                              label={p.fullName}
+                              className="h-3.5 rounded-lg"
+                              segmentClassName="rounded-sm"
+                            />
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            {currentUser && (
+                              <IconButton
+                                label="Profil & Historie anzeigen"
+                                tooltip
+                                size="sm"
+                                onClick={() => setModalTarget({ pupilId: p.id })}
+                                className="icon-button !min-h-8 !min-w-8 !p-1.5"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </IconButton>
+                            )}
                           </td>
                         </tr>
-                        {!collapsed &&
-                          items.map((cb) => {
-                            const segs = computeSegments(
-                              cb.green,
-                              cb.yellow,
-                              cb.red,
-                              cb.timeout,
-                              cb.cooldown,
-                            );
-                            const tip =
-                              segs.length > 0
-                                ? `Klasse ${cb.className}: ` +
-                                  segs.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                                : `Klasse ${cb.className}: Keine Einträge`;
-                            return (
-                              <tr
-                                key={cb.classId}
-                                onClick={() => selectClass(String(cb.classId))}
-                                title={`Auf Klasse ${cb.className} filtern`}
-                                className="hover:bg-surface-2/40 cursor-pointer transition"
-                              >
-                                <td className="py-2 pl-8 pr-3 font-bold text-on-surface">
-                                  <button
-                                    type="button"
-                                    aria-current={
-                                      selectedClassId === String(cb.classId) ? 'true' : undefined
-                                    }
-                                    aria-label={`Auf Klasse ${cb.className} filtern`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      selectClass(String(cb.classId));
-                                    }}
-                                    className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:text-on-surface transition focus-ring cursor-pointer"
-                                  >
-                                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent">
-                                      {cb.className}
-                                    </span>
-                                    <ChevronRight
-                                      className="w-3.5 h-3.5 text-on-surface-muted"
-                                      aria-hidden="true"
-                                    />
-                                  </button>
-                                </td>
-                                <td className="py-2 px-3 text-center text-on-surface-muted">
-                                  {cb.pupilCount}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-emerald-400">
-                                  {cb.green}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-amber-400">
-                                  {cb.yellow}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-rose-400">
-                                  {cb.red}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-orange-400">
-                                  {cb.timeout}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-sky-400">
-                                  {cb.cooldown}
-                                </td>
-                                <td className="py-2 px-3 text-center font-black text-on-surface tabular">
-                                  {cb.totalCards}
-                                </td>
-                                <td className="py-2 px-3 text-center text-on-surface-muted tabular">
-                                  {cb.pupilCount > 0
-                                    ? (cb.totalCards / cb.pupilCount).toFixed(1)
-                                    : '—'}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <div
-                                    className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                                    title={tip}
-                                  >
-                                    {segs.length > 0 ? (
-                                      segs.map((seg) => (
-                                        <Meter
-                                          key={seg.key}
-                                          decorative
-                                          value={seg.pct}
-                                          className={`${seg.colorClass} rounded-sm`}
-                                        />
-                                      ))
-                                    ) : (
-                                      <div className="w-full text-center text-2xs text-on-surface-muted">
-                                        —
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </React.Fragment>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={10} className="py-6 text-center text-on-surface-muted">
-                      Keine Klassen gefunden.
-                    </td>
-                  </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={14} className="py-6 text-center text-on-surface-muted">
+                        Keine Schüler gefunden.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Right-hand Incident Drill-Down Drawer */}
+        {drilldown && (
+          <aside
+            aria-label="Vorfallsdetails"
+            className="xl:col-span-4 xl:sticky xl:top-32 surface-1 rounded-2xl border border-hairline shadow-xl flex flex-col max-h-[760px] overflow-hidden print:hidden"
+          >
+            <div className="p-4 border-b border-hairline flex flex-col gap-3 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-on-surface truncate">{drilldownTitle}</h2>
+                <IconButton
+                  label="Schließen"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => updateDrilldown(null)}
+                >
+                  <X className="w-4 h-4" />
+                </IconButton>
+              </div>
+
+              {/* Active Filter Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {drilldown.day != null && drilldown.period != null && (
+                  <Chip tone="amber">
+                    {WEEKDAY_SHORT[drilldown.day]} · {drilldown.period}. Std
+                  </Chip>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Temporal Incidents Analysis (Weekday & Period) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Weekday Distribution */}
-          <div className="surface-1 rounded-2xl p-4 shadow-lg">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-accent" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
-                  Vorfälle nach Wochentag
-                </h3>
+                {drilldown.day != null && drilldown.period == null && (
+                  <Chip tone="amber">{WEEKDAY_SHORT[drilldown.day]}</Chip>
+                )}
+                {drilldown.period != null && drilldown.day == null && (
+                  <Chip tone="orange">{drilldown.period}. Std</Chip>
+                )}
+                {resolvedDrilldownTagLabel && <Chip tone="sky">{resolvedDrilldownTagLabel}</Chip>}
+                {drilldown.cardType && (
+                  <Chip tone={INCIDENT_TYPE_META[drilldown.cardType].tone}>
+                    {INCIDENT_TYPE_META[drilldown.cardType].label}
+                  </Chip>
+                )}
+                <Chip tone="neutral">{activePeriodLabel}</Chip>
+                <Chip tone="neutral">
+                  {drawerTotal} {drawerTotal === 1 ? 'Treffer' : 'Treffer'}
+                </Chip>
               </div>
-              <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
-            </div>
-            {weekdayItems.length > 0 ? (
-              <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-amber-500" />
-            ) : (
-              <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
-            )}
-          </div>
 
-          {/* Period Distribution */}
-          <div className="surface-1 rounded-2xl p-4 shadow-lg">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-orange-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
-                  Vorfälle nach Unterrichtsstunde
-                </h3>
-              </div>
-              <span className="text-2xs text-on-surface-muted">1. bis 6. Stunde</span>
-            </div>
-            {periodItems.length > 0 ? (
-              <MiniBars items={periodItems} colsClass="grid-cols-6" activeClass="bg-orange-500" />
-            ) : (
-              <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
-            )}
-          </div>
-        </div>
-
-        {/* Weekday × period heatmap (server matrix) */}
-        {data?.cardsSummary?.incidentsByDayPeriod && (
-          <div className="surface-1 rounded-2xl p-4 shadow-lg">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-critical" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
-                  Heatmap: Wochentag × Unterrichtsstunde
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-2xs text-on-surface-muted">
-                  Gelbe/rote Karten &amp; Time-Outs
-                </span>
-                {heatPeak && <Chip tone="amber">Schwerpunkt: {heatPeak}</Chip>}
+              {/* Compact Search Input */}
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  aria-label="Vorfälle durchsuchen"
+                  value={drawerQuery}
+                  onChange={(e) => setDrawerQuery(e.target.value)}
+                  placeholder="Vorfälle durchsuchen..."
+                  className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
+                />
               </div>
             </div>
-            <DayPeriodHeatmap matrix={data.cardsSummary.incidentsByDayPeriod} />
-          </div>
-        )}
 
-        {/* Pupil-Level Overview (searchable, filterable, sortable table) */}
-        <div className="surface-1 rounded-2xl overflow-hidden shadow-lg">
-          <div className="p-3 border-b border-hairline flex flex-col sm:flex-row items-center justify-between gap-2.5">
-            <FormField
-              label="Schüler nach Name suchen"
-              visuallyHiddenLabel
-              className="w-full sm:w-72"
-            >
-              {(fieldProps) => (
-                <div className="relative">
-                  <Search
-                    className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
-                    aria-hidden="true"
-                  />
-                  <input
-                    {...fieldProps}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Schüler nach Name suchen..."
-                    className="field focus-ring w-full pl-8 pr-3 py-1.5 text-sm"
-                  />
-                </div>
-              )}
-            </FormField>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
-              <div className="segmented w-max">
-                {pupilFilterDefs.map((f) => (
+            {/* Scrollable Incident List */}
+            <div className="p-3 flex flex-col gap-2.5 overflow-y-auto flex-1">
+              {drawerError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-critical/40 bg-critical/10 px-3 py-2 text-xs text-critical flex items-center justify-between gap-2"
+                >
+                  <span>{drawerError}</span>
                   <button
                     type="button"
-                    key={f.key}
-                    className="segmented-item pressable focus-ring"
-                    aria-pressed={pupilFilter === f.key}
-                    onClick={() => setPupilFilter(f.key)}
+                    onClick={() => void loadDrilldownIncidents(drilldown, 0, false)}
+                    className="underline font-bold shrink-0 focus-ring rounded cursor-pointer"
                   >
-                    {f.label}
+                    Erneut laden
                   </button>
-                ))}
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={exportCsv}
-                title="Gefilterte Schülerliste als CSV herunterladen"
-                className="shrink-0"
-              >
-                <Download className="w-3.5 h-3.5 text-positive" />
-                <span>CSV</span>
-              </Button>
-            </div>
-          </div>
+                </div>
+              )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
-                  <SortableHeader
-                    label="Klasse"
-                    sortLabel="Nach Klasse sortieren"
-                    sortKey="className"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-left"
-                  />
-                  <SortableHeader
-                    label="Schüler"
-                    sortLabel="Nach Schüler sortieren"
-                    sortKey="fullName"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-left"
-                  />
-                  <SortableHeader
-                    label="Rang"
-                    sortLabel="Nach Rang sortieren"
-                    sortKey="rank"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center"
-                    title="Bestätigter SMILE-Rang"
-                  />
-                  <SortableHeader
-                    label="Mahnstufe"
-                    sortLabel="Nach Mahnstufe sortieren"
-                    sortKey="stage"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center"
-                    title="Aktuelle Stufe aus Karten & Time-Outs"
-                  />
-                  <SortableHeader
-                    label="🟢 Grün"
-                    sortLabel="Nach Grün sortieren"
-                    sortKey="green"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center text-emerald-400"
-                  />
-                  <SortableHeader
-                    label="🟡 Gelb"
-                    sortLabel="Nach Gelb sortieren"
-                    sortKey="yellow"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center text-amber-400"
-                  />
-                  <SortableHeader
-                    label="🔴 Rot"
-                    sortLabel="Nach Rot sortieren"
-                    sortKey="red"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center text-rose-400"
-                  />
-                  <SortableHeader
-                    label="⏱️ Time-Out"
-                    sortLabel="Nach Time-Out sortieren"
-                    sortKey="timeout"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center text-orange-400"
-                  />
-                  <SortableHeader
-                    label="❄️ Cool-Down"
-                    sortLabel="Nach Cool-Down sortieren"
-                    sortKey="cooldown"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center text-sky-400"
-                  />
-                  <SortableHeader
-                    label="Gesamt"
-                    sortLabel="Nach Gesamt sortieren"
-                    sortKey="total"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center font-bold"
-                  />
-                  <SortableHeader
-                    label="Trend 14T"
-                    sortLabel="Nach Trend 14T sortieren"
-                    sortKey="trend14d"
-                    currentKey={sortKey}
-                    dir={sortDir}
-                    onSort={toggleSort}
-                    className="text-center"
-                    title="Trend der letzten 14 Tage vs. die 14 davor"
-                  />
-                  <th
-                    className="py-2.5 px-3 text-center w-44"
-                    title="Zuletzt erfasste pädagogische Maßnahme"
-                  >
-                    Maßnahme
-                  </th>
-                  <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
-                  <th className="py-2.5 px-3 text-right">Aktion</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline/60">
-                {sortedPupils.length > 0 ? (
-                  sortedPupils.map((p) => {
-                    const segments = computeSegments(
-                      p.green,
-                      p.yellow,
-                      p.red,
-                      p.timeout,
-                      p.cooldown,
-                    );
-
-                    const tooltipText =
-                      segments.length > 0
-                        ? `${p.fullName}: ` +
-                          segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                        : `${p.fullName}: Keine Einträge`;
-
+              {drawerLoading ? (
+                <div
+                  role="status"
+                  className="space-y-2.5"
+                  aria-busy="true"
+                  aria-label="Vorfälle werden geladen"
+                >
+                  {['drawer-sk-1', 'drawer-sk-2', 'drawer-sk-3', 'drawer-sk-4'].map((skKey) => (
+                    <Skeleton key={skKey} className="h-24 rounded-xl" />
+                  ))}
+                </div>
+              ) : drawerItems.length === 0 ? (
+                <p className="text-sm text-on-surface-muted text-center py-6">
+                  Keine passenden Vorfälle für diesen Filter gefunden.
+                </p>
+              ) : (
+                <>
+                  {drawerItems.map((item) => {
+                    const typeMeta = INCIDENT_TYPE_META[item.type] ?? {
+                      label: item.type,
+                      tone: 'neutral' as ChipTone,
+                    };
                     return (
-                      <tr key={p.id} className="hover:bg-surface-2/30 transition">
-                        <td className="py-2 px-3">
-                          <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-2xs text-accent font-bold">
-                            {p.className}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 font-bold text-on-surface">{p.fullName}</td>
-                        <td className="py-2 px-3 text-center">
-                          {(() => {
-                            const r = rankByPupil.get(p.id);
-                            if (!r)
-                              return <span className="text-on-surface-muted text-2xs">—</span>;
-                            return (
-                              <Chip
-                                tone={r === 'Meister' ? 'amber' : r === 'Geselle' ? 'sky' : 'rose'}
-                              >
-                                {r}
-                              </Chip>
-                            );
-                          })()}
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          {p.stage && p.stage.level < 0 ? (
-                            <Chip
-                              tone={p.stage.level <= -5 ? 'rose' : 'amber'}
-                              title={`Stufe ${p.stage.level}: ${p.stage.title}`}
-                            >
-                              {p.stage.title}
-                            </Chip>
-                          ) : (
-                            <span className="text-on-surface-muted text-2xs">—</span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 text-center font-bold text-emerald-400 tabular">
-                          {p.green}
-                        </td>
-                        <td className="py-2 px-3 text-center font-bold text-amber-400 tabular">
-                          {p.yellow}
-                        </td>
-                        <td className="py-2 px-3 text-center font-bold text-rose-400 tabular">
-                          {p.red}
-                        </td>
-                        <td className="py-2 px-3 text-center font-bold text-orange-400 tabular">
-                          {p.timeout}
-                        </td>
-                        <td className="py-2 px-3 text-center font-bold text-sky-400 tabular">
-                          {p.cooldown}
-                        </td>
-                        <td className="py-2 px-3 text-center font-black text-on-surface tabular">
-                          {p.total}
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          {p.trend14d ? (
-                            <span
-                              className={`inline-flex items-center gap-0.5 text-2xs font-bold tabular ${
-                                p.trend14d.delta > 0
-                                  ? 'text-rose-400'
-                                  : p.trend14d.delta < 0
-                                    ? 'text-emerald-400'
-                                    : 'text-on-surface-muted'
-                              }`}
-                              title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
-                            >
-                              {p.trend14d.delta > 0 ? (
-                                <TrendingUp className="w-3 h-3" />
-                              ) : p.trend14d.delta < 0 ? (
-                                <TrendingDown className="w-3 h-3" />
-                              ) : (
-                                <Minus className="w-3 h-3" />
-                              )}
-                              {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
-                            </span>
-                          ) : (
-                            <span className="text-on-surface-muted text-2xs">—</span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          {p.lastAction ? (
-                            <span
-                              className="text-2xs text-on-surface-variant"
-                              title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
-                            >
-                              {p.lastAction.stageTitle}
-                            </span>
-                          ) : (
-                            <span className="text-on-surface-muted text-2xs">—</span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3">
-                          <div
-                            className="w-full h-3.5 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                            title={tooltipText}
-                          >
-                            {segments.length > 0 ? (
-                              segments.map((seg) => (
-                                <Meter
-                                  key={seg.key}
-                                  decorative
-                                  value={seg.pct}
-                                  className={`${seg.colorClass} rounded-sm`}
-                                />
-                              ))
-                            ) : (
-                              <div className="w-full text-center text-2xs text-on-surface-muted">
-                                —
-                              </div>
+                      <article
+                        key={`${item.source}-${item.id}`}
+                        className="p-3 rounded-xl bg-surface-0/70 border border-hairline hover:bg-surface-2/40 transition flex flex-col gap-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Chip tone={typeMeta.tone}>{typeMeta.label}</Chip>
+                          <div className="flex items-center gap-1.5 text-2xs text-on-surface-muted tabular">
+                            {item.teacherShort && (
+                              <span className="px-1.5 py-0.5 rounded bg-surface-2 text-on-surface font-bold">
+                                {item.teacherShort}
+                              </span>
                             )}
+                            <span>{formatIncidentTimestamp(item.timestamp)}</span>
                           </div>
-                        </td>
-                        <td className="py-2 px-3 text-right">
-                          {currentUser && (
-                            <IconButton
-                              label="Profil & Historie anzeigen"
-                              tooltip
-                              size="sm"
-                              onClick={() => setSelectedPupilForModal(p.id)}
-                              className="icon-button !min-h-8 !min-w-8 !p-1.5"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </IconButton>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-on-surface">
+                            {item.pupilName} · {item.className}
+                          </span>
+                          {item.tagLabel && (
+                            <span className="px-2 py-0.5 rounded-lg bg-surface-2 text-on-surface-variant text-2xs font-semibold">
+                              {item.tagLabel}
+                            </span>
                           )}
-                        </td>
-                      </tr>
+                        </div>
+
+                        {item.note && (
+                          <p className="text-xs text-on-surface-variant leading-relaxed">
+                            {item.note}
+                          </p>
+                        )}
+
+                        {currentUser && (
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalTarget({
+                                  pupilId: item.pupilId,
+                                  initialTab: 'history',
+                                  initialHistoryFilter: {
+                                    types: [item.type],
+                                    ...(item.tagId ? { tagId: item.tagId } : {}),
+                                    ...(resolvedRange.startDate
+                                      ? { startDate: resolvedRange.startDate }
+                                      : {}),
+                                    ...(resolvedRange.endDate
+                                      ? { endDate: resolvedRange.endDate }
+                                      : {}),
+                                  },
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-2 border border-hairline text-2xs font-bold text-on-surface hover:text-accent transition focus-ring cursor-pointer"
+                            >
+                              <span>Historie öffnen</span>
+                              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </article>
                     );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={14} className="py-6 text-center text-on-surface-muted">
-                      Keine Schüler gefunden.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  })}
+
+                  {drawerHasMore && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={drawerLoadingMore}
+                      onClick={() =>
+                        void loadDrilldownIncidents(drilldown, drawerItems.length, true)
+                      }
+                      className="w-full justify-center"
+                    >
+                      {drawerLoadingMore
+                        ? 'Wird geladen...'
+                        : `Mehr laden (${drawerItems.length} von ${drawerTotal})`}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Pupil Profile Modal */}
-      {selectedPupilForModal && currentUser && (
+      {modalTarget && currentUser && (
         <PupilProfileModal
-          pupilId={selectedPupilForModal}
+          pupilId={modalTarget.pupilId}
           currentUser={currentUser}
-          onClose={() => setSelectedPupilForModal(null)}
+          initialTab={modalTarget.initialTab}
+          initialHistoryFilter={modalTarget.initialHistoryFilter}
+          onClose={() => setModalTarget(null)}
           onRefreshParent={() => void fetchData(selectedClassId)}
         />
       )}

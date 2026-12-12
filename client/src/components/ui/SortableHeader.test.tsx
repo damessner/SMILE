@@ -72,6 +72,7 @@ describe('SortableHeader', () => {
     const btn = screen.getByRole('button', { name: 'Nach Gelb sortieren' });
     expect(btn).toHaveAttribute('type', 'button');
     expect(btn.className).toContain('focus-ring');
+    expect(btn).toHaveClass('min-h-6', 'min-w-6', 'py-1', '-my-1');
     expect(th).toContainElement(btn);
 
     // Decorative emoji and sort icon are hidden from assistive technology

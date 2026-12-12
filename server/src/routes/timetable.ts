@@ -4,6 +4,7 @@ import { db } from '../db/index.js';
 import { teachingAssignments, timetableLessons } from '../db/schema.js';
 import {
   badRequest,
+  forbid,
   getTeacher,
   parseIdParam,
   requireAuth,
@@ -14,7 +15,7 @@ import { parsePageParams } from '../lib/pagination.js';
 // same clock, and two copies of the timetable would eventually disagree about the period.
 import { PERIOD_TIMES, currentPeriod } from '../lib/period-times.js';
 
-export function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
+function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
   if (customDay && customPeriod) {
     const pInfo = PERIOD_TIMES.find((p) => p.period === customPeriod) || PERIOD_TIMES[0]!;
     return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchoolHours: true };
@@ -31,6 +32,9 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
   /** GET /api/timetable/current — the caller's own lesson right now. */
   fastify.get('/current', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
+    if (user.role === 'pupil') {
+      return forbid(reply, 'Der Stundenplan ist für Lehrkräfte freigegeben.');
+    }
     const query = request.query as { day?: string; period?: string };
 
     // Strict parsing. `Number.parseInt` accepted "1junk", let an overflow-sized day reach
@@ -119,6 +123,9 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
     { preValidation: [fastify.authenticate] },
     async (request, reply) => {
       const user = requireAuth(request);
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Der Stundenplan ist für Lehrkräfte freigegeben.');
+      }
       const { teacherId } = request.params as { teacherId: string };
       const tid = parseIdParam(teacherId, 'teacherId');
       if (!tid) return badRequest(reply, 'Ungültige Lehrpersonen-ID.');

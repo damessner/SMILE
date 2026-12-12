@@ -89,8 +89,24 @@ export const securityPlugin = fp(async (fastify) => {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
-    // This app holds pupil data; keep it out of intermediary caches entirely.
-    reply.header('Cache-Control', 'no-store');
+    // Keep dynamic pupil data out of caches; allow immutable caching for content-hashed Vite assets.
+    const pathname = request.url.split('?', 1)[0] ?? '';
+    const isImmutableStaticAsset =
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      pathname.startsWith('/assets/') &&
+      !pathname.includes('..') &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 400;
+
+    const existingCacheControl = reply.getHeader('cache-control');
+    const alreadyNoStore =
+      typeof existingCacheControl === 'string' && existingCacheControl.includes('no-store');
+
+    if (isImmutableStaticAsset && !alreadyNoStore) {
+      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (!existingCacheControl || reply.statusCode >= 400) {
+      reply.header('Cache-Control', 'no-store');
+    }
     reply.header('Content-Security-Policy', CSP);
     if (config.cookieSecure) {
       reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

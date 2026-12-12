@@ -6,6 +6,7 @@ import type { SchoolClass, User } from '../../types';
 
 const gridFactorySpy = vi.fn();
 const gridRenderSpy = vi.fn();
+let shouldFailStatistics = false;
 
 vi.mock('../../components/BeobachtungsGrid', () => {
   gridFactorySpy();
@@ -16,6 +17,15 @@ vi.mock('../../components/BeobachtungsGrid', () => {
     },
   };
 });
+
+vi.mock('../../components/SchoolStatistics', () => ({
+  SchoolStatistics: () => {
+    if (shouldFailStatistics) {
+      throw new Error('Failed to fetch dynamically imported module: SchoolStatistics.js');
+    }
+    return <div data-testid="school-statistics">SchoolStatistics Loaded</div>;
+  },
+}));
 
 vi.mock('../../components/Schulalltag', () => ({
   Schulalltag: () => <div data-testid="schulalltag-view">Schulalltag Loaded</div>,
@@ -51,6 +61,8 @@ function createModals(): AppModals {
     setNotificationSettingsOpen: vi.fn(),
     behaviorTagManagerOpen: false,
     setBehaviorTagManagerOpen: vi.fn(),
+    webUntisConnectOpen: false,
+    setWebUntisConnectOpen: vi.fn(),
     resetModals: vi.fn(),
   };
 }
@@ -112,6 +124,7 @@ describe('MainContent lazy BeobachtungsGrid boundary', () => {
   beforeEach(() => {
     gridFactorySpy.mockClear();
     gridRenderSpy.mockClear();
+    shouldFailStatistics = false;
   });
 
   it('renders Schulalltag without loading BeobachtungsGrid, then lazily loads BeobachtungsGrid on bewertung', async () => {
@@ -129,5 +142,29 @@ describe('MainContent lazy BeobachtungsGrid boundary', () => {
     );
     expect(gridFactorySpy).toHaveBeenCalledTimes(1);
     expect(gridRenderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates a SchoolStatistics failure inside ChunkErrorBoundary and resets when switching class or tab', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    shouldFailStatistics = true;
+
+    const { rerender } = render(<MainContent {...baseProps({ activeTab: 'statistics' })} />);
+
+    expect(await screen.findByText('Ansicht konnte nicht geladen werden')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Seite neu laden' })).toBeInTheDocument();
+
+    // Switching to another class resets ChunkErrorBoundary via resetKeys.
+    shouldFailStatistics = false;
+    rerender(<MainContent {...baseProps({ activeTab: 'statistics', selectedClassId: 2 })} />);
+
+    expect(await screen.findByTestId('school-statistics')).toHaveTextContent(
+      'SchoolStatistics Loaded',
+    );
+
+    // Switching tabs also keeps navigation working cleanly.
+    rerender(<MainContent {...baseProps({ activeTab: 'schulalltag', selectedClassId: 2 })} />);
+    expect(screen.getByTestId('schulalltag-view')).toBeInTheDocument();
+    consoleSpy.mockRestore();
   });
 });

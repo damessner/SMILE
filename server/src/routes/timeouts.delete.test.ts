@@ -25,6 +25,8 @@ const {
   findPupilMock,
   isSchoolLeaderMock,
   broadcastMock,
+  cancelOutboxMock,
+  enqueueOutboxMock,
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn<() => any[]>(() => []),
   dbDeleteReturningMock: vi.fn<() => any[]>(() => []),
@@ -32,6 +34,8 @@ const {
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
   isSchoolLeaderMock: vi.fn(async () => false),
   broadcastMock: vi.fn(async (_classId: number, _message: unknown) => undefined),
+  cancelOutboxMock: vi.fn(async (_key: string) => true),
+  enqueueOutboxMock: vi.fn(async (_input: unknown) => undefined),
 }));
 
 function makeChain(result: any) {
@@ -77,6 +81,11 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
 
 vi.mock('../ws/live-sync.js', () => ({
   broadcastToClass: broadcastMock,
+}));
+
+vi.mock('../lib/webuntis/outbox.js', () => ({
+  cancelPendingWebUntisOutboxByKey: cancelOutboxMock,
+  enqueueWebUntisOutbox: enqueueOutboxMock,
 }));
 
 let app: FastifyInstance | null = null;
@@ -138,6 +147,8 @@ beforeEach(() => {
   dbDeleteReturningMock.mockReturnValue([incident]);
   findPupilMock.mockResolvedValue({ id: 6120 } as never);
   isSchoolLeaderMock.mockResolvedValue(false as never);
+  cancelOutboxMock.mockResolvedValue(true);
+  enqueueOutboxMock.mockResolvedValue(undefined);
 });
 
 const del = (id: string) => app!.inject({ method: 'DELETE', url: `/api/timeouts/${id}` });
@@ -208,5 +219,60 @@ describe('DELETE /api/timeouts/:id — mistaken Time-Out entries', () => {
     const res = await del(INCIDENT_ID);
     expect([401, 403]).toContain(res.statusCode);
     expect(dbMock.delete).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending or failed outbox row without queuing a [Korrektur] entry', async () => {
+    cancelOutboxMock.mockResolvedValueOnce(true);
+    const res = await del(INCIDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(cancelOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
+    expect(enqueueOutboxMock).not.toHaveBeenCalled();
+  });
+
+  it('queues a [Korrektur] entry when the original outbox row is done, processing, or absent', async () => {
+    cancelOutboxMock.mockResolvedValueOnce(false);
+    const res = await del(INCIDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(cancelOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
+    expect(enqueueOutboxMock).toHaveBeenCalledTimes(1);
+    expect(enqueueOutboxMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        kind: 'classreg_correction',
+        idempotencyKey: `classreg:correction:${INCIDENT_ID}`,
+        payload: expect.objectContaining({
+          pupilId: 6120,
+          classId: 430,
+          eventKind: 'timeout',
+          text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
+          sourceId: INCIDENT_ID,
+        }),
+      }),
+    );
+  });
+
+  it('does not touch webuntis_sync_outbox when deleting a cooldown entry', async () => {
+    const cooldownIncident = { ...incident, kind: 'cooldown' };
+    dbSelectMock.mockReturnValueOnce([cooldownIncident]);
+    dbDeleteReturningMock.mockReturnValueOnce([cooldownIncident]);
+
+    const res = await del(INCIDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(cancelOutboxMock).not.toHaveBeenCalled();
+    expect(enqueueOutboxMock).not.toHaveBeenCalled();
+  });
+
+  it('still returns HTTP 200 and logs error when WebUntis reconciliation fails', async () => {
+    cancelOutboxMock.mockRejectedValueOnce(new Error('outbox db unavailable'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await del(INCIDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ success: true, id: INCIDENT_ID });
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[WebUntis] Klassenbucheintrag konnte nicht in die Warteschlange gestellt werden:',
+      'outbox db unavailable',
+    );
+    errorSpy.mockRestore();
   });
 });

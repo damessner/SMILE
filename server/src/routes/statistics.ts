@@ -167,7 +167,7 @@ function computeTrend14d(timestamps: number[], now = Date.now()) {
 
 export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
   /**
-   * GET /api/statistics/overview?classId=...
+   * GET /api/statistics/overview?classId=...&includeEvaluations=false
    *
    * Factual school & class statistics dashboard.
    * Focuses purely on objective facts:
@@ -184,11 +184,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       classId,
       startDate: rawStartDate,
       endDate: rawEndDate,
+      includeEvaluations: rawIncludeEvaluations,
     } = request.query as {
       classId?: string;
       startDate?: string;
       endDate?: string;
+      includeEvaluations?: string;
     };
+    const includeEvaluations = rawIncludeEvaluations !== 'false' && rawIncludeEvaluations !== '0';
 
     if (user.role === 'pupil') {
       return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
@@ -313,7 +316,8 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    // Wave 2 (3 or 5 concurrent queries): class-scoped reads plus teachers when a round exists.
+    // Wave 2 (4 or 6 concurrent queries): class-scoped reads plus teaching assignments and teachers when evaluations are requested.
+    const shouldLoadEvaluations = Boolean(round && includeEvaluations);
     const cardPredicates = [
       inArray(behaviorCards.classId, targetClassIds),
       isNull(behaviorCards.revokedAt),
@@ -374,7 +378,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         })
         .from(timeoutIncidents)
         .where(and(...timeoutPredicates)),
-      round
+      shouldLoadEvaluations
         ? db
             .select({
               classId: teachingAssignments.classId,
@@ -384,7 +388,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
             .from(teachingAssignments)
             .where(inArray(teachingAssignments.classId, targetClassIds))
         : Promise.resolve([]),
-      round ? db.select().from(teachers) : Promise.resolve([]),
+      shouldLoadEvaluations ? db.select().from(teachers) : Promise.resolve([]),
       db
         .select({
           id: behaviorTags.id,
@@ -451,7 +455,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
                     and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)),
                   )
               : Promise.resolve([]),
-            round
+            shouldLoadEvaluations
               ? db
                   .select()
                   .from(evaluations)
@@ -459,7 +463,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
                     and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)),
                   )
               : Promise.resolve([]),
-            round
+            shouldLoadEvaluations
               ? db
                   .select({
                     id: evaluationItems.id,
@@ -580,6 +584,44 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
+    if (!includeEvaluations) {
+      const confirmedByPupilId = new Map(confirmedRanks.map((r) => [r.pupilId, r]));
+      const lightweightPupils = classPupils.map((p) => {
+        const confirmed = confirmedByPupilId.get(p.id);
+        return {
+          id: p.id,
+          fullName: p.fullName,
+          classId: p.classId,
+          className: p.className,
+          grade: p.grade,
+          conferenceDecision: confirmed
+            ? {
+                rank: confirmed.rank,
+                isConfirmed: true as const,
+                overrideReason: confirmed.overrideReason ?? null,
+              }
+            : null,
+          isConfirmed: Boolean(confirmed),
+          overrideReason: confirmed?.overrideReason ?? null,
+        };
+      });
+
+      return reply.send({
+        classes: visibleClasses,
+        round,
+        rubricConfig: currentRubricConfig(),
+        distribution: emptyDistribution(),
+        pupils: lightweightPupils,
+        pupilCardStats,
+        cardsSummary,
+        tagBreakdown,
+        classBreakdown,
+        gradeProgression,
+        scope: buildScope(),
+        meta: statsMeta,
+      });
+    }
+
     const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
 
     const itemsByEvalId = new Map<string, ItemRow[]>();
@@ -632,6 +674,372 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       gradeProgression,
       scope: buildScope(),
       meta: statsMeta,
+    });
+  });
+
+  /**
+   * GET /api/statistics/incidents
+   *
+   * Read-only incident drill-down endpoint for SchoolStatistics.
+   * Reuses the same authentication, pupil denial, school-wide/class scoping,
+   * local date-range bounds, and PERIOD_TIMES bucketing as /overview.
+   */
+  fastify.get('/incidents', { preValidation: [fastify.authenticate] }, async (request, reply) => {
+    const user: AuthUser = requireAuth(request);
+    if (user.role === 'pupil') {
+      return forbid(reply, 'Die Schulstatistik ist für Lehrkräfte freigegeben.');
+    }
+
+    const query = request.query as {
+      classId?: string;
+      startDate?: string;
+      endDate?: string;
+      cardType?: string;
+      tagId?: string;
+      weekday?: string;
+      period?: string;
+      q?: string;
+      limit?: string;
+      offset?: string;
+    };
+
+    const parsedRange = parseDateRangeQuery(query.startDate, query.endDate);
+    if (!parsedRange.ok) {
+      return reply.status(400).send({ error: parsedRange.error });
+    }
+    const { startBound, endBound, startSql, endSql } = parsedRange.range;
+
+    // Validate optional weekday (1=Mo..5=Fr)
+    let weekdayFilter: number | null = null;
+    if (query.weekday !== undefined && query.weekday.trim() !== '') {
+      const parsed = Number(query.weekday);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 5) {
+        return reply.status(400).send({ error: 'Ungültiger Wochentag. Erwartet wird 1 bis 5.' });
+      }
+      weekdayFilter = parsed;
+    }
+
+    // Validate optional period (1..PERIOD_TIMES.length)
+    let periodFilter: number | null = null;
+    if (query.period !== undefined && query.period.trim() !== '') {
+      const parsed = Number(query.period);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > PERIOD_TIMES.length) {
+        return reply.status(400).send({
+          error: `Ungültige Unterrichtsstunde. Erwartet wird 1 bis ${PERIOD_TIMES.length}.`,
+        });
+      }
+      periodFilter = parsed;
+    }
+
+    // Validate optional cardType (single or comma-separated)
+    const VALID_TYPES = new Set(['green', 'yellow', 'red', 'timeout', 'cooldown']);
+    let allowedTypes: Set<string>;
+    if (query.cardType !== undefined && query.cardType.trim() !== '') {
+      const parts = query.cardType
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (parts.length === 0 || parts.some((p) => !VALID_TYPES.has(p))) {
+        return reply.status(400).send({ error: 'Ungültiger Kartentyp.' });
+      }
+      allowedTypes = new Set(parts);
+    } else if ((weekdayFilter !== null || periodFilter !== null) && !query.tagId?.trim()) {
+      // Match computeCardsSummary temporal charts (yellow + red + timeout)
+      allowedTypes = new Set(['yellow', 'red', 'timeout']);
+    } else {
+      allowedTypes = new Set(VALID_TYPES);
+    }
+
+    // Validate limit (default 50, max 200) and offset (default 0)
+    let limit = 50;
+    if (query.limit !== undefined && query.limit.trim() !== '') {
+      const parsed = Number(query.limit);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return reply.status(400).send({ error: 'Ungültiges Limit.' });
+      }
+      limit = Math.min(200, parsed);
+    }
+
+    let offset = 0;
+    if (query.offset !== undefined && query.offset.trim() !== '') {
+      const parsed = Number(query.offset);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        return reply.status(400).send({ error: 'Ungültiger Offset.' });
+      }
+      offset = parsed;
+    }
+
+    const tagIdFilter = query.tagId?.trim() || null;
+    const searchQ = query.q?.trim().toLowerCase() || null;
+
+    const schoolWide = config.statisticsSchoolWide;
+    const schoolClassesPromise = db
+      .select({
+        id: schoolClasses.id,
+        name: schoolClasses.name,
+        grade: schoolClasses.grade,
+        headTeacher1: schoolClasses.headTeacher1,
+        headTeacher2: schoolClasses.headTeacher2,
+      })
+      .from(schoolClasses)
+      .orderBy(schoolClasses.grade, schoolClasses.name)
+      .then((rows) => rows);
+
+    const [rawClasses, global] = await Promise.all([
+      schoolClassesPromise,
+      schoolWide
+        ? Promise.resolve({ classIds: null as number[] | null })
+        : getGlobalAccess(user, { schoolClassesPromise }),
+    ]);
+
+    const visibleClasses =
+      global.classIds === null
+        ? rawClasses
+        : rawClasses.filter((c) => global.classIds!.includes(c.id));
+
+    let targetClassIds: number[];
+    if (query.classId && query.classId !== 'all') {
+      const cid = parseIdParam(String(query.classId), 'classId');
+      if (!cid) {
+        return reply.status(400).send({ error: 'Ungültige Klassen-ID.' });
+      }
+      if (global.classIds !== null && !global.classIds.includes(cid)) {
+        return reply.status(403).send({
+          error: 'Für diese Klasse haben Sie keine Zugriffsberechtigung.',
+        });
+      }
+      targetClassIds = [cid];
+    } else {
+      targetClassIds = visibleClasses.map((c) => c.id);
+    }
+
+    if (targetClassIds.length === 0) {
+      return reply.send({ items: [], total: 0, limit, offset, hasMore: false });
+    }
+
+    const needCards =
+      allowedTypes.has('green') || allowedTypes.has('yellow') || allowedTypes.has('red');
+    const needTimeouts = allowedTypes.has('timeout') || allowedTypes.has('cooldown');
+
+    const cardPredicates = [
+      inArray(behaviorCards.classId, targetClassIds),
+      isNull(behaviorCards.revokedAt),
+    ];
+    if (startSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${startSql}`);
+    if (endSql) cardPredicates.push(sql`${behaviorCards.createdAt} <= ${endSql}`);
+    if (tagIdFilter) cardPredicates.push(eq(behaviorCards.tagId, tagIdFilter));
+
+    const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
+    if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
+    if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
+    if (tagIdFilter) timeoutPredicates.push(eq(timeoutIncidents.tagId, tagIdFilter));
+
+    const [classPupils, rawCards, rawTimeouts, allTeachers, allBehaviorTags] = await Promise.all([
+      db
+        .select({
+          id: pupils.id,
+          fullName: pupils.fullName,
+          classId: pupils.classId,
+          className: schoolClasses.name,
+        })
+        .from(pupils)
+        .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
+        .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false))),
+      needCards
+        ? db
+            .select({
+              id: behaviorCards.id,
+              pupilId: behaviorCards.pupilId,
+              classId: behaviorCards.classId,
+              teacherId: behaviorCards.teacherId,
+              cardType: behaviorCards.cardType,
+              tagId: behaviorCards.tagId,
+              note: behaviorCards.note,
+              createdAt: behaviorCards.createdAt,
+              revokedAt: behaviorCards.revokedAt,
+            })
+            .from(behaviorCards)
+            .where(and(...cardPredicates))
+        : Promise.resolve([]),
+      needTimeouts
+        ? db
+            .select({
+              id: timeoutIncidents.id,
+              pupilId: timeoutIncidents.pupilId,
+              classId: timeoutIncidents.classId,
+              sentByTeacherId: timeoutIncidents.sentByTeacherId,
+              kind: timeoutIncidents.kind,
+              tagId: timeoutIncidents.tagId,
+              taskAssignment: timeoutIncidents.taskAssignment,
+              sentAt: timeoutIncidents.sentAt,
+              status: timeoutIncidents.status,
+            })
+            .from(timeoutIncidents)
+            .where(and(...timeoutPredicates))
+        : Promise.resolve([]),
+      db
+        .select({
+          id: teachers.id,
+          shortName: teachers.shortName,
+        })
+        .from(teachers),
+      db
+        .select({
+          id: behaviorTags.id,
+          label: behaviorTags.label,
+        })
+        .from(behaviorTags),
+    ]);
+
+    const targetClassSet = new Set(targetClassIds);
+    const classNameById = new Map(rawClasses.map((c) => [c.id, c.name]));
+    const pupilById = new Map(classPupils.map((p) => [p.id, p]));
+    const teacherShortById = new Map(allTeachers.map((t) => [t.id, t.shortName]));
+    const tagLabelById = new Map(allBehaviorTags.map((t) => [t.id, t.label]));
+
+    const resolveSlot = (ts: Date): { weekday: number | null; period: number | null } => {
+      const day = ts.getDay();
+      const weekday = day >= 1 && day <= 5 ? day : null;
+      const min = ts.getHours() * 60 + ts.getMinutes();
+      let period: number | null = null;
+      for (const pt of PERIOD_TIMES) {
+        if (min >= pt.startMin && min <= pt.endMin) {
+          period = pt.period;
+          break;
+        }
+      }
+      return { weekday, period };
+    };
+
+    interface DrilldownIncident {
+      id: string;
+      source: 'card' | 'timeout';
+      type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+      pupilId: number;
+      pupilName: string;
+      classId: number;
+      className: string;
+      teacherShort: string | null;
+      tagId: string | null;
+      tagLabel: string | null;
+      note: string | null;
+      timestamp: string;
+      weekday: number | null;
+      period: number | null;
+      status?: string;
+      _tsMs: number;
+    }
+
+    const combined: DrilldownIncident[] = [];
+
+    for (const c of rawCards) {
+      // Cooldowns are represented via timeout_incidents to avoid double counting.
+      if (c.cardType === 'cooldown' || c.revokedAt) continue;
+      if (!targetClassSet.has(c.classId)) continue;
+      if (!allowedTypes.has(c.cardType)) continue;
+      if (tagIdFilter && c.tagId !== tagIdFilter) continue;
+      if (!isWithinDateBounds(c.createdAt, startBound, endBound)) continue;
+
+      const ts = new Date(c.createdAt);
+      const { weekday, period } = resolveSlot(ts);
+      if (weekdayFilter !== null && weekday !== weekdayFilter) continue;
+      if (periodFilter !== null && period !== periodFilter) continue;
+
+      const pupil = pupilById.get(c.pupilId);
+      const pupilName = pupil?.fullName ?? `Schüler #${c.pupilId}`;
+      const className = pupil?.className ?? classNameById.get(c.classId) ?? String(c.classId);
+      const teacherShort = c.teacherId ? (teacherShortById.get(c.teacherId) ?? null) : null;
+      const tagLabel = c.tagId ? (tagLabelById.get(c.tagId) ?? null) : null;
+
+      if (searchQ) {
+        const haystack = [pupilName, className, c.note ?? '', tagLabel ?? '', teacherShort ?? '']
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(searchQ)) continue;
+      }
+
+      combined.push({
+        id: c.id,
+        source: 'card',
+        type: c.cardType as 'green' | 'yellow' | 'red',
+        pupilId: c.pupilId,
+        pupilName,
+        classId: c.classId,
+        className,
+        teacherShort,
+        tagId: c.tagId ?? null,
+        tagLabel,
+        note: c.note ?? null,
+        timestamp: ts.toISOString(),
+        weekday,
+        period,
+        _tsMs: ts.getTime(),
+      });
+    }
+
+    for (const t of rawTimeouts) {
+      const incidentType = t.kind === 'cooldown' ? 'cooldown' : 'timeout';
+      if (!targetClassSet.has(t.classId)) continue;
+      if (!allowedTypes.has(incidentType)) continue;
+      if (tagIdFilter && t.tagId !== tagIdFilter) continue;
+      if (!isWithinDateBounds(t.sentAt, startBound, endBound)) continue;
+
+      const ts = new Date(t.sentAt);
+      const { weekday, period } = resolveSlot(ts);
+      if (weekdayFilter !== null && weekday !== weekdayFilter) continue;
+      if (periodFilter !== null && period !== periodFilter) continue;
+
+      const pupil = pupilById.get(t.pupilId);
+      const pupilName = pupil?.fullName ?? `Schüler #${t.pupilId}`;
+      const className = pupil?.className ?? classNameById.get(t.classId) ?? String(t.classId);
+      const teacherShort = t.sentByTeacherId
+        ? (teacherShortById.get(t.sentByTeacherId) ?? null)
+        : null;
+      const tagLabel = t.tagId ? (tagLabelById.get(t.tagId) ?? null) : null;
+
+      if (searchQ) {
+        const haystack = [
+          pupilName,
+          className,
+          t.taskAssignment ?? '',
+          tagLabel ?? '',
+          teacherShort ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(searchQ)) continue;
+      }
+
+      combined.push({
+        id: t.id,
+        source: 'timeout',
+        type: incidentType,
+        pupilId: t.pupilId,
+        pupilName,
+        classId: t.classId,
+        className,
+        teacherShort,
+        tagId: t.tagId ?? null,
+        tagLabel,
+        note: t.taskAssignment ?? null,
+        timestamp: ts.toISOString(),
+        weekday,
+        period,
+        status: t.status,
+        _tsMs: ts.getTime(),
+      });
+    }
+
+    combined.sort((a, b) => b._tsMs - a._tsMs);
+    const total = combined.length;
+    const pageItems = combined.slice(offset, offset + limit).map(({ _tsMs: _, ...rest }) => rest);
+
+    return reply.send({
+      items: pageItems,
+      total,
+      limit,
+      offset,
+      hasMore: offset + pageItems.length < total,
     });
   });
 

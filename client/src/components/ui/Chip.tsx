@@ -1,6 +1,14 @@
 import React from 'react';
 
-export type ChipTone = 'neutral' | 'green' | 'amber' | 'rose' | 'sky' | 'orange' | 'muted';
+export type ChipTone =
+  | 'neutral'
+  | 'green'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'orange'
+  | 'purple'
+  | 'muted';
 
 /*
   Tones consume the --chip-* component tokens: fg is the semantic color (the
@@ -14,6 +22,7 @@ const TONE: Record<ChipTone, string> = {
   rose: 'bg-(--chip-rose-bg) border-(--chip-rose-border) text-(--chip-rose-fg)',
   sky: 'bg-(--chip-sky-bg) border-(--chip-sky-border) text-(--chip-sky-fg)',
   orange: 'bg-(--chip-orange-bg) border-(--chip-orange-border) text-(--chip-orange-fg)',
+  purple: 'bg-(--chip-purple-bg) border-(--chip-purple-border) text-(--chip-purple-fg)',
 };
 
 export interface ChipProps {

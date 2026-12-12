@@ -166,7 +166,12 @@ export const RELEASES: Release[] = [
 /** The most recent release: what the one-time "Was ist neu?" notice shows. */
 export const LATEST_RELEASE: Release = RELEASES[0]!;
 
-export const CURRENT_APP_VERSION = LATEST_RELEASE.version;
+export {
+  CURRENT_APP_VERSION,
+  hasSeenLatestRelease,
+  markLatestReleaseSeen,
+  whatsNewStorageKey,
+} from './appVersion';
 
 /** Formats an ISO release date for the German UI (e.g. 12.11.2026). */
 export function formatReleaseDate(isoDate: string): string {
@@ -177,44 +182,4 @@ export function formatReleaseDate(isoDate: string): string {
     month: '2-digit',
     year: 'numeric',
   }).format(date);
-}
-
-const WHATS_NEW_STORAGE_PREFIX = 'smile_whatsnew_seen';
-
-/** Storage key that remembers "this user has seen this release". */
-export function whatsNewStorageKey(
-  username: string,
-  version: string = CURRENT_APP_VERSION,
-): string {
-  return `${WHATS_NEW_STORAGE_PREFIX}_${username.trim().toLowerCase()}_${version}`;
-}
-
-/**
- * Has this user already dismissed the notice for the current release?
- *
- * Missing/unknown users and unavailable storage report "seen": the notice is a
- * courtesy, and a storage exception must never block the app.
- */
-export function hasSeenLatestRelease(username?: string | null): boolean {
-  if (!username || username.trim() === '') return true;
-  if (typeof window === 'undefined') return true;
-  try {
-    return window.localStorage.getItem(whatsNewStorageKey(username)) === 'true';
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Remember that the notice was shown. Called as soon as it opens, so a reload
- * while it is visible does not show it again: "once, then gone".
- */
-export function markLatestReleaseSeen(username?: string | null): void {
-  if (!username || username.trim() === '') return;
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(whatsNewStorageKey(username), 'true');
-  } catch {
-    // Private mode / disabled site data: the notice was shown, which is enough.
-  }
 }

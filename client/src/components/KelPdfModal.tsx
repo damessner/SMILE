@@ -41,11 +41,11 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
     let rankBadgeStyle = 'bg-surface-3 text-on-surface-variant font-bold';
     if (scored.rank === 'Meister') {
-      rankBadgeStyle = 'bg-amber-400 text-on-accent font-bold';
+      rankBadgeStyle = 'bg-amber-100 text-amber-950 border border-amber-300 font-bold';
     } else if (scored.rank === 'Geselle') {
-      rankBadgeStyle = 'bg-blue-500 text-on-surface font-bold';
+      rankBadgeStyle = 'bg-blue-100 text-blue-900 border border-blue-300 font-bold';
     } else if (scored.rank === 'Lehrling') {
-      rankBadgeStyle = 'bg-rose-500 text-on-surface font-bold';
+      rankBadgeStyle = 'bg-rose-100 text-rose-900 border border-rose-300 font-bold';
     } else if (proposed) {
       rankBadgeStyle = 'bg-surface-highest text-on-surface font-bold';
     }
@@ -66,7 +66,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
   return (
     <PrintReportModalShell
-      icon={<Award className="w-5 h-5 text-amber-400 shrink-0" />}
+      icon={<Award className="w-5 h-5 text-caution shrink-0" />}
       title="KEL-Gespräch / Entwicklungsbericht Druckansicht"
       titleId="kel-pdf-modal-title"
       printLabel="Drucken / PDF"
@@ -81,7 +81,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
           <span className="text-sm uppercase font-extrabold tracking-wider text-on-surface-muted">
             MS Weissenbach
           </span>
-          <h1 className="text-2xl font-bold text-on-surface">SMILE Entwicklungsübersicht</h1>
+          <h3 className="text-2xl font-bold text-on-surface">SMILE Entwicklungsübersicht</h3>
           <p className="text-sm text-on-surface-muted">
             Beobachtungsraster & KEL-Gesprächsbeiblatt · {displayRoundName}
           </p>
@@ -102,7 +102,7 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
           <span className="text-sm uppercase font-bold text-on-surface-muted">
             Schülerin / Schüler
           </span>
-          <h2 className="text-xl font-bold text-on-surface">{pupil.fullName}</h2>
+          <h4 className="text-xl font-bold text-on-surface">{pupil.fullName}</h4>
         </div>
         <div className="text-right">
           <span className="text-sm uppercase font-bold text-on-surface-muted block">
@@ -120,9 +120,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
           <div className="flex items-center justify-between p-3.5 rounded-2xl bg-surface-1 border border-hairline mb-4">
             <div>
               <span className="text-2xs uppercase font-bold text-on-surface-muted">Fach</span>
-              <h2 className="text-base font-bold text-on-surface">
+              <h4 className="text-base font-bold text-on-surface">
                 {sr.subject.name} ({sr.subject.code})
-              </h2>
+              </h4>
             </div>
             <div className="text-right">
               <span className="text-2xs uppercase font-bold text-on-surface-muted block">
@@ -140,9 +140,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
           {/* 6 Criteria Breakdown */}
           <div className="mb-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-2">
+            <h5 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-2">
               Beobachtungskriterien {sr.subject.name} (6 Dimensionen)
-            </h3>
+            </h5>
             <div className="grid grid-cols-2 gap-2.5">
               {criteria.map((crit) => {
                 const critKeys = crit.items.map((i) => i.key);
@@ -184,9 +184,9 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
           {/* Next Steps & Comments */}
           <div className="mb-2">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1">
+            <h5 className="text-sm font-bold uppercase tracking-wider text-on-surface-muted mb-1">
               Vereinbarte Entwicklungsziele &amp; Nächste Schritte ({sr.subject.code})
-            </h3>
+            </h5>
             <div className="p-3 rounded-xl border border-hairline bg-surface-1 min-h-[50px]">
               <p className="text-sm text-on-surface-variant italic">
                 {sr.evalRecord?.nextStep || sr.evalRecord?.comment || (

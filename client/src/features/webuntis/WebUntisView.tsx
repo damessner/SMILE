@@ -1,6 +1,14 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
-import { Dialog, FormField, IconButton, SegmentedTabs, StatusBanner } from '../../components/ui';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Button,
+  Dialog,
+  FormField,
+  IconButton,
+  LiveRegion,
+  SegmentedTabs,
+  StatusBanner,
+} from '../../components/ui';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -21,6 +29,7 @@ import {
   FileEdit,
   Info,
   ExternalLink,
+  X,
 } from 'lucide-react';
 import type { SchoolClass, User, PupilWithData } from '../../types';
 import {
@@ -59,7 +68,7 @@ type TimetableMode = 'calendar' | 'list';
  * Format a Date object to 'YYYY-MM-DD' using local calendar components.
  * Prevents UTC timezone off-by-one errors (e.g. midnight CET -> previous day UTC).
  */
-export function formatLocalDateIso(d: Date): string {
+function formatLocalDateIso(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -69,7 +78,7 @@ export function formatLocalDateIso(d: Date): string {
 /**
  * Format a Date object to YYYYMMDD integer using local calendar components.
  */
-export function formatLocalDateInt(d: Date): number {
+function formatLocalDateInt(d: Date): number {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -77,7 +86,7 @@ export function formatLocalDateInt(d: Date): number {
 }
 
 /** Convert a WebUntis YYYYMMDD integer into `YYYY-MM-DD` (no Date round-trip). */
-export function dateIntToIso(value: number): string {
+function dateIntToIso(value: number): string {
   const s = String(value);
   if (!/^\d{8}$/.test(s)) return '';
   return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
@@ -106,7 +115,7 @@ export interface DutyBadgeInfo {
   border: string;
 }
 
-export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
+function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
   const isLunch =
     lesson.dutyType === 'lunch' ||
     lesson.subjects.some((s) => /^MITTAGSBETREUUNG$/i.test(s.name?.trim() || ''));
@@ -114,9 +123,9 @@ export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
     return {
       label: 'Mittagsbetreuung',
       icon: '🍽️',
-      bg: 'bg-amber-500/15',
-      text: 'text-amber-300',
-      border: 'border-amber-500/30',
+      bg: 'bg-(--chip-amber-bg)',
+      text: 'text-(--chip-amber-fg)',
+      border: 'border-(--chip-amber-border)',
     };
   }
   const isSPR =
@@ -126,9 +135,9 @@ export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
     return {
       label: 'Sprechstunde',
       icon: '💬',
-      bg: 'bg-purple-500/15',
-      text: 'text-purple-300',
-      border: 'border-purple-500/30',
+      bg: 'bg-(--chip-purple-bg)',
+      text: 'text-(--chip-purple-fg)',
+      border: 'border-(--chip-purple-border)',
     };
   }
   const isAufsicht =
@@ -138,9 +147,9 @@ export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
     return {
       label: 'Pausenaufsicht',
       icon: '👁️',
-      bg: 'bg-sky-500/15',
-      text: 'text-sky-300',
-      border: 'border-sky-500/30',
+      bg: 'bg-(--chip-sky-bg)',
+      text: 'text-(--chip-sky-fg)',
+      border: 'border-(--chip-sky-border)',
     };
   }
   if (lesson.isDuty) {
@@ -155,7 +164,7 @@ export function getDutyBadge(lesson: WebUntisLessonItem): DutyBadgeInfo | null {
   return null;
 }
 
-export function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonItem[] {
+function groupDutyLessons(lessons: WebUntisLessonItem[]): WebUntisLessonItem[] {
   const result: WebUntisLessonItem[] = [];
   const dutyGroups = new Map<string, WebUntisLessonItem>();
 
@@ -256,6 +265,9 @@ export function WebUntisView({
   const [modalText, setModalText] = useState<string>('');
   const [submittingEvent, setSubmittingEvent] = useState<boolean>(false);
   const [eventError, setEventError] = useState<string | null>(null);
+  const [pupilError, setPupilError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
+  const eventErrorId = useId();
 
   // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
   const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
@@ -531,13 +543,13 @@ export function WebUntisView({
     loadOutbox();
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Load WebUntis status and account once on mount.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Initial WebUntis status and account load runs once on mount.
   useEffect(() => {
     loadStatus();
     loadAccount();
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh WebUntis data whenever timetable filters change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reloads WebUntis data whenever mode, date, or class filter changes.
   useEffect(() => {
     refreshData();
   }, [timetableMode, refDate, selectedDate, selectedClassId]);
@@ -697,11 +709,30 @@ export function WebUntisView({
     };
   }, [isNewEventModalOpen, eventTargetClassId, currentClass?.id]);
 
+  useEffect(() => {
+    if (!isNewEventModalOpen) {
+      setEventError(null);
+      setPupilError(null);
+      setTextError(null);
+    }
+  }, [isNewEventModalOpen]);
+
   // Submit New Klassenbucheintrag
   const handleCreateEvent = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!modalPupilId || !modalText.trim()) {
-      setEventError('Bitte wählen Sie einen Schüler und geben Sie einen Text ein.');
+    setEventError(null);
+    setPupilError(null);
+    setTextError(null);
+
+    const missingPupil = !modalPupilId;
+    const missingText = !modalText.trim();
+    if (missingPupil || missingText) {
+      if (missingPupil) {
+        setPupilError('Bitte wählen Sie eine*n Schüler*in aus.');
+      }
+      if (missingText) {
+        setTextError('Bitte geben Sie eine Beschreibung ein.');
+      }
       return;
     }
 
@@ -741,7 +772,7 @@ export function WebUntisView({
       <div className="p-4 md:p-6 rounded-2xl bg-surface-1 border border-hairline shadow-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-linear-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-info shrink-0">
               <BookOpen className="w-6 h-6" />
             </div>
             <div>
@@ -751,8 +782,8 @@ export function WebUntisView({
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-sm font-semibold flex items-center gap-1.5 ${
                       status.connected
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                        ? 'bg-emerald-500/10 text-positive border border-emerald-500/20'
+                        : 'bg-rose-500/10 text-critical border border-rose-500/20'
                     }`}
                   >
                     <span
@@ -782,8 +813,8 @@ export function WebUntisView({
               onClick={() => setIsConnectModalOpen(true)}
               className={`px-3 py-1.5 rounded-xl text-sm font-bold border transition flex items-center gap-2 shadow-sm ${
                 accountStatus?.connected
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
-                  : 'bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent border-transparent shadow-sky-500/20 font-extrabold'
+                  ? 'bg-emerald-500/10 text-positive border-emerald-500/30 hover:bg-emerald-500/20'
+                  : 'bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent border-transparent shadow-sky-500/20 font-extrabold'
               }`}
               title={
                 accountStatus?.connected
@@ -811,7 +842,7 @@ export function WebUntisView({
               className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant border-hairline-strong"
             >
               <RefreshCw
-                className={`w-4 h-4 ${loadingLessons || loadingAbsences || loadingEvents ? 'animate-spin text-sky-400' : ''}`}
+                className={`w-4 h-4 ${loadingLessons || loadingAbsences || loadingEvents ? 'animate-spin text-info' : ''}`}
               />
             </IconButton>
           </div>
@@ -833,7 +864,7 @@ export function WebUntisView({
                   onSelectClass?.(nextValue);
                 }
               }}
-              className="px-3 py-1.5 rounded-lg bg-surface-2 border border-hairline-strong text-sm font-bold text-on-surface focus:border-sky-500"
+              className="field px-3 py-1.5 rounded-lg text-sm font-bold focus:border-sky-500"
             >
               <option value="all">Alle meine Klassen & Stunden</option>
               {classes.map((c) => (
@@ -874,7 +905,7 @@ export function WebUntisView({
               <button
                 type="button"
                 onClick={handleResetToCurrentWeek}
-                className="ml-1 px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 text-2xs font-bold hover:bg-sky-500/30 transition"
+                className="ml-1 px-2.5 py-1 rounded-md bg-sky-500/20 text-info text-2xs font-bold hover:bg-sky-500/30 transition"
               >
                 Aktuelle Woche
               </button>
@@ -914,7 +945,7 @@ export function WebUntisView({
                 <button
                   type="button"
                   onClick={() => setSelectedDate(formatLocalDateIso(new Date()))}
-                  className="ml-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-2xs font-bold hover:bg-sky-500/30 transition"
+                  className="ml-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-info text-2xs font-bold hover:bg-sky-500/30 transition"
                 >
                   Heute
                 </button>
@@ -928,18 +959,18 @@ export function WebUntisView({
       {statusError && (
         <StatusBanner
           tone="error"
-          icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+          icon={<AlertCircle className="w-4 h-4 text-critical" />}
           action={
             <button
               type="button"
               onClick={loadStatus}
               disabled={loadingStatus}
-              className="focus-ring px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+              className="focus-ring px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-semibold shrink-0 disabled:opacity-50"
             >
               Erneut versuchen
             </button>
           }
-          className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-200"
+          className="p-3 bg-rose-500/10 border-rose-500/30 text-critical"
         >
           WebUntis-Status konnte nicht geladen werden: {statusError}
         </StatusBanner>
@@ -948,18 +979,18 @@ export function WebUntisView({
       {accountError && (
         <StatusBanner
           tone="error"
-          icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+          icon={<AlertCircle className="w-4 h-4 text-critical" />}
           action={
             <button
               type="button"
               onClick={loadAccount}
               disabled={loadingAccount}
-              className="focus-ring px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+              className="focus-ring px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-semibold shrink-0 disabled:opacity-50"
             >
               Erneut versuchen
             </button>
           }
-          className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-200"
+          className="p-3 bg-rose-500/10 border-rose-500/30 text-critical"
         >
           WebUntis-Kontostatus konnte nicht geladen werden: {accountError}
         </StatusBanner>
@@ -969,8 +1000,8 @@ export function WebUntisView({
         <StatusBanner
           tone="warning"
           liveMode="assertive"
-          icon={<AlertCircle className="w-4 h-4 text-amber-400" />}
-          className="p-3 bg-amber-500/10 border-amber-500/30 text-amber-200"
+          icon={<AlertCircle className="w-4 h-4 text-caution" />}
+          className="p-3 bg-amber-500/10 border-amber-500/30 text-caution"
         >
           {saveError}
         </StatusBanner>
@@ -978,18 +1009,18 @@ export function WebUntisView({
 
       {/* Banner if personal account not connected */}
       {accountStatus && !accountStatus.connected && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-950/40 via-surface-1 to-indigo-950/40 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+        <div className="p-4 rounded-2xl bg-linear-to-r from-sky-950/40 via-surface-1 to-indigo-950/40 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-info shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-on-surface flex items-center gap-2">
+              <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
                 <span>Eigenes WebUntis-Konto noch nicht verknüpft</span>
-                <span className="px-2 py-0.5 rounded text-2xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded text-2xs font-bold bg-amber-500/20 text-caution border border-amber-500/30">
                   Empfohlen
                 </span>
-              </h3>
+              </h2>
               <p className="text-sm text-on-surface-muted mt-0.5">
                 Verbinden Sie Ihren persönlichen WebUntis-Account, um Ihren individuellen
                 Wochenplan, fehlenden Lehrstoff und offene Anwesenheiten direkt zu sehen.
@@ -999,7 +1030,7 @@ export function WebUntisView({
           <button
             type="button"
             onClick={() => setIsConnectModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
+            className="px-4 py-2 rounded-xl bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Jetzt verknüpfen</span>
@@ -1018,7 +1049,7 @@ export function WebUntisView({
                 type="button"
                 onClick={handleRetryOutbox}
                 disabled={retryingOutbox}
-                className="focus-ring px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
+                className="focus-ring px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${retryingOutbox ? 'animate-spin' : ''}`}
@@ -1030,8 +1061,8 @@ export function WebUntisView({
           }
           className={`p-3 flex-wrap ${
             outbox.failedCount > 0
-              ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-              : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+              ? 'bg-rose-500/10 border-rose-500/30 text-critical'
+              : 'bg-sky-500/10 border-sky-500/30 text-info'
           }`}
         >
           <div className="space-y-0.5">
@@ -1064,7 +1095,7 @@ export function WebUntisView({
           onChange={setActiveSubTab}
           className="flex flex-wrap items-center gap-2"
           itemClassName="min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition"
-          activeItemClassName="bg-sky-500 text-on-accent shadow-md"
+          activeItemClassName="bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md"
           inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2/60"
           items={[
             {
@@ -1078,7 +1109,7 @@ export function WebUntisView({
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-2xs ${
                       activeSubTab === 'timetable'
-                        ? 'bg-surface-0 text-sky-400'
+                        ? 'bg-surface-0 text-info'
                         : 'bg-surface-2 text-on-surface-muted'
                     }`}
                   >
@@ -1097,7 +1128,7 @@ export function WebUntisView({
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-2xs ${
                       activeSubTab === 'absences'
-                        ? 'bg-surface-0 text-sky-400'
+                        ? 'bg-surface-0 text-info'
                         : 'bg-surface-2 text-on-surface-muted'
                     }`}
                   >
@@ -1116,7 +1147,7 @@ export function WebUntisView({
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-2xs ${
                       activeSubTab === 'events'
-                        ? 'bg-surface-0 text-sky-400'
+                        ? 'bg-surface-0 text-info'
                         : 'bg-surface-2 text-on-surface-muted'
                     }`}
                   >
@@ -1137,7 +1168,7 @@ export function WebUntisView({
             onChange={setTimetableMode}
             className="flex items-center gap-1 bg-surface-1 p-1 rounded-xl border border-hairline"
             itemClassName="min-h-[40px] px-2.5 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 transition"
-            activeItemClassName="bg-sky-500/20 text-sky-300 border border-sky-500/40"
+            activeItemClassName="bg-sky-500/20 text-info border border-sky-500/40"
             inactiveItemClassName="text-on-surface-muted hover:text-on-surface border border-transparent"
             items={[
               {
@@ -1166,7 +1197,7 @@ export function WebUntisView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
-                <FileEdit className="w-4 h-4 text-sky-400" />
+                <FileEdit className="w-4 h-4 text-info" />
                 <span>
                   {timetableMode === 'calendar'
                     ? `Wochenplan: ${schoolWeek.label} (${filteredLessons.length} Einheiten)`
@@ -1182,13 +1213,13 @@ export function WebUntisView({
             {/* Timetable status chips */}
             <div className="flex flex-wrap items-center gap-2">
               {missingLehrstoffCount > 0 ? (
-                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-amber-500/15 text-caution border border-amber-500/30 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-caution" />
                   {missingLehrstoffCount}x Lehrstoff fehlt
                 </span>
               ) : filteredLessons.some((l) => l.hasTeachingContent) ? (
-                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-emerald-500/15 text-positive border border-emerald-500/30 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-positive" />
                   Lehrstoff vollständig
                 </span>
               ) : null}
@@ -1197,15 +1228,15 @@ export function WebUntisView({
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('absences')}
-                  className="px-2.5 py-1 rounded-full text-sm font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-full text-sm font-bold bg-rose-500/15 hover:bg-rose-500/25 text-critical border border-rose-500/30 flex items-center gap-1.5 transition cursor-pointer"
                   title="Zur Abwesenheitsliste wechseln"
                 >
-                  <UserX className="w-3.5 h-3.5 text-rose-400" />
+                  <UserX className="w-3.5 h-3.5 text-critical" />
                   {missingAttendanceCount}x Anwesenheit fehlt
                 </button>
               ) : filteredLessons.some((l) => l.attendanceChecked === true) ? (
-                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                  <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="px-2.5 py-1 rounded-full text-sm font-bold bg-emerald-500/15 text-positive border border-emerald-500/30 flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5 text-positive" />
                   Anwesenheiten geprüft
                 </span>
               ) : null}
@@ -1215,435 +1246,446 @@ export function WebUntisView({
           {lessonsError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-critical text-sm flex items-center justify-between gap-3"
             >
               <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-critical shrink-0" />
                 <span>{lessonsError}</span>
               </span>
               <button
                 type="button"
                 onClick={loadLessons}
                 disabled={loadingLessons}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-semibold shrink-0 disabled:opacity-50"
               >
                 Erneut versuchen
               </button>
             </div>
           )}
 
-          {loadingLessons ? (
-            <div className="py-20 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
-              <RefreshCw className="w-8 h-8 animate-spin text-sky-400" />
-              <span className="text-sm font-semibold">
-                Stundenplan wird aus WebUntis synchronisiert...
-              </span>
-            </div>
-          ) : filteredLessons.length === 0 ? (
-            <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80 space-y-2">
-              {lessonsError ? (
-                <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
-              ) : (
-                <Calendar className="w-10 h-10 mx-auto text-on-surface-muted" />
-              )}
-              <p className="font-semibold text-on-surface-variant">
-                {lessonsError
-                  ? 'Stundenplan konnte nicht geladen werden.'
-                  : 'Keine Stunden für diesen Zeitraum gefunden.'}
-              </p>
-              {!lessonsError && (
-                <p className="text-sm text-on-surface-muted">
-                  Wählen Sie eine andere Schulwoche oder überprüfen Sie Ihre verknüpften Kontodaten.
+          <LiveRegion>
+            {loadingLessons ? (
+              <div className="py-20 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-8 h-8 animate-spin text-info" aria-hidden="true" />
+                <span className="text-sm font-semibold">
+                  Stundenplan wird aus WebUntis synchronisiert...
+                </span>
+              </div>
+            ) : null}
+          </LiveRegion>
+          {!loadingLessons &&
+            (filteredLessons.length === 0 ? (
+              <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80 space-y-2">
+                {lessonsError ? (
+                  <AlertCircle className="w-10 h-10 mx-auto text-critical" />
+                ) : (
+                  <Calendar className="w-10 h-10 mx-auto text-on-surface-muted" />
+                )}
+                <p className="font-semibold text-on-surface-variant">
+                  {lessonsError
+                    ? 'Stundenplan konnte nicht geladen werden.'
+                    : 'Keine Stunden für diesen Zeitraum gefunden.'}
                 </p>
-              )}
-            </div>
-          ) : timetableMode === 'calendar' ? (
-            /* ==============================================================
-             * 5-COLUMN CALENDAR VIEW (SCHULWOCHE: MONTAG BIS FREITAG)
-             * ============================================================== */
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-              {schoolWeek.days.map((day) => {
-                const dayLessons = lessonsByDay.get(day.dateInt) || [];
-                const dayMissingLehrstoff = dayLessons.filter(
-                  (l) => !l.isDuty && !getDutyBadge(l) && l.missingTeachingContent,
-                ).length;
-                const dayMissingAttendance = dayLessons.filter(
-                  (l) => !l.isDuty && !getDutyBadge(l) && l.missingAttendance,
-                ).length;
+                {!lessonsError && (
+                  <p className="text-sm text-on-surface-muted">
+                    Wählen Sie eine andere Schulwoche oder überprüfen Sie Ihre verknüpften
+                    Kontodaten.
+                  </p>
+                )}
+              </div>
+            ) : timetableMode === 'calendar' ? (
+              /* ==============================================================
+               * 5-COLUMN CALENDAR VIEW (SCHULWOCHE: MONTAG BIS FREITAG)
+               * ============================================================== */
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                {schoolWeek.days.map((day) => {
+                  const dayLessons = lessonsByDay.get(day.dateInt) || [];
+                  const dayMissingLehrstoff = dayLessons.filter(
+                    (l) => !l.isDuty && !getDutyBadge(l) && l.missingTeachingContent,
+                  ).length;
+                  const dayMissingAttendance = dayLessons.filter(
+                    (l) => !l.isDuty && !getDutyBadge(l) && l.missingAttendance,
+                  ).length;
 
-                return (
-                  <div
-                    key={day.dateStr}
-                    className={`rounded-2xl border flex flex-col bg-surface-1/60 overflow-hidden transition ${
-                      day.isToday
-                        ? 'border-sky-500/50 shadow-lg shadow-sky-500/10'
-                        : 'border-hairline'
-                    }`}
-                  >
-                    {/* Day Column Header */}
+                  return (
                     <div
-                      className={`p-3 border-b flex items-center justify-between ${
+                      key={day.dateStr}
+                      className={`rounded-2xl border flex flex-col bg-surface-1/60 overflow-hidden transition ${
                         day.isToday
-                          ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                          : 'bg-surface-0/60 border-hairline/80 text-on-surface'
+                          ? 'border-sky-500/50 shadow-lg shadow-sky-500/10'
+                          : 'border-hairline'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-extrabold text-sm">{day.dayName}</span>
-                          {day.isToday && (
-                            <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-sky-500 text-on-accent">
-                              Heute
+                      {/* Day Column Header */}
+                      <div
+                        className={`p-3 border-b flex items-center justify-between ${
+                          day.isToday
+                            ? 'bg-sky-500/15 border-sky-500/30 text-info'
+                            : 'bg-surface-0/60 border-hairline/80 text-on-surface'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-extrabold text-sm">{day.dayName}</span>
+                            {day.isToday && (
+                              <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-(--btn-info-bg) text-(--btn-info-fg)">
+                                Heute
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-2xs text-on-surface-muted font-mono">
+                            {day.formattedDate}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1 text-2xs font-bold">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-2 text-on-surface-variant">
+                            {dayLessons.length}
+                          </span>
+                          {dayMissingLehrstoff > 0 && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+                              title={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
+                            />
+                          )}
+                          {dayMissingAttendance > 0 && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"
+                              title={`${dayMissingAttendance}x Anwesenheit fehlt`}
+                            />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Day Column Lessons */}
+                      <div className="p-2.5 flex-1 space-y-2.5">
+                        {dayLessons.length === 0 ? (
+                          <div className="py-10 text-center text-2xs text-on-surface-muted border border-dashed border-hairline/60 rounded-xl">
+                            Keine Stunden
+                          </div>
+                        ) : (
+                          dayLessons.map((lesson) => {
+                            const dutyBadge = getDutyBadge(lesson);
+                            const startTimeStr = String(lesson.startTime).padStart(4, '0');
+                            const endTimeStr = String(lesson.endTime).padStart(4, '0');
+                            const timeLabel = `${startTimeStr.slice(0, 2)}:${startTimeStr.slice(2)} – ${endTimeStr.slice(0, 2)}:${endTimeStr.slice(2)}`;
+                            const subject =
+                              lesson.subjects.map((s) => s.name).join(', ') || 'Unterricht';
+                            const teacher = lesson.teachers.map((t) => t.name).join(', ');
+                            const room = lesson.rooms.map((r) => r.name).join(', ');
+                            const classesStr = lesson.classes.map((c) => c.name).join(', ');
+                            const isSaved = savedLessonIds[lesson.id];
+                            const isSaving = savingLessonId === lesson.id;
+
+                            return (
+                              <div
+                                key={lesson.id}
+                                className={`p-3 rounded-xl border transition space-y-2 ${
+                                  dutyBadge
+                                    ? 'bg-surface-1/40 border-hairline/80 hover:border-hairline-strong'
+                                    : lesson.missingTeachingContent || lesson.missingAttendance
+                                      ? 'border-amber-500/30 hover:border-amber-500/50 bg-surface-0/80'
+                                      : 'border-hairline/90 hover:border-hairline-strong bg-surface-0/80'
+                                }`}
+                              >
+                                {/* Top row: Subject / Duty Badge, Class, Room & Time */}
+                                <div className="flex items-start justify-between gap-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {dutyBadge ? (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md font-bold text-sm border flex items-center gap-1.5 ${dutyBadge.bg} ${dutyBadge.text} ${dutyBadge.border}`}
+                                      >
+                                        <span>{dutyBadge.icon}</span>
+                                        <span>{dutyBadge.label}</span>
+                                      </span>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-info font-bold text-sm border border-sky-500/30">
+                                        {subject}
+                                      </span>
+                                    )}
+                                    {classesStr && (
+                                      <span className="text-2xs font-bold text-on-surface bg-surface-2 px-1.5 py-0.5 rounded">
+                                        {classesStr}
+                                      </span>
+                                    )}
+                                    {room && (
+                                      <span className="text-2xs text-on-surface-muted bg-surface-2/40 px-1 py-0.5 rounded">
+                                        {room}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between text-2xs text-on-surface-muted font-mono">
+                                  <span className="flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-on-surface-muted" />
+                                    {timeLabel}
+                                  </span>
+                                  {teacher && (
+                                    <span className="text-2xs text-on-surface-muted">
+                                      {teacher}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Status Badges */}
+                                {dutyBadge ? (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-surface-2/60 border border-hairline-strong/60 text-on-surface-muted">
+                                      Dienst / Betreuung • kein Lehrstoff
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    {lesson.missingTeachingContent ? (
+                                      <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-500/20 text-caution border border-amber-500/30 flex items-center gap-1">
+                                        <AlertCircle className="w-3 h-3 text-caution shrink-0" />
+                                        Lehrstoff fehlt
+                                      </span>
+                                    ) : lesson.hasTeachingContent ? (
+                                      <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
+                                        <CheckCircle2 className="w-3 h-3 text-positive shrink-0" />
+                                        Lehrstoff erfasst
+                                      </span>
+                                    ) : null}
+
+                                    {lesson.missingAttendance ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleInspectAbsences(day.dateStr)}
+                                        className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                                        title="Anwesenheitsliste für diese Stunde prüfen"
+                                      >
+                                        <UserX className="w-3 h-3 text-critical shrink-0" />
+                                        Anwesenheit fehlt
+                                      </button>
+                                    ) : lesson.attendanceChecked ? (
+                                      <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
+                                        <UserCheck className="w-3 h-3 text-positive shrink-0" />
+                                        Anwesenheit erfasst
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                )}
+
+                                {/* Lehrstoff Inline Editor (only for teaching lessons, not duty slots) */}
+                                {!dutyBadge && (
+                                  <div className="pt-1.5 border-t border-hairline/80 space-y-1">
+                                    <div className="flex items-center justify-between text-2xs text-on-surface-muted font-semibold">
+                                      <span>Lehrstoff:</span>
+                                      <StatusBanner
+                                        density="inline"
+                                        tone="success"
+                                        persistRegion
+                                        icon={<CheckCircle2 className="w-3 h-3" />}
+                                        className="text-positive"
+                                      >
+                                        {isSaved ? 'Gespeichert' : null}
+                                      </StatusBanner>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <FormField
+                                        label={`Lehrstoff für ${subject}`}
+                                        visuallyHiddenLabel
+                                        className="flex-1 min-w-0"
+                                      >
+                                        <input
+                                          type="text"
+                                          value={lessonEdits[lesson.id] ?? ''}
+                                          onChange={(e) =>
+                                            setLessonEdits((prev) => ({
+                                              ...prev,
+                                              [lesson.id]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder="Thema / Lehrstoff..."
+                                          className="field w-full px-2.5 py-1.5 rounded-lg bg-surface-1 text-2xs focus:border-sky-500"
+                                        />
+                                      </FormField>
+                                      <IconButton
+                                        label="Lehrstoff in WebUntis speichern"
+                                        tooltip
+                                        variant="info"
+                                        size="sm"
+                                        onClick={() => handleSaveTeachingContent(lesson)}
+                                        disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
+                                        className="font-bold shrink-0"
+                                      >
+                                        {isSaving ? (
+                                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Send className="w-3.5 h-3.5" />
+                                        )}
+                                      </IconButton>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* ==============================================================
+               * LIST VIEW (TAGES-LISTE)
+               * ============================================================== */
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {listLessons.map((lesson) => {
+                  const dutyBadge = getDutyBadge(lesson);
+                  const startTimeStr = String(lesson.startTime).padStart(4, '0');
+                  const endTimeStr = String(lesson.endTime).padStart(4, '0');
+                  const timeLabel = `${startTimeStr.slice(0, 2)}:${startTimeStr.slice(2)} – ${endTimeStr.slice(0, 2)}:${endTimeStr.slice(2)}`;
+                  const subject = lesson.subjects.map((s) => s.name).join(', ') || 'Unterricht';
+                  const teacher = lesson.teachers.map((t) => t.name).join(', ') || 'Lehrkraft';
+                  const room = lesson.rooms.map((r) => r.name).join(', ') || '';
+                  const classesStr = lesson.classes.map((c) => c.name).join(', ');
+                  const isSaved = savedLessonIds[lesson.id];
+                  const isSaving = savingLessonId === lesson.id;
+
+                  return (
+                    <div
+                      key={lesson.id}
+                      className={`p-4 rounded-xl border transition space-y-3 ${
+                        dutyBadge
+                          ? 'bg-surface-1/60 border-hairline hover:border-hairline-strong'
+                          : 'bg-surface-1 border-hairline hover:border-hairline-strong'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {dutyBadge ? (
+                            <span
+                              className={`px-2.5 py-1 rounded-lg font-bold text-sm border flex items-center gap-1.5 ${dutyBadge.bg} ${dutyBadge.text} ${dutyBadge.border}`}
+                            >
+                              <span>{dutyBadge.icon}</span>
+                              <span>{dutyBadge.label}</span>
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg bg-sky-500/10 text-info font-bold text-sm border border-sky-500/20">
+                              {subject}
+                            </span>
+                          )}
+                          {classesStr && (
+                            <span className="text-sm font-semibold text-on-surface-variant bg-surface-2 px-2 py-0.5 rounded">
+                              {classesStr}
+                            </span>
+                          )}
+                          {room && (
+                            <span className="text-2xs text-on-surface-muted bg-surface-2/50 px-1.5 py-0.5 rounded">
+                              {room}
                             </span>
                           )}
                         </div>
-                        <span className="text-2xs text-on-surface-muted font-mono">
-                          {day.formattedDate}
-                        </span>
+                        <div className="text-right">
+                          <span className="text-sm font-semibold text-on-surface-muted flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-on-surface-muted" />
+                            {timeLabel}
+                          </span>
+                          <span className="text-2xs text-on-surface-muted">{teacher}</span>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1 text-2xs font-bold">
-                        <span className="px-1.5 py-0.5 rounded bg-surface-2 text-on-surface-variant">
-                          {dayLessons.length}
-                        </span>
-                        {dayMissingLehrstoff > 0 && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
-                            title={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
-                          />
-                        )}
-                        {dayMissingAttendance > 0 && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"
-                            title={`${dayMissingAttendance}x Anwesenheit fehlt`}
-                          />
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Day Column Lessons */}
-                    <div className="p-2.5 flex-1 space-y-2.5">
-                      {dayLessons.length === 0 ? (
-                        <div className="py-10 text-center text-2xs text-on-surface-muted border border-dashed border-hairline/60 rounded-xl">
-                          Keine Stunden
+                      {/* Status Badges: Lehrstoff fehlt / Anwesenheit fehlt */}
+                      {dutyBadge ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-surface-2/60 border border-hairline-strong/60 text-on-surface-muted">
+                            Dienst / Betreuung • kein Lehrstoff erforderlich
+                          </span>
                         </div>
                       ) : (
-                        dayLessons.map((lesson) => {
-                          const dutyBadge = getDutyBadge(lesson);
-                          const startTimeStr = String(lesson.startTime).padStart(4, '0');
-                          const endTimeStr = String(lesson.endTime).padStart(4, '0');
-                          const timeLabel = `${startTimeStr.slice(0, 2)}:${startTimeStr.slice(2)} – ${endTimeStr.slice(0, 2)}:${endTimeStr.slice(2)}`;
-                          const subject =
-                            lesson.subjects.map((s) => s.name).join(', ') || 'Unterricht';
-                          const teacher = lesson.teachers.map((t) => t.name).join(', ');
-                          const room = lesson.rooms.map((r) => r.name).join(', ');
-                          const classesStr = lesson.classes.map((c) => c.name).join(', ');
-                          const isSaved = savedLessonIds[lesson.id];
-                          const isSaving = savingLessonId === lesson.id;
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {lesson.missingTeachingContent ? (
+                            <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-500/20 text-caution border border-amber-500/30 flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3 text-caution" />
+                              Lehrstoff fehlt
+                            </span>
+                          ) : lesson.hasTeachingContent ? (
+                            <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-positive" />
+                              Lehrstoff erfasst
+                            </span>
+                          ) : null}
 
-                          return (
-                            <div
-                              key={lesson.id}
-                              className={`p-3 rounded-xl border transition space-y-2 ${
-                                dutyBadge
-                                  ? 'bg-surface-1/40 border-hairline/80 hover:border-hairline-strong'
-                                  : lesson.missingTeachingContent || lesson.missingAttendance
-                                    ? 'border-amber-500/30 hover:border-amber-500/50 bg-surface-0/80'
-                                    : 'border-hairline/90 hover:border-hairline-strong bg-surface-0/80'
-                              }`}
-                            >
-                              {/* Top row: Subject / Duty Badge, Class, Room & Time */}
-                              <div className="flex items-start justify-between gap-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {dutyBadge ? (
-                                    <span
-                                      className={`px-2 py-0.5 rounded-md font-bold text-sm border flex items-center gap-1.5 ${dutyBadge.bg} ${dutyBadge.text} ${dutyBadge.border}`}
-                                    >
-                                      <span>{dutyBadge.icon}</span>
-                                      <span>{dutyBadge.label}</span>
-                                    </span>
-                                  ) : (
-                                    <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-bold text-sm border border-sky-500/30">
-                                      {subject}
-                                    </span>
-                                  )}
-                                  {classesStr && (
-                                    <span className="text-2xs font-bold text-on-surface bg-surface-2 px-1.5 py-0.5 rounded">
-                                      {classesStr}
-                                    </span>
-                                  )}
-                                  {room && (
-                                    <span className="text-2xs text-on-surface-muted bg-surface-2/40 px-1 py-0.5 rounded">
-                                      {room}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center justify-between text-2xs text-on-surface-muted font-mono">
-                                <span className="flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-on-surface-muted" />
-                                  {timeLabel}
-                                </span>
-                                {teacher && (
-                                  <span className="text-2xs text-on-surface-muted">{teacher}</span>
-                                )}
-                              </div>
-
-                              {/* Status Badges */}
-                              {dutyBadge ? (
-                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                  <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-surface-2/60 border border-hairline-strong/60 text-on-surface-muted">
-                                    Dienst / Betreuung • kein Lehrstoff
-                                  </span>
-                                </div>
-                              ) : (
-                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                  {lesson.missingTeachingContent ? (
-                                    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                                      <AlertCircle className="w-3 h-3 text-amber-400 shrink-0" />
-                                      Lehrstoff fehlt
-                                    </span>
-                                  ) : lesson.hasTeachingContent ? (
-                                    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                                      Lehrstoff erfasst
-                                    </span>
-                                  ) : null}
-
-                                  {lesson.missingAttendance ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleInspectAbsences(day.dateStr)}
-                                      className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
-                                      title="Anwesenheitsliste für diese Stunde prüfen"
-                                    >
-                                      <UserX className="w-3 h-3 text-rose-400 shrink-0" />
-                                      Anwesenheit fehlt
-                                    </button>
-                                  ) : lesson.attendanceChecked ? (
-                                    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                                      <UserCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                                      Anwesenheit erfasst
-                                    </span>
-                                  ) : null}
-                                </div>
-                              )}
-
-                              {/* Lehrstoff Inline Editor (only for teaching lessons, not duty slots) */}
-                              {!dutyBadge && (
-                                <div className="pt-1.5 border-t border-hairline/80 space-y-1">
-                                  <div className="flex items-center justify-between text-2xs text-on-surface-muted font-semibold">
-                                    <span>Lehrstoff:</span>
-                                    <StatusBanner
-                                      density="inline"
-                                      tone="success"
-                                      persistRegion
-                                      icon={<CheckCircle2 className="w-3 h-3" />}
-                                      className="text-emerald-400"
-                                    >
-                                      {isSaved ? 'Gespeichert' : null}
-                                    </StatusBanner>
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
-                                    <FormField
-                                      label={`Lehrstoff für ${subject}`}
-                                      visuallyHiddenLabel
-                                      className="flex-1 min-w-0"
-                                    >
-                                      <input
-                                        type="text"
-                                        value={lessonEdits[lesson.id] ?? ''}
-                                        onChange={(e) =>
-                                          setLessonEdits((prev) => ({
-                                            ...prev,
-                                            [lesson.id]: e.target.value,
-                                          }))
-                                        }
-                                        placeholder="Thema / Lehrstoff..."
-                                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-1 border border-hairline text-2xs text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
-                                      />
-                                    </FormField>
-                                    <IconButton
-                                      label="Lehrstoff in WebUntis speichern"
-                                      tooltip
-                                      variant="info"
-                                      size="sm"
-                                      onClick={() => handleSaveTeachingContent(lesson)}
-                                      disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                                      className="bg-sky-500 hover:bg-sky-400 text-on-accent font-bold shrink-0"
-                                    >
-                                      {isSaving ? (
-                                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <Send className="w-3.5 h-3.5" />
-                                      )}
-                                    </IconButton>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* ==============================================================
-             * LIST VIEW (TAGES-LISTE)
-             * ============================================================== */
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {listLessons.map((lesson) => {
-                const dutyBadge = getDutyBadge(lesson);
-                const startTimeStr = String(lesson.startTime).padStart(4, '0');
-                const endTimeStr = String(lesson.endTime).padStart(4, '0');
-                const timeLabel = `${startTimeStr.slice(0, 2)}:${startTimeStr.slice(2)} – ${endTimeStr.slice(0, 2)}:${endTimeStr.slice(2)}`;
-                const subject = lesson.subjects.map((s) => s.name).join(', ') || 'Unterricht';
-                const teacher = lesson.teachers.map((t) => t.name).join(', ') || 'Lehrkraft';
-                const room = lesson.rooms.map((r) => r.name).join(', ') || '';
-                const classesStr = lesson.classes.map((c) => c.name).join(', ');
-                const isSaved = savedLessonIds[lesson.id];
-                const isSaving = savingLessonId === lesson.id;
-
-                return (
-                  <div
-                    key={lesson.id}
-                    className={`p-4 rounded-xl border transition space-y-3 ${
-                      dutyBadge
-                        ? 'bg-surface-1/60 border-hairline hover:border-hairline-strong'
-                        : 'bg-surface-1 border-hairline hover:border-hairline-strong'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {dutyBadge ? (
-                          <span
-                            className={`px-2.5 py-1 rounded-lg font-bold text-sm border flex items-center gap-1.5 ${dutyBadge.bg} ${dutyBadge.text} ${dutyBadge.border}`}
-                          >
-                            <span>{dutyBadge.icon}</span>
-                            <span>{dutyBadge.label}</span>
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-400 font-bold text-sm border border-sky-500/20">
-                            {subject}
-                          </span>
-                        )}
-                        {classesStr && (
-                          <span className="text-sm font-semibold text-on-surface-variant bg-surface-2 px-2 py-0.5 rounded">
-                            {classesStr}
-                          </span>
-                        )}
-                        {room && (
-                          <span className="text-2xs text-on-surface-muted bg-surface-2/50 px-1.5 py-0.5 rounded">
-                            {room}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-right">
-                        <span className="text-sm font-semibold text-on-surface-muted flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-on-surface-muted" />
-                          {timeLabel}
-                        </span>
-                        <span className="text-2xs text-on-surface-muted">{teacher}</span>
-                      </div>
-                    </div>
-
-                    {/* Status Badges: Lehrstoff fehlt / Anwesenheit fehlt */}
-                    {dutyBadge ? (
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-surface-2/60 border border-hairline-strong/60 text-on-surface-muted">
-                          Dienst / Betreuung • kein Lehrstoff erforderlich
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        {lesson.missingTeachingContent ? (
-                          <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                            <AlertCircle className="w-3 h-3 text-amber-400" />
-                            Lehrstoff fehlt
-                          </span>
-                        ) : lesson.hasTeachingContent ? (
-                          <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                            Lehrstoff erfasst
-                          </span>
-                        ) : null}
-
-                        {lesson.missingAttendance ? (
-                          <button
-                            type="button"
-                            onClick={() => setActiveSubTab('absences')}
-                            className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
-                            title="Anwesenheitsliste für diese Stunde prüfen"
-                          >
-                            <UserX className="w-3 h-3 text-rose-400" />
-                            Anwesenheit fehlt
-                          </button>
-                        ) : lesson.attendanceChecked ? (
-                          <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                            <UserCheck className="w-3 h-3 text-emerald-400" />
-                            Anwesenheit erfasst
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-
-                    {/* Lehrstoff Input (only for teaching lessons, not duty slots) */}
-                    {!dutyBadge && (
-                      <FormField
-                        label="Lehrstoff (Was wurde gemacht?):"
-                        labelClassName="text-2xs font-semibold text-on-surface-muted"
-                        labelAside={
-                          <StatusBanner
-                            density="inline"
-                            tone="success"
-                            persistRegion
-                            icon={<CheckCircle2 className="w-3 h-3" />}
-                            className="text-emerald-400"
-                          >
-                            {isSaved ? 'In WebUntis gespeichert' : null}
-                          </StatusBanner>
-                        }
-                        className="space-y-1.5"
-                      >
-                        {(fieldProps) => (
-                          <div className="flex items-center gap-2">
-                            <input
-                              {...fieldProps}
-                              type="text"
-                              value={lessonEdits[lesson.id] ?? ''}
-                              onChange={(e) =>
-                                setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
-                              }
-                              placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
-                              className="flex-1 px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
-                            />
+                          {lesson.missingAttendance ? (
                             <button
                               type="button"
-                              onClick={() => handleSaveTeachingContent(lesson)}
-                              disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
-                              className="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shrink-0"
-                              title="Lehrstoff in WebUntis speichern"
+                              onClick={() => setActiveSubTab('absences')}
+                              className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                              title="Anwesenheitsliste für diese Stunde prüfen"
                             >
-                              {isSaving ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Send className="w-3.5 h-3.5" />
-                              )}
-                              <span>Speichern</span>
+                              <UserX className="w-3 h-3 text-critical" />
+                              Anwesenheit fehlt
                             </button>
-                          </div>
-                        )}
-                      </FormField>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                          ) : lesson.attendanceChecked ? (
+                            <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
+                              <UserCheck className="w-3 h-3 text-positive" />
+                              Anwesenheit erfasst
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
+
+                      {/* Lehrstoff Input (only for teaching lessons, not duty slots) */}
+                      {!dutyBadge && (
+                        <FormField
+                          label="Lehrstoff (Was wurde gemacht?):"
+                          labelClassName="text-2xs font-semibold text-on-surface-muted"
+                          labelAside={
+                            <StatusBanner
+                              density="inline"
+                              tone="success"
+                              persistRegion
+                              icon={<CheckCircle2 className="w-3 h-3" />}
+                              className="text-positive"
+                            >
+                              {isSaved ? 'In WebUntis gespeichert' : null}
+                            </StatusBanner>
+                          }
+                          className="space-y-1.5"
+                        >
+                          {(fieldProps) => (
+                            <div className="flex items-center gap-2">
+                              <input
+                                {...fieldProps}
+                                type="text"
+                                value={lessonEdits[lesson.id] ?? ''}
+                                onChange={(e) =>
+                                  setLessonEdits((prev) => ({
+                                    ...prev,
+                                    [lesson.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
+                                className="field flex-1 px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
+                              />
+                              <Button
+                                variant="info"
+                                size="sm"
+                                onClick={() => handleSaveTeachingContent(lesson)}
+                                disabled={isSaving || !lessonEdits[lesson.id]?.trim()}
+                                className="px-3 py-2 gap-1.5 shrink-0"
+                                title="Lehrstoff in WebUntis speichern"
+                              >
+                                {isSaving ? (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                                <span>Speichern</span>
+                              </Button>
+                            </div>
+                          )}
+                        </FormField>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
         </div>
       )}
 
@@ -1659,7 +1701,7 @@ export function WebUntisView({
           <div className="p-4 rounded-xl bg-surface-1 border border-hairline flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-bold text-on-surface">
-                <Info className="w-4 h-4 text-sky-400 shrink-0" />
+                <Info className="w-4 h-4 text-info shrink-0" />
                 <span>Anwesenheitskontrolle & Absenzen erfassen</span>
               </div>
               <p className="text-sm text-on-surface-muted">
@@ -1672,7 +1714,7 @@ export function WebUntisView({
               href={`https://${accountStatus?.account?.server || status?.server || 'arche.webuntis.com'}/WebUntis/?school=${encodeURIComponent(accountStatus?.account?.school || status?.school || 'ms-telfs')}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-bold text-sm flex items-center gap-1.5 transition shrink-0"
+              className="px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-info font-bold text-sm flex items-center gap-1.5 transition shrink-0"
               title="WebUntis im neuen Tab öffnen"
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -1682,11 +1724,14 @@ export function WebUntisView({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
-              <UserX className="w-4 h-4 text-rose-400" />
+              <UserX className="w-4 h-4 text-critical" aria-hidden="true" />
               <span>
                 Abwesenheiten am {selectedDate} ({filteredAbsences.length})
               </span>
             </h2>
+            <LiveRegion visuallyHidden debounceMs={200}>
+              {`${filteredAbsences.length} ${filteredAbsences.length === 1 ? 'Abwesenheit' : 'Abwesenheiten'} am ${selectedDate}`}
+            </LiveRegion>
 
             {/* Search */}
             <FormField
@@ -1706,7 +1751,7 @@ export function WebUntisView({
                     value={absenceSearch}
                     onChange={(e) => setAbsenceSearch(e.target.value)}
                     placeholder="Schüler / Klasse suchen..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                    className="field w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 text-sm focus:border-sky-500"
                   />
                 </div>
               )}
@@ -1716,17 +1761,17 @@ export function WebUntisView({
           {absencesError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-critical text-sm flex items-center justify-between gap-3"
             >
               <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-critical shrink-0" />
                 <span>{absencesError}</span>
               </span>
               <button
                 type="button"
                 onClick={loadAbsences}
                 disabled={loadingAbsences}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-semibold shrink-0 disabled:opacity-50"
               >
                 Erneut versuchen
               </button>
@@ -1735,15 +1780,15 @@ export function WebUntisView({
 
           {loadingAbsences ? (
             <div className="py-16 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
-              <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
+              <RefreshCw className="w-6 h-6 animate-spin text-info" />
               <span>Abwesenheiten werden geladen...</span>
             </div>
           ) : filteredAbsences.length === 0 ? (
             <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80">
               {absencesError ? (
-                <AlertCircle className="w-10 h-10 mx-auto mb-2 text-rose-400" />
+                <AlertCircle className="w-10 h-10 mx-auto mb-2 text-critical" />
               ) : (
-                <UserCheck className="w-10 h-10 mx-auto mb-2 text-emerald-400" />
+                <UserCheck className="w-10 h-10 mx-auto mb-2 text-positive" />
               )}
               <p className="font-semibold text-on-surface-variant">
                 {absencesError
@@ -1757,21 +1802,32 @@ export function WebUntisView({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1">
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">Abwesenheiten am {selectedDate}</caption>
                 <thead>
                   <tr className="border-b border-hairline text-on-surface-muted bg-surface-0/40">
-                    <th className="py-2.5 px-4 font-semibold">Schüler*in</th>
-                    <th className="py-2.5 px-4 font-semibold">Klasse</th>
-                    <th className="py-2.5 px-4 font-semibold">Zeitraum</th>
-                    <th className="py-2.5 px-4 font-semibold">Grund</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Status</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">
+                      Schüler*in
+                    </th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">
+                      Klasse
+                    </th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">
+                      Zeitraum
+                    </th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">
+                      Grund
+                    </th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold text-right">
+                      Status
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline/60">
                   {filteredAbsences.map((absence) => (
                     <tr key={absence.id} className="hover:bg-surface-2/40 transition">
-                      <td className="py-2.5 px-4 font-bold text-on-surface">
+                      <th scope="row" className="py-2.5 px-4 text-left font-bold text-on-surface">
                         {absence.studentName || `Schüler #${absence.studentId}`}
-                      </td>
+                      </th>
                       <td className="py-2.5 px-4 text-on-surface-variant">
                         {absence.className || '—'}
                       </td>
@@ -1785,8 +1841,8 @@ export function WebUntisView({
                         <span
                           className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                             absence.excused
-                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                              : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                              ? 'bg-emerald-500/10 text-positive border border-emerald-500/20'
+                              : 'bg-rose-500/10 text-critical border border-rose-500/20'
                           }`}
                         >
                           {absence.excused ? 'Entschuldigt' : 'Unentschuldigt'}
@@ -1812,7 +1868,7 @@ export function WebUntisView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-amber-400" />
+                <ShieldAlert className="w-4 h-4 text-caution" />
                 <span>Klassenbucheinträge & Disziplinar ({filteredEvents.length})</span>
               </h2>
               <p className="text-sm text-on-surface-muted">
@@ -1840,7 +1896,7 @@ export function WebUntisView({
                       value={eventSearch}
                       onChange={(e) => setEventSearch(e.target.value)}
                       placeholder="Eintrag suchen..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                      className="field w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 text-sm focus:border-sky-500"
                     />
                   </div>
                 )}
@@ -1850,7 +1906,7 @@ export function WebUntisView({
               <button
                 type="button"
                 onClick={() => setIsNewEventModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
+                className="px-3 py-1.5 rounded-xl bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Neuer Eintrag</span>
@@ -1861,140 +1917,147 @@ export function WebUntisView({
           {eventsError && !eventsPermissionDenied && filteredEvents.length > 0 && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm flex items-center justify-between gap-3"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-critical text-sm flex items-center justify-between gap-3"
             >
               <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-critical shrink-0" />
                 <span>{eventsError}</span>
               </span>
               <button
                 type="button"
                 onClick={loadEvents}
                 disabled={loadingEvents}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold shrink-0 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-semibold shrink-0 disabled:opacity-50"
               >
                 Erneut versuchen
               </button>
             </div>
           )}
 
-          {loadingEvents ? (
-            <div className="py-16 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
-              <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
-              <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
-            </div>
-          ) : filteredEvents.length === 0 ? (
-            eventsPermissionDenied ? (
-              <div className="py-12 px-6 text-center bg-amber-500/10 rounded-2xl border border-amber-500/30 space-y-2">
-                <Info className="w-10 h-10 mx-auto text-amber-400" />
-                <p className="font-semibold text-amber-200">
-                  Keine Berechtigung für Klassenbucheinträge
-                </p>
-                <p className="text-sm text-on-surface-variant max-w-lg mx-auto">{eventsError}</p>
+          <LiveRegion>
+            {loadingEvents ? (
+              <div className="py-16 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-6 h-6 animate-spin text-info" aria-hidden="true" />
+                <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
               </div>
-            ) : eventsError ? (
-              <div
-                role="alert"
-                className="py-12 px-6 text-center bg-rose-500/10 rounded-2xl border border-rose-500/30 space-y-3"
-              >
-                <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-on-surface">
-                    Klassenbucheinträge konnten nicht geladen werden.
-                  </p>
-                  <p className="text-sm text-rose-200">{eventsError}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={loadEvents}
-                  disabled={loadingEvents}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-100 text-sm font-semibold transition disabled:opacity-50"
+            ) : null}
+          </LiveRegion>
+          {!loadingEvents &&
+            (filteredEvents.length === 0 ? (
+              eventsPermissionDenied ? (
+                <StatusBanner
+                  tone="warning"
+                  className="py-12 px-6 text-center rounded-2xl space-y-2"
                 >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>Erneut versuchen</span>
-                </button>
-              </div>
-            ) : (
-              <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80">
-                <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-on-surface-muted" />
-                <p className="font-semibold text-on-surface-variant">
-                  Keine Vorfälle im Klassenbuch verzeichnet.
-                </p>
-                <p className="text-sm text-on-surface-muted mt-1">
-                  Keine aktuellen Einträge in den letzten 14 Tagen.
-                </p>
-              </div>
-            )
-          ) : (
-            <div className="space-y-2.5">
-              {filteredEvents.map((event) => {
-                const dateStr = String(event.date);
-                const formattedDate =
-                  dateStr.length === 8
-                    ? `${dateStr.slice(6, 8)}.${dateStr.slice(4, 6)}.${dateStr.slice(0, 4)}`
-                    : dateStr;
-
-                const isYellow = event.text.includes('[Gelbe Karte]');
-                const isRed = event.text.includes('[Rote Karte');
-                const isTimeout = event.text.includes('[Time-Out]');
-
-                return (
-                  <div
-                    key={event.id}
-                    className="p-3.5 rounded-xl bg-surface-1 border border-hairline hover:border-hairline-strong transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  <Info className="w-10 h-10 mx-auto text-caution" aria-hidden="true" />
+                  <p className="font-semibold">Keine Berechtigung für Klassenbucheinträge</p>
+                  <p className="text-sm text-on-surface-variant max-w-lg mx-auto">{eventsError}</p>
+                </StatusBanner>
+              ) : eventsError ? (
+                <div
+                  role="alert"
+                  className="py-12 px-6 text-center bg-rose-500/10 rounded-2xl border border-rose-500/30 space-y-3"
+                >
+                  <AlertCircle className="w-10 h-10 mx-auto text-critical" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-on-surface">
+                      Klassenbucheinträge konnten nicht geladen werden.
+                    </p>
+                    <p className="text-sm text-critical">{eventsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadEvents}
+                    disabled={loadingEvents}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-critical text-sm font-semibold transition disabled:opacity-50"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isYellow && (
-                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                            🟨 Gelbe Karte (SMILE)
-                          </span>
-                        )}
-                        {isRed && (
-                          <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-2xs font-bold border border-rose-500/30">
-                            🟥 Rote Karte (SMILE)
-                          </span>
-                        )}
-                        {isTimeout && (
-                          <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-2xs font-bold border border-indigo-500/30">
-                            ⏱️ Time-Out (SMILE)
-                          </span>
-                        )}
-                        {!isYellow && !isRed && !isTimeout && (
-                          <span className="px-2 py-0.5 rounded bg-surface-2 text-on-surface-variant text-2xs font-semibold">
-                            {event.categoryName || 'Klassenbuch'}
-                          </span>
-                        )}
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Erneut versuchen</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80">
+                  <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-on-surface-muted" />
+                  <p className="font-semibold text-on-surface-variant">
+                    Keine Vorfälle im Klassenbuch verzeichnet.
+                  </p>
+                  <p className="text-sm text-on-surface-muted mt-1">
+                    Keine aktuellen Einträge in den letzten 14 Tagen.
+                  </p>
+                </div>
+              )
+            ) : (
+              <div className="space-y-2.5">
+                {filteredEvents.map((event) => {
+                  const dateStr = String(event.date);
+                  const formattedDate =
+                    dateStr.length === 8
+                      ? `${dateStr.slice(6, 8)}.${dateStr.slice(4, 6)}.${dateStr.slice(0, 4)}`
+                      : dateStr;
 
-                        <span className="text-sm font-bold text-on-surface">
-                          {event.studentName || `Schüler #${event.studentId}`}
+                  const isYellow = event.text.includes('[Gelbe Karte]');
+                  const isRed = event.text.includes('[Rote Karte');
+                  const isTimeout = event.text.includes('[Time-Out]');
+
+                  return (
+                    <div
+                      key={event.id}
+                      className="p-3.5 rounded-xl bg-surface-1 border border-hairline hover:border-hairline-strong transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isYellow && (
+                            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-caution text-2xs font-bold border border-amber-500/30">
+                              🟨 Gelbe Karte (SMILE)
+                            </span>
+                          )}
+                          {isRed && (
+                            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-critical text-2xs font-bold border border-rose-500/30">
+                              🟥 Rote Karte (SMILE)
+                            </span>
+                          )}
+                          {isTimeout && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-purple text-2xs font-bold border border-indigo-500/30">
+                              ⏱️ Time-Out (SMILE)
+                            </span>
+                          )}
+                          {!isYellow && !isRed && !isTimeout && (
+                            <span className="px-2 py-0.5 rounded bg-surface-2 text-on-surface-variant text-2xs font-semibold">
+                              {event.categoryName || 'Klassenbuch'}
+                            </span>
+                          )}
+
+                          <span className="text-sm font-bold text-on-surface">
+                            {event.studentName || `Schüler #${event.studentId}`}
+                          </span>
+
+                          {event.className && (
+                            <span className="text-2xs text-on-surface-muted bg-surface-2/60 px-1.5 py-0.2 rounded">
+                              {event.className}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-sm text-on-surface-variant leading-relaxed">
+                          {event.text}
+                        </p>
+                      </div>
+
+                      <div className="text-left sm:text-right shrink-0">
+                        <span className="text-sm font-mono text-on-surface-muted block">
+                          {formattedDate}
                         </span>
-
-                        {event.className && (
-                          <span className="text-2xs text-on-surface-muted bg-surface-2/60 px-1.5 py-0.2 rounded">
-                            {event.className}
+                        {event.teacherName && (
+                          <span className="text-2xs text-on-surface-muted">
+                            {event.teacherName}
                           </span>
                         )}
                       </div>
-
-                      <p className="text-sm text-on-surface-variant leading-relaxed">
-                        {event.text}
-                      </p>
                     </div>
-
-                    <div className="text-left sm:text-right shrink-0">
-                      <span className="text-sm font-mono text-on-surface-muted block">
-                        {formattedDate}
-                      </span>
-                      {event.teacherName && (
-                        <span className="text-2xs text-on-surface-muted">{event.teacherName}</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            ))}
         </div>
       )}
 
@@ -2024,27 +2087,29 @@ export function WebUntisView({
           panelClassName="w-full max-w-lg rounded-2xl bg-surface-1 border border-hairline p-6 shadow-2xl space-y-4 animate-fade-in"
         >
           <div className="flex items-center justify-between border-b border-hairline pb-3">
-            <h3
+            <h2
               id="webuntis-new-event-title"
               className="flex items-center gap-2 text-on-surface font-bold"
             >
-              <ShieldAlert className="w-5 h-5 text-sky-400" />
+              <ShieldAlert className="w-5 h-5 text-info" />
               <span>Neuer Klassenbucheintrag in WebUntis</span>
-            </h3>
-            <button
-              type="button"
+            </h2>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label="Schließen"
               onClick={() => setIsNewEventModalOpen(false)}
-              aria-label="Schließen"
-              className="text-on-surface-muted hover:text-on-surface text-sm font-bold"
+              className="text-on-surface-muted hover:text-on-surface"
             >
-              ✕
-            </button>
+              <X className="w-4 h-4" />
+            </IconButton>
           </div>
 
           {eventError && (
             <StatusBanner
+              id={eventErrorId}
               tone="error"
-              className="p-3 rounded-lg bg-rose-500/10 border-rose-500/20 text-rose-300"
+              className="p-3 rounded-lg bg-rose-500/10 border-rose-500/20 text-critical"
             >
               {eventError}
             </StatusBanner>
@@ -2055,13 +2120,19 @@ export function WebUntisView({
             <FormField
               label={`Schüler*in${eventTargetClass ? ` (${eventTargetClass.name})` : ''}:`}
               labelClassName="text-sm font-semibold text-on-surface-muted"
+              error={pupilError ?? undefined}
               className="space-y-1.5"
             >
               <select
                 value={modalPupilId}
-                onChange={(e) => setModalPupilId(Number(e.target.value))}
+                onChange={(e) => {
+                  setModalPupilId(Number(e.target.value));
+                  if (pupilError) setPupilError(null);
+                }}
                 disabled={loadingModalPupils}
-                className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface focus:border-sky-500 disabled:opacity-60"
+                aria-invalid={Boolean(pupilError || eventError) || undefined}
+                aria-describedby={eventError ? eventErrorId : undefined}
+                className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500 disabled:opacity-60"
               >
                 <option value={0}>
                   {loadingModalPupils
@@ -2085,7 +2156,7 @@ export function WebUntisView({
               <select
                 value={modalCategoryId}
                 onChange={(e) => setModalCategoryId(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface focus:border-sky-500"
+                className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
               >
                 <option value={2}>Verhalten (Disziplinar)</option>
                 <option value={3}>Sonstiges</option>
@@ -2096,14 +2167,20 @@ export function WebUntisView({
             <FormField
               label="Beschreibung / Vorfall:"
               labelClassName="text-sm font-semibold text-on-surface-muted"
+              error={textError ?? undefined}
               className="space-y-1.5"
             >
               <textarea
                 rows={4}
                 value={modalText}
-                onChange={(e) => setModalText(e.target.value)}
+                onChange={(e) => {
+                  setModalText(e.target.value);
+                  if (textError) setTextError(null);
+                }}
                 placeholder="Beschreibung des Vorfalls im Unterricht..."
-                className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                aria-invalid={Boolean(textError || eventError) || undefined}
+                aria-describedby={eventError ? eventErrorId : undefined}
+                className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
               />
             </FormField>
 
@@ -2115,10 +2192,12 @@ export function WebUntisView({
               >
                 Abbrechen
               </button>
-              <button
+              <Button
                 type="submit"
+                variant="info"
+                size="sm"
                 disabled={submittingEvent}
-                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
+                className="px-4 py-2 rounded-xl gap-1.5"
               >
                 {submittingEvent ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -2126,7 +2205,7 @@ export function WebUntisView({
                   <Send className="w-3.5 h-3.5" />
                 )}
                 <span>In WebUntis eintragen</span>
-              </button>
+              </Button>
             </div>
           </form>
         </Dialog>

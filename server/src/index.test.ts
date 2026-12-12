@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
@@ -292,6 +295,117 @@ describe('hardening response headers', () => {
     const res = await app!.inject({ method: 'GET', url: '/api/classes' });
     expect(res.statusCode).toBe(401);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  describe('static asset caching and dynamic no-store policy', () => {
+    let staticApp: FastifyInstance | null = null;
+    let tempDistDir = '';
+
+    beforeAll(async () => {
+      tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smile-static-cache-'));
+      fs.mkdirSync(path.join(tempDistDir, 'assets'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDistDir, 'index.html'),
+        '<!doctype html><html><body>SMILE</body></html>',
+      );
+      fs.writeFileSync(
+        path.join(tempDistDir, 'favicon.svg'),
+        '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      );
+      fs.writeFileSync(path.join(tempDistDir, 'theme-init.js'), 'window.__smileTheme = "light";');
+      fs.writeFileSync(
+        path.join(tempDistDir, 'assets', 'index-Ab12Cd34.js'),
+        'console.log("smile-bundle");',
+      );
+
+      const saved = { ...process.env };
+      Object.assign(process.env, TEST_ENV);
+      try {
+        const { buildServer } = await import('./index.js');
+        staticApp = await buildServer(sessionStateReader, { clientDistPath: tempDistDir });
+        await staticApp.ready();
+      } finally {
+        for (const key of Object.keys(process.env)) {
+          if (!(key in TEST_ENV)) delete process.env[key];
+        }
+        Object.assign(process.env, saved);
+      }
+    });
+
+    afterAll(async () => {
+      if (staticApp) await staticApp.close();
+      if (tempDistDir) fs.rmSync(tempDistDir, { recursive: true, force: true });
+    });
+
+    it('caches content-hashed bundles under /assets/* as immutable while keeping security headers', async () => {
+      const res = await staticApp!.inject({ method: 'GET', url: '/assets/index-Ab12Cd34.js' });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(res.headers.etag).toBeTruthy();
+      expect(res.headers['last-modified']).toBeTruthy();
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['referrer-policy']).toBe('same-origin');
+      expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
+      expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+
+      const revalidated = await staticApp!.inject({
+        method: 'GET',
+        url: '/assets/index-Ab12Cd34.js',
+        headers: { 'if-none-match': String(res.headers.etag) },
+      });
+      expect(revalidated.statusCode).toBe(304);
+      expect(revalidated.rawPayload.length).toBe(0);
+    });
+
+    it('revalidates unhashed root static files via ETag and returns 304 with zero body bytes', async () => {
+      for (const assetUrl of ['/favicon.svg', '/theme-init.js']) {
+        const res = await staticApp!.inject({ method: 'GET', url: assetUrl });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['cache-control']).toBe('public, max-age=0, must-revalidate');
+        expect(res.headers.etag).toBeTruthy();
+        expect(res.headers['last-modified']).toBeTruthy();
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+
+        const conditional = await staticApp!.inject({
+          method: 'GET',
+          url: assetUrl,
+          headers: { 'if-none-match': String(res.headers.etag) },
+        });
+        expect(conditional.statusCode).toBe(304);
+        expect(conditional.rawPayload.length).toBe(0);
+        expect(conditional.headers['cache-control']).toBe('public, max-age=0, must-revalidate');
+      }
+    });
+
+    it('never caches GET /, SPA fallback routes, or missing /assets/* fallbacks', async () => {
+      for (const routeUrl of ['/', '/index.html', '/classes/1', '/assets/missing-chunk.js']) {
+        const res = await staticApp!.inject({ method: 'GET', url: routeUrl });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['cache-control']).toBe('no-cache, no-store, must-revalidate');
+        expect(res.headers['cache-control']).not.toContain('immutable');
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+      }
+    });
+
+    it('strictly enforces Cache-Control: no-store on /health, /api/*, and /ws', async () => {
+      const healthRes = await staticApp!.inject({ method: 'GET', url: '/health?probe=1' });
+      expect(healthRes.statusCode).toBe(200);
+      expect(healthRes.headers['cache-control']).toBe('no-store');
+
+      const apiRes = await staticApp!.inject({ method: 'GET', url: '/api/classes?filter=active' });
+      expect(apiRes.statusCode).toBe(401);
+      expect(apiRes.headers['cache-control']).toBe('no-store');
+
+      const apiMissingRes = await staticApp!.inject({ method: 'GET', url: '/api/nonexistent' });
+      expect(apiMissingRes.statusCode).toBe(404);
+      expect(apiMissingRes.headers['cache-control']).toBe('no-store');
+
+      const wsRes = await staticApp!.inject({ method: 'GET', url: '/ws?v=1' });
+      expect(wsRes.statusCode).toBe(401);
+      expect(wsRes.headers['cache-control']).toBe('no-store');
+    });
   });
 });
 

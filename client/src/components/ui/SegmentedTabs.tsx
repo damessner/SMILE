@@ -5,9 +5,14 @@ export type SegmentedTabsVariant = 'segmented' | 'custom';
 
 export interface SegmentedTabItem<V extends string = string> {
   value: V;
-  label: React.ReactNode;
+  /** Visible text or inline label rendered inside a span (omit when supplying custom `content`). */
+  label?: React.ReactNode;
+  /** Optional full custom body for multi-line cards/buttons (rendered directly inside `<button>`). */
+  content?: React.ReactNode;
   icon?: React.ReactNode;
   badge?: React.ReactNode;
+  /** Optional explicit accessible name override for the button. */
+  ariaLabel?: string;
   /** Optional explicit DOM id for the button (useful in mode="tabs" for tabpanel aria-labelledby). */
   id?: string;
   /** Optional id of the controlled tabpanel (used in mode="tabs" for aria-controls). */
@@ -34,8 +39,14 @@ export interface SegmentedTabsProps<V extends string = string> {
   'aria-label'?: string;
   /** Reference to an external label element for the tablist or toggle group. */
   'aria-labelledby'?: string;
-  /** Currently active item value. */
-  value: V;
+  /**
+   * Optional shared id prefix for `mode="tabs"`. When provided, each tab receives
+   * `id="${idPrefix}-tab-${value}"` and `aria-controls="${idPrefix}-panel-${value}"`
+   * (unless explicitly overridden by `item.id` / `item.controls`), matching `<TabPanel>`.
+   */
+  idPrefix?: string;
+  /** Currently active item value, or `null` when no option is selected (e.g., unrated toggle group). */
+  value: V | null;
   /** Ordered list of items to render. */
   items: readonly SegmentedTabItem<V>[];
   /** Called when the user selects a new item. */
@@ -56,6 +67,42 @@ export interface SegmentedTabsProps<V extends string = string> {
   inactiveItemClassName?: string;
 }
 
+export interface TabPanelProps<V extends string = string> {
+  /** Shared prefix matching `SegmentedTabs`'s `idPrefix`. */
+  idPrefix: string;
+  /** Tab value this panel corresponds to. */
+  value: V;
+  /** Optional explicit panel DOM id override (defaults to `${idPrefix}-panel-${value}`). */
+  id?: string;
+  /** Optional explicit `aria-labelledby` override (defaults to `${idPrefix}-tab-${value}`). */
+  labelledBy?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * Companion `role="tabpanel"` container wired to `<SegmentedTabs mode="tabs" idPrefix="..." />`.
+ */
+export function TabPanel<V extends string = string>({
+  idPrefix,
+  value,
+  id,
+  labelledBy,
+  className,
+  children,
+}: TabPanelProps<V>) {
+  return (
+    <div
+      role="tabpanel"
+      id={id ?? `${idPrefix}-panel-${value}`}
+      aria-labelledby={labelledBy ?? `${idPrefix}-tab-${value}`}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * Accessible segmented control supporting both WAI-ARIA `tabs` (`role="tablist"` / `role="tab"`)
  * and `toggle` (`role="group"` / `aria-pressed`) semantics.
@@ -64,6 +111,7 @@ export function SegmentedTabs<V extends string = string>({
   mode,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  idPrefix,
   value,
   items,
   onChange,
@@ -84,14 +132,15 @@ export function SegmentedTabs<V extends string = string>({
   }, []);
 
   const enabledItems = items.filter((item) => !item.disabled);
-  const activeTabStopValue: V | undefined = enabledItems.some((item) => item.value === value)
-    ? value
-    : enabledItems[0]?.value;
+  const activeTabStopValue: V | undefined =
+    value !== null && enabledItems.some((item) => item.value === value)
+      ? value
+      : enabledItems[0]?.value;
 
   const handleTabListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (mode !== 'tabs' || enabledItems.length === 0) return;
 
-    const currentIdx = enabledItems.findIndex((item) => item.value === value);
+    const currentIdx = value === null ? -1 : enabledItems.findIndex((item) => item.value === value);
     let nextIdx: number | null = null;
 
     switch (event.key) {
@@ -136,8 +185,13 @@ export function SegmentedTabs<V extends string = string>({
       className={`${containerBaseClass} ${className}`.trim()}
     >
       {items.map((item) => {
-        const isSelected = item.value === value;
+        const isSelected = value !== null && item.value === value;
         const isTabStop = mode === 'tabs' ? item.value === activeTabStopValue : undefined;
+        const tabId =
+          item.id ?? (mode === 'tabs' && idPrefix ? `${idPrefix}-tab-${item.value}` : undefined);
+        const tabControls =
+          item.controls ??
+          (mode === 'tabs' && idPrefix ? `${idPrefix}-panel-${item.value}` : undefined);
         const stateClass = isSelected
           ? (item.activeClassName ?? activeItemClassName)
           : (item.inactiveClassName ?? inactiveItemClassName);
@@ -147,11 +201,12 @@ export function SegmentedTabs<V extends string = string>({
           <button
             key={item.value}
             ref={(node) => setButtonRef(item.value, node)}
-            id={item.id}
+            id={tabId}
             type="button"
             role={mode === 'tabs' ? 'tab' : undefined}
+            aria-label={item.ariaLabel}
             aria-selected={mode === 'tabs' ? isSelected : undefined}
-            aria-controls={mode === 'tabs' ? item.controls : undefined}
+            aria-controls={mode === 'tabs' ? tabControls : undefined}
             aria-pressed={mode === 'toggle' ? isSelected : undefined}
             tabIndex={mode === 'tabs' ? (isTabStop ? 0 : -1) : undefined}
             disabled={item.disabled}
@@ -161,9 +216,13 @@ export function SegmentedTabs<V extends string = string>({
             }}
             className={`${itemBaseClass} ${itemClassName} ${stateClass} ${item.className ?? ''}`.trim()}
           >
-            {item.icon}
-            <span>{item.label}</span>
-            {item.badge}
+            {item.content ?? (
+              <>
+                {item.icon}
+                <span>{item.label}</span>
+                {item.badge}
+              </>
+            )}
           </button>
         );
       })}

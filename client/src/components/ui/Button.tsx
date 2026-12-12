@@ -29,13 +29,18 @@ const SIZE: Record<ButtonSize, string> = {
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 /** The one button primitive: 44px touch target by default, pressable + focus ring. */
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', className = '', type = 'button', ...rest },
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  className = '',
+  type = 'button',
   ref,
-) {
+  ...rest
+}: ButtonProps) {
   return (
     <button
       ref={ref}
@@ -44,4 +49,4 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       {...rest}
     />
   );
-});
+}

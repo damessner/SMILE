@@ -8,6 +8,8 @@ export interface EmptyStateProps {
   className?: string;
   /** Semantic heading level when used as a top-level view state (defaults to <p>). */
   headingLevel?: 1 | 2 | 3;
+  /** When true, applies polite live-region semantics for dynamic empty states. */
+  announce?: boolean;
 }
 
 /** Consistent empty/error panel: icon, headline, one line of guidance, optional action. */
@@ -18,10 +20,13 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   action,
   className = '',
   headingLevel,
+  announce = false,
 }) => {
   const TitleTag = headingLevel ? (`h${headingLevel}` as const) : 'p';
   return (
     <div
+      role={announce ? 'status' : undefined}
+      aria-atomic={announce ? 'true' : undefined}
       className={`surface-1 rounded-2xl px-6 py-14 text-center text-on-surface-muted ${className}`}
     >
       {icon && (
