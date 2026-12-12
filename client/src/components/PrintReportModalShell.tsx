@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { Printer, X } from 'lucide-react';
-import { Dialog, IconButton } from './ui';
+import { Button, Dialog, IconButton } from './ui';
 
 export interface PrintReportModalShellProps {
   icon?: React.ReactNode;
@@ -48,14 +48,15 @@ export const PrintReportModalShell: React.FC<PrintReportModalShellProps> = ({
           <h3 id={titleId} className="font-bold text-sm text-on-surface truncate">{title}</h3>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={onPrint}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 shadow transition"
+            className="rounded-xl px-4 py-2 gap-1.5"
           >
             <Printer className="w-4 h-4" />
             <span>{printLabel}</span>
-          </button>
+          </Button>
           <IconButton
             label="Schließen"
             variant="secondary"

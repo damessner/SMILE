@@ -43,49 +43,49 @@ const ACTION_STYLES: Array<{
     action: 'green',
     label: 'Grün',
     title: 'Grüne Karte vergeben (Lob)',
-    className: 'bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30',
+    className: 'bg-emerald-500/15 hover:bg-emerald-500/30 text-positive border-emerald-500/30',
     icon: <Plus className="w-3.5 h-3.5" aria-hidden="true" />,
   },
   {
     action: 'yellow',
     label: 'Gelb',
     title: 'Gelbe Karte vergeben (Mahnung)',
-    className: 'bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border-amber-500/30',
+    className: 'bg-amber-500/15 hover:bg-amber-500/30 text-caution border-amber-500/30',
     icon: <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />,
   },
   {
     action: 'red',
     label: 'Rot',
     title: 'Rote Karte vergeben (sofortiger Rangverlust)',
-    className: 'bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border-rose-500/40',
+    className: 'bg-rose-500/20 hover:bg-rose-500/35 text-critical border-rose-500/40',
     icon: <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />,
   },
   {
     action: 'timeout',
     label: 'Time-Out',
     title: 'Ins Time-Out (Lernwerkstatt) schicken',
-    className: 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-amber-200 border-amber-500/40',
-    icon: <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />,
+    className: 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-caution border-amber-500/40',
+    icon: <Clock className="w-3.5 h-3.5 text-caution" aria-hidden="true" />,
   },
   {
     action: 'cooldown',
     label: 'Cool-Down',
     title: 'Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich)',
-    className: 'bg-sky-500/15 hover:bg-sky-500/30 text-sky-200 border-sky-500/40',
-    icon: <Snowflake className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />,
+    className: 'bg-sky-500/15 hover:bg-sky-500/30 text-info border-sky-500/40',
+    icon: <Snowflake className="w-3.5 h-3.5 text-info" aria-hidden="true" />,
   },
 ];
 
 function rankClass(rank: BehaviorOverviewPupil['rank']): string {
   if (rank === 'Meister') return 'border-amber-300 bg-amber-400 text-[#0f172a]';
   if (rank === 'Geselle') return 'border-blue-400 bg-blue-600 text-white';
-  if (rank === 'Lehrling') return 'border-rose-400 bg-rose-600 text-white';
+  if (rank === 'Lehrling') return 'border-critical bg-(--btn-danger-bg) text-(--btn-danger-fg)';
   return 'border-dashed border-hairline-strong bg-surface-2 text-on-surface';
 }
 
 function stageClass(level: number): string {
-  if (level > 0) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-  if (level < 0) return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  if (level > 0) return 'bg-emerald-500/15 text-positive border-emerald-500/30';
+  if (level < 0) return 'bg-rose-500/15 text-critical border-rose-500/30';
   return 'bg-surface-2 text-on-surface-variant border-hairline-strong';
 }
 
@@ -99,11 +99,11 @@ interface SummaryTile {
 
 const TILE_TONE: Record<SummaryTile['tone'], { ring: string; value: string; dot: string }> = {
   neutral: { ring: 'border-hairline-strong', value: 'text-on-surface', dot: 'bg-surface-highest' },
-  green: { ring: 'border-emerald-500/30', value: 'text-emerald-300', dot: 'bg-emerald-400' },
-  amber: { ring: 'border-amber-500/30', value: 'text-amber-300', dot: 'bg-amber-400' },
-  rose: { ring: 'border-rose-500/30', value: 'text-rose-300', dot: 'bg-rose-400' },
-  orange: { ring: 'border-orange-500/30', value: 'text-orange-300', dot: 'bg-orange-400' },
-  sky: { ring: 'border-sky-500/30', value: 'text-sky-300', dot: 'bg-sky-400' },
+  green: { ring: 'border-emerald-500/30', value: 'text-positive', dot: 'bg-emerald-400' },
+  amber: { ring: 'border-amber-500/30', value: 'text-caution', dot: 'bg-amber-400' },
+  rose: { ring: 'border-rose-500/30', value: 'text-critical', dot: 'bg-rose-400' },
+  orange: { ring: 'border-orange-500/30', value: 'text-warning', dot: 'bg-orange-400' },
+  sky: { ring: 'border-sky-500/30', value: 'text-info', dot: 'bg-sky-400' },
 };
 
 /**
@@ -299,46 +299,40 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                 aria-label="Klasse auswählen"
                 className="flex flex-wrap items-center gap-1.5"
               >
-                <button
-                  type="button"
+                <Button
+                  variant={classFilter === 'all' ? 'info' : 'secondary'}
+                  size="sm"
                   onClick={() => setClassFilter('all')}
                   aria-pressed={classFilter === 'all'}
-                  className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
-                    classFilter === 'all'
-                      ? 'bg-sky-500 text-on-accent shadow-md'
-                      : 'bg-surface-2/80 text-on-surface-variant border border-hairline-strong hover:bg-surface-3 hover:text-on-surface'
-                  }`}
+                  className="min-h-[40px] rounded-xl px-3 gap-1.5"
                 >
                   <span>Alle</span>
                   <span
-                    className={`text-2xs tabular ${classFilter === 'all' ? 'text-on-surface/70' : 'text-on-surface-muted'}`}
+                    className={`text-2xs tabular ${classFilter === 'all' ? 'opacity-85' : 'text-on-surface-muted'}`}
                   >
                     {data?.pupils.length ?? 0}
                   </span>
-                </button>
+                </Button>
                 {(data?.classes ?? []).map((cls) => {
                   const active = classFilter === cls.id;
                   return (
-                    <button
+                    <Button
                       key={cls.id}
-                      type="button"
+                      variant={active ? 'info' : 'secondary'}
+                      size="sm"
                       onClick={() => setClassFilter(cls.id)}
                       aria-pressed={active}
                       aria-label={`Klasse ${cls.name} auswählen`}
                       title={`Klasse ${cls.name}: ${classCounts.get(cls.id) ?? 0} Schüler*innen`}
-                      className={`pressable focus-ring min-h-[40px] px-3 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 ${
-                        active
-                          ? 'bg-sky-500 text-on-accent shadow-md'
-                          : 'bg-surface-2/80 text-on-surface-variant border border-hairline-strong hover:bg-surface-3 hover:text-on-surface'
-                      }`}
+                      className="min-h-[40px] rounded-xl px-3 gap-1.5"
                     >
                       <span>{cls.name}</span>
                       <span
-                        className={`text-2xs tabular ${active ? 'text-on-surface/70' : 'text-on-surface-muted'}`}
+                        className={`text-2xs tabular ${active ? 'opacity-85' : 'text-on-surface-muted'}`}
                       >
                         {classCounts.get(cls.id) ?? 0}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -378,7 +372,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     onClick={toggleMultiSelectMode}
                     className={`pressable focus-ring min-h-[44px] px-3 rounded-xl border text-sm font-bold transition inline-flex items-center gap-1.5 shrink-0 ${
                       multiSelectMode
-                        ? 'bg-amber-500/15 border-amber-500 text-amber-300'
+                        ? 'bg-amber-500/15 border-amber-500 text-caution'
                         : 'bg-surface-2/80 border-hairline-strong text-on-surface hover:bg-surface-3'
                     }`}
                   >
@@ -438,7 +432,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       </section>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200 flex items-center justify-between gap-3">
+        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-critical flex items-center justify-between gap-3">
           <span>{error}</span>
           <button type="button" onClick={onRefresh} className="focus-ring underline underline-offset-2 font-bold shrink-0">
             Erneut laden
@@ -568,8 +562,8 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             <span
                               className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
                                 pupil.activeIncident.kind === 'cooldown'
-                                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
-                                  : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                                  ? 'bg-sky-500/15 text-info border-sky-500/40'
+                                  : 'bg-rose-500/15 text-critical border-rose-500/40'
                               }`}
                               title={pupil.activeIncident.taskAssignment}
                             >
@@ -588,10 +582,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             <span className="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true" />{pupil.counts.red} Rot
                           </span>
                           <span className="inline-flex items-center gap-1" title="Time-Outs">
-                            <Clock className="w-2.5 h-2.5 text-orange-400" aria-hidden="true" />{pupil.counts.timeout}
+                            <Clock className="w-2.5 h-2.5 text-warning" aria-hidden="true" />{pupil.counts.timeout}
                           </span>
                           <span className="inline-flex items-center gap-1" title="Cool-Downs">
-                            <Snowflake className="w-2.5 h-2.5 text-sky-400" aria-hidden="true" />{pupil.counts.cooldown}
+                            <Snowflake className="w-2.5 h-2.5 text-info" aria-hidden="true" />{pupil.counts.cooldown}
                           </span>
                         </div>
                       </div>

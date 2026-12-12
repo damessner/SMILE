@@ -14,21 +14,21 @@ export const BEHAVIOR_TAG_TARGET_LABELS: Record<BehaviorTagTargetType, string> =
 };
 
 const ACTIVE_CHIP_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm',
-  yellow: 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm',
-  red: 'bg-rose-500/20 border-rose-400 text-rose-200 shadow-sm',
-  timeout: 'bg-orange-500/20 border-orange-400 text-orange-200 shadow-sm',
-  cooldown: 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm',
-  stage_action: 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm',
+  green: 'bg-emerald-500/20 border-emerald-400 text-positive shadow-sm',
+  yellow: 'bg-amber-500/20 border-amber-400 text-caution shadow-sm',
+  red: 'bg-rose-500/20 border-rose-400 text-critical shadow-sm',
+  timeout: 'bg-orange-500/20 border-orange-400 text-warning shadow-sm',
+  cooldown: 'bg-sky-500/20 border-sky-400 text-info shadow-sm',
+  stage_action: 'bg-amber-500/20 border-amber-400 text-caution shadow-sm',
 };
 
 const ACTIVE_CHECK_STYLES: Record<BehaviorTagTargetType, string> = {
-  green: 'text-emerald-300',
-  yellow: 'text-amber-300',
-  red: 'text-rose-300',
-  timeout: 'text-orange-300',
-  cooldown: 'text-sky-300',
-  stage_action: 'text-amber-300',
+  green: 'text-positive',
+  yellow: 'text-caution',
+  red: 'text-critical',
+  timeout: 'text-warning',
+  cooldown: 'text-info',
+  stage_action: 'text-caution',
 };
 
 export interface BehaviorTagPickerProps {

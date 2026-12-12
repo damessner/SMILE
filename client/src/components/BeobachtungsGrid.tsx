@@ -633,14 +633,14 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           <FormField
             label={
               <>
-                <FileText className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <FileText className="w-3.5 h-3.5 text-caution" aria-hidden="true" />
                 <span>Anmerkung / Begründung für die Konferenz (optional):</span>
               </>
             }
             labelClassName="text-sm font-bold text-on-surface-variant flex items-center gap-1.5"
             labelAside={
               isAllSubjectsMode ? (
-                <span className="text-2xs text-amber-400/80 font-medium">
+                <span className="text-2xs text-caution font-medium">
                   Gilt für alle deine Fächer ({mySubjects.map((s) => s.code).join(', ')})
                 </span>
               ) : undefined
@@ -667,7 +667,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
               className="w-full py-2.5 px-4 rounded-2xl bg-surface-0/80 hover:bg-surface-1 border border-hairline text-on-surface-variant hover:text-on-surface text-sm font-bold flex items-center justify-between transition shadow-xs group"
             >
               <div className="flex items-center gap-2">
-                <ClipboardList className="w-4 h-4 text-amber-400 group-hover:scale-110 transition" />
+                <ClipboardList className="w-4 h-4 text-caution group-hover:scale-110 transition" />
                 <span>Beobachtungsbogen (18 Kriterien & Merkmale)</span>
                 <span className="text-2xs text-on-surface-muted font-normal">
                   · {showDetailedRaster ? 'Einklappen' : 'Auf Klick öffnen für Feinanpassung'}

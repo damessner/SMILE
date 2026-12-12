@@ -9,6 +9,8 @@ import {
 } from '../services/api';
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
+import { Button } from './ui/Button';
+import { Chip } from './ui/Chip';
 import { Dialog } from './ui/Dialog';
 import { StatusBanner } from './ui/StatusBanner';
 
@@ -168,29 +170,30 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
         {issued && (
           <StatusBanner
             tone="warning"
-            icon={<ShieldAlert className="mt-0.5 h-5 w-5 text-amber-400" />}
-            className="mx-6 mt-4 items-start rounded-2xl border-2 border-amber-500/60 bg-amber-500/10 p-4"
+            icon={<ShieldAlert className="mt-0.5 h-5 w-5" />}
+            className="mx-6 mt-4 items-start rounded-2xl border-2 p-4"
           >
-            <p className="text-sm font-bold text-amber-200">
+            <p className="text-sm font-bold">
               Einmal-Passwort für {issued.username}
             </p>
-            <p className="mt-2 font-mono text-xl tracking-wider text-amber-100 select-all">
+            <p className="mt-2 font-mono text-xl tracking-wider select-all">
               {issued.password}
             </p>
-            <p className="mt-2 text-sm text-amber-200/80">{issued.notice}</p>
-            <button
-              type="button"
+            <p className="mt-2 text-sm text-on-surface-variant">{issued.notice}</p>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setIssued(null)}
-              className="focus-ring mt-3 rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-bold text-on-accent transition hover:bg-amber-400"
+              className="mt-3 rounded-xl"
             >
               Notiert — schließen
-            </button>
+            </Button>
           </StatusBanner>
         )}
 
         <div className="flex items-center justify-between px-6 pt-4">
           <p className="text-sm text-on-surface-muted">
-            Konten mit <span className="text-amber-400">„Passwort offen“</span> haben ihre
+            Konten mit <span className="font-semibold text-caution">„Passwort offen“</span> haben ihre
             Zugangsdaten noch nicht selbst gewählt.
           </p>
           <button
@@ -208,7 +211,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
           {loadError && (
             <StatusBanner
               tone="error"
-              className="rounded-2xl border-0 bg-red-500/10 px-4 py-3 text-red-300"
+              className="rounded-2xl px-4 py-3"
             >
               {loadError}
             </StatusBanner>
@@ -228,9 +231,9 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
                     <p className="flex items-center gap-2 font-bold">
                       <span className="truncate">{account.username}</span>
                       {account.mustChangePassword && (
-                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-amber-300">
+                        <Chip tone="amber" className="rounded-full uppercase tracking-wide">
                           Passwort offen
-                        </span>
+                        </Chip>
                       )}
                     </p>
                     <p className="text-sm text-on-surface-muted">
@@ -241,16 +244,17 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {(account.role === 'teacher' || account.role === 'head_teacher') && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="info"
+                        size="sm"
                         onClick={() => void handleViewAs(account.username)}
                         disabled={busyUsername === account.username}
                         title="App schreibgeschützt aus Sicht dieses Kontos ansehen"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-sm font-bold text-white transition hover:bg-sky-500 disabled:opacity-50"
+                        className="rounded-xl px-3 py-1.5 gap-1.5"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Ansehen als
-                      </button>
+                      </Button>
                     )}
                     <button
                       type="button"

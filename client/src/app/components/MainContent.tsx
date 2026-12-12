@@ -196,7 +196,7 @@ export function MainContent({
     return (
       <EmptyState
         headingLevel={1}
-        icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+        icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassendaten nicht verfügbar."
         description={classLoadError}
         action={<Button variant="secondary" onClick={onRetryClass}>Erneut laden</Button>}
@@ -207,7 +207,7 @@ export function MainContent({
     return (
       <EmptyState
         headingLevel={1}
-        icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+        icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassenliste nicht verfügbar."
         description={classListError}
         action={<Button variant="secondary" onClick={onRetryClassList}>Erneut laden</Button>}
@@ -244,7 +244,7 @@ export function MainContent({
       return (
         <EmptyState
           headingLevel={1}
-          icon={<AlertTriangle className="h-6 w-6 text-rose-400" />}
+          icon={<AlertTriangle className="h-6 w-6 text-critical" />}
           title="Klassenliste nicht verfügbar."
           description={classListError}
           action={<Button variant="secondary" onClick={onRetryClassList}>Erneut laden</Button>}
@@ -278,7 +278,7 @@ export function MainContent({
         {classLoadError && (
           <div
             role="alert"
-            className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 flex items-center justify-between gap-3"
+            className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-caution flex items-center justify-between gap-3"
           >
             <span>{classLoadError}</span>
             <button

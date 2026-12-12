@@ -154,7 +154,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             label="Empfängeradresse"
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
             hint="Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben."
-            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-amber-300/90"
+            hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-caution"
             className=""
           >
             {(fieldProps) => (
@@ -184,7 +184,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
               role="alert"
               className="mt-5 flex items-start gap-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5"
             >
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-rose-300">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/20 text-critical">
                 <AlertCircle className="h-5 w-5" />
               </div>
               <div className="flex-1 space-y-3">

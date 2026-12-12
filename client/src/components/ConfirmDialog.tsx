@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 
@@ -94,7 +95,7 @@ function ConfirmDialog({
     >
       <div className="flex items-start gap-3 mb-4">
           {danger && (
-            <div className="shrink-0 w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400
+            <div className="shrink-0 w-10 h-10 rounded-xl bg-critical/15 text-critical
                             flex items-center justify-center">
               <AlertTriangle className="w-5 h-5" aria-hidden="true" />
             </div>

@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto border border-rose-500/30">
+            <div className="w-14 h-14 rounded-2xl bg-critical/15 text-critical flex items-center justify-center mx-auto border border-critical/30">
               <AlertTriangle className="w-7 h-7" />
             </div>
             <h1 className="text-xl font-bold text-on-surface">Anwendungsfehler aufgetreten</h1>
@@ -55,7 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 <summary className="cursor-pointer text-sm font-medium text-on-surface-muted hover:text-on-surface select-none">
                   Technische Details
                 </summary>
-                <pre className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline">
+                <pre className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-critical font-mono text-left overflow-auto max-h-36 border border-hairline">
                   {this.state.error.message || String(this.state.error)}
                 </pre>
               </details>

@@ -84,6 +84,7 @@
   --color-critical-soft: #ffbbbe;
   --color-info: #60a5fa;
   --color-warning: #fb923c;
+  --color-purple: #c084fc;
 
   /* --- Component tokens: buttons ---------------------------------------
      Derived from the semantic layer where possible; the foreground colors
@@ -130,6 +131,22 @@
   --chip-orange-bg: color-mix(in srgb, var(--color-warning) 15%, transparent);
   --chip-orange-border: color-mix(in srgb, var(--color-warning) 35%, transparent);
   --chip-orange-fg: var(--color-warning);
+  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 15%, transparent);
+  --chip-purple-border: color-mix(in srgb, var(--color-purple) 35%, transparent);
+  --chip-purple-fg: var(--color-purple);
+
+  /* --- Component tokens: heatmap & card counters ------------------------ */
+  --heat-hot-fg: #131313;
+  --card-count-green-bg: #34d399;
+  --card-count-green-fg: #052e22;
+  --card-count-amber-bg: #fbbf24;
+  --card-count-amber-fg: #451a03;
+  --card-count-rose-bg: #be123c;
+  --card-count-rose-fg: #fff1f2;
+  --card-count-orange-bg: #fb923c;
+  --card-count-orange-fg: #431407;
+  --card-count-sky-bg: #38bdf8;
+  --card-count-sky-fg: #082f49;
 
   /* --- Component tokens: form fields & focus ---------------------------- */
   --field-bg: var(--color-surface-2);
@@ -301,14 +318,15 @@
     --color-accent-dim: #92400e;
     --color-on-accent: #ffffff;
 
-    /* --- Semantic, darkened for legibility on white -------------------- */
-    --color-positive: #047857;
-    --color-positive-dim: #059669;
-    --color-caution: #b45309;
+    /* --- Semantic, darkened for legibility on white & tinted surfaces -- */
+    --color-positive: #065f46;
+    --color-positive-dim: #047857;
+    --color-caution: #92400e;
     --color-critical: #be123c;
     --color-critical-soft: #be123c;
     --color-info: #1d4ed8;
-    --color-warning: #c2410c;
+    --color-warning: #9a3412;
+    --color-purple: #7e22ce;
 
     /* --- Component tokens that need a real light value ----------------- */
     --btn-primary-bg: var(--color-accent);
@@ -324,6 +342,17 @@
     --btn-info-bg-hover: #2563eb;
     --btn-info-fg: #eff6ff;
     --field-border: #7b8ba1;
+    --heat-hot-fg: #ffffff;
+    --card-count-green-bg: #047857;
+    --card-count-green-fg: #ffffff;
+    --card-count-amber-bg: #b45309;
+    --card-count-amber-fg: #ffffff;
+    --card-count-rose-bg: #be123c;
+    --card-count-rose-fg: #ffffff;
+    --card-count-orange-bg: #c2410c;
+    --card-count-orange-fg: #ffffff;
+    --card-count-sky-bg: #0369a1;
+    --card-count-sky-fg: #ffffff;
 
     /* Shadows read far too heavy on a light background. */
     --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
@@ -367,6 +396,7 @@
     --color-critical-soft: #ffbbbe;
     --color-info: #60a5fa;
     --color-warning: #fb923c;
+    --color-purple: #c084fc;
 
     --btn-primary-bg: var(--color-accent);
     --btn-primary-bg-hover: color-mix(in srgb, var(--color-accent) 82%, white);
@@ -381,6 +411,17 @@
     --btn-info-bg-hover: #075985;
     --btn-info-fg: #f0f9ff;
     --field-border: #64748b;
+    --heat-hot-fg: #131313;
+    --card-count-green-bg: #34d399;
+    --card-count-green-fg: #052e22;
+    --card-count-amber-bg: #fbbf24;
+    --card-count-amber-fg: #451a03;
+    --card-count-rose-bg: #be123c;
+    --card-count-rose-fg: #fff1f2;
+    --card-count-orange-bg: #fb923c;
+    --card-count-orange-fg: #431407;
+    --card-count-sky-bg: #38bdf8;
+    --card-count-sky-fg: #082f49;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.45);
@@ -410,16 +451,29 @@
     --color-emerald-200: #065f46;
     --color-emerald-300: #047857;
     --color-emerald-400: #047857;
+    --color-amber-100: #92400e;
     --color-amber-200: #92400e;
     --color-amber-300: #b45309;
     --color-amber-400: #b45309;
     --color-rose-200: #9f1239;
     --color-rose-300: #be123c;
     --color-rose-400: #be123c;
+    --color-red-200: #991b1b;
+    --color-red-300: #b91c1c;
+    --color-red-400: #b91c1c;
+    --color-blue-200: #1e40af;
+    --color-blue-300: #1d4ed8;
+    --color-blue-400: #1d4ed8;
+    --color-purple-200: #6b21a8;
+    --color-purple-300: #7e22ce;
+    --color-purple-400: #7e22ce;
+    --color-indigo-200: #3730a3;
+    --color-indigo-300: #4338ca;
+    --color-indigo-400: #4338ca;
     --color-sky-200: #075985;
     --color-sky-300: #0369a1;
     --color-sky-400: #0369a1;
-    --color-sky-500: #0284c7;
+    --color-sky-500: #0369a1;
     --color-orange-200: #9a3412;
     --color-orange-300: #c2410c;
     --color-orange-400: #c2410c;
@@ -688,7 +742,7 @@
     transition: transform 120ms var(--ease-out-quint);
   }
   .heat-cell:hover { transform: scale(1.1); }
-  .heat-cell[data-hot] { color: #131313; font-weight: 800; }
+  .heat-cell[data-hot] { color: var(--heat-hot-fg); font-weight: 800; }
   .heat-legend {
 
     background: linear-gradient(90deg, var(--color-surface-0), var(--color-critical));
@@ -792,6 +846,8 @@
     --color-on-surface: #0f172a;
     --color-on-surface-variant: #475569;
     --color-on-surface-muted: #64748b;
+    --color-accent: #b45309;
+    --color-on-accent: #ffffff;
     background-color: var(--color-surface-0);
     color: var(--color-on-surface);
   }

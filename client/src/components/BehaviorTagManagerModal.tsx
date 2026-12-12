@@ -18,6 +18,7 @@ import {
   reorderBehaviorTags,
   updateBehaviorTag,
 } from '../services/api';
+import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { useToast } from './Toast';
 import { BEHAVIOR_TAG_UPDATED_EVENT } from '../hooks/useBehaviorTags';
@@ -197,7 +198,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-b border-hairline">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-caution flex items-center justify-center">
             <Tag className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
@@ -265,14 +266,16 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             aria-label="Neuen Verhaltenstag anlegen"
             className="focus-ring flex-1 rounded-xl border border-hairline-strong bg-surface-0 px-3.5 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
           />
-          <button
+          <Button
             type="submit"
+            variant="primary"
+            size="sm"
             disabled={creating || !newLabel.trim()}
-            className="pressable focus-ring inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-sm font-bold text-on-accent transition disabled:opacity-40"
+            className="rounded-xl px-4 py-2 gap-1.5"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Hinzufügen</span>
-          </button>
+          </Button>
         </form>
 
         {/* Active tags list */}
@@ -321,7 +324,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                           onClick={() => void handleSaveRename(tag)}
                           disabled={isBusy}
                           aria-label="Speichern"
-                          className="focus-ring p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition"
+                          className="focus-ring p-1.5 rounded-lg bg-emerald-500/20 text-positive hover:bg-emerald-500/30 transition"
                         >
                           <Check className="w-4 h-4" />
                         </button>
@@ -369,7 +372,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} umbenennen`}
                             title="Umbenennen"
-                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-variant hover:text-amber-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-variant hover:text-caution transition"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -379,7 +382,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                             disabled={isBusy}
                             aria-label={`${tag.label} archivieren`}
                             title="Archivieren (bestehende Einträge bleiben erhalten)"
-                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-rose-300 transition"
+                            className="focus-ring p-1.5 rounded-lg bg-surface-2/80 text-on-surface-muted hover:text-critical transition"
                           >
                             <Archive className="w-3.5 h-3.5" />
                           </button>

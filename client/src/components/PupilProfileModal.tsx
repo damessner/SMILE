@@ -23,7 +23,7 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog, FormField, IconButton } from './ui';
+import { Button, Dialog, FormField, IconButton } from './ui';
 
 export type PupilHistoryEntryType = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
@@ -338,7 +338,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         {/* Top Header Bar */}
         <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center font-bold text-lg">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-caution border border-amber-500/30 flex items-center justify-center font-bold text-lg">
               {pupil.fullName.charAt(0)}
             </div>
             <div>
@@ -349,7 +349,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 <span className="px-2 py-0.5 rounded-md bg-surface-2 text-on-surface-variant text-sm font-semibold">
                   Klasse {pupil.className}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-sm font-semibold">
+                <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-caution border border-amber-500/30 text-sm font-semibold">
                   Rang: {pupil.currentRank}
                 </span>
               </div>
@@ -364,12 +364,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             <span
               className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 ${
                 grade === 'Sehr gut'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 ring-1 ring-emerald-400/30'
+                  ? 'bg-emerald-500/20 text-positive border border-emerald-400/40 ring-1 ring-emerald-400/30'
                   : grade === 'Gut'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                  ? 'bg-sky-500/20 text-info border border-sky-400/40'
                   : grade === 'Zufriedenstellend'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                  : 'bg-rose-500/20 text-rose-300 border border-rose-400/40 ring-1 ring-rose-400/30'
+                  ? 'bg-amber-500/20 text-caution border border-amber-400/40'
+                  : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
               }`}
             >
               <Crown className="w-4 h-4" />
@@ -391,7 +391,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               tooltip
               variant="secondary"
               onClick={onClose}
-              className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-rose-300 border-hairline-strong print:hidden"
+              className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
             >
               <X className="w-5 h-5" />
             </IconButton>
@@ -400,41 +400,35 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
         {/* Navigation Tabs */}
         <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 flex items-center gap-2 overflow-x-auto print:hidden">
-          <button
+          <Button
+            variant={activeTab === 'pyramid' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveTab('pyramid')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'pyramid'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
+            className="min-h-[40px] px-4 py-2 rounded-xl"
           >
             <Sparkles className="w-4 h-4" />
             <span>Stufenpyramide</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant={activeTab === 'actions' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveTab('actions')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'actions'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
+            className="min-h-[40px] px-4 py-2 rounded-xl"
           >
             <FileText className="w-4 h-4" />
             <span>Maßnahmen-Dokumentation ({actions.length})</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant={activeTab === 'history' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveTab('history')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'history'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
+            className="min-h-[40px] px-4 py-2 rounded-xl"
           >
             <Clock className="w-4 h-4" />
             <span>Karten- &amp; Vorfallshistorie ({cards.length + timeouts.length})</span>
-          </button>
+          </Button>
         </div>
 
         {/* Tab Content Container */}
@@ -469,10 +463,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         <span
                           className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold ${
                             selectedStage.type === 'green'
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              ? 'bg-emerald-500/20 text-positive border border-emerald-400/40'
                               : selectedStage.type === 'neutral'
                               ? 'bg-surface-2 text-on-surface-variant border border-hairline-strong'
-                              : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                              : 'bg-rose-500/20 text-critical border border-rose-400/40'
                           }`}
                         >
                           {selectedStage.level > 0 ? `+${selectedStage.level}` : selectedStage.level}
@@ -494,7 +488,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       <div className="p-2.5 rounded-xl bg-surface-0/60 border border-hairline/80 space-y-1">
                         <div className="flex items-center justify-between text-2xs">
                           <span className="text-on-surface-muted">Auslöser / Richtwert:</span>
-                          <span className="font-bold text-amber-300">
+                          <span className="font-bold text-caution">
                             {selectedStage.thresholdLabel}
                           </span>
                         </div>
@@ -528,14 +522,16 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             className="w-full px-3 py-2 rounded-xl bg-surface-1 border border-hairline-strong text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
                           />
                         </FormField>
-                        <button
+                        <Button
+                          variant="primary"
+                          size="sm"
                           onClick={() => handleRecordAction(selectedStage)}
                           disabled={submittingAction}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-on-accent font-bold text-sm transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-950/20"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl gap-1.5"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Maßnahme festhalten</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -548,7 +544,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 {/* Quick Info Box: Austrian school context */}
                 <div className="p-4 rounded-2xl bg-surface-1/60 border border-hairline text-sm text-on-surface-muted space-y-2">
                   <div className="flex items-center gap-2 font-bold text-on-surface-variant">
-                    <Info className="w-4 h-4 text-sky-400" />
+                    <Info className="w-4 h-4 text-info" />
                     <span>Österreichisches Schulmodell</span>
                   </div>
                   <p className="text-2xs text-on-surface-muted leading-relaxed">
@@ -599,10 +595,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           <span
                             className={`px-2 py-0.5 rounded-lg text-sm font-bold ${
                               act.stage_level > 0
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                ? 'bg-emerald-500/20 text-positive border border-emerald-400/30'
                                 : act.stage_level === 0
                                 ? 'bg-surface-2 text-on-surface-variant'
-                                : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                                : 'bg-rose-500/20 text-critical border border-rose-400/30'
                             }`}
                           >
                             Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
@@ -622,7 +618,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         <div className="flex items-center gap-3 text-2xs text-on-surface-muted pt-1">
                           <span>
                             Erfasst von:{' '}
-                            <strong className="text-amber-300">{act.teacher_short || 'Lehrkraft'}</strong>
+                            <strong className="text-caution">{act.teacher_short || 'Lehrkraft'}</strong>
                           </span>
                           <span>·</span>
                           <span>
@@ -642,7 +638,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         label="Eintrag entfernen"
                         tooltip
                         onClick={() => handleDeleteAction(act)}
-                        className="text-on-surface-muted hover:text-rose-300 hover:bg-rose-950/30 self-end md:self-center"
+                        className="text-on-surface-muted hover:text-critical hover:bg-rose-950/30 self-end md:self-center"
                       >
                         <Trash2 className="w-4 h-4" />
                       </IconButton>
@@ -901,7 +897,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       >
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'}`}>
+                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}>
                               {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
                             </span>
                             {ti.tag_label && (
@@ -950,10 +946,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
                         <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
                           <span>
-                            Geschickt von: <strong className="text-amber-300">{ti.sent_by_short}</strong>
+                            Geschickt von: <strong className="text-caution">{ti.sent_by_short}</strong>
                           </span>
                           <span
-                            className={ti.status === 'resolved' ? 'text-emerald-400' : 'text-amber-400'}
+                            className={ti.status === 'resolved' ? 'text-positive' : 'text-caution'}
                           >
                             Status: {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
                           </span>

@@ -46,6 +46,7 @@ import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
+import { Chip } from './ui/Chip';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { useClassAbsences } from '../hooks/useClassAbsences';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
@@ -2512,7 +2513,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     : currentRank === 'Geselle'
                     ? 'bg-blue-600 text-white'
                     : currentRank === 'Lehrling'
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-(--btn-danger-bg) text-(--btn-danger-fg)'
                     : 'bg-surface-3 text-on-surface-variant';
                 const RankIcon =
                   currentRank === 'Meister'
@@ -2522,14 +2523,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     : currentRank === 'Lehrling'
                     ? TriangleAlert
                     : CircleDashed;
-                const rankPillClass =
+                const rankChipTone =
                   currentRank === 'Meister'
-                    ? 'border-accent/40 bg-accent/15 text-accent'
+                    ? ('amber' as const)
                     : currentRank === 'Geselle'
-                    ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
+                    ? ('sky' as const)
                     : currentRank === 'Lehrling'
-                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
+                    ? ('rose' as const)
+                    : ('neutral' as const);
 
                 const isKeyboardTarget =
                   shortcutsEnabled && !multiSelectMode && targetPupil?.id === pupil.id;
@@ -2633,11 +2634,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {pupil.fullName}
                             </button>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border text-2xs font-extrabold uppercase tracking-wide ${rankPillClass}`}
+                            <Chip
+                              tone={rankChipTone}
+                              className="rounded-full font-extrabold uppercase tracking-wide"
                             >
                               {rankLabel}
-                            </span>
+                            </Chip>
                             {activeAbsence && (
                               <span
                                 data-testid="pupil-absent-badge"
@@ -2730,7 +2732,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  greenCount > 0 ? 'bg-emerald-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  greenCount > 0
+                                    ? 'bg-(--card-count-green-bg) text-(--card-count-green-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {greenCount}
@@ -2774,7 +2778,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  yellowCount > 0 ? 'bg-amber-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  yellowCount > 0
+                                    ? 'bg-(--card-count-amber-bg) text-(--card-count-amber-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {yellowCount}
@@ -2805,7 +2811,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  redCount > 0 ? 'bg-rose-500 text-white' : 'bg-black/20 opacity-75'
+                                  redCount > 0
+                                    ? 'bg-(--card-count-rose-bg) text-(--card-count-rose-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {redCount}
@@ -2836,7 +2844,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  timeoutCount > 0 ? 'bg-orange-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  timeoutCount > 0
+                                    ? 'bg-(--card-count-orange-bg) text-(--card-count-orange-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {timeoutCount}
@@ -2867,7 +2877,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               <span
                                 aria-hidden="true"
                                 className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold tabular flex items-center justify-center ${
-                                  cooldownCount > 0 ? 'bg-sky-400 text-black/70' : 'bg-black/20 opacity-75'
+                                  cooldownCount > 0
+                                    ? 'bg-(--card-count-sky-bg) text-(--card-count-sky-fg)'
+                                    : 'bg-black/20 opacity-75'
                                 }`}
                               >
                                 {cooldownCount}

@@ -1,4 +1,5 @@
 import { Clock, GraduationCap } from 'lucide-react';
+import { Chip } from '../../components/ui/Chip';
 import type { SchoolClass } from '../../types';
 
 export interface ClassNavBarProps {
@@ -97,15 +98,15 @@ export function ClassNavBar({
                   ))}
                 </span>
               ) : cls.isKv ? (
-                <span
-                  className={`text-2xs px-1.5 py-0.5 rounded-md font-bold ${
-                    isSelected
-                      ? 'bg-on-accent/15 text-on-accent'
-                      : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                  }`}
-                >
-                  KV
-                </span>
+                isSelected ? (
+                  <span className="text-2xs px-1.5 py-0.5 rounded-md font-bold bg-on-accent/15 text-on-accent">
+                    KV
+                  </span>
+                ) : (
+                  <Chip tone="purple" className="px-1.5 rounded-md">
+                    KV
+                  </Chip>
+                )
               ) : null}
             </button>
           );

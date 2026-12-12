@@ -3,7 +3,7 @@ import { UserPlus, Edit2, Archive, X, Check } from 'lucide-react';
 import { addPupil, updatePupil, archivePupil } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog, FormField, IconButton } from './ui';
+import { Button, Dialog, FormField, IconButton } from './ui';
 import { PupilWithData, SchoolClass } from '../types';
 
 interface PupilManagerModalProps {
@@ -127,14 +127,16 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
               className="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted text-sm focus:border-amber-400"
             />
           </FormField>
-          <button
+          <Button
             type="submit"
+            variant="primary"
+            size="sm"
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm flex items-center gap-1.5 transition shadow"
+            className="rounded-xl px-4 py-2.5 gap-1.5"
           >
             <UserPlus className="w-4 h-4" />
             <span>Hinzufügen</span>
-          </button>
+          </Button>
         </form>
 
         {/* Pupil List */}
@@ -179,7 +181,6 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                       variant="success"
                       size="sm"
                       onClick={handleUpdate}
-                      className="bg-emerald-500 text-on-accent hover:bg-emerald-400"
                     >
                       <Check className="w-4 h-4" />
                     </IconButton>
@@ -211,7 +212,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
                         tooltip
                         size="sm"
                         onClick={() => handleArchive(p.id, p.fullName)}
-                        className="text-on-surface-muted hover:text-red-400 hover:bg-surface-3"
+                        className="text-on-surface-muted hover:text-critical hover:bg-surface-3"
                       >
                         <Archive className="w-4 h-4" />
                       </IconButton>

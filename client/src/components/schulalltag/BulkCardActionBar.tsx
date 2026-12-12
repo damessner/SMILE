@@ -1,5 +1,6 @@
 import type React from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { Button } from '../ui/Button';
 
 interface BulkCardActionBarProps {
   selectedCount: number;
@@ -36,6 +37,7 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
       data-testid="bulk-card-action-bar"
       className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)] bg-surface-2/90 backdrop-blur-md border border-hairline-strong rounded-2xl px-4 sm:px-5 py-3 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-center gap-3 sm:gap-5 no-print"
     >
+<<<<<<< HEAD
       <div className="flex flex-wrap items-center justify-center gap-2">
         <span className="text-sm font-semibold text-on-surface whitespace-nowrap tabular">
           {selectedCount === 1
@@ -86,20 +88,22 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
         >
           Auswahl aufheben
         </button>
-        <button
-          type="button"
+        <Button
+          variant="success"
+          size="sm"
           onClick={onIssueGreen}
-          className="pressable focus-ring min-h-[44px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm tabular"
+          className="min-h-[44px] px-4 py-2 rounded-xl whitespace-nowrap shadow-sm tabular"
         >
           Grüne Karte ({selectedCount})
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
           onClick={onIssueYellow}
-          className="pressable focus-ring min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent text-sm font-bold transition-colors whitespace-nowrap shadow-sm tabular"
+          className="min-h-[44px] px-4 py-2 rounded-xl whitespace-nowrap shadow-sm tabular"
         >
           Gelbe Karte ({selectedCount})
-        </button>
+        </Button>
       </div>
     </section>
   );

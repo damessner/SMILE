@@ -3,6 +3,7 @@ import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
 import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
 import { IconButton } from './ui/IconButton';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface Props {
   user: User;
@@ -64,7 +65,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
     <div className="min-h-screen flex items-center justify-center bg-surface-0 p-4">
       <div className="w-full max-w-lg bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg">
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 mb-4 border border-amber-500/30">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-caution/15 text-caution mb-4 border border-caution/30">
             <KeyRound className="w-8 h-8" />
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-on-surface mb-2">
@@ -76,22 +77,21 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
           </p>
         </div>
 
-        <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex gap-3">
-          <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <p className="text-sm text-amber-200/90">
-            Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr
-            sicher. Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung
-            gesperrt.
-          </p>
-        </div>
+        <StatusBanner
+          tone="warning"
+          liveMode="off"
+          icon={<ShieldAlert className="w-5 h-5 mt-0.5" />}
+          className="mb-6 p-4 items-start"
+        >
+          Das bisherige Startpasswort gilt für mehrere Konten und ist damit nicht mehr
+          sicher. Bewerten, Karten und Konferenzentscheidungen sind bis zur Änderung
+          gesperrt.
+        </StatusBanner>
 
         {error && (
-          <div
-            role="alert"
-            className="mb-5 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center"
-          >
+          <StatusBanner tone="error" className="mb-5 p-4 text-center">
             {error}
-          </div>
+          </StatusBanner>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">

@@ -19,7 +19,7 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
     /* Multi-Subject Segmented Switcher Bar (Direct Quick-Switch) */
     <div className="flex items-center gap-1.5 p-1.5 bg-surface-0/80 rounded-2xl border border-hairline shrink-0 mb-3 shadow-sm overflow-x-auto no-scrollbar">
       <span className="text-2xs font-bold text-on-surface-muted px-2 flex items-center gap-1.5 shrink-0">
-        <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+        <BookOpen className="w-3.5 h-3.5 text-accent" />
         <span>Fachauswahl:</span>
       </span>
       <button
@@ -27,8 +27,8 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
         onClick={() => onSelectSubject('__ALL__')}
         className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition active:scale-95 shrink-0 ${
           isAllSubjectsMode
-            ? 'bg-amber-500 text-on-accent shadow-md font-extrabold ring-1 ring-amber-400'
-            : 'bg-surface-1 hover:bg-surface-2 text-on-surface-variant hover:text-white border border-hairline'
+            ? 'bg-accent text-on-accent shadow-md font-extrabold ring-1 ring-accent'
+            : 'bg-surface-1 hover:bg-surface-2 text-on-surface-variant hover:text-on-surface border border-hairline'
         }`}
       >
         <Sparkles className="w-3.5 h-3.5" />

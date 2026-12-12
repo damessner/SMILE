@@ -4,6 +4,7 @@ import { login } from '../services/api';
 import { User } from '../types';
 import { SCHOOL_NAME } from '../lib/school';
 import { Button } from './ui/Button';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface LoginModalProps {
   onSuccess: (user: User) => void;
@@ -50,12 +51,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
         </div>
 
         {error && (
-          <div
-            role="alert"
-            className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center"
-          >
+          <StatusBanner tone="error" className="mb-6 p-4 text-center">
             {error}
-          </div>
+          </StatusBanner>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
