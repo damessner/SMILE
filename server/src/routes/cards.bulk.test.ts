@@ -23,41 +23,73 @@ const state = vi.hoisted(() => ({
 }));
 
 const broadcastMock = vi.hoisted(() => vi.fn());
+const getClassAccessMock = vi.hoisted(() => vi.fn());
+const getClassAccessMapMock = vi.hoisted(() => vi.fn());
+const findPupilInClassMock = vi.hoisted(() => vi.fn());
+const findPupilsInClassesMock = vi.hoisted(() => vi.fn());
 const queueNotificationMock = vi.hoisted(() => vi.fn());
+const queueNotificationsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisEventMock = vi.hoisted(() => vi.fn());
+const queueWebUntisEventsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionMock = vi.hoisted(() => vi.fn());
+const queueWebUntisCorrectionsMock = vi.hoisted(() => vi.fn());
 const queueTeamsRankMock = vi.hoisted(() => vi.fn());
+const queueTeamsRanksMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../lib/guards.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/guards.js')>();
+  const defaultAccess = (classId: number) =>
+    state.accessByClass.get(classId) ?? {
+      classId,
+      exists: true,
+      canRecord: true,
+      canRead: true,
+      canRate: true,
+      canManagePupils: false,
+      canRunConference: false,
+      isAdmin: false,
+      isHeadmaster: false,
+      isKv: false,
+      teaches: true,
+      isCoreTeacher: true,
+      subjects: [],
+    };
+  const lookupPupil = (pupilId: number, classId: number) => {
+    const key = `${classId}:${pupilId}`;
+    if (state.pupilsByKey.has(key)) {
+      return state.pupilsByKey.get(key) ?? null;
+    }
+    return { id: pupilId, classId, fullName: `Pupil ${pupilId}`, isArchived: false };
+  };
   return {
     ...actual,
-    getClassAccess: vi.fn(async (_user: unknown, classId: number) => {
-      return (
-        state.accessByClass.get(classId) ?? {
-          classId,
-          exists: true,
-          canRecord: true,
-          canRead: true,
-          canRate: true,
-          canManagePupils: false,
-          canRunConference: false,
-          isAdmin: false,
-          isHeadmaster: false,
-          isKv: false,
-          teaches: true,
-          isCoreTeacher: true,
-          subjects: [],
+    getClassAccess: getClassAccessMock.mockImplementation(
+      async (_user: unknown, classId: number) => defaultAccess(classId),
+    ),
+    getClassAccessMap: getClassAccessMapMock.mockImplementation(
+      async (_user: unknown, classIds: readonly number[]) => {
+        const result = new Map<number, Record<string, unknown>>();
+        for (const cid of new Set(classIds)) {
+          result.set(cid, defaultAccess(cid));
         }
-      );
-    }),
-    findPupilInClass: vi.fn(async (pupilId: number, classId: number) => {
-      const key = `${classId}:${pupilId}`;
-      if (state.pupilsByKey.has(key)) {
-        return state.pupilsByKey.get(key) ?? null;
-      }
-      return { id: pupilId, classId, fullName: `Pupil ${pupilId}`, isArchived: false };
-    }),
+        return result;
+      },
+    ),
+    findPupilInClass: findPupilInClassMock.mockImplementation(
+      async (pupilId: number, classId: number) => lookupPupil(pupilId, classId),
+    ),
+    findPupilsInClasses: findPupilsInClassesMock.mockImplementation(
+      async (targets: ReadonlyArray<{ pupilId: number; classId: number }>) => {
+        const result = new Map<number, Record<string, unknown>>();
+        for (const target of targets) {
+          const pupil = lookupPupil(target.pupilId, target.classId);
+          if (pupil && !pupil.isArchived && pupil.classId === target.classId) {
+            result.set(target.pupilId, pupil);
+          }
+        }
+        return result;
+      },
+    ),
   };
 });
 
@@ -145,11 +177,19 @@ vi.mock('../ws/live-sync.js', () => ({
   closeUserWebSockets: vi.fn(),
   resetLiveSyncForTests: vi.fn(),
 }));
-vi.mock('../lib/teams.js', () => ({ queueRedCardRankChange: queueTeamsRankMock }));
-vi.mock('../lib/notification-events.js', () => ({ queueClassEventNotification: queueNotificationMock }));
+vi.mock('../lib/teams.js', () => ({
+  queueRedCardRankChange: queueTeamsRankMock,
+  queueRedCardRankChanges: queueTeamsRanksMock,
+}));
+vi.mock('../lib/notification-events.js', () => ({
+  queueClassEventNotification: queueNotificationMock,
+  queueClassEventNotifications: queueNotificationsMock,
+}));
 vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: queueWebUntisEventMock,
+  queueWebUntisClassregEvents: queueWebUntisEventsMock,
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
+  queueWebUntisClassregCorrections: queueWebUntisCorrectionsMock,
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -229,10 +269,18 @@ beforeEach(() => {
   state.transactionCalls = 0;
   state.simulateConcurrentRevoke = false;
   broadcastMock.mockClear();
+  getClassAccessMock.mockClear();
+  getClassAccessMapMock.mockClear();
+  findPupilInClassMock.mockClear();
+  findPupilsInClassesMock.mockClear();
   queueNotificationMock.mockClear();
+  queueNotificationsMock.mockClear();
   queueWebUntisEventMock.mockClear();
+  queueWebUntisEventsMock.mockClear();
   queueWebUntisCorrectionMock.mockClear();
+  queueWebUntisCorrectionsMock.mockClear();
   queueTeamsRankMock.mockClear();
+  queueTeamsRanksMock.mockClear();
 });
 
 describe('POST /api/cards/bulk', () => {
@@ -260,8 +308,16 @@ describe('POST /api/cards/bulk', () => {
         cardType: 'green',
       }),
     );
-    expect(queueNotificationMock).toHaveBeenCalledTimes(10);
+    expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
+    expect(findPupilsInClassesMock).toHaveBeenCalledTimes(1);
+    expect(getClassAccessMock).not.toHaveBeenCalled();
+    expect(findPupilInClassMock).not.toHaveBeenCalled();
+    expect(queueNotificationsMock).toHaveBeenCalledTimes(1);
+    expect(queueNotificationsMock.mock.calls[0]![0]).toHaveLength(10);
+    expect(queueNotificationMock).not.toHaveBeenCalled();
+    expect(queueWebUntisEventsMock).not.toHaveBeenCalled();
     expect(queueWebUntisEventMock).not.toHaveBeenCalled();
+    expect(queueTeamsRanksMock).not.toHaveBeenCalled();
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
   });
 
@@ -377,8 +433,76 @@ describe('POST /api/cards/bulk', () => {
       4,
       expect.objectContaining({ type: 'CARDS_BULK_ISSUED', classId: 4, alertTriggered: true }),
     );
-    expect(queueWebUntisEventMock).toHaveBeenCalledTimes(3);
-    expect(queueTeamsRankMock).toHaveBeenCalledTimes(3);
+    expect(queueWebUntisEventsMock).toHaveBeenCalledTimes(1);
+    expect(queueWebUntisEventsMock.mock.calls[0]![0]).toHaveLength(3);
+    expect(queueWebUntisEventMock).not.toHaveBeenCalled();
+    expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
+    expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(3);
+    expect(queueTeamsRankMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when any target class does not exist and writes zero rows', async () => {
+    state.accessByClass.set(3, { classId: 3, exists: true, canRecord: true, canRead: true });
+    state.accessByClass.set(999, { classId: 999, exists: false, canRecord: false, canRead: false });
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 999 },
+      ],
+      cardType: 'green',
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error).toBe('Klasse nicht gefunden');
+    expect(state.transactionCalls).toBe(0);
+    expect(findPupilsInClassesMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects archived pupils with 400 and writes zero rows', async () => {
+    state.pupilsByKey.set('3:2', { id: 2, classId: 3, fullName: 'Archived Pupil', isArchived: true });
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 3 },
+      ],
+      cardType: 'yellow',
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Dieser Schüler gehört nicht zu dieser Klasse.');
+    expect(state.transactionCalls).toBe(0);
+    expect(state.insertedCards).toHaveLength(0);
+  });
+
+  it('batches validation and post-commit side effects in constant calls for a 60-card yellow batch', async () => {
+    const items = Array.from({ length: 60 }, (_, i) => ({
+      pupilId: i + 1,
+      classId: (i % 4) + 1,
+    }));
+
+    const res = await postBulk({
+      items,
+      cardType: 'yellow',
+      note: 'Große Sammelvergabe',
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().cards).toHaveLength(60);
+    expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
+    expect(findPupilsInClassesMock).toHaveBeenCalledTimes(1);
+    expect(getClassAccessMock).not.toHaveBeenCalled();
+    expect(findPupilInClassMock).not.toHaveBeenCalled();
+    expect(queueNotificationsMock).toHaveBeenCalledTimes(1);
+    expect(queueNotificationsMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(queueNotificationMock).not.toHaveBeenCalled();
+    expect(queueWebUntisEventsMock).toHaveBeenCalledTimes(1);
+    expect(queueWebUntisEventsMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(queueWebUntisEventMock).not.toHaveBeenCalled();
+    expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
+    expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(queueTeamsRankMock).not.toHaveBeenCalled();
   });
 });
 
@@ -411,8 +535,14 @@ describe('POST /api/cards/bulk-revoke', () => {
       4,
       expect.objectContaining({ type: 'CARDS_BULK_REVOKED', classId: 4 }),
     );
-    expect(queueWebUntisCorrectionMock).toHaveBeenCalledTimes(2);
-    expect(queueTeamsRankMock).toHaveBeenCalledTimes(2);
+    expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
+    expect(getClassAccessMock).not.toHaveBeenCalled();
+    expect(queueWebUntisCorrectionsMock).toHaveBeenCalledTimes(1);
+    expect(queueWebUntisCorrectionsMock.mock.calls[0]![0]).toHaveLength(2);
+    expect(queueWebUntisCorrectionMock).not.toHaveBeenCalled();
+    expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
+    expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(2);
+    expect(queueTeamsRankMock).not.toHaveBeenCalled();
   });
 
   it('rejects with 403 and revokes zero cards if caller cannot modify one card in the batch', async () => {
@@ -447,5 +577,33 @@ describe('POST /api/cards/bulk-revoke', () => {
     ];
     const res = await postBulkRevoke({ cardIds: [CARD_A, CARD_B] });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('batches class-access validation and post-commit side effects for 60 revoked yellow/red cards', async () => {
+    state.existingCards = Array.from({ length: 60 }, (_, idx) => ({
+      id: `10000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`,
+      pupilId: idx + 1,
+      classId: (idx % 4) + 1,
+      teacherId: 101,
+      cardType: idx % 2 === 0 ? 'yellow' : 'red',
+      note: 'Widerruf',
+      createdAt: new Date(),
+      revokedAt: null,
+    }));
+
+    const res = await postBulkRevoke({
+      cardIds: state.existingCards.map((card) => String(card.id)),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().revokedCount).toBe(60);
+    expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
+    expect(getClassAccessMock).not.toHaveBeenCalled();
+    expect(queueWebUntisCorrectionsMock).toHaveBeenCalledTimes(1);
+    expect(queueWebUntisCorrectionsMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(queueWebUntisCorrectionMock).not.toHaveBeenCalled();
+    expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
+    expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(queueTeamsRankMock).not.toHaveBeenCalled();
   });
 });

@@ -627,6 +627,42 @@ export async function findPupilInClass(
   return row;
 }
 
+/**
+ * Batch version of {@link findPupilInClass} for bulk write endpoints.
+ *
+ * Fetches all referenced pupils in a single query and returns only those that
+ * exist, are not archived (unless `allowArchived` is true), and match one of
+ * the requested `(pupilId, classId)` pairs.
+ */
+export async function findPupilsInClasses(
+  targets: ReadonlyArray<{ pupilId: number; classId: number }>,
+  opts?: { allowArchived?: boolean },
+): Promise<Map<number, PupilLookup>> {
+  const result = new Map<number, PupilLookup>();
+  if (targets.length === 0) return result;
+
+  const uniquePupilIds = Array.from(new Set(targets.map((target) => target.pupilId)));
+  const requestedPairs = new Set(targets.map((target) => `${target.classId}:${target.pupilId}`));
+
+  const rows = await db
+    .select({
+      id: pupils.id,
+      classId: pupils.classId,
+      fullName: pupils.fullName,
+      isArchived: pupils.isArchived,
+    })
+    .from(pupils)
+    .where(inArray(pupils.id, uniquePupilIds));
+
+  for (const row of rows) {
+    if (row.isArchived && !opts?.allowArchived) continue;
+    if (!requestedPairs.has(`${row.classId}:${row.id}`)) continue;
+    result.set(row.id, row);
+  }
+
+  return result;
+}
+
 export async function getPupil(pupilId: number): Promise<PupilLookup | undefined> {
   const [row] = await db
     .select({

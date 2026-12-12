@@ -8,7 +8,9 @@ import {
   assertPasswordCurrent,
   badRequest,
   findPupilInClass,
+  findPupilsInClasses,
   getClassAccess,
+  getClassAccessMap,
   getGlobalAccess,
   getPupil,
   hasPersistedTeacherActor,
@@ -20,9 +22,17 @@ import {
   safeTeacherId,
 } from '../lib/guards.js';
 import { broadcastToClass } from '../ws/live-sync.js';
-import { queueRedCardRankChange } from '../lib/teams.js';
-import { queueClassEventNotification } from '../lib/notification-events.js';
-import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
+import { queueRedCardRankChange, queueRedCardRankChanges } from '../lib/teams.js';
+import {
+  queueClassEventNotification,
+  queueClassEventNotifications,
+} from '../lib/notification-events.js';
+import {
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregCorrections,
+  queueWebUntisClassregEvent,
+  queueWebUntisClassregEvents,
+} from '../lib/webuntis/sync.js';
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
 const MAX_BULK_CARD_BATCH = 60;
@@ -350,12 +360,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      // Validate class access once per unique class before writing anything.
+      // Validate class access for all unique classes in one batched lookup before writing anything.
       const uniqueClassIds = Array.from(new Set(items.map((item) => item.classId)));
-      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
+      const accessByClassId = await getClassAccessMap(user, uniqueClassIds);
       for (const cid of uniqueClassIds) {
-        const access = await getClassAccess(user, cid);
-        if (!access.exists) {
+        const access = accessByClassId.get(cid);
+        if (!access?.exists) {
           return reply.status(404).send({ error: 'Klasse nicht gefunden' });
         }
         const crossClass = !access.canRecord;
@@ -364,10 +374,10 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
           });
         }
-        accessByClassId.set(cid, access);
       }
 
-      // Validate every pupil belongs to its claimed class before opening the transaction.
+      // Validate every pupil belongs to its claimed class in one batched lookup before opening the transaction.
+      const pupilsById = await findPupilsInClasses(items);
       const validatedTargets: Array<{
         pupilId: number;
         classId: number;
@@ -375,8 +385,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         crossClass: boolean;
       }> = [];
       for (const item of items) {
-        const pupil = await findPupilInClass(item.pupilId, item.classId);
-        if (!pupil) {
+        const pupil = pupilsById.get(item.pupilId);
+        if (!pupil || pupil.classId !== item.classId) {
           return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
         }
         const access = accessByClassId.get(item.classId)!;
@@ -473,36 +483,39 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const pupilNameById = new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName]));
-      for (const card of createdCards) {
-        const pupilName = pupilNameById.get(card.pupilId) ?? '';
-        queueClassEventNotification({
+      queueClassEventNotifications(
+        createdCards.map((card) => ({
           type: typedCard,
           classId: card.classId,
-          pupilName,
+          pupilName: pupilNameById.get(card.pupilId) ?? '',
           teacherId: actorId,
           note: cleanNote,
-        });
+        })),
+      );
 
-        if (typedCard === 'yellow') {
-          queueWebUntisClassregEvent({
+      if (typedCard === 'yellow') {
+        queueWebUntisClassregEvents(
+          createdCards.map((card) => ({
             pupilId: card.pupilId,
             classId: card.classId,
-            type: 'yellow',
+            type: 'yellow' as const,
             note: cleanNote,
             teacherUserId: user.id,
             sourceId: card.id,
-          });
-          queueRedCardRankChange({
+          })),
+        );
+        queueRedCardRankChanges(
+          createdCards.map((card) => ({
             pupilId: card.pupilId,
             classId: card.classId,
             actorTeacherId: actorId,
-            direction: 'issued',
-            cardType: 'yellow',
+            direction: 'issued' as const,
+            cardType: 'yellow' as const,
             cardId: card.id,
             source: `${config.yellowCardRankLossThreshold} Gelbe Karten`,
             note: cleanNote,
-          });
-        }
+          })),
+        );
       }
 
       return reply.status(201).send({
@@ -572,10 +585,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const uniqueClassIds = Array.from(new Set(existingCards.map((card) => card.classId)));
-      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
-      for (const cid of uniqueClassIds) {
-        accessByClassId.set(cid, await getClassAccess(user, cid));
-      }
+      const accessByClassId = await getClassAccessMap(user, uniqueClassIds);
 
       const isIssuerByCardId = new Map<string, boolean>();
       for (const card of existingCards) {
@@ -643,9 +653,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      for (const row of revokedRows) {
-        if (row.cardType === 'yellow' || row.cardType === 'red') {
-          queueWebUntisClassregCorrection({
+      const disciplinaryRevoked = revokedRows.filter(
+        (row): row is typeof row & { cardType: 'yellow' | 'red' } =>
+          row.cardType === 'yellow' || row.cardType === 'red',
+      );
+      if (disciplinaryRevoked.length > 0) {
+        queueWebUntisClassregCorrections(
+          disciplinaryRevoked.map((row) => ({
             pupilId: row.pupilId,
             classId: row.classId,
             type: row.cardType,
@@ -653,12 +667,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             occurredAt: row.createdAt,
             teacherUserId: user.id,
             sourceId: row.id,
-          });
-          queueRedCardRankChange({
+          })),
+        );
+        queueRedCardRankChanges(
+          disciplinaryRevoked.map((row) => ({
             pupilId: row.pupilId,
             classId: row.classId,
             actorTeacherId: user.teacherId ?? null,
-            direction: 'revoked',
+            direction: 'revoked' as const,
             cardType: row.cardType,
             cardId: row.id,
             cardCreatedAt: row.createdAt,
@@ -667,8 +683,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
                 ? 'Rote Karte'
                 : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
             note: row.note,
-          });
-        }
+          })),
+        );
       }
 
       return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });

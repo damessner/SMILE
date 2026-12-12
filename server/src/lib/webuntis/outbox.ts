@@ -53,6 +53,27 @@ export async function enqueueWebUntisOutbox(input: EnqueueOutboxInput): Promise<
     .onConflictDoNothing();
 }
 
+export async function enqueueWebUntisOutboxBatch(
+  inputs: ReadonlyArray<EnqueueOutboxInput>,
+): Promise<void> {
+  if (inputs.length === 0) return;
+  const now = new Date();
+  await db
+    .insert(webuntisSyncOutbox)
+    .values(
+      inputs.map((input) => ({
+        userId: input.userId ?? null,
+        kind: input.kind,
+        idempotencyKey: input.idempotencyKey ?? null,
+        payload: input.payload,
+        status: 'pending' as const,
+        maxAttempts: config.webuntis.sync.maxAttempts,
+        nextAttemptAt: now,
+      })),
+    )
+    .onConflictDoNothing();
+}
+
 export interface OutboxProcessResult {
   processed: number;
   succeeded: number;

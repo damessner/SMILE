@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import {
@@ -197,6 +197,66 @@ function eventEmail(
   return { subject, text, html };
 }
 
+const MAX_NOTIFICATION_CONCURRENCY = 5;
+
+interface SubscriberRow {
+  email: string;
+  userRole: string;
+  teacherShortName: string | null;
+  teacherActive: boolean | null;
+}
+
+function buildRecipientsFromRows(
+  rows: ReadonlyArray<SubscriberRow>,
+  leadershipEmails: ReadonlySet<string>,
+): Array<{ email: string; isLeadership: boolean }> {
+  const recipientsByAddress = new Map<string, { email: string; isLeadership: boolean }>();
+  for (const row of rows) {
+    if (row.userRole === 'pupil') continue;
+    if (row.userRole !== 'admin' && (row.teacherActive === false || row.teacherActive === null)) {
+      continue;
+    }
+    const email = row.email.trim();
+    if (!email) continue;
+    const key = email.toLowerCase();
+    const isLeadership =
+      row.userRole === 'admin' ||
+      (row.teacherShortName != null &&
+        HEADMASTER_SHORTNAMES.has(row.teacherShortName.trim().toUpperCase())) ||
+      leadershipEmails.has(key);
+    const existing = recipientsByAddress.get(key);
+    recipientsByAddress.set(key, {
+      email: existing?.email ?? email,
+      isLeadership: (existing?.isLeadership ?? false) || isLeadership,
+    });
+  }
+  return [...recipientsByAddress.values()];
+}
+
+async function runWithBoundedConcurrency<T>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const item = items[nextIndex];
+        nextIndex += 1;
+        if (item === undefined) continue;
+        try {
+          await worker(item);
+        } catch {
+          // Best-effort delivery: individual failures must not abort remaining mails.
+        }
+      }
+    }),
+  );
+}
+
 /**
  * Queue an event mail for every user subscribed to this class and event type.
  * Called after the card/time-out transaction; not awaited by the route.
@@ -231,28 +291,7 @@ export function queueClassEventNotification(event: ClassEvent): void {
     const leadershipEmails = new Set(
       config.email.leadershipTo.map((addr) => addr.trim().toLowerCase()).filter(Boolean),
     );
-    const recipientsByAddress = new Map<string, { email: string; isLeadership: boolean }>();
-    for (const row of rows) {
-      if (row.userRole === 'pupil') continue;
-      if (row.userRole !== 'admin' && (row.teacherActive === false || row.teacherActive === null)) {
-        continue;
-      }
-      const email = row.email.trim();
-      if (!email) continue;
-      const key = email.toLowerCase();
-      const isLeadership =
-        row.userRole === 'admin' ||
-        (row.teacherShortName != null &&
-          HEADMASTER_SHORTNAMES.has(row.teacherShortName.trim().toUpperCase())) ||
-        leadershipEmails.has(key);
-      const existing = recipientsByAddress.get(key);
-      recipientsByAddress.set(key, {
-        email: existing?.email ?? email,
-        isLeadership: (existing?.isLeadership ?? false) || isLeadership,
-      });
-    }
-
-    const recipients = [...recipientsByAddress.values()];
+    const recipients = buildRecipientsFromRows(rows, leadershipEmails);
     if (recipients.length === 0) return;
 
     const needsTimeoutHistory =
@@ -281,6 +320,209 @@ export function queueClassEventNotification(event: ClassEvent): void {
         }),
       ),
     );
+  })().catch((error) => {
+    const name = error instanceof Error ? error.name : 'UnknownError';
+    console.warn(`[notifications] class event delivery skipped (${name})`);
+  });
+}
+
+/**
+ * Batch version of {@link queueClassEventNotification} for bulk card actions.
+ *
+ * Resolves subscriptions, class names, and teacher names once for the entire
+ * batch instead of per card, then delivers per-pupil emails with bounded
+ * concurrency so SMTP servers are not hit with dozens of simultaneous sends.
+ */
+export function queueClassEventNotifications(events: ReadonlyArray<ClassEvent>): void {
+  if (!isSmtpConfigured() || events.length === 0) return;
+
+  void (async () => {
+    const uniqueClassIds = Array.from(new Set(events.map((event) => event.classId)));
+    const uniqueEventTypes = Array.from(new Set(events.map((event) => event.type)));
+    const firstEventType = uniqueEventTypes[0];
+    const eventFilter =
+      uniqueEventTypes.length === 1 && firstEventType !== undefined
+        ? eq(EVENT_COLUMN[firstEventType], true)
+        : or(...uniqueEventTypes.map((type) => eq(EVENT_COLUMN[type], true)));
+
+    const rows = await db
+      .select({
+        classId: notificationSubscriptions.classId,
+        email: notificationPreferences.email,
+        userRole: users.role,
+        teacherShortName: teachers.shortName,
+        teacherActive: teachers.active,
+        green: notificationSubscriptions.green,
+        yellow: notificationSubscriptions.yellow,
+        red: notificationSubscriptions.red,
+        timeout: notificationSubscriptions.timeout,
+        cooldown: notificationSubscriptions.cooldown,
+      })
+      .from(notificationSubscriptions)
+      .innerJoin(
+        notificationPreferences,
+        eq(notificationPreferences.userId, notificationSubscriptions.userId),
+      )
+      .innerJoin(users, eq(users.id, notificationSubscriptions.userId))
+      .leftJoin(teachers, eq(teachers.id, users.teacherId))
+      .where(
+        and(
+          inArray(notificationSubscriptions.classId, uniqueClassIds),
+          eventFilter,
+          ne(users.role, 'pupil'),
+          or(eq(users.role, 'admin'), eq(teachers.active, true)),
+        ),
+      );
+
+    if (rows.length === 0) return;
+
+    const leadershipEmails = new Set(
+      config.email.leadershipTo.map((addr) => addr.trim().toLowerCase()).filter(Boolean),
+    );
+
+    const rowsByClassAndType = new Map<string, SubscriberRow[]>();
+    for (const row of rows) {
+      for (const type of uniqueEventTypes) {
+        if (!row[type]) continue;
+        const key = `${row.classId}:${type}`;
+        const list = rowsByClassAndType.get(key);
+        if (list) {
+          list.push(row);
+        } else {
+          rowsByClassAndType.set(key, [row]);
+        }
+      }
+    }
+
+    const recipientsByClassAndType = new Map<
+      string,
+      Array<{ email: string; isLeadership: boolean }>
+    >();
+    for (const [key, matchingRows] of rowsByClassAndType) {
+      const recipients = buildRecipientsFromRows(matchingRows, leadershipEmails);
+      if (recipients.length > 0) {
+        recipientsByClassAndType.set(key, recipients);
+      }
+    }
+
+    const deliverableEvents = events
+      .map((event) => ({
+        event,
+        recipients: recipientsByClassAndType.get(`${event.classId}:${event.type}`) ?? [],
+      }))
+      .filter((entry) => entry.recipients.length > 0);
+
+    if (deliverableEvents.length === 0) return;
+
+    const neededClassIds = Array.from(
+      new Set(deliverableEvents.map((entry) => entry.event.classId)),
+    );
+    const neededTeacherIds = Array.from(
+      new Set(
+        deliverableEvents
+          .map((entry) => entry.event.teacherId)
+          .filter((id): id is number => id !== null),
+      ),
+    );
+    const timeoutHistoryPupilIds = Array.from(
+      new Set(
+        deliverableEvents
+          .flatMap((entry) =>
+            entry.event.type === 'timeout' &&
+            entry.event.pupilId !== undefined &&
+            entry.recipients.some((recipient) => recipient.isLeadership)
+              ? [entry.event.pupilId]
+              : [],
+          ),
+      ),
+    );
+
+    const [classRows, teacherRows, timeoutHistoryRows] = await Promise.all([
+      db
+        .select({ id: schoolClasses.id, name: schoolClasses.name })
+        .from(schoolClasses)
+        .where(inArray(schoolClasses.id, neededClassIds)),
+      neededTeacherIds.length > 0
+        ? db
+            .select({ id: teachers.id, fullName: teachers.fullName })
+            .from(teachers)
+            .where(inArray(teachers.id, neededTeacherIds))
+        : Promise.resolve<Array<{ id: number; fullName: string }>>([]),
+      timeoutHistoryPupilIds.length > 0
+        ? db
+            .select({
+              pupilId: timeoutIncidents.pupilId,
+              sentAt: timeoutIncidents.sentAt,
+              teacherFullName: teachers.fullName,
+              taskAssignment: timeoutIncidents.taskAssignment,
+              retroactive: timeoutIncidents.retroactive,
+            })
+            .from(timeoutIncidents)
+            .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
+            .where(
+              and(
+                inArray(timeoutIncidents.pupilId, timeoutHistoryPupilIds),
+                eq(timeoutIncidents.kind, 'timeout'),
+              ),
+            )
+            .orderBy(desc(timeoutIncidents.sentAt), desc(timeoutIncidents.recordedAt))
+        : Promise.resolve<
+            Array<{
+              pupilId: number;
+              sentAt: Date | string;
+              teacherFullName: string | null;
+              taskAssignment: string;
+              retroactive: boolean;
+            }>
+          >([]),
+    ]);
+
+    const classNameById = new Map(classRows.map((row) => [row.id, row.name]));
+    const teacherNameById = new Map(teacherRows.map((row) => [row.id, row.fullName]));
+    const timeoutHistoryByPupil = new Map<number, TimeoutHistoryEntry[]>();
+    for (const row of timeoutHistoryRows) {
+      const entry: TimeoutHistoryEntry = {
+        sentAt: row.sentAt instanceof Date ? row.sentAt : new Date(row.sentAt),
+        teacherName: row.teacherFullName ?? 'Schulleitung',
+        taskAssignment: row.taskAssignment,
+        retroactive: Boolean(row.retroactive),
+      };
+      const list = timeoutHistoryByPupil.get(row.pupilId);
+      if (list) {
+        list.push(entry);
+      } else {
+        timeoutHistoryByPupil.set(row.pupilId, [entry]);
+      }
+    }
+
+    const mailTasks: Array<{ to: string[]; subject: string; text: string; html: string }> = [];
+    for (const { event, recipients } of deliverableEvents) {
+      const className = classNameById.get(event.classId) ?? '—';
+      const teacherName =
+        event.teacherId === null
+          ? 'Schulleitung'
+          : (teacherNameById.get(event.teacherId) ?? 'Unbekannt');
+      const timeoutHistory =
+        event.type === 'timeout' && event.pupilId !== undefined
+          ? (timeoutHistoryByPupil.get(event.pupilId) ?? [])
+          : [];
+      const standardContent = eventEmail(event, className, teacherName);
+      const leadershipContent =
+        event.type === 'timeout' && timeoutHistory.length > 0
+          ? eventEmail(event, className, teacherName, timeoutHistory)
+          : standardContent;
+
+      for (const recipient of recipients) {
+        mailTasks.push({
+          ...(recipient.isLeadership ? leadershipContent : standardContent),
+          to: [recipient.email],
+        });
+      }
+    }
+
+    await runWithBoundedConcurrency(mailTasks, MAX_NOTIFICATION_CONCURRENCY, async (mail) => {
+      await sendMail(mail);
+    });
   })().catch((error) => {
     const name = error instanceof Error ? error.name : 'UnknownError';
     console.warn(`[notifications] class event delivery skipped (${name})`);
