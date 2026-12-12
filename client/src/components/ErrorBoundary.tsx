@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Button } from './ui/Button';
 
 interface Props {
   children: ReactNode;
@@ -60,21 +61,21 @@ export class ErrorBoundary extends Component<Props, State> {
               </details>
             )}
             <div className="pt-2 flex flex-col gap-2">
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={() => window.location.reload()}
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm transition flex items-center justify-center gap-2"
+                className="w-full"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 <span>Seite neu laden</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={this.handleReset}
-                className="w-full py-2 rounded-xl bg-surface-2 hover:bg-surface-bright text-on-surface-variant font-bold text-sm transition"
+                className="w-full"
               >
                 Sitzung zurücksetzen (Abmelden & Neu laden)
-              </button>
+              </Button>
             </div>
           </div>
         </div>

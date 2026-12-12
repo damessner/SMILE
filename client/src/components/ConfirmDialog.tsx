@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Dialog } from './ui/Dialog';
+import { Button } from './ui/Button';
 
 /**
  * Promise-based confirmation dialog.
@@ -110,24 +111,22 @@ function ConfirmDialog({
         )}
 
         <div className="flex gap-3">
-          <button
+          <Button
             ref={cancelRef}
+            variant="secondary"
             onClick={() => onSettle(false)}
-            className="focus-ring flex-1 min-h-[44px] px-4 rounded-xl bg-surface-2 border border-hairline-strong
-                       text-on-surface font-bold hover:bg-surface-3 transition"
+            className="flex-1"
           >
             {cancelLabel}
-          </button>
-          <button
+          </Button>
+          <Button
             ref={confirmRef}
+            variant={danger ? 'danger' : 'primary'}
             onClick={() => onSettle(true)}
-            className={`focus-ring flex-1 min-h-[44px] px-4 rounded-xl font-bold text-on-surface transition
-              ${danger
-                ? 'bg-rose-600 hover:bg-rose-500 shadow-lg shadow-sm'
-                : 'bg-amber-500 hover:bg-amber-400 text-on-accent'}`}
+            className="flex-1"
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
     </Dialog>
   );

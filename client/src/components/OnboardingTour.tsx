@@ -26,7 +26,7 @@ import { User } from '../types';
 import { isTabVisible, type AppTab } from '../app/types';
 import { isSchoolLeadershipUser } from '../app/helpers';
 import { markOnboardingTourSeen } from '../lib/onboarding';
-import { IconButton, Meter, useDialogA11y } from './ui';
+import { Button, IconButton, Meter, useDialogA11y } from './ui';
 
 export interface OnboardingTourProps {
   isOpen: boolean;
@@ -679,34 +679,37 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             {/* Action Buttons */}
             <div className="flex items-center gap-2">
               {safeStepIndex > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setCurrentStep((s) => Math.max(0, s - 1))}
-                  className="pressable focus-ring px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-3 flex items-center gap-1 whitespace-nowrap transition"
+                  className="whitespace-nowrap gap-1"
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Zurück</span>
-                </button>
+                </Button>
               )}
 
               {safeStepIndex < steps.length - 1 ? (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => setCurrentStep((s) => Math.min(steps.length - 1, s + 1))}
-                  className="pressable focus-ring px-4 py-1.5 rounded-lg bg-accent-dim hover:brightness-110 text-on-accent font-semibold text-sm flex items-center gap-1 whitespace-nowrap shadow-sm transition"
+                  className="whitespace-nowrap gap-1"
                 >
                   <span>Weiter</span>
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="success"
+                  size="sm"
                   onClick={handleFinish}
-                  className="pressable focus-ring px-4 py-1.5 rounded-lg bg-positive hover:brightness-110 text-surface-lowest font-semibold text-sm flex items-center gap-1.5 whitespace-nowrap shadow-sm transition"
+                  className="whitespace-nowrap gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   <span>SMILE starten</span>
-                </button>
+                </Button>
               )}
             </div>
           </div>
