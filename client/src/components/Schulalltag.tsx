@@ -258,6 +258,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
 
+  // Release Time-Out / Cool-Down Modal
+  const [releaseTarget, setReleaseTarget] = useState<{
+    id: string;
+    pupilName: string;
+    className: string;
+    kind: 'timeout' | 'cooldown';
+    taskAssignment: string;
+  } | null>(null);
+  const [releaseNote, setReleaseNote] = useState('');
+  const [submittingRelease, setSubmittingRelease] = useState(false);
+
   // Quick inline note state per pupil
   const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
   const [savingInlineNote, setSavingInlineNote] = useState<number | null>(null);
@@ -1028,31 +1039,32 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  // Resolve Time-Out / Cool-Down in LW
-  const handleResolveTimeout = async (
-    id: string,
-    pupilName: string,
-    kind: 'timeout' | 'cooldown' = 'timeout',
-  ) => {
-    const isCooldown = kind === 'cooldown';
-    const ok = await confirm({
-      title: `${pupilName} zurück in die Klasse?`,
-      message: isCooldown
-        ? 'Der Cool-Down wird beendet.'
-        : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
-      confirmLabel: 'Zurück schicken',
-      tone: 'default',
+  // Open release modal for Time-Out / Cool-Down in LW
+  const handleOpenReleaseTimeout = (item: TimeoutItem) => {
+    setReleaseNote('');
+    setReleaseTarget({
+      id: item.id,
+      pupilName: item.pupil_name,
+      className: item.class_name,
+      kind: item.kind === 'cooldown' ? 'cooldown' : 'timeout',
+      taskAssignment: item.task_assignment || '',
     });
-    if (!ok) return;
+  };
 
+  // Resolve Time-Out / Cool-Down in LW
+  const handleConfirmReleaseTimeout = async () => {
+    if (!releaseTarget || submittingRelease) return;
+
+    setSubmittingRelease(true);
+    const trimmedNote = releaseNote.trim();
+    const { id, pupilName } = releaseTarget;
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
       entityId: id,
     });
     try {
-      await resolveTimeout(
-        id,
-        isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
-      );
+      await resolveTimeout(id, trimmedNote || undefined);
+      setReleaseTarget(null);
+      setReleaseNote('');
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
@@ -1061,6 +1073,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Zurückschicken');
     } finally {
+      setSubmittingRelease(false);
       mutation.finish();
     }
   };
@@ -1902,13 +1915,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleResolveTimeout(
-                          currentClassIntervention.id,
-                          currentClassIntervention.pupil_name,
-                          currentClassIntervention.kind,
-                        )
-                      }
+                      onClick={() => handleOpenReleaseTimeout(currentClassIntervention)}
                       className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
@@ -2291,7 +2298,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleResolveTimeout(item.id, item.pupil_name, item.kind)}
+                          onClick={() => handleOpenReleaseTimeout(item)}
                           className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
                         >
                           <Check className="w-4 h-4" />
@@ -2351,6 +2358,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
                         &bdquo;{h.task_assignment}&ldquo;
                       </p>
+                      {h.status === 'resolved' && (h.resolution_note || h.resolved_by_short) && (
+                        <p className="text-2xs text-positive mt-1 selectable">
+                          {h.resolution_note
+                            ? `Rückmeldung: ${h.resolution_note}${h.resolved_by_short ? ` · von ${h.resolved_by_short}` : ''}`
+                            : `Zurückgeschickt von ${h.resolved_by_short}`}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -3142,7 +3156,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       )}
 
       <Suspense fallback={null}>
-        {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
+        {Boolean(activeCardModal || redCardTarget || timeoutTarget || releaseTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
             canManageTags={canManageBehaviorTags}
@@ -3188,6 +3202,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             onTimeoutRetroPeriodChange={setTimeoutRetroPeriod}
             submittingTimeout={submittingTimeout}
             onConfirmTimeout={handleConfirmTimeout}
+            releaseTarget={releaseTarget}
+            onCloseRelease={() => {
+              setReleaseTarget(null);
+              setReleaseNote('');
+            }}
+            releaseNote={releaseNote}
+            onReleaseNoteChange={setReleaseNote}
+            submittingRelease={submittingRelease}
+            onConfirmRelease={handleConfirmReleaseTimeout}
           />
         )}
 

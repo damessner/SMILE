@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -30,6 +30,7 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   ),
   canActOnTimeout: vi.fn<(user: unknown, classId: number) => Promise<boolean>>(async () => false),
   dbSelectMock: vi.fn<() => any[]>(() => []),
+  dbUpdateSetMock: vi.fn((_values?: Record<string, unknown>) => undefined),
   dbUpdateReturningMock: vi.fn<() => any[]>(() => []),
   dbInsertValuesMock: vi.fn((_row?: unknown) => undefined),
   classAccessMock: vi.fn(async () => ({ exists: true, canRecord: true })),
@@ -52,11 +53,14 @@ function makeChain(result: any) {
 const dbMock: any = {
   select: vi.fn(() => makeChain(dbSelectMock())),
   update: vi.fn(() => ({
-    set: vi.fn(() => ({
-      where: vi.fn(() => ({
-        returning: vi.fn(async () => dbUpdateReturningMock()),
-      })),
-    })),
+    set: vi.fn((values: Record<string, unknown>) => {
+      dbUpdateSetMock(values);
+      return {
+        where: vi.fn(() => ({
+          returning: vi.fn(async () => dbUpdateReturningMock()),
+        })),
+      };
+    }),
   })),
   insert: vi.fn(() => ({
     values: vi.fn((row: unknown) => {
@@ -197,6 +201,55 @@ describe('GET /api/timeouts/active — scoping', () => {
   });
 });
 
+describe('GET /api/timeouts/history — scoping', () => {
+  const getHistory = () => app!.inject({ method: 'GET', url: '/api/timeouts/history' });
+
+  it('applies the class scope inside SQL before LIMIT 50 for regular teachers', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(params).toEqual([false, [3, 4]]);
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT 50'));
+  });
+
+  it('grants an on-duty teacher an unrestricted cross-class history read', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    queryMock.mockResolvedValue({
+      rows: [{ id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' }],
+    });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    const [, params] = queryMock.mock.calls[0]!;
+    expect(params).toEqual([true, null]);
+    expect(res.json()).toEqual([
+      { id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' },
+    ]);
+  });
+
+  it('short-circuits without querying when a non-duty teacher has no assigned classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pupil caller with 403 without querying', async () => {
+    currentUser = { id: 'p1', username: 'pupil', role: 'pupil', teacherId: 7 };
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: null, forbidden: true });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused', () => {
   const post = (id: string, body = {}) =>
     app!.inject({ method: 'POST', url: `/api/timeouts/${id}/resolve`, payload: body });
@@ -274,6 +327,40 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     const res = await post('not-a-uuid');
     expect(res.statusCode).toBe(400);
     expect(canActOnTimeout).not.toHaveBeenCalled();
+  });
+
+  it('persists a kind-aware fallback note when resolving a timeout or cooldown with an empty note', async () => {
+    canActOnTimeout.mockResolvedValue(true);
+
+    // Timeout with empty note -> Arbeitsauftrag in Lernwerkstatt erledigt
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout', status: 'resolved' }]);
+    const timeoutRes = await post(VALID_ID, { resolutionNote: '   ' });
+    expect(timeoutRes.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Arbeitsauftrag in Lernwerkstatt erledigt' }),
+    );
+
+    // Cooldown with empty note -> Cool-Down beendet
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown', status: 'resolved' }]);
+    const cooldownRes = await post(VALID_ID, {});
+    expect(cooldownRes.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Cool-Down beendet' }),
+    );
+  });
+
+  it('trims and persists a custom resolutionNote', async () => {
+    canActOnTimeout.mockResolvedValue(true);
+    dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout' }]);
+    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, status: 'resolved' }]);
+
+    const res = await post(VALID_ID, { resolutionNote: '  Aufgaben sauber gelöst  ' });
+    expect(res.statusCode).toBe(200);
+    expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolutionNote: 'Aufgaben sauber gelöst' }),
+    );
   });
 });
 

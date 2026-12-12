@@ -92,4 +92,49 @@ describe('PupilProfileModal error recovery', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('renders resolution_note and resolved_by_short on resolved timeout cards', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce({
+      ...MOCK_PROFILE,
+      timeouts: [
+        {
+          id: 'ti-resolved',
+          sent_at: '2026-10-10T09:00:00.000Z',
+          task_assignment: 'Mathe-Arbeitsblatt Seite 42',
+          kind: 'timeout',
+          status: 'resolved',
+          resolved_at: '2026-10-10T09:45:00.000Z',
+          resolution_note: 'Arbeitsblatt bis Aufgabe 5 sauber gelöst.',
+          sent_by_short: 'HUB',
+          resolved_by_short: 'MUE',
+        },
+        {
+          id: 'ti-active',
+          sent_at: '2026-10-11T10:00:00.000Z',
+          task_assignment: 'Kurze Auszeit',
+          kind: 'cooldown',
+          status: 'active',
+          resolved_at: null,
+          resolution_note: null,
+          sent_by_short: 'HUB',
+          resolved_by_short: null,
+        },
+      ],
+    } as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={vi.fn()} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Karten- & Vorfallshistorie/i }),
+    );
+    expect(await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.')).toBeInTheDocument();
+    expect(screen.getByText(/Rückmeldung · von MUE:/)).toBeInTheDocument();
+  });
 });

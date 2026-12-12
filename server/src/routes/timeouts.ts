@@ -10,7 +10,6 @@ badRequest,
 findPupilInClass,
 forbid,
 getClassAccess,
-getGlobalAccess,
 getPupil,
 getTeacher,
 hasPersistedTeacherActor,
@@ -515,7 +514,11 @@ error:
           status: 'resolved',
           resolvedAt: new Date(),
           resolvedBy: safeTeacherId(user.teacherId),
-          resolutionNote: cleanNote || 'Arbeitsauftrag in Lernwerkstatt erledigt',
+          resolutionNote:
+            cleanNote ||
+            (existing.kind === 'cooldown'
+              ? 'Cool-Down beendet'
+              : 'Arbeitsauftrag in Lernwerkstatt erledigt'),
         })
         .where(and(eq(timeoutIncidents.id, id), eq(timeoutIncidents.status, 'active')))
         .returning();
@@ -630,11 +633,16 @@ error:
     return reply.send({ success: true, id });
   });
 
-  /** GET /api/timeouts/history — recent timeouts, scoped to the caller's classes. */
+  /** GET /api/timeouts/history — recent timeouts, scoped by LW duty or the caller's classes. */
   fastify.get('/history', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
-    const global = await getGlobalAccess(user);
-    if (global.classIds !== null && global.classIds.length === 0) return reply.send([]);
+    const scope = await timeoutVisibility(user);
+    if (scope.forbidden) {
+      return forbid(reply);
+    }
+    if (!scope.onDuty && scope.classIds?.length === 0) {
+      return reply.send([]);
+    }
 
     const rows = await getPool().query(
       `SELECT ti.id,
@@ -664,10 +672,10 @@ error:
          LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE (ti.sent_at >= NOW() - INTERVAL '48 hours'
                OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))
-          AND ($1::int[] IS NULL OR sc.id = ANY($1::int[]))
+          AND ($1::bool OR sc.id = ANY($2::int[]))
         ORDER BY ti.recorded_at DESC, ti.sent_at DESC
         LIMIT 50`,
-      [global.classIds],
+      [scope.onDuty, scope.classIds],
     );
     return reply.send(rows.rows);
   });

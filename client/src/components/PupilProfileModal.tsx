@@ -654,6 +654,19 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           </p>
                         </div>
 
+                        {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
+                          <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
+                            <strong className="text-positive text-2xs uppercase tracking-wider">
+                              Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
+                            </strong>
+                            {ti.resolution_note && (
+                              <p className="text-on-surface mt-0.5 selectable">
+                                {ti.resolution_note}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
                           <span>
                             Geschickt von: <strong className="text-amber-300">{ti.sent_by_short}</strong>
