@@ -26,7 +26,7 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { IconButton, Meter, StatusBanner, useDialogA11y } from './ui';
+import { IconButton, LiveRegion, Meter, StatusBanner, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { getRankVisuals } from '../lib/conferenceEvidence';
 import type { AssessmentRank } from '../lib/pupilItems';
@@ -590,16 +590,28 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         </StatusBanner>
       )}
 
+      {/* Persistent walkthrough announcer for keyboard and button pupil navigation */}
+      <LiveRegion visuallyHidden>
+        {!loading && viewMode === 'walkthrough' && currentPupil
+          ? `${currentPupil.fullName}, Schüler*in ${currentPupilIndex + 1} von ${pupils.length}`
+          : ''}
+      </LiveRegion>
+
       {/* Main Content Area */}
-      {loading ? (
-        <div className="flex-1 flex items-center justify-center text-on-surface-muted text-sm">
-          Lade Konferenzdaten für Klasse {currentClass?.name}...
-        </div>
-      ) : pupils.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-on-surface-muted text-sm">
-          Keine aktiven Schüler in Klasse {currentClass?.name} gefunden.
-        </div>
-      ) : viewMode === 'walkthrough' && currentPupil ? (
+      <LiveRegion
+        className={
+          loading || pupils.length === 0
+            ? 'flex-1 flex items-center justify-center text-on-surface-muted text-sm'
+            : undefined
+        }
+      >
+        {loading
+          ? `Lade Konferenzdaten für Klasse ${currentClass?.name}...`
+          : pupils.length === 0
+            ? `Keine aktiven Schüler in Klasse ${currentClass?.name} gefunden.`
+            : null}
+      </LiveRegion>
+      {!loading && pupils.length > 0 && (viewMode === 'walkthrough' && currentPupil ? (
         /* ========================================================================= */
         /* WALKTHROUGH PRESENTATION MODE (Schüler für Schüler Beamer-Präsentation)   */
         /* ========================================================================= */
@@ -1338,7 +1350,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
             );
           })}
         </div>
-      )}
+      ))}
 
       {/* Bottom Bar: Pupil Carousel & Navigation */}
       <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0">

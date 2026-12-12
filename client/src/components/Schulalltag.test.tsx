@@ -881,7 +881,10 @@ describe('Schulalltag retroactive card note editing', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(api.updateCardNote).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i)).toBeInTheDocument();
+    const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    expect(
+      await within(toastViewport).findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1184,7 +1187,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await userEvent.selectOptions(screen.getByLabelText('Schulstunde'), '2');
       await userEvent.click(screen.getByRole('button', { name: /Time-Out nachtragen/i }));
 
-      expect(await screen.findByText(/Time-Out nachgetragen/i)).toBeInTheDocument();
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(await within(toastViewport).findByText(/Time-Out nachgetragen/i)).toBeInTheDocument();
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
       await userEvent.click(undoBtn);
 
@@ -1241,7 +1245,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         expect(api.issueCard).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'Hat Mitschülerin geholfen');
       });
-      expect(await screen.findByText('Notiz gespeichert.')).toBeInTheDocument();
+      const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+      expect(await within(toastViewport).findByText('Notiz gespeichert.')).toBeInTheDocument();
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
       await userEvent.click(undoBtn);
@@ -1350,13 +1355,23 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Error')]);
 
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/Verhaltenskarten konnten nicht geladen werden/i);
+      let alert!: HTMLElement;
+      await waitFor(() => {
+        const match = screen
+          .getAllByRole('alert')
+          .find((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+        expect(match).toBeDefined();
+        alert = match!;
+      });
 
       await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
 
       await waitFor(() => {
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(
+          screen
+            .getAllByRole('alert')
+            .some((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+        ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
     });
@@ -1373,13 +1388,23 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna TimeoutErr')]);
 
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/Lernwerkstatt-Daten konnten nicht geladen werden/i);
+      let alert!: HTMLElement;
+      await waitFor(() => {
+        const match = screen
+          .getAllByRole('alert')
+          .find((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+        expect(match).toBeDefined();
+        alert = match!;
+      });
 
       await userEvent.click(within(alert).getByRole('button', { name: /Neu laden/i }));
 
       await waitFor(() => {
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(
+          screen
+            .getAllByRole('alert')
+            .some((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+        ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
     });
@@ -2157,6 +2182,64 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+    });
+
+    it('exposes persistent polite live regions for filtered pupil ledger empty and Time-Out loading/empty states without moving focus', async () => {
+      const api = await import('../services/api');
+      let resolveTimeouts!: (value: any[]) => void;
+      vi.mocked(api.getActiveTimeouts).mockImplementation(
+        () => new Promise((resolve) => { resolveTimeouts = resolve; }),
+      );
+      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
+
+      const { unmount } = renderSchulalltag([pupil(1, 'Anna Gruber')]);
+
+      const searchInput = await screen.findByLabelText('Lernende suchen');
+      searchInput.focus();
+      expect(document.activeElement).toBe(searchInput);
+
+      fireEvent.change(searchInput, { target: { value: 'Niemand' } });
+      const emptyLedgerMsg = await screen.findByText('Keine Schüler gefunden für diese Auswahl.');
+      const ledgerLiveRegion = emptyLedgerMsg.closest('[role="status"]');
+      expect(ledgerLiveRegion).toBeInTheDocument();
+      expect(ledgerLiveRegion).toHaveAttribute('aria-atomic', 'true');
+      expect(document.activeElement).toBe(searchInput);
+
+      unmount();
+
+      // Render Lernwerkstatt view while timeouts are still loading.
+      const lwClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const lwUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <Schulalltag
+              currentClass={lwClass}
+              classes={[lwClass]}
+              pupils={[pupil(1, 'Anna Gruber')]}
+              currentUser={lwUser}
+              criteria={CRITERIA}
+              viewMode="lw"
+              onSelectClass={vi.fn()}
+              onRefreshClassData={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      const loadingMsg = await screen.findByText('Lade Time-Out Daten...');
+      const timeoutLiveRegion = loadingMsg.closest('[role="status"]');
+      expect(timeoutLiveRegion).toBeInTheDocument();
+      expect(timeoutLiveRegion).toHaveAttribute('aria-atomic', 'true');
+
+      await act(async () => {
+        resolveTimeouts([]);
+      });
+
+      const emptyTimeoutMsg = await screen.findByText(
+        'Aktuell keine Schüler im Time-Out oder Cool-Down!',
+      );
+      expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
     });
   });
 });

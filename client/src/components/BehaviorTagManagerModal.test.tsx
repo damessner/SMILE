@@ -90,4 +90,25 @@ describe('BehaviorTagManagerModal', () => {
     expect(screen.getByText('Körperliche Gewalt')).toBeInTheDocument();
     expect(screen.queryByText('Vorbildliches Engagement')).not.toBeInTheDocument();
   });
+
+  it('announces tag loading and empty category states inside a persistent polite LiveRegion', async () => {
+    let resolveTags!: (value: { tags: typeof initialTags }) => void;
+    (api.getBehaviorTags as any).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveTags = resolve; }),
+    );
+
+    renderModal();
+
+    const loadingText = screen.getByText('Lade Verhaltenstags...');
+    const liveRegion = loadingText.closest('[role="status"]');
+    expect(liveRegion).toBeInTheDocument();
+    expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+
+    resolveTags({ tags: initialTags });
+    expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
+
+    // Switch to a category with no active tags ("Gelb") — updates the same persistent LiveRegion.
+    fireEvent.click(screen.getByRole('tab', { name: /Gelb/i }));
+    expect(liveRegion).toHaveTextContent('Keine aktiven Tags in dieser Kategorie.');
+  });
 });

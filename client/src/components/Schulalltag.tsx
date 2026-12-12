@@ -46,7 +46,7 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField } from './ui';
+import { FormField, LiveRegion } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
@@ -2227,19 +2227,22 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               </div>
             )}
             <div className="pt-4">
-              {loadingTimeouts && activeTimeouts.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant text-sm">
-                  Lade Time-Out Daten...
-                </div>
-              ) : activeTimeouts.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
-                  <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" />
-                  <p className="font-bold text-on-surface text-base">Aktuell keine Schüler im Time-Out oder Cool-Down!</p>
-                  <p className="text-sm text-on-surface-variant mt-0.5">
-                    Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt, erscheint sie/er hier live.
-                  </p>
-                </div>
-              ) : (
+              <LiveRegion>
+                {loadingTimeouts && activeTimeouts.length === 0 ? (
+                  <div className="py-12 text-center text-on-surface-variant text-sm">
+                    Lade Time-Out Daten...
+                  </div>
+                ) : activeTimeouts.length === 0 ? (
+                  <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
+                    <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" aria-hidden="true" />
+                    <p className="font-bold text-on-surface text-base">Aktuell keine Schüler im Time-Out oder Cool-Down!</p>
+                    <p className="text-sm text-on-surface-variant mt-0.5">
+                      Sobald eine Lehrkraft eine Schülerin / einen Schüler in die Lernwerkstatt schickt, erscheint sie/er hier live.
+                    </p>
+                  </div>
+                ) : null}
+              </LiveRegion>
+              {activeTimeouts.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {activeTimeouts.map((item) => (
                     <div
@@ -2413,35 +2416,38 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           </div>
 
           <div className="flex flex-col gap-2">
-            {filteredPupils.length === 0 ? (
-              <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
-                <p>Keine Schüler gefunden für diese Auswahl.</p>
-                <div className="flex items-center justify-center gap-2">
-                  {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickFilter('all');
-                        setFilterRank('all');
-                        setSearchQuery('');
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
-                    >
-                      Filter zurücksetzen
-                    </button>
-                  )}
-                  {quickFilter === 'lw' && (
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('lw')}
-                      className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
-                    >
-                      Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
-                    </button>
-                  )}
+            <LiveRegion>
+              {filteredPupils.length === 0 ? (
+                <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
+                  <p>Keine Schüler gefunden für diese Auswahl.</p>
+                  <div className="flex items-center justify-center gap-2">
+                    {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickFilter('all');
+                          setFilterRank('all');
+                          setSearchQuery('');
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
+                      >
+                        Filter zurücksetzen
+                      </button>
+                    )}
+                    {quickFilter === 'lw' && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('lw')}
+                        className="px-3 py-1.5 rounded-full bg-accent text-on-accent text-2xs font-bold transition"
+                      >
+                        Lernwerkstatt-Raum öffnen ({activeTimeouts.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : (
+              ) : null}
+            </LiveRegion>
+            {filteredPupils.length > 0 && (
               filteredPupils.map((pupil, index) => {
                 const isExpanded = expandedPupilId === pupil.id;
                 const derived = pupilDerivedById.get(pupil.id);

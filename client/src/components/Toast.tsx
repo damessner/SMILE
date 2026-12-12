@@ -32,7 +32,7 @@ export interface Toast {
   id: number;
   variant: ToastVariant;
   message: string;
-  /** Optional inline action, e.g. "Rückgängig". Extends the display time. */
+  /** Optional inline action, e.g. "Rückgängig". Action toasts persist until dismissed or displaced. */
   action?: ToastAction;
   durationMs: number;
   onDismiss?: () => void;
@@ -42,7 +42,7 @@ interface ToastApi {
   success: (message: string, opts?: { action?: ToastAction }) => number;
   error: (message: string, opts?: { action?: ToastAction }) => number;
   info: (message: string, opts?: { action?: ToastAction }) => number;
-  /** Show a toast with an explicit action button, e.g. a 5-second undo window. */
+  /** Show a persistent toast with an explicit action button, e.g. "Rückgängig". */
   withAction: (message: string, action: ToastAction, variant?: ToastVariant) => number;
   dismiss: (id: number) => void;
 }
@@ -50,14 +50,50 @@ interface ToastApi {
 const ToastContext = createContext<ToastApi | null>(null);
 
 const DEFAULT_DURATION = 4000;
-/** Longer when an action is attached: 4 seconds is not enough to notice and tap "Rückgängig". */
-const ACTION_DURATION = 8000;
 
 const MAX_VISIBLE = 3;
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [politeAnnouncement, setPoliteAnnouncement] = useState('');
+  const [assertiveAnnouncement, setAssertiveAnnouncement] = useState('');
   const nextId = useRef(1);
+  const lastPoliteRef = useRef('');
+  const lastAssertiveRef = useRef('');
+  const politeRafRef = useRef<number | null>(null);
+  const assertiveRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (politeRafRef.current !== null) cancelAnimationFrame(politeRafRef.current);
+      if (assertiveRafRef.current !== null) cancelAnimationFrame(assertiveRafRef.current);
+    };
+  }, []);
+
+  const announce = useCallback((variant: ToastVariant, message: string) => {
+    const isError = variant === 'error';
+    const lastRef = isError ? lastAssertiveRef : lastPoliteRef;
+    const rafRef = isError ? assertiveRafRef : politeRafRef;
+    const setAnnouncement = isError ? setAssertiveAnnouncement : setPoliteAnnouncement;
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (lastRef.current === message) {
+      // Clear and re-populate on the next animation frame so screen readers
+      // announce consecutive identical messages reliably.
+      setAnnouncement('');
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        setAnnouncement(message);
+      });
+    } else {
+      lastRef.current = message;
+      setAnnouncement(message);
+    }
+  }, []);
 
   const dismiss = useCallback((id: number) => {
     setToasts((prev) => {
@@ -75,14 +111,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         variant,
         message,
         action,
-        durationMs: variant === 'error' ? 0 : action ? ACTION_DURATION : DEFAULT_DURATION,
+        durationMs: variant === 'error' || action ? 0 : DEFAULT_DURATION,
         onDismiss,
       };
       // Keep the stack short so toasts never cover the pupil list.
       setToasts((prev) => [...prev, toast].slice(-MAX_VISIBLE));
+      announce(variant, message);
       return id;
     },
-    [],
+    [announce],
   );
 
   const api = useMemo<ToastApi>(
@@ -99,6 +136,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
+      <div role="status" aria-atomic="true" className="sr-only">
+        {politeAnnouncement}
+      </div>
+      <div role="alert" aria-atomic="true" className="sr-only">
+        {assertiveAnnouncement}
+      </div>
       <ToastViewport toasts={toasts} onDismiss={dismiss} />
     </ToastContext.Provider>
   );
@@ -196,8 +239,6 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
     <div
       className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
                   backdrop-blur-md flex items-center gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
-      role="status"
-      aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -224,7 +265,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       )}
 
       {!isPersistent && seconds > 0 && (
-        <span className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">
+        <span aria-hidden="true" className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">
           {seconds}
         </span>
       )}

@@ -1,5 +1,5 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
-import { Dialog, FormField, IconButton, SegmentedTabs, StatusBanner } from '../../components/ui';
+import { Dialog, FormField, IconButton, LiveRegion, SegmentedTabs, StatusBanner } from '../../components/ui';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -1199,12 +1199,15 @@ export function WebUntisView({
             </div>
           )}
 
-          {loadingLessons ? (
-            <div className="py-20 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
-              <RefreshCw className="w-8 h-8 animate-spin text-sky-400" />
-              <span className="text-sm font-semibold">Stundenplan wird aus WebUntis synchronisiert...</span>
-            </div>
-          ) : filteredLessons.length === 0 ? (
+          <LiveRegion>
+            {loadingLessons ? (
+              <div className="py-20 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-8 h-8 animate-spin text-sky-400" aria-hidden="true" />
+                <span className="text-sm font-semibold">Stundenplan wird aus WebUntis synchronisiert...</span>
+              </div>
+            ) : null}
+          </LiveRegion>
+          {!loadingLessons && (filteredLessons.length === 0 ? (
             <div className="py-16 text-center text-on-surface-muted bg-surface-1/50 rounded-2xl border border-hairline/80 space-y-2">
               {lessonsError ? (
                 <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
@@ -1589,7 +1592,7 @@ export function WebUntisView({
                 );
               })}
             </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -1626,9 +1629,12 @@ export function WebUntisView({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
-              <UserX className="w-4 h-4 text-rose-400" />
+              <UserX className="w-4 h-4 text-rose-400" aria-hidden="true" />
               <span>Abwesenheiten am {selectedDate} ({filteredAbsences.length})</span>
             </h2>
+            <LiveRegion visuallyHidden debounceMs={200}>
+              {`${filteredAbsences.length} ${filteredAbsences.length === 1 ? 'Abwesenheit' : 'Abwesenheiten'} am ${selectedDate}`}
+            </LiveRegion>
 
             {/* Search */}
             <FormField
@@ -1814,22 +1820,28 @@ export function WebUntisView({
             </div>
           )}
 
-          {loadingEvents ? (
-            <div className="py-16 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
-              <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
-              <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
-            </div>
-          ) : filteredEvents.length === 0 ? (
+          <LiveRegion>
+            {loadingEvents ? (
+              <div className="py-16 text-center text-on-surface-muted flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-6 h-6 animate-spin text-sky-400" aria-hidden="true" />
+                <span>Klassenbucheinträge werden aus WebUntis geladen...</span>
+              </div>
+            ) : null}
+          </LiveRegion>
+          {!loadingEvents && (filteredEvents.length === 0 ? (
             eventsPermissionDenied ? (
-              <div className="py-12 px-6 text-center bg-amber-500/10 rounded-2xl border border-amber-500/30 space-y-2">
-                <Info className="w-10 h-10 mx-auto text-amber-400" />
-                <p className="font-semibold text-amber-200">
+              <StatusBanner
+                tone="warning"
+                className="py-12 px-6 text-center rounded-2xl space-y-2"
+              >
+                <Info className="w-10 h-10 mx-auto text-caution" aria-hidden="true" />
+                <p className="font-semibold">
                   Keine Berechtigung für Klassenbucheinträge
                 </p>
                 <p className="text-sm text-on-surface-variant max-w-lg mx-auto">
                   {eventsError}
                 </p>
-              </div>
+              </StatusBanner>
             ) : eventsError ? (
               <div
                 role="alert"
@@ -1924,7 +1936,7 @@ export function WebUntisView({
                 );
               })}
             </div>
-          )}
+          ))}
         </div>
       )}
 
