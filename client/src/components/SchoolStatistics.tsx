@@ -122,6 +122,10 @@ export interface StatData {
 
 export interface SchoolStatisticsProps {
   initialClassId?: number | null;
+  /** Controlled active scope from App/ClassNavBar ('all' or a numeric classId). */
+  scope?: 'all' | number;
+  onScopeChange?: (scope: 'all' | number) => void;
+  onAvailableClassesChange?: (classes: Array<{ id: number; name: string; grade: number }>) => void;
   selectedClassId?: number | null;
   classSelectVersion?: number;
   classes?: SchoolClass[];
@@ -536,6 +540,9 @@ const RANK_SORT_ORDER: Record<string, number> = {
 };
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
+  scope,
+  onScopeChange,
+  onAvailableClassesChange,
   selectedClassId: externalSelectedClassId,
   classSelectVersion = 0,
   classes,
@@ -546,18 +553,27 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadGenerationRef = useRef(0);
+  const onAvailableClassesChangeRef = useRef(onAvailableClassesChange);
+  onAvailableClassesChangeRef.current = onAvailableClassesChange;
 
-  const [selectedClassId, setSelectedClassId] = useState<string>(() =>
-    initialClassId != null ? String(initialClassId) : 'all',
+  const isControlled = scope !== undefined;
+  const [localScope, setLocalScope] = useState<'all' | number>(() =>
+    initialClassId != null ? initialClassId : 'all',
   );
+  const activeScope: 'all' | number = isControlled ? scope : localScope;
+  const selectedClassId = activeScope === 'all' ? 'all' : String(activeScope);
   const lastClassSelectVersionRef = useRef(classSelectVersion);
 
   useEffect(() => {
-    if (classSelectVersion > lastClassSelectVersionRef.current && externalSelectedClassId != null) {
-      withViewTransition(() => setSelectedClassId(String(externalSelectedClassId)));
+    if (
+      !isControlled &&
+      classSelectVersion > lastClassSelectVersionRef.current &&
+      externalSelectedClassId != null
+    ) {
+      withViewTransition(() => setLocalScope(externalSelectedClassId));
     }
     lastClassSelectVersionRef.current = classSelectVersion;
-  }, [classSelectVersion, externalSelectedClassId]);
+  }, [isControlled, classSelectVersion, externalSelectedClassId]);
 
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('all');
   const [customStartDate, setCustomStartDate] = useState<string>('');
@@ -607,6 +623,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           : await getStatistics(cid);
       if (generation !== loadGenerationRef.current) return;
       setData(res);
+      if (Array.isArray(res.classes)) {
+        onAvailableClassesChangeRef.current?.(res.classes);
+      }
     } catch (e) {
       if (generation !== loadGenerationRef.current) return;
       console.error(e);
@@ -629,14 +648,17 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
   /** Class switch cross-fades the whole stats region (view transition). */
   const selectClass = (cid: string) => {
-    withViewTransition(() => setSelectedClassId(cid));
-    if (cid !== 'all') {
-      const numericId = Number(cid);
-      if (
-        Number.isFinite(numericId) &&
-        (!classes || classes.some((cls) => cls.id === numericId))
-      ) {
-        onSelectClass?.(numericId);
+    const nextScope: 'all' | number = cid === 'all' ? 'all' : Number(cid);
+    if (nextScope !== 'all' && !Number.isFinite(nextScope)) return;
+    withViewTransition(() => {
+      if (!isControlled) {
+        setLocalScope(nextScope);
+      }
+      onScopeChange?.(nextScope);
+    });
+    if (nextScope !== 'all') {
+      if (!classes || classes.some((cls) => cls.id === nextScope)) {
+        onSelectClass?.(nextScope);
       }
     }
   };
@@ -1062,34 +1084,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
         </div>
 
-        {/* Filter Rows: class & period segmented controls */}
+        {/* Period Filter Row: class selection lives in the sticky ClassNavBar above */}
         <div className="pt-3 flex flex-col gap-2.5">
-          {/* Row 1: Class Segmented Control */}
-          <div className="overflow-x-auto no-scrollbar">
-            <div className="segmented w-max" role="group" aria-label="Klassenauswahl">
-              <button
-                type="button"
-                className="segmented-item pressable focus-ring"
-                aria-current={selectedClassId === 'all' ? 'true' : undefined}
-                onClick={() => selectClass('all')}
-              >
-                Alle Klassen (Schulweit)
-              </button>
-              {data?.classes.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="segmented-item pressable focus-ring"
-                  aria-current={selectedClassId === String(c.id) ? 'true' : undefined}
-                  onClick={() => selectClass(String(c.id))}
-                >
-                  Klasse {c.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Row 2: Period Segmented Control + Inline Custom Date Inputs */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="overflow-x-auto no-scrollbar">
               <div className="segmented w-max" role="group" aria-label="Zeitraumauswahl">

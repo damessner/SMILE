@@ -22,6 +22,8 @@ import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
 import { createRatingWriteHandlers, downloadBackup } from './app/actions';
 import { stopViewAs } from './services/api';
+import { withViewTransition } from './lib/viewTransition';
+import type { SchoolClass } from './types';
 import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
@@ -36,10 +38,21 @@ export function App() {
   const outbox = useOfflineOutbox();
   const { activeTab, setActiveTab, showAllModules, toggleAllModules } = useModuleVisibility();
   const [schulalltagView, setSchulalltagView] = useState<'class' | 'lw' | 'all'>('class');
+  const [statisticsScope, setStatisticsScope] = useState<'all' | number>('all');
+  const [statisticsClasses, setStatisticsClasses] = useState<
+    Array<{ id: number; name: string; grade: number }>
+  >([]);
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
+
+  // Opening Statistik always starts on school-wide ("Alle Klassen") scope.
+  useEffect(() => {
+    if (activeTab === 'statistics') {
+      setStatisticsScope('all');
+    }
+  }, [activeTab]);
 
   /*
     The conference view is projected in a darkened room, where washed-out colours
@@ -91,6 +104,8 @@ export function App() {
     classData.clearClassState();
     clearBehaviorStateRef.current();
     refreshCoordinator.reset();
+    setStatisticsScope('all');
+    setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
   const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
@@ -208,6 +223,47 @@ export function App() {
   );
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
+
+  // On Statistik, leadership users may view classes outside their own teaching
+  // timetable; merge them into ClassNavBar while keeping timetable metadata for own classes.
+  const navClasses = useMemo<SchoolClass[]>(() => {
+    if (activeTab !== 'statistics' || statisticsClasses.length === 0) {
+      return classes;
+    }
+    const existingIds = new Set(classes.map((c) => c.id));
+    const extraClasses: SchoolClass[] = statisticsClasses
+      .filter((c) => !existingIds.has(c.id))
+      .map((c) => ({ id: c.id, name: c.name, grade: c.grade }));
+    return extraClasses.length > 0 ? [...classes, ...extraClasses] : classes;
+  }, [activeTab, classes, statisticsClasses]);
+
+  const handleStatisticsScopeChange = useCallback(
+    (nextScope: 'all' | number) => {
+      setStatisticsScope(nextScope);
+      if (nextScope !== 'all' && classes.some((c) => c.id === nextScope)) {
+        classData.setSelectedClassId(nextScope);
+      }
+    },
+    [classes, classData.setSelectedClassId],
+  );
+
+  const isStatisticsTab = activeTab === 'statistics';
+  const navSelectedClassId = isStatisticsTab
+    ? statisticsScope === 'all'
+      ? null
+      : statisticsScope
+    : selectedClassId;
+  const navCurrentClass = isStatisticsTab
+    ? typeof statisticsScope === 'number'
+      ? classes.find((c) => c.id === statisticsScope) ?? null
+      : null
+    : currentClass;
+  const navAllActive =
+    (activeTab === 'schulalltag' && schulalltagView === 'all') ||
+    (isStatisticsTab && statisticsScope === 'all');
+  const navIsViewingClass = isStatisticsTab
+    ? statisticsScope !== 'all'
+    : !(activeTab === 'schulalltag' && schulalltagView !== 'class');
 
   // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
   const currentLesson = classData.timetableSnapshot?.currentLesson;
@@ -366,12 +422,12 @@ export function App() {
         />
 
         {/* Always-visible Class Navigation Sub-Header (single class switcher) */}
-        {classes.length > 0 && (
+        {(navClasses.length > 0 || isStatisticsTab) && (
           <div data-tour="class-selector">
             <ClassNavBar
-              classes={classes}
-              selectedClassId={selectedClassId}
-              currentClass={currentClass}
+              classes={navClasses}
+              selectedClassId={navSelectedClassId}
+              currentClass={navCurrentClass}
               pupilCount={pupils.length}
               currentLessonClassName={
                 classData.timetableSnapshot?.currentLesson?.className ||
@@ -379,18 +435,35 @@ export function App() {
                 null
               }
               currentLessonLabel={currentLessonLabel}
-              schoolWide={currentUser.schoolWideBehaviour}
-              allActive={activeTab === 'schulalltag' && schulalltagView === 'all'}
+              schoolWide={isStatisticsTab || Boolean(currentUser.schoolWideBehaviour)}
+              allActive={navAllActive}
+              allTitle={
+                isStatisticsTab
+                  ? 'Alle Klassen (Schulweit) in der Statistik anzeigen'
+                  : 'Alle Klassen: Schülerstatus schulweit sehen und Karten vergeben'
+              }
               onSelectAll={() => {
-                setSchulalltagView('all');
-                setActiveTab('schulalltag');
+                if (isStatisticsTab) {
+                  withViewTransition(() => setStatisticsScope('all'));
+                } else {
+                  setSchulalltagView('all');
+                  setActiveTab('schulalltag');
+                }
               }}
-              isViewingClass={!(activeTab === 'schulalltag' && schulalltagView !== 'class')}
+              isViewingClass={navIsViewingClass}
               onSelectClass={(classId) => {
-                classData.setSelectedClassId(classId);
-                setClassSelectVersion((v) => v + 1);
-                if (activeTab === 'schulalltag') {
-                  setSchulalltagView('class');
+                if (isStatisticsTab) {
+                  withViewTransition(() => setStatisticsScope(classId));
+                  if (classes.some((c) => c.id === classId)) {
+                    classData.setSelectedClassId(classId);
+                  }
+                  setClassSelectVersion((v) => v + 1);
+                } else {
+                  classData.setSelectedClassId(classId);
+                  setClassSelectVersion((v) => v + 1);
+                  if (activeTab === 'schulalltag') {
+                    setSchulalltagView('class');
+                  }
                 }
               }}
             />
@@ -446,6 +519,9 @@ export function App() {
           schulalltagView={schulalltagView}
           onSchulalltagViewChange={setSchulalltagView}
           onLwActiveCountChange={setLwActiveCount}
+          statisticsScope={statisticsScope}
+          onStatisticsScopeChange={handleStatisticsScopeChange}
+          onStatisticsClassesLoaded={setStatisticsClasses}
           grid={{
             softLocks: live.softLocks,
             conflict: live.conflict,

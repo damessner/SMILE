@@ -673,7 +673,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     }
   });
 
-  it('syncs local class filter when classSelectVersion increases, including repeated clicks after selecting all', async () => {
+  it('does not render a duplicate Klassenauswahl bar and follows the controlled scope prop from ClassNavBar', async () => {
     const multiClassData = {
       ...mockData,
       classes: [
@@ -682,12 +682,13 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       ],
     };
     (api.getStatistics as any).mockResolvedValue(multiClassData);
+    const onAvailableClassesChange = vi.fn();
 
     const { rerender } = render(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={0}
+        scope="all"
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
@@ -695,17 +696,16 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('all');
     });
-    expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
+    expect(onAvailableClassesChange).toHaveBeenCalledWith(multiClassData.classes);
 
-    // Clicking a class pill increments classSelectVersion -> syncs to class 10
+    // Parent updates scope to class 10 -> fetches class 10 stats
     rerender(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={1}
+        scope={10}
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
@@ -713,70 +713,82 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('10');
     });
-    expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
 
-    // User switches back to school-wide 'all'
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
-    });
-
-    // Repeated click on the already-selected class 10 pill increments classSelectVersion -> switches back to 10
+    // Parent updates scope back to 'all' -> fetches school-wide stats
     rerender(
       <SchoolStatistics
         currentUser={mockUser}
-        selectedClassId={10}
-        classSelectVersion={2}
+        scope="all"
+        onAvailableClassesChange={onAvailableClassesChange}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toHaveAttribute('aria-current', 'true');
+      expect(api.getStatistics).toHaveBeenLastCalledWith('all');
     });
+    expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).not.toHaveAttribute(
+      'aria-current',
+    );
   });
 
-  it('calls onSelectClass only for classes present in ClassNavBar and keeps school-wide classes local', async () => {
+  it('notifies onScopeChange and calls onSelectClass only for classes present in ClassNavBar when clicking class table rows', async () => {
     const multiClassData = {
       ...mockData,
       classes: [
         { id: 10, name: '3a', grade: 3 },
         { id: 99, name: '4c', grade: 4 },
       ],
+      classBreakdown: [
+        mockData.classBreakdown[0],
+        {
+          classId: 99,
+          className: '4c',
+          grade: 4,
+          pupilCount: 1,
+          green: 1,
+          yellow: 0,
+          red: 0,
+          timeout: 0,
+          cooldown: 0,
+          totalCards: 1,
+          totalIncidents: 0,
+        },
+      ],
     };
     (api.getStatistics as any).mockResolvedValue(multiClassData);
     const onSelectClass = vi.fn();
+    const onScopeChange = vi.fn();
 
     render(
       <SchoolStatistics
         currentUser={mockUser}
         classes={[{ id: 10, name: '3a', grade: 3 } as any]}
         onSelectClass={onSelectClass}
+        onScopeChange={onScopeChange}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Klasse 3a' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' })).toBeInTheDocument();
     });
 
-    // Picking a class present in ClassNavBar syncs upward
-    fireEvent.click(screen.getByRole('button', { name: 'Klasse 3a' }));
+    // Picking a class present in ClassNavBar syncs both scope and selected class
+    fireEvent.click(screen.getByRole('button', { name: 'Auf Klasse 3a filtern' }));
+    expect(onScopeChange).toHaveBeenCalledWith(10);
     expect(onSelectClass).toHaveBeenCalledTimes(1);
     expect(onSelectClass).toHaveBeenCalledWith(10);
 
-    // Picking 'all' keeps ClassNavBar untouched
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
-    expect(onSelectClass).toHaveBeenCalledTimes(1);
-
-    // Picking a school-wide class absent from ClassNavBar updates local stats only
-    fireEvent.click(screen.getByRole('button', { name: 'Klasse 4c' }));
+    // Picking a school-wide class absent from ClassNavBar updates scope without calling onSelectClass
+    fireEvent.click(screen.getByRole('button', { name: 'Auf Klasse 4c filtern' }));
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('99');
     });
-    expect(screen.getByRole('button', { name: 'Klasse 4c' })).toHaveAttribute('aria-current', 'true');
+    expect(onScopeChange).toHaveBeenCalledWith(99);
     expect(onSelectClass).toHaveBeenCalledTimes(1);
   });
 
