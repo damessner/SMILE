@@ -1787,7 +1787,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   return (
     <div
       className={`max-w-5xl mx-auto space-y-2.5 ${
-        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-24' : ''
+        !isLwView && !isAllClassesView && selectedClassPupils.length > 0 ? 'pb-36 md:pb-24' : ''
       }`}
     >
       {/* Slim header for the LW / Alle-Klassen views */}
@@ -2133,7 +2133,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind aktiv — zum Deaktivieren klicken'
                     : 'Einzelne Tastenkürzel (1–5, G/Y/R/T/C) sind deaktiviert — zum Aktivieren klicken'
                 }
-                className={`pressable focus-ring h-9 px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                className={`pressable focus-ring h-11 min-h-[44px] px-2.5 rounded-xl border border-hairline text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
                   shortcutsEnabled
                     ? 'bg-surface-highest text-on-surface shadow-sm'
                     : 'bg-surface-2 text-on-surface-variant hover:bg-surface-3 hover:text-on-surface'
@@ -2150,7 +2150,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 type="button"
                 aria-pressed={multiSelectMode}
                 onClick={toggleMultiSelectMode}
-                className={`pressable focus-ring h-9 px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
+                className={`pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 transition ${
                   multiSelectMode
                     ? 'bg-accent/15 border-accent text-accent'
                     : 'bg-surface-2 hover:bg-surface-3 border-hairline text-on-surface'
@@ -2164,7 +2164,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 type="button"
                 disabled={filteredPupils.length === 0}
                 onClick={handleSelectWholeClass}
-                className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Ganze Klasse
               </button>
@@ -2378,7 +2378,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                     : 'border-hairline-strong bg-surface-3 text-on-surface-variant';
 
-                const isKeyboardTarget = !multiSelectMode && targetPupil?.id === pupil.id;
+                const isKeyboardTarget =
+                  shortcutsEnabled && !multiSelectMode && targetPupil?.id === pupil.id;
                 const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
 
                 return (

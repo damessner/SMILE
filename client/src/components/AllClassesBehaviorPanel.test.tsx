@@ -196,4 +196,35 @@ describe('school-wide class selection', () => {
       spy.mockRestore();
     }
   });
+
+  it('renders the Time-Out button label and applies mobile bottom padding when pupils are selected', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+      />,
+    );
+
+    const timeoutButtons = screen.getAllByRole('button', {
+      name: /Ins Time-Out \(Lernwerkstatt\) schicken/,
+    });
+    expect(timeoutButtons).toHaveLength(2);
+    for (const button of timeoutButtons) {
+      expect(button).toHaveTextContent('Time-Out');
+    }
+    expect(screen.queryByText('Timeout')).toBeNull();
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).not.toHaveClass('pb-36');
+
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+    await user.click(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' }));
+
+    expect(root).toHaveClass('pb-36', 'md:pb-24');
+  });
 });
