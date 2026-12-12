@@ -9,47 +9,54 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Add scripts directory to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import backup_common
-import restore_drill
 import backup_independent
 import backup_m365
+import restore_drill
+
 
 class TestRestoreDrill(unittest.TestCase):
     def test_safety_check_rejects_live_db_as_drill_target(self):
-        with patch.dict(os.environ, {"DB_NAME": "smile_db", "DRILL_DB": "smile_db"}):
-            with patch("restore_drill.load_env", return_value={}):
-                with self.assertRaises(SystemExit) as cm:
-                    restore_drill.main()
-                self.assertEqual(cm.exception.code, 1)
+        with (
+            patch.dict(os.environ, {"DB_NAME": "smile_db", "DRILL_DB": "smile_db"}),
+            patch("restore_drill.load_env", return_value={}),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            restore_drill.main()
+        self.assertEqual(cm.exception.code, 1)
 
     def test_missing_backup_directory_fails_cleanly(self):
         with tempfile.TemporaryDirectory() as empty_dir:
-            with patch.dict(os.environ, {
-                "BACKUP_DIR": empty_dir,
-                "DB_NAME": "smile_db",
-                "DRILL_DB": "smile_restore_drill",
-            }):
-                with patch("restore_drill.load_env", return_value={}):
-                    with self.assertRaises(SystemExit) as cm:
-                        restore_drill.main()
-                    self.assertEqual(cm.exception.code, 1)
+            with (
+                patch.dict(os.environ, {
+                    "BACKUP_DIR": empty_dir,
+                    "DB_NAME": "smile_db",
+                    "DRILL_DB": "smile_restore_drill",
+                }),
+                patch("restore_drill.load_env", return_value={}),
+                self.assertRaises(SystemExit) as cm,
+            ):
+                restore_drill.main()
+            self.assertEqual(cm.exception.code, 1)
 
     def test_backup_independent_fails_if_cert_missing(self):
         # Isolate the destination directory: the CI runner cannot write to the
         # default /var/backups path, and the test must never touch it.
         with tempfile.TemporaryDirectory() as dest_dir:
-            with patch.dict(os.environ, {
-                "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
-                "INDEPENDENT_BACKUP_DIR": dest_dir,
-            }):
-                with patch("backup_independent.load_env", return_value={}):
-                    with self.assertRaises(SystemExit) as cm:
-                        backup_independent.main()
-                    self.assertEqual(cm.exception.code, 1)
+            with (
+                patch.dict(os.environ, {
+                    "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
+                    "INDEPENDENT_BACKUP_DIR": dest_dir,
+                }),
+                patch("backup_independent.load_env", return_value={}),
+                self.assertRaises(SystemExit) as cm,
+            ):
+                backup_independent.main()
+            self.assertEqual(cm.exception.code, 1)
 
 
 class TestPgConnectionAndRedaction(unittest.TestCase):
@@ -135,13 +142,15 @@ class TestPgConnectionAndRedaction(unittest.TestCase):
             stdout="",
             stderr="error using CANARY_PASS and " + "postgresql://" + "smile:CANARY_DB@127.0.0.1:5432/smile_db",
         )
-        with patch("restore_drill.subprocess.run", return_value=fake_res):
-            with self.assertRaises(RuntimeError) as cm:
-                restore_drill.run_cmd(
-                    ["openssl", "enc", "-in", "secret.enc", "-pass", "env:SMILE_BACKUP_PASSPHRASE"],
-                    env={"SMILE_BACKUP_PASSPHRASE": "CANARY_PASS"},
-                    secrets=["CANARY_PASS", "CANARY_DB"],
-                )
+        with (
+            patch("restore_drill.subprocess.run", return_value=fake_res),
+            self.assertRaises(RuntimeError) as cm,
+        ):
+            restore_drill.run_cmd(
+                ["openssl", "enc", "-in", "secret.enc", "-pass", "env:SMILE_BACKUP_PASSPHRASE"],
+                env={"SMILE_BACKUP_PASSPHRASE": "CANARY_PASS"},
+                secrets=["CANARY_PASS", "CANARY_DB"],
+            )
         msg = str(cm.exception)
         self.assertIn("Command failed (1): openssl", msg)
         self.assertNotIn("secret.enc", msg)
@@ -151,12 +160,14 @@ class TestPgConnectionAndRedaction(unittest.TestCase):
         self.assertIn("<redacted>", msg)
 
     def test_run_cmd_refuses_secret_in_argv(self):
-        with patch("restore_drill.subprocess.run") as mock_run:
-            with self.assertRaises(RuntimeError) as cm:
-                restore_drill.run_cmd(
-                    ["openssl", "-pass", "pass:CANARY_SECRET"],
-                    secrets=["CANARY_SECRET"],
-                )
+        with (
+            patch("restore_drill.subprocess.run") as mock_run,
+            self.assertRaises(RuntimeError) as cm,
+        ):
+            restore_drill.run_cmd(
+                ["openssl", "-pass", "pass:CANARY_SECRET"],
+                secrets=["CANARY_SECRET"],
+            )
         mock_run.assert_not_called()
         self.assertNotIn("CANARY_SECRET", str(cm.exception))
 
@@ -171,39 +182,45 @@ class TestRestoreDrillHardening(unittest.TestCase):
             "smile db",
         ]
         for bad in bad_names:
-            with patch.dict(os.environ, {"DB_NAME": bad, "DRILL_DB": "smile_restore_drill"}, clear=False):
-                with patch("restore_drill.load_env", return_value={}):
-                    with patch("restore_drill.subprocess.run") as mock_run:
-                        with self.assertRaises(SystemExit) as cm:
-                            restore_drill.main()
-                        self.assertEqual(cm.exception.code, 1)
-                        mock_run.assert_not_called()
+            with (
+                patch.dict(os.environ, {"DB_NAME": bad, "DRILL_DB": "smile_restore_drill"}, clear=False),
+                patch("restore_drill.load_env", return_value={}),
+                patch("restore_drill.subprocess.run") as mock_run,
+            ):
+                with self.assertRaises(SystemExit) as cm:
+                    restore_drill.main()
+                self.assertEqual(cm.exception.code, 1)
+                mock_run.assert_not_called()
 
-            with patch.dict(os.environ, {"DB_NAME": "smile_db", "DRILL_DB": bad}, clear=False):
-                with patch("restore_drill.load_env", return_value={}):
-                    with patch("restore_drill.subprocess.run") as mock_run:
-                        with self.assertRaises(SystemExit) as cm:
-                            restore_drill.main()
-                        self.assertEqual(cm.exception.code, 1)
-                        mock_run.assert_not_called()
+            with (
+                patch.dict(os.environ, {"DB_NAME": "smile_db", "DRILL_DB": bad}, clear=False),
+                patch("restore_drill.load_env", return_value={}),
+                patch("restore_drill.subprocess.run") as mock_run,
+            ):
+                with self.assertRaises(SystemExit) as cm:
+                    restore_drill.main()
+                self.assertEqual(cm.exception.code, 1)
+                mock_run.assert_not_called()
 
     def test_shell_metacharacter_backup_filename_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             malicious = os.path.join(tmpdir, "smile_db_$(echo_CANARY_CMDI).dump")
             with open(malicious, "wb") as f:
                 f.write(b"fake")
-            with patch.dict(os.environ, {
-                "BACKUP_DIR": tmpdir,
-                "DATABASE_URL": "",
-                "DB_NAME": "smile_db",
-                "DRILL_DB": "smile_restore_drill",
-            }, clear=False):
-                with patch("restore_drill.load_env", return_value={}):
-                    with patch("restore_drill.subprocess.run") as mock_run:
-                        with self.assertRaises(SystemExit) as cm:
-                            restore_drill.main()
-                        self.assertEqual(cm.exception.code, 1)
-                        mock_run.assert_not_called()
+            with (
+                patch.dict(os.environ, {
+                    "BACKUP_DIR": tmpdir,
+                    "DATABASE_URL": "",
+                    "DB_NAME": "smile_db",
+                    "DRILL_DB": "smile_restore_drill",
+                }, clear=False),
+                patch("restore_drill.load_env", return_value={}),
+                patch("restore_drill.subprocess.run") as mock_run,
+            ):
+                with self.assertRaises(SystemExit) as cm:
+                    restore_drill.main()
+                self.assertEqual(cm.exception.code, 1)
+                mock_run.assert_not_called()
 
     def test_encrypted_drill_with_database_url_never_leaks_secrets_in_argv(self):
         passphrase = "CANARY_PASSPHRASE_MARKER"
@@ -211,7 +228,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
         db_url = "postgresql://" + "smile:CANARY_DB_P%40SS@127.0.0.1:5432/smile_db"
         recorded_calls = []
 
-        def fake_run(cmd, capture_output=True, text=True, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             recorded_calls.append((list(cmd), dict(env) if env is not None else None))
             if cmd[0] == "pg_restore" and "--list" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, stdout="TABLE DATA public pupils\n", stderr="")
@@ -224,20 +241,22 @@ class TestRestoreDrillHardening(unittest.TestCase):
             with open(enc_file, "wb") as f:
                 f.write(b"ciphertext")
 
-            with patch.dict(os.environ, {
-                "BACKUP_DIR": tmpdir,
-                "BACKUP_ENCRYPTION_PASSPHRASE": passphrase,
-                "DATABASE_URL": db_url,
-                "DB_NAME": "smile_db",
-                "DRILL_DB": "smile_restore_drill",
-            }, clear=False):
-                with patch("restore_drill.load_env", return_value={}):
-                    with patch("restore_drill.subprocess.run", side_effect=fake_run):
-                        restore_drill.main()
+            with (
+                patch.dict(os.environ, {
+                    "BACKUP_DIR": tmpdir,
+                    "BACKUP_ENCRYPTION_PASSPHRASE": passphrase,
+                    "DATABASE_URL": db_url,
+                    "DB_NAME": "smile_db",
+                    "DRILL_DB": "smile_restore_drill",
+                }, clear=False),
+                patch("restore_drill.load_env", return_value={}),
+                patch("restore_drill.subprocess.run", side_effect=fake_run),
+            ):
+                restore_drill.main()
 
             receipt_path = os.path.join(tmpdir, "restore_drill_status.json")
             self.assertTrue(os.path.exists(receipt_path))
-            with open(receipt_path, "r", encoding="utf-8") as f:
+            with open(receipt_path, encoding="utf-8") as f:
                 receipt = json.load(f)
             self.assertEqual(receipt["status"], "PASSED")
             self.assertEqual(receipt["pupil_count"], 150)
@@ -264,7 +283,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
     def test_peer_auth_quotes_su_arguments_with_spaces(self):
         recorded_su_cmds = []
 
-        def fake_run(cmd, capture_output=True, text=True, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             if cmd[0] == "su":
                 recorded_su_cmds.append(cmd)
             if cmd[0] == "pg_restore" and "--list" in cmd:
@@ -278,15 +297,17 @@ class TestRestoreDrillHardening(unittest.TestCase):
             with open(dump_file, "wb") as f:
                 f.write(b"dump")
 
-            with patch.dict(os.environ, {
-                "BACKUP_DIR": tmpdir,
-                "DATABASE_URL": "",
-                "DB_NAME": "smile_db",
-                "DRILL_DB": "smile_restore_drill",
-            }, clear=False):
-                with patch("restore_drill.load_env", return_value={}):
-                    with patch("restore_drill.subprocess.run", side_effect=fake_run):
-                        restore_drill.main()
+            with (
+                patch.dict(os.environ, {
+                    "BACKUP_DIR": tmpdir,
+                    "DATABASE_URL": "",
+                    "DB_NAME": "smile_db",
+                    "DRILL_DB": "smile_restore_drill",
+                }, clear=False),
+                patch("restore_drill.load_env", return_value={}),
+                patch("restore_drill.subprocess.run", side_effect=fake_run),
+            ):
+                restore_drill.main()
 
         pg_restore_su = [c for c in recorded_su_cmds if c[-1].startswith("pg_restore ")]
         self.assertEqual(len(pg_restore_su), 1)
@@ -300,7 +321,7 @@ class TestBackupM365Hardening(unittest.TestCase):
         db_url = "postgresql://" + f"smile:{db_pass}@127.0.0.1:5432/smile_db"
         recorded_pg_dump = []
 
-        def fake_run(cmd, capture_output=True, text=True, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             if cmd[0] == "pg_dump":
                 recorded_pg_dump.append((list(cmd), dict(env) if env is not None else None))
                 return subprocess.CompletedProcess(
@@ -308,22 +329,24 @@ class TestBackupM365Hardening(unittest.TestCase):
                 )
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
+        logged = []
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.dict(os.environ, {
-                "BACKUP_DIR": tmpdir,
-                "DATABASE_URL": db_url,
-                "BACKUP_ENCRYPTION_PASSPHRASE": "CANARY_PASSPHRASE_MARKER",
-                "M365_USER": "test@example.com",
-                "M365_PASSWORD": "dummy",
-            }, clear=False):
-                with patch("backup_m365.load_env", return_value={}):
-                    with patch("backup_m365.preflight", return_value=[]):
-                        with patch("backup_m365.subprocess.run", side_effect=fake_run):
-                            logged = []
-                            with patch("backup_m365.log", side_effect=logged.append):
-                                with self.assertRaises(SystemExit) as cm:
-                                    backup_m365.main()
-                                self.assertEqual(cm.exception.code, 1)
+            with (
+                patch.dict(os.environ, {
+                    "BACKUP_DIR": tmpdir,
+                    "DATABASE_URL": db_url,
+                    "BACKUP_ENCRYPTION_PASSPHRASE": "CANARY_PASSPHRASE_MARKER",
+                    "M365_USER": "test@example.com",
+                    "M365_PASSWORD": "dummy",
+                }, clear=False),
+                patch("backup_m365.load_env", return_value={}),
+                patch("backup_m365.preflight", return_value=[]),
+                patch("backup_m365.subprocess.run", side_effect=fake_run),
+                patch("backup_m365.log", side_effect=logged.append),
+                self.assertRaises(SystemExit) as cm,
+            ):
+                backup_m365.main()
+            self.assertEqual(cm.exception.code, 1)
 
         self.assertEqual(len(recorded_pg_dump), 1)
         argv, env = recorded_pg_dump[0]
