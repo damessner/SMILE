@@ -135,5 +135,18 @@ describe('AllClassesConferenceExportModal accessibility', () => {
       expect(fill).toHaveAttribute('aria-hidden', 'true');
       expect(fill).not.toHaveAttribute('role');
     }
+
+    const table = screen.getByRole('table', { name: 'Konferenzübersicht Klasse 1A' });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(7);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(1);
+    expect(rowHeaders[0]).toHaveTextContent('Anna Muster');
+    expect(rowHeaders[0]).toHaveClass('text-left', 'font-bold');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
   });
 });

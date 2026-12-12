@@ -272,4 +272,43 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.getByText(/Aktuelle Runde/)).toBeInTheDocument();
     expect(screen.getAllByText(/Nicht festgelegt/).length).toBeGreaterThanOrEqual(2);
   });
+
+  it('exposes accessible table caption, column scopes, and left-aligned pupil row headers', () => {
+    const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
+    };
+
+    render(
+      <TeacherClassReportModal
+        currentClass={currentClass}
+        pupils={[anna]}
+        criteria={SIX_CRITERIA}
+        currentUser={currentUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByRole('table', { name: 'Deutsch (D)' });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(6);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(1);
+    expect(rowHeaders[0]).toHaveTextContent('Anna Multi');
+    expect(rowHeaders[0]).toHaveClass('text-left', 'font-bold');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
+  });
 });

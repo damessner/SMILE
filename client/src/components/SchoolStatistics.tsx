@@ -22,7 +22,7 @@ import {
 import { getStatistics } from '../services/api';
 import { PupilProfileModal } from './PupilProfileModal';
 import { BEHAVIOR_TAG_TARGET_LABELS } from './BehaviorTagPicker';
-import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, SortableHeader, type ChipTone } from './ui';
+import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, SortableHeader, StackedBar, type ChipTone } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
 import { escapeCsvCell } from '../lib/csvExport';
@@ -220,36 +220,48 @@ interface BarItem {
   title?: string;
 }
 
-const MiniBars: React.FC<{ items: BarItem[]; colsClass: string; activeClass: string }> = ({
+const MiniBars: React.FC<{
+  items: BarItem[];
+  colsClass: string;
+  activeClass: string;
+  ariaLabel?: string;
+}> = ({
   items,
   colsClass,
   activeClass,
+  ariaLabel,
 }) => {
   const maxCount = Math.max(1, ...items.map((x) => x.count));
   return (
-    <div className={`grid ${colsClass} gap-2 pt-2`}>
+    <ul aria-label={ariaLabel} className={`grid ${colsClass} gap-2 pt-2 list-none m-0 p-0`}>
       {items.map((d) => {
         const barHeightPct = Math.round((d.count / maxCount) * 100);
         return (
-          <div key={d.key} className="flex flex-col items-center" title={d.title}>
+          <li key={d.key} className="flex flex-col items-center" title={d.title}>
             <div className="w-full h-24 bg-surface-0/60 rounded-xl p-1 flex items-end justify-center border border-hairline">
               <Meter
                 vertical
                 decorative
                 value={Math.max(8, barHeightPct)}
-                className={`w-full rounded-lg transition-all duration-500 flex items-center justify-center text-2xs font-bold ${
-                  d.count > 0 ? `${activeClass} text-on-accent shadow-sm` : 'bg-surface-2 text-on-surface-muted'
+                className={`w-full rounded-lg transition-all duration-500 ${
+                  d.count > 0 ? `${activeClass} shadow-sm` : 'bg-surface-2'
                 }`}
-              >
-                {d.count > 0 ? d.count : 0}
-              </Meter>
+              />
             </div>
             <span className="text-sm font-bold text-on-surface-variant mt-2">{d.label}</span>
             {d.sub && <span className="text-2xs text-on-surface-muted truncate max-w-full">{d.sub}</span>}
-          </div>
+            <span
+              className={`text-2xs font-bold tabular mt-0.5 ${
+                d.count > 0 ? 'text-on-surface' : 'text-on-surface-muted'
+              }`}
+            >
+              {d.count}
+              <span className="sr-only"> {d.count === 1 ? 'Vorfall' : 'Vorfälle'}</span>
+            </span>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 };
 
@@ -272,48 +284,84 @@ const DayPeriodHeatmap: React.FC<{ matrix: number[][] }> = ({ matrix }) => {
   }
 
   return (
-    <div>
-      <div className="grid grid-cols-[2rem_repeat(6,minmax(2.25rem,1fr))_2.75rem] gap-1 items-center">
-        {/* header row: period labels */}
-        <span />
-        {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-bold text-on-surface-muted" title={`${p + 1}. Stunde`}>
-            {p + 1}.
-          </span>
-        ))}
-        <span className="text-center text-2xs font-bold text-on-surface-muted">Σ</span>
-
-        {matrix.map((row, d) => (
-          <React.Fragment key={d}>
-            <span className="text-2xs font-bold text-on-surface-muted">{HEAT_DAYS[d]}</span>
-            {periods.map((p) => {
-              const count = row[p] ?? 0;
-              const intensity = count / max;
-              return (
-                <div
-                  key={p}
-                  className="heat-cell"
-                  style={{ '--heat': intensity.toFixed(3) } as React.CSSProperties}
-                  data-hot={intensity > 0.55 ? '' : undefined}
-                  title={`${HEAT_DAYS[d]}, ${p + 1}. Stunde: ${count} Vorfall${count === 1 ? '' : 'e'}`}
-                >
-                  {count > 0 ? count : ''}
-                </div>
-              );
-            })}
-            <span className="text-center text-2xs font-black text-on-surface-variant tabular">{rowSums[d]}</span>
-          </React.Fragment>
-        ))}
-
-        {/* footer row: column sums */}
-        <span />
-        {periods.map((p) => (
-          <span key={p} className="text-center text-2xs font-black text-on-surface-variant tabular">
-            {colSums[p] > 0 ? colSums[p] : ''}
-          </span>
-        ))}
-        <span className="text-center text-2xs font-black text-accent tabular">{total}</span>
-      </div>
+    <div className="overflow-x-auto">
+      <table className="w-full border-separate border-spacing-1 table-fixed">
+        <caption className="sr-only">Vorfälle im Wochen- und Stundenraster</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="w-8 text-left text-2xs font-bold text-on-surface-muted">
+              <span className="sr-only">Wochentag</span>
+            </th>
+            {periods.map((p) => (
+              <th
+                key={p}
+                scope="col"
+                className="text-center text-2xs font-bold text-on-surface-muted"
+                title={`${p + 1}. Stunde`}
+              >
+                {p + 1}.<span className="sr-only"> Stunde</span>
+              </th>
+            ))}
+            <th
+              scope="col"
+              className="w-11 text-center text-2xs font-bold text-on-surface-muted"
+              title="Summe"
+            >
+              <span aria-hidden="true">Σ</span>
+              <span className="sr-only">Summe</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {matrix.map((row, d) => (
+            <tr key={d}>
+              <th scope="row" className="text-left text-2xs font-bold text-on-surface-muted">
+                {HEAT_DAYS[d]}
+              </th>
+              {periods.map((p) => {
+                const count = row[p] ?? 0;
+                const intensity = count / max;
+                return (
+                  <td key={p} className="p-0">
+                    <div
+                      className="heat-cell"
+                      style={{ '--heat': intensity.toFixed(3) } as React.CSSProperties}
+                      data-hot={intensity > 0.55 ? '' : undefined}
+                      title={`${HEAT_DAYS[d]}, ${p + 1}. Stunde: ${count} Vorfall${count === 1 ? '' : 'e'}`}
+                    >
+                      {count > 0 ? (
+                        <>
+                          {count}
+                          <span className="sr-only"> {count === 1 ? 'Vorfall' : 'Vorfälle'}</span>
+                        </>
+                      ) : (
+                        <span className="sr-only">0 Vorfälle</span>
+                      )}
+                    </div>
+                  </td>
+                );
+              })}
+              <td className="text-center text-2xs font-black text-on-surface-variant tabular">
+                {rowSums[d]}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" className="text-left text-2xs font-bold text-on-surface-muted">
+              <span aria-hidden="true">Σ</span>
+              <span className="sr-only">Summe</span>
+            </th>
+            {periods.map((p) => (
+              <td key={p} className="text-center text-2xs font-black text-on-surface-variant tabular">
+                {colSums[p] > 0 ? colSums[p] : <span className="sr-only">0</span>}
+              </td>
+            ))}
+            <td className="text-center text-2xs font-black text-accent tabular">{total}</td>
+          </tr>
+        </tfoot>
+      </table>
 
       <div className="flex items-center gap-2 mt-3 text-2xs text-on-surface-muted">
         <span>wenige</span>
@@ -1184,25 +1232,15 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
 
           {/* The Colorful Stacked Bar */}
-          <div className="w-full h-7 bg-surface-0 rounded-xl overflow-hidden flex p-0.5 gap-0.5 border border-hairline shadow-inner">
-            {globalSegments.length > 0 ? (
-              globalSegments.map((seg) => (
-                <Meter
-                  key={seg.key}
-                  decorative
-                  value={seg.pct}
-                  className={`${seg.colorClass} rounded-lg flex items-center justify-center text-on-accent text-2xs font-black transition-all duration-300 hover:brightness-110 cursor-pointer`}
-                  title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
-                >
-                  {seg.pct >= 8 && `${seg.pct}%`}
-                </Meter>
-              ))
-            ) : (
-              <div className="w-full flex items-center justify-center text-sm text-on-surface-muted">
-                Keine Karten oder Vorfälle erfasst
-              </div>
-            )}
-          </div>
+          <StackedBar
+            segments={globalSegments}
+            label="Gesamte Farb- und Vorfallsverteilung"
+            emptyText="Keine Karten oder Vorfälle erfasst"
+            showInlinePct
+            className="h-7 rounded-xl shadow-inner"
+            segmentClassName="rounded-lg transition-all duration-300 hover:brightness-110"
+            emptyClassName="text-sm"
+          />
 
           {/* Pädagogisches Ziel: mindestens 4:1 Positiv zu Intervention */}
           {totals.total > 0 && (
@@ -1240,18 +1278,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
+              <caption className="sr-only">Klassenübersicht (Karten und Vorfälle)</caption>
               <thead>
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
-                  <th className="py-2.5 px-3">Klasse</th>
-                  <th className="py-2.5 px-3 text-center">Schüler</th>
-                  <th className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
-                  <th className="py-2.5 px-3 text-center text-amber-400">🟡 Gelb</th>
-                  <th className="py-2.5 px-3 text-center text-rose-400">🔴 Rot</th>
-                  <th className="py-2.5 px-3 text-center text-orange-400">⏱️ Time-Out</th>
-                  <th className="py-2.5 px-3 text-center text-sky-400">❄️ Cool-Down</th>
-                  <th className="py-2.5 px-3 text-center font-bold">Gesamt</th>
-                  <th className="py-2.5 px-3 text-center" title="Karten pro Schüler (Mittelwert)">Ø/S</th>
-                  <th className="py-2.5 px-3 w-48 text-center">Farbverteilung</th>
+                  <th scope="col" className="py-2.5 px-3">Klasse</th>
+                  <th scope="col" className="py-2.5 px-3 text-center">Schüler</th>
+                  <th scope="col" className="py-2.5 px-3 text-center text-emerald-400">🟢 Grün</th>
+                  <th scope="col" className="py-2.5 px-3 text-center text-amber-400">🟡 Gelb</th>
+                  <th scope="col" className="py-2.5 px-3 text-center text-rose-400">🔴 Rot</th>
+                  <th scope="col" className="py-2.5 px-3 text-center text-orange-400">⏱️ Time-Out</th>
+                  <th scope="col" className="py-2.5 px-3 text-center text-sky-400">❄️ Cool-Down</th>
+                  <th scope="col" className="py-2.5 px-3 text-center font-bold">Gesamt</th>
+                  <th scope="col" className="py-2.5 px-3 text-center" title="Karten pro Schüler (Mittelwert)">Ø/S</th>
+                  <th scope="col" className="py-2.5 px-3 w-48 text-center">Farbverteilung</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline/60">
@@ -1265,10 +1304,6 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                       agg.cooldown,
                     );
 
-                    const tooltipText = segments.length > 0
-                      ? `${grade}. Jg.: ` + segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                      : `${grade}. Jg.: Keine Einträge`;
-
                     const collapsed = collapsedGrades.has(grade);
 
                     return (
@@ -1279,7 +1314,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           title={`${grade}. Jahrgang ein-/ausklappen`}
                           className="hover:bg-surface-2/40 cursor-pointer transition bg-surface-0/40"
                         >
-                          <td className="py-2 px-3 font-bold text-on-surface">
+                          <th scope="row" className="py-2 px-3 text-left font-bold text-on-surface">
                             <button
                               type="button"
                               aria-expanded={!collapsed}
@@ -1301,7 +1336,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 <ChevronDown className="w-3.5 h-3.5 text-on-surface-muted" aria-hidden="true" />
                               )}
                             </button>
-                          </td>
+                          </th>
                           <td className="py-2 px-3 text-center text-on-surface-muted">{agg.pupilCount}</td>
                           <td className="py-2 px-3 text-center font-bold text-emerald-400">{agg.green}</td>
                           <td className="py-2 px-3 text-center font-bold text-amber-400">{agg.yellow}</td>
@@ -1315,23 +1350,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             {agg.pupilCount > 0 ? (agg.totalCards / agg.pupilCount).toFixed(1) : '—'}
                           </td>
                           <td className="py-2 px-3">
-                            <div
-                              className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                              title={tooltipText}
-                            >
-                              {segments.length > 0 ? (
-                                segments.map((seg) => (
-                                  <Meter
-                                    key={seg.key}
-                                    decorative
-                                    value={seg.pct}
-                                    className={`${seg.colorClass} rounded-sm`}
-                                  />
-                                ))
-                              ) : (
-                                <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
-                              )}
-                            </div>
+                            <StackedBar
+                              segments={segments}
+                              label={`${grade}. Jg.`}
+                              className="h-4 rounded-lg"
+                              segmentClassName="rounded-sm"
+                            />
                           </td>
                         </tr>
                         {!collapsed &&
@@ -1343,9 +1367,6 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               cb.timeout,
                               cb.cooldown,
                             );
-                            const tip = segs.length > 0
-                              ? `Klasse ${cb.className}: ` + segs.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                              : `Klasse ${cb.className}: Keine Einträge`;
                             return (
                               <tr
                                 key={cb.classId}
@@ -1353,7 +1374,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                 title={`Auf Klasse ${cb.className} filtern`}
                                 className="hover:bg-surface-2/40 cursor-pointer transition"
                               >
-                                <td className="py-2 pl-8 pr-3 font-bold text-on-surface">
+                                <th scope="row" className="py-2 pl-8 pr-3 text-left font-bold text-on-surface">
                                   <button
                                     type="button"
                                     aria-current={selectedClassId === String(cb.classId) ? 'true' : undefined}
@@ -1369,7 +1390,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                     </span>
                                     <ChevronRight className="w-3.5 h-3.5 text-on-surface-muted" aria-hidden="true" />
                                   </button>
-                                </td>
+                                </th>
                                 <td className="py-2 px-3 text-center text-on-surface-muted">{cb.pupilCount}</td>
                                 <td className="py-2 px-3 text-center font-bold text-emerald-400">{cb.green}</td>
                                 <td className="py-2 px-3 text-center font-bold text-amber-400">{cb.yellow}</td>
@@ -1383,23 +1404,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                                   {cb.pupilCount > 0 ? (cb.totalCards / cb.pupilCount).toFixed(1) : '—'}
                                 </td>
                                 <td className="py-2 px-3">
-                                  <div
-                                    className="w-full h-4 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                                    title={tip}
-                                  >
-                                    {segs.length > 0 ? (
-                                      segs.map((seg) => (
-                                        <Meter
-                                          key={seg.key}
-                                          decorative
-                                          value={seg.pct}
-                                          className={`${seg.colorClass} rounded-sm`}
-                                        />
-                                      ))
-                                    ) : (
-                                      <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
-                                    )}
-                                  </div>
+                                  <StackedBar
+                                    segments={segs}
+                                    label={`Klasse ${cb.className}`}
+                                    className="h-4 rounded-lg"
+                                    segmentClassName="rounded-sm"
+                                  />
                                 </td>
                               </tr>
                             );
@@ -1433,7 +1443,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
             </div>
             {weekdayItems.length > 0 ? (
-              <MiniBars items={weekdayItems} colsClass="grid-cols-5" activeClass="bg-amber-500" />
+              <MiniBars
+                items={weekdayItems}
+                colsClass="grid-cols-5"
+                activeClass="bg-amber-500"
+                ariaLabel="Vorfälle nach Wochentag"
+              />
             ) : (
               <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
             )}
@@ -1451,7 +1466,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               <span className="text-2xs text-on-surface-muted">1. bis 6. Stunde</span>
             </div>
             {periodItems.length > 0 ? (
-              <MiniBars items={periodItems} colsClass="grid-cols-6" activeClass="bg-orange-500" />
+              <MiniBars
+                items={periodItems}
+                colsClass="grid-cols-6"
+                activeClass="bg-orange-500"
+                ariaLabel="Vorfälle nach Unterrichtsstunde"
+              />
             ) : (
               <p className="text-sm text-on-surface-muted pt-2">Keine Daten.</p>
             )}
@@ -1531,6 +1551,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
+              <caption className="sr-only">Schülerübersicht (Karten, Vorfälle und Maßnahmen)</caption>
               <thead>
                 <tr className="bg-surface-0/60 border-b border-hairline text-2xs font-bold text-on-surface-muted">
                   <SortableHeader label="Klasse" sortLabel="Nach Klasse sortieren" sortKey="className" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-left" />
@@ -1544,9 +1565,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-sky-400" />
                   <SortableHeader label="Gesamt" sortLabel="Nach Gesamt sortieren" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
                   <SortableHeader label="Trend 14T" sortLabel="Nach Trend 14T sortieren" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor" />
-                  <th className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
-                  <th className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
-                  <th className="py-2.5 px-3 text-right">Aktion</th>
+                  <th scope="col" className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
+                  <th scope="col" className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
+                  <th scope="col" className="py-2.5 px-3 text-right">Aktion</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline/60">
@@ -1560,10 +1581,6 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                       p.cooldown,
                     );
 
-                    const tooltipText = segments.length > 0
-                      ? `${p.fullName}: ` + segments.map((s) => `${s.label}: ${s.count} (${s.pct}%)`).join(' · ')
-                      : `${p.fullName}: Keine Einträge`;
-
                     return (
                       <tr key={p.id} className="hover:bg-surface-2/30 transition">
                         <td className="py-2 px-3">
@@ -1571,7 +1588,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             {p.className}
                           </span>
                         </td>
-                        <td className="py-2 px-3 font-bold text-on-surface">{p.fullName}</td>
+                        <th scope="row" className="py-2 px-3 text-left font-bold text-on-surface">
+                          {p.fullName}
+                        </th>
                         <td className="py-2 px-3 text-center">
                           {(() => {
                             const r = rankByPupil.get(p.id);
@@ -1639,23 +1658,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           )}
                         </td>
                         <td className="py-2 px-3">
-                          <div
-                            className="w-full h-3.5 bg-surface-0 rounded-lg overflow-hidden flex p-0.5 gap-0.5 border border-hairline"
-                            title={tooltipText}
-                          >
-                            {segments.length > 0 ? (
-                              segments.map((seg) => (
-                                <Meter
-                                  key={seg.key}
-                                  decorative
-                                  value={seg.pct}
-                                  className={`${seg.colorClass} rounded-sm`}
-                                />
-                              ))
-                            ) : (
-                              <div className="w-full text-center text-2xs text-on-surface-muted">—</div>
-                            )}
-                          </div>
+                          <StackedBar
+                            segments={segments}
+                            label={p.fullName}
+                            className="h-3.5 rounded-lg"
+                            segmentClassName="rounded-sm"
+                          />
                         </td>
                         <td className="py-2 px-3 text-right">
                           {currentUser && (

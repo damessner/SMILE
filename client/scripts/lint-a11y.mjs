@@ -12,6 +12,9 @@
  *     <label>, or direct <FormField> ownership
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
+ *   - <table> elements must provide a <caption> child, `aria-label`, or `aria-labelledby`
+ *   - <th> elements must declare a `scope` attribute
+ *   - <Meter decorative> elements must not wrap children inside `aria-hidden="true"`
  *
  * Run: npm run lint:a11y --workspace=client
  */
@@ -177,6 +180,57 @@ function isControlLabeled(attrs, insideLabel, directChildOfFormField) {
   return false;
 }
 
+function hasCaptionChild(children) {
+  for (const child of children) {
+    if (ts.isJsxElement(child) && child.openingElement.tagName.getText() === 'caption') {
+      return true;
+    }
+    if (ts.isJsxFragment(child) && hasCaptionChild(child.children)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isTruthyBooleanAttr(attr) {
+  if (!attr) return false;
+  if (!attr.initializer) return true;
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    return expr.kind === ts.SyntaxKind.TrueKeyword;
+  }
+  return false;
+}
+
+function hasNonEmptyJsxChildren(children) {
+  for (const child of children) {
+    if (ts.isJsxText(child)) {
+      if (child.getText().trim().length > 0) return true;
+      continue;
+    }
+    if (ts.isJsxExpression(child)) {
+      if (!child.expression) continue;
+      const expr = unwrapParens(child.expression);
+      if (
+        expr.kind === ts.SyntaxKind.NullKeyword ||
+        expr.kind === ts.SyntaxKind.UndefinedKeyword ||
+        expr.kind === ts.SyntaxKind.FalseKeyword
+      ) {
+        continue;
+      }
+      return true;
+    }
+    if (ts.isJsxFragment(child)) {
+      if (hasNonEmptyJsxChildren(child.children)) return true;
+      continue;
+    }
+    if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const violations = [];
 
 for (const file of walk(SRC)) {
@@ -243,6 +297,36 @@ for (const file of walk(SRC)) {
         }
       }
 
+      if (tag === 'table') {
+        const hasAccessibleName =
+          hasCaptionChild(node.children) ||
+          Boolean(getAttr(attrs, 'aria-label')) ||
+          Boolean(getAttr(attrs, 'aria-labelledby')) ||
+          hasSpreadAttr(attrs);
+        if (!hasAccessibleName) {
+          violations.push(
+            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
+          );
+        }
+      }
+
+      if (tag === 'th') {
+        if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
+          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+        }
+      }
+
+      if (tag === 'Meter') {
+        if (
+          isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
+          (hasNonEmptyJsxChildren(node.children) || Boolean(getAttr(attrs, 'children')))
+        ) {
+          violations.push(
+            `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
+          );
+        }
+      }
+
       for (const child of node.children) {
         visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: false });
       }
@@ -253,6 +337,32 @@ for (const file of walk(SRC)) {
       const tag = node.tagName.getText();
       const attrs = node.attributes;
       const at = `${rel}:${lineOf(node)}`;
+
+      if (tag === 'table') {
+        const hasAccessibleName =
+          Boolean(getAttr(attrs, 'aria-label')) ||
+          Boolean(getAttr(attrs, 'aria-labelledby')) ||
+          hasSpreadAttr(attrs);
+        if (!hasAccessibleName) {
+          violations.push(
+            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
+          );
+        }
+      }
+
+      if (tag === 'th') {
+        if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
+          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+        }
+      }
+
+      if (tag === 'Meter') {
+        if (isTruthyBooleanAttr(getAttr(attrs, 'decorative')) && Boolean(getAttr(attrs, 'children'))) {
+          violations.push(
+            `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
+          );
+        }
+      }
 
       if (tag === 'IconButton') {
         const labelAttr = getAttr(attrs, 'label');

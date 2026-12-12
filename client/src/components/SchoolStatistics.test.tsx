@@ -546,7 +546,7 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       const tables = container.querySelectorAll('table');
       const pupilTable = tables[tables.length - 1]!;
       return Array.from(pupilTable.querySelectorAll('tbody tr')).map(
-        (tr) => tr.querySelectorAll('td')[1]?.textContent?.trim(),
+        (tr) => tr.querySelector('th[scope="row"]')?.textContent?.trim(),
       );
     };
 
@@ -1022,5 +1022,95 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('exposes MiniBars counts in the accessibility tree outside decorative Meters', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    const weekdayList = await screen.findByRole('list', { name: 'Vorfälle nach Wochentag' });
+    const weekdayItems = within(weekdayList).getAllByRole('listitem');
+    expect(weekdayItems).toHaveLength(5);
+    expect(weekdayItems[0]).toHaveTextContent(/Mo.*1\s*Vorfall/);
+    expect(weekdayItems[1]).toHaveTextContent(/Di.*0\s*Vorfälle/);
+    expect(weekdayItems[2]).toHaveTextContent(/Mi.*2\s*Vorfälle/);
+
+    const weekdayMeters = weekdayList.querySelectorAll('.meter-fill[aria-hidden="true"]');
+    expect(weekdayMeters).toHaveLength(5);
+    for (const meter of weekdayMeters) {
+      expect(meter).toBeEmptyDOMElement();
+    }
+
+    const periodList = screen.getByRole('list', { name: 'Vorfälle nach Unterrichtsstunde' });
+    const periodItems = within(periodList).getAllByRole('listitem');
+    expect(periodItems).toHaveLength(6);
+    expect(periodItems[2]).toHaveTextContent(/3\. Std.*2\s*Vorfälle/);
+  });
+
+  it('renders DayPeriodHeatmap as a semantic table with caption, headers, zero-count text, and tfoot sums', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    const heatmapTable = await screen.findByRole('table', {
+      name: 'Vorfälle im Wochen- und Stundenraster',
+    });
+    expect(heatmapTable.querySelector('caption')).toHaveClass('sr-only');
+
+    const colHeaders = heatmapTable.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(8); // Wochentag + 6 periods + Summe
+    expect(colHeaders[1]).toHaveTextContent('1. Stunde');
+    expect(colHeaders[7]).toHaveTextContent('Summe');
+
+    const bodyRowHeaders = heatmapTable.querySelectorAll('tbody th[scope="row"]');
+    expect(bodyRowHeaders).toHaveLength(5);
+    expect(bodyRowHeaders[0]).toHaveTextContent('Mo');
+    expect(bodyRowHeaders[1]).toHaveTextContent('Di');
+
+    // Every zero-count cell exposes accessible "0 Vorfälle" text inside .heat-cell wrapped by <td>
+    const heatCells = heatmapTable.querySelectorAll('tbody td > .heat-cell');
+    expect(heatCells).toHaveLength(30);
+    expect(heatCells[0]).toHaveTextContent('0 Vorfälle');
+    expect(heatCells[1]).toHaveTextContent('1 Vorfall');
+    expect(heatCells[8]).toHaveTextContent('2 Vorfälle');
+
+    const footerRowHeader = heatmapTable.querySelector('tfoot th[scope="row"]');
+    expect(footerRowHeader).toHaveTextContent('Summe');
+  });
+
+  it('exposes stacked bar breakdowns via role="img" without hover and semantic headers on class and pupil tables', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await screen.findByRole('img', {
+      name: /Gesamte Farb- und Vorfallsverteilung:.*Grün: 5 \(50%\).*Gelb: 2 \(20%\)/,
+    });
+    expect(
+      screen.getByRole('img', { name: /3\. Jg\.:.*Grün: 5 \(50%\)/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /Klasse 3a:.*Grün: 5 \(50%\)/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /Anna Muster:.*Grün: 5 \(100%\)/ }),
+    ).toBeInTheDocument();
+
+    const classTable = screen.getByRole('table', {
+      name: 'Klassenübersicht (Karten und Vorfälle)',
+    });
+    const classColHeaders = classTable.querySelectorAll('thead th[scope="col"]');
+    expect(classColHeaders).toHaveLength(10);
+    const classRowHeaders = classTable.querySelectorAll('tbody th[scope="row"]');
+    expect(classRowHeaders.length).toBeGreaterThanOrEqual(2);
+    for (const th of classTable.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
+
+    const pupilTable = screen.getByRole('table', {
+      name: 'Schülerübersicht (Karten, Vorfälle und Maßnahmen)',
+    });
+    const pupilRowHeaders = pupilTable.querySelectorAll('tbody th[scope="row"]');
+    expect(pupilRowHeaders).toHaveLength(2);
+    expect(pupilRowHeaders[0]).toHaveTextContent('Anna Muster');
+    expect(pupilRowHeaders[1]).toHaveTextContent('Ben Problem');
+    for (const th of pupilTable.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
   });
 });

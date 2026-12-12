@@ -142,7 +142,10 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
             <div key={sr.subject.code} className="mb-6">
               {/* Subject Section Title */}
               <div className="flex items-center justify-between mb-2 pb-1 border-b border-hairline-strong">
-                <h2 className="text-sm font-bold text-on-surface">
+                <h2
+                  id={`teacher-report-subject-${sr.subject.code}`}
+                  className="text-sm font-bold text-on-surface"
+                >
                   {sr.subject.name} ({sr.subject.code})
                 </h2>
                 <span className="text-2xs text-on-surface-muted">
@@ -198,15 +201,18 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
               </div>
 
               {/* Table of Pupils */}
-              <table className="w-full text-left text-sm border-collapse border border-hairline-strong">
+              <table
+                aria-labelledby={`teacher-report-subject-${sr.subject.code}`}
+                className="w-full text-left text-sm border-collapse border border-hairline-strong"
+              >
                 <thead>
                   <tr className="bg-surface-1 text-on-surface-variant text-2xs uppercase border-b border-hairline-strong">
-                    <th className="py-1 px-2 border-r border-hairline-strong w-8 text-center">Nr.</th>
-                    <th className="py-1 px-2 border-r border-hairline-strong font-bold">Schüler*in</th>
-                    <th className="py-1 px-2 border-r border-hairline-strong w-24 text-center font-bold">Smileys</th>
-                    <th className="py-1 px-2 border-r border-hairline-strong w-28 text-center font-bold">Rangvorschlag</th>
-                    <th className="py-1 px-2 border-r border-hairline-strong w-28 text-center font-bold">Status</th>
-                    <th className="py-1 px-2">Anmerkung / Nächster Schritt</th>
+                    <th scope="col" className="py-1 px-2 border-r border-hairline-strong w-8 text-center">Nr.</th>
+                    <th scope="col" className="py-1 px-2 border-r border-hairline-strong font-bold">Schüler*in</th>
+                    <th scope="col" className="py-1 px-2 border-r border-hairline-strong w-24 text-center font-bold">Smileys</th>
+                    <th scope="col" className="py-1 px-2 border-r border-hairline-strong w-28 text-center font-bold">Rangvorschlag</th>
+                    <th scope="col" className="py-1 px-2 border-r border-hairline-strong w-28 text-center font-bold">Status</th>
+                    <th scope="col" className="py-1 px-2">Anmerkung / Nächster Schritt</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,9 +227,12 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
                         <td className="py-1 px-2 border-r border-hairline text-center text-on-surface-muted text-2xs">
                           {p.index}
                         </td>
-                        <td className="py-1 px-2 border-r border-hairline font-bold text-on-surface text-sm">
+                        <th
+                          scope="row"
+                          className="py-1 px-2 border-r border-hairline text-left font-bold text-on-surface text-sm"
+                        >
                           {p.fullName}
-                        </td>
+                        </th>
                         <td className="py-1 px-2 border-r border-hairline text-center font-semibold text-sm">
                           {p.positiveCount} / {rubricItemKeys.length}
                         </td>
