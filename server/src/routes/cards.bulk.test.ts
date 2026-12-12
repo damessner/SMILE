@@ -592,6 +592,20 @@ describe('POST /api/cards/bulk', () => {
     expect(state.insertedCards).toHaveLength(0);
     expect(broadcastMock).not.toHaveBeenCalled();
   });
+
+  it('treats empty or whitespace-only tagId as no tag', async () => {
+    const res = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'green',
+      note: 'Hilfsbereit',
+      tagId: '   ',
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(state.insertedCards).toHaveLength(1);
+    expect(state.insertedCards[0]?.tagId).toBeNull();
+    expect(res.json().cards[0]?.tagLabel).toBeNull();
+  });
 });
 
 describe('POST /api/cards/bulk-revoke', () => {

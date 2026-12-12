@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from './App';
 import * as api from './services/api';
@@ -149,6 +149,12 @@ function renderApp() {
 }
 
 describe('Client startup parallelization and mutation refresh coalescing', () => {
+  beforeAll(async () => {
+    // Pre-warm lazy-loaded action sheets so parallel Vitest load does not
+    // cause React.lazy() resolution to exceed the modal lookup timeout.
+    await import('./components/schulalltag/SchulalltagActionSheets');
+  });
+
   beforeEach(() => {
     vi.resetAllMocks();
     latestOnRatingUpdated = undefined;

@@ -195,4 +195,28 @@ describe('CardDrawer dialog shell', () => {
       expect(api.issueCard).toHaveBeenNthCalledWith(2, 1, 2, 'green', '', 'tag-green-1');
     });
   });
+
+  it('omits tagId when the selected tag targetType does not match the submitted card type', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-1',
+          targetType: 'green',
+          label: 'Hilfsbereitschaft',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'c-yellow' } } as any);
+
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Hilfsbereitschaft' }));
+    fireEvent.click(screen.getByRole('button', { name: /Gelbe Karte/i }));
+
+    await waitFor(() => {
+      expect(api.issueCard).toHaveBeenCalledWith(1, 2, 'yellow', '');
+    });
+  });
 });
