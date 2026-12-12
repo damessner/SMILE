@@ -73,7 +73,7 @@ export PATH="$SANDBOX/bin:$PATH"
 run_case() { # run_case <settings...> -- resets env and exports test settings
   CASE="$SANDBOX/case-$RANDOM"
   mkdir -p "$CASE/backups" "$CASE/bin"
-  cp "$REPO/scripts/backup_m365.py" "$CASE/bin/"
+  cp "$REPO/scripts/backup_m365.py" "$REPO/scripts/backup_common.py" "$CASE/bin/"
   unset DATABASE_URL M365_USER M365_PASSWORD BACKUP_ENCRYPTION_PASSPHRASE
   export BACKUP_DIR="$CASE/backups"
   for kv in "$@"; do
