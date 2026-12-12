@@ -518,21 +518,22 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                     </div>
                   ) : (
                     <table className="w-full text-left text-2xs border-collapse border border-hairline-strong">
+                      <caption className="sr-only">Konferenzübersicht Klasse {className}</caption>
                       <thead>
                         <tr className="bg-surface-1 text-on-surface text-2xs uppercase border-b border-hairline-strong font-bold">
-                          <th className="py-1 px-1.5 border-r border-hairline-strong w-6 text-center">Nr.</th>
-                          <th className="py-1 px-1.5 border-r border-hairline-strong font-bold">Schüler*in</th>
-                          <th className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold">Beteiligung</th>
-                          <th className="py-1 px-2 border-r border-hairline-strong w-44 text-center font-bold">
+                          <th scope="col" className="py-1 px-1.5 border-r border-hairline-strong w-6 text-center">Nr.</th>
+                          <th scope="col" className="py-1 px-1.5 border-r border-hairline-strong font-bold">Schüler*in</th>
+                          <th scope="col" className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold">Beteiligung</th>
+                          <th scope="col" className="py-1 px-2 border-r border-hairline-strong w-44 text-center font-bold">
                             Voten je Kategorie (Lehrkräfte)
                           </th>
-                          <th className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold">
+                          <th scope="col" className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold">
                             Vorschlag
                           </th>
-                          <th className="py-1 px-1.5 border-r border-hairline-strong w-28 text-center font-bold">
+                          <th scope="col" className="py-1 px-1.5 border-r border-hairline-strong w-28 text-center font-bold">
                             Konferenz-Beschluss
                           </th>
-                          <th className="py-1 px-1.5">Karten &amp; Anmerkung</th>
+                          <th scope="col" className="py-1 px-1.5">Karten &amp; Anmerkung</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -555,9 +556,12 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               <td className="py-1 px-1.5 border-r border-hairline text-center text-on-surface-muted text-2xs">
                                 {pupil.index}
                               </td>
-                              <td className="py-1 px-1.5 border-r border-hairline font-bold text-on-surface truncate max-w-[130px]">
+                              <th
+                                scope="row"
+                                className="py-1 px-1.5 border-r border-hairline text-left font-bold text-on-surface truncate max-w-[130px]"
+                              >
                                 {pupil.name}
-                              </td>
+                              </th>
                               <td className="py-1 px-1.5 border-r border-hairline text-center font-semibold text-2xs">
                                 {pupil.participation}
                               </td>

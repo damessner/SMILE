@@ -12,6 +12,11 @@ export {
 } from './IconButton';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { Meter, type MeterProps } from './Meter';
+export {
+  StackedBar,
+  type StackedBarProps,
+  type StackedBarSegment,
+} from './StackedBar';
 export { Skeleton, SkeletonText } from './Skeleton';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Dialog, type DialogProps } from './Dialog';

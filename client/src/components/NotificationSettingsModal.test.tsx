@@ -204,4 +204,27 @@ describe('NotificationSettingsModal', () => {
     await userEvent.click(flagCheckbox);
     expect(emailInput).not.toHaveAttribute('aria-invalid');
   });
+
+  it('exposes accessible table caption, column scopes, and class row headers', async () => {
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+
+    const table = await screen.findByRole('table', {
+      name: 'E-Mail-Benachrichtigungen pro Klasse',
+    });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders.length).toBe(7);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(2);
+    expect(rowHeaders[0]).toHaveTextContent('1A');
+    expect(rowHeaders[1]).toHaveTextContent('1B');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
+  });
 });

@@ -845,6 +845,7 @@ describe('WebUntisView', () => {
     expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
 
+<<<<<<< HEAD
   it('wires per-field FormField errors and server eventError in the Klassenbucheintrag modal', async () => {
     vi.mocked(api.createWebUntisEvent).mockRejectedValueOnce(
       new Error('WebUntis-Server lehnte den Eintrag ab.'),
@@ -926,5 +927,30 @@ describe('WebUntisView', () => {
         name: /Neuer Klassenbucheintrag in WebUntis/i,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('exposes accessible table caption, column scopes, and student row headers in the absences table', async () => {
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[{ id: 77, fullName: 'Max Mustermann' } as any]}
+      />,
+    );
+
+    const absencesTab = await screen.findByRole('tab', { name: /Abwesenheiten/i });
+    fireEvent.click(absencesTab);
+
+    const table = await screen.findByRole('table', { name: /Abwesenheiten am/i });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(colHeaders).toHaveLength(5);
+
+    const rowHeaders = table.querySelectorAll('tbody th[scope="row"]');
+    expect(rowHeaders).toHaveLength(1);
+    expect(rowHeaders[0]).toHaveTextContent('Max Mustermann');
+
+    for (const th of table.querySelectorAll('th')) {
+      expect(th).toHaveAttribute('scope');
+    }
   });
 });

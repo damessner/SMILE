@@ -1720,21 +1720,22 @@ export function WebUntisView({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1">
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">Abwesenheiten am {selectedDate}</caption>
                 <thead>
                   <tr className="border-b border-hairline text-on-surface-muted bg-surface-0/40">
-                    <th className="py-2.5 px-4 font-semibold">Schüler*in</th>
-                    <th className="py-2.5 px-4 font-semibold">Klasse</th>
-                    <th className="py-2.5 px-4 font-semibold">Zeitraum</th>
-                    <th className="py-2.5 px-4 font-semibold">Grund</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Status</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Schüler*in</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Klasse</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Zeitraum</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Grund</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline/60">
                   {filteredAbsences.map((absence) => (
                     <tr key={absence.id} className="hover:bg-surface-2/40 transition">
-                      <td className="py-2.5 px-4 font-bold text-on-surface">
+                      <th scope="row" className="py-2.5 px-4 text-left font-bold text-on-surface">
                         {absence.studentName || `Schüler #${absence.studentId}`}
-                      </td>
+                      </th>
                       <td className="py-2.5 px-4 text-on-surface-variant">
                         {absence.className || '—'}
                       </td>

@@ -115,6 +115,49 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
 
   const currentGrade = calculation?.behaviorGrade ?? 'Gut';
 
+  const gradeBrackets = [
+    {
+      grade: 'Sehr gut' as const,
+      displayLabel: 'Sehr gut',
+      range: '+2 bis +10',
+      description: 'Vorbildliches Verhalten und Engagement',
+      sizeClass: 'flex-1',
+      activeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-emerald-400',
+      Icon: Crown,
+    },
+    {
+      grade: 'Gut' as const,
+      displayLabel: 'Gut',
+      range: '+1 bis -1',
+      description: 'Zuverlässiges Regelverhalten',
+      sizeClass: 'h-24 md:h-28',
+      activeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-sky-400',
+      Icon: Star,
+    },
+    {
+      grade: 'Zufriedenstellend' as const,
+      displayLabel: 'Zufrieden\u00ADstellend',
+      range: '-2 bis -4',
+      description: 'Wiederholte Regelverstöße / Mitteilungsheft',
+      sizeClass: 'h-24 md:h-28',
+      activeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-amber-400',
+      Icon: AlertTriangle,
+    },
+    {
+      grade: 'Wenig zufriedenstellend' as const,
+      displayLabel: 'Wenig zufrieden\u00ADstellend',
+      range: '-5 bis -10',
+      description: 'Schwerwiegende Verstöße, Time-Outs, Direktion',
+      sizeClass: 'flex-1',
+      activeClass: 'bg-rose-500/25 text-rose-300 border-rose-500/45 font-bold shadow-sm',
+      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-rose-400',
+      Icon: ShieldAlert,
+    },
+  ];
+
   return (
     <div className="w-full flex flex-col items-center select-none">
       {/* Legend & Current Grade Highlight Banner */}
@@ -135,13 +178,13 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             }`}
           >
             {currentGrade === 'Sehr gut' ? (
-              <Crown className="w-3.5 h-3.5" />
+              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
             ) : currentGrade === 'Gut' ? (
-              <Star className="w-3.5 h-3.5" />
+              <Star className="w-3.5 h-3.5" aria-hidden="true" />
             ) : currentGrade === 'Zufriedenstellend' ? (
-              <AlertTriangle className="w-3.5 h-3.5" />
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
             ) : (
-              <ShieldAlert className="w-3.5 h-3.5" />
+              <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             <span>Verhaltensnote: {currentGrade}</span>
           </span>
@@ -168,65 +211,38 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       {/* Main Container: Left Scale (Verhaltensnote) + Diamond Pyramid */}
       <div className="w-full max-w-4xl flex items-stretch gap-2 md:gap-4">
         {/* Left Vertical Scale: Verhaltensnote bracket */}
-        <div className="w-16 md:w-28 flex flex-col justify-between py-1 text-2xs font-bold">
-          {/* Sehr gut (+10 down to +2) */}
-          <div
-            className={`flex-1 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
-              currentGrade === 'Sehr gut'
-                ? 'bg-emerald-500/20 text-positive border-emerald-500/40 font-bold shadow-sm'
-                : 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-positive'
-            }`}
-            title="Sehr gut: Vorbildliches Verhalten und Engagement (+2 bis +10)"
-          >
-            <Crown className="w-4 h-4 mb-0.5" />
-            <span className="leading-tight">Sehr gut</span>
-          </div>
-
-          <div className="h-1.5" />
-
-          {/* Gut (+1 down to -1, including 0) */}
-          <div
-            className={`h-24 md:h-28 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
-              currentGrade === 'Gut'
-                ? 'bg-sky-500/20 text-info border-sky-500/40 font-bold shadow-sm'
-                : 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-info'
-            }`}
-            title="Gut: Zuverlässiges Regelverhalten (+1 bis -1)"
-          >
-            <Star className="w-4 h-4 mb-0.5" />
-            <span className="leading-tight">Gut</span>
-          </div>
-
-          <div className="h-1.5" />
-
-          {/* Zufriedenstellend (-2 down to -4) */}
-          <div
-            className={`h-24 md:h-28 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
-              currentGrade === 'Zufriedenstellend'
-                ? 'bg-amber-500/20 text-caution border-amber-500/40 font-bold shadow-sm'
-                : 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-caution'
-            }`}
-            title="Zufriedenstellend: Wiederholte Regelverstöße / Mitteilungsheft (-2 bis -4)"
-          >
-            <AlertTriangle className="w-4 h-4 mb-0.5" />
-            <span className="leading-tight text-2xs md:text-2xs">Zufrieden-stellend</span>
-          </div>
-
-          <div className="h-1.5" />
-
-          {/* Wenig zufriedenstellend (-5 down to -10) */}
-          <div
-            className={`flex-1 rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
-              currentGrade === 'Wenig zufriedenstellend'
-                ? 'bg-rose-500/25 text-critical border-rose-500/45 font-bold shadow-sm'
-                : 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-critical'
-            }`}
-            title="Wenig zufriedenstellend: Schwerwiegende Verstöße, Time-Outs, Direktion (-5 bis -10)"
-          >
-            <ShieldAlert className="w-4 h-4 mb-0.5" />
-            <span className="leading-tight text-2xs md:text-2xs">Wenig zufrieden-stellend</span>
-          </div>
-        </div>
+        <ul
+          aria-label="Verhaltensnoten-Skala"
+          className="w-16 md:w-28 flex flex-col justify-between gap-1.5 py-1 text-2xs font-bold list-none m-0 p-0"
+        >
+          {gradeBrackets.map((bracket) => {
+            const isActive = currentGrade === bracket.grade;
+            const Icon = bracket.Icon;
+            return (
+              <li
+                key={bracket.grade}
+                aria-current={isActive ? 'true' : undefined}
+                className={`${bracket.sizeClass} rounded-xl p-1.5 flex flex-col items-center justify-center text-center transition border ${
+                  isActive ? bracket.activeClass : bracket.inactiveClass
+                }`}
+                title={`${bracket.grade}: ${bracket.description} (${bracket.range})`}
+              >
+                <Icon className="w-4 h-4 mb-0.5 shrink-0" aria-hidden="true" />
+                <span className="leading-tight break-words max-w-full">{bracket.displayLabel}</span>
+                <span className="text-2xs font-normal opacity-80 leading-tight tabular mt-0.5">
+                  {bracket.range}
+                </span>
+                <span className="sr-only"> — {bracket.description}</span>
+                {isActive && (
+                  <span className="mt-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 border border-current text-2xs leading-none font-bold">
+                    <CheckCircle2 className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                    <span>Aktiv</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
 
         {/* Center: Stepped Double Pyramid (Diamond / Rautenform) */}
         <div className="flex-1 flex flex-col items-center justify-center space-y-1 py-1">
@@ -241,6 +257,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             return (
               <button
                 key={stage.level}
+                type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelectStage?.(stage)}
                 style={{ '--meter-value': `${width}%` } as React.CSSProperties}
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
@@ -250,7 +268,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     +{stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-caution shrink-0" />}
+                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-caution shrink-0" aria-hidden="true" />}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
@@ -259,12 +277,12 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                   </span>
                   {isDominant && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400 text-on-accent font-bold text-2xs flex items-center gap-0.5 shadow-sm">
-                      <Star className="w-2.5 h-2.5 fill-current" /> Aktuell
+                      <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" /> Aktuell
                     </span>
                   )}
                   {isReached && !isDominant && (
                     <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-on-accent font-bold text-2xs flex items-center gap-0.5 shadow-sm">
-                      <CheckCircle2 className="w-2.5 h-2.5" /> Erreicht
+                      <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" /> Erreicht
                     </span>
                   )}
                 </div>
@@ -274,6 +292,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
 
           {/* Neutral Baseline (0) */}
           <button
+            type="button"
+            aria-pressed={selectedStageLevel === 0}
             onClick={() => onSelectStage?.(neutralStage)}
             style={{ '--meter-value': '100%' } as React.CSSProperties}
             className={`bar-w h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${
@@ -311,6 +331,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
             return (
               <button
                 key={stage.level}
+                type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelectStage?.(stage)}
                 style={{ '--meter-value': `${width}%` } as React.CSSProperties}
                 className={`bar-w group relative h-9 px-3 rounded-lg border text-sm font-semibold flex items-center justify-between transition-all duration-150 ${styles}`}
@@ -320,7 +342,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-critical shrink-0" />}
+                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-critical shrink-0" aria-hidden="true" />}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
@@ -329,12 +351,12 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                   </span>
                   {isDominant && (
                     <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white font-bold text-2xs flex items-center gap-0.5 shadow-sm animate-pulse">
-                      <AlertTriangle className="w-2.5 h-2.5" /> Aktive Mahnung
+                      <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" /> Aktive Mahnung
                     </span>
                   )}
                   {isReached && !isDominant && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400 text-on-accent font-bold text-2xs flex items-center gap-0.5 shadow-sm">
-                      <AlertTriangle className="w-2.5 h-2.5" /> Erreicht
+                      <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" /> Erreicht
                     </span>
                   )}
                 </div>

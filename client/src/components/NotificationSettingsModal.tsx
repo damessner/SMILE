@@ -224,11 +224,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+                <caption className="sr-only">E-Mail-Benachrichtigungen pro Klasse</caption>
                 <thead className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted">
                   <tr>
-                    <th className="px-3 py-2.5 font-bold">Klasse</th>
+                    <th scope="col" className="px-3 py-2.5 font-bold">Klasse</th>
                     {FLAGS.map((flag) => (
-                      <th key={flag.key} className="px-2 py-2.5 text-center font-bold">
+                      <th key={flag.key} scope="col" className="px-2 py-2.5 text-center font-bold">
                         <button
                           type="button"
                           onClick={() => toggleAll(flag.key)}
@@ -250,9 +251,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                       key={row.classId}
                       className={hasAnyFlag(row) ? 'bg-surface-2/30' : 'hover:bg-surface-2/20'}
                     >
-                      <td className="whitespace-nowrap px-3 py-2 font-bold text-on-surface">
+                      <th
+                        scope="row"
+                        className="whitespace-nowrap px-3 py-2 text-left font-bold text-on-surface"
+                      >
                         {row.className}
-                      </td>
+                      </th>
                       {FLAGS.map((flag) => (
                         <td key={flag.key} className="px-2 py-2 text-center">
                           <input
