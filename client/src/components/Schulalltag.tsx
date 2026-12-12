@@ -53,6 +53,8 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { localDateKey } from './schulalltag/dateHelpers';
 import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
+import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
 import {
   issueCard,
   issueBulkCards,
@@ -145,6 +147,7 @@ function formatElapsedMinutes(isoDate: string): string {
 
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
+  classes,
   pupils,
   currentUser,
   onRefreshClassData,
@@ -257,6 +260,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [timeoutRetroDate, setTimeoutRetroDate] = useState(localDateKey());
   const [timeoutRetroPeriod, setTimeoutRetroPeriod] = useState(1);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
+
+  // Resolve Time-Out / Cool-Down modal state
+  const [resolveTarget, setResolveTarget] = useState<TimeoutItem | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [submittingResolve, setSubmittingResolve] = useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
   // Quick inline note state per pupil
   const [inlineNotes, setInlineNotes] = useState<Record<number, string>>({});
@@ -1028,39 +1038,40 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     });
   };
 
-  // Resolve Time-Out / Cool-Down in LW
-  const handleResolveTimeout = async (
-    id: string,
-    pupilName: string,
-    kind: 'timeout' | 'cooldown' = 'timeout',
-  ) => {
-    const isCooldown = kind === 'cooldown';
-    const ok = await confirm({
-      title: `${pupilName} zurück in die Klasse?`,
-      message: isCooldown
-        ? 'Der Cool-Down wird beendet.'
-        : 'Der Arbeitsauftrag wird als erledigt protokolliert.',
-      confirmLabel: 'Zurück schicken',
-      tone: 'default',
-    });
-    if (!ok) return;
+  // Open structured resolution modal for an active Time-Out / Cool-Down
+  const handleOpenResolveModal = (item: TimeoutItem) => {
+    setResolveTarget(item);
+    setResolveNote('');
+    setResolveError(null);
+  };
 
+  // Submit resolution modal with optional custom feedback note
+  const handleConfirmResolve = async () => {
+    if (!resolveTarget || submittingResolve) return;
+    const target = resolveTarget;
+    const isCooldown = target.kind === 'cooldown';
+    const trimmedNote = resolveNote.trim();
+    const noteToSend = trimmedNote || (isCooldown ? 'Cool-Down beendet' : undefined);
+
+    setSubmittingResolve(true);
+    setResolveError(null);
     const mutation = coordinator.beginLocalMutation(['TIMEOUT_RESOLVED'], {
-      entityId: id,
+      entityId: target.id,
     });
     try {
-      await resolveTimeout(
-        id,
-        isCooldown ? 'Cool-Down beendet' : 'Arbeitsauftrag in Lernwerkstatt erledigt',
-      );
+      await resolveTimeout(target.id, noteToSend);
       await Promise.all([
         loadTimeoutsData({ rerunIfInFlight: true }),
         Promise.resolve(onRefreshClassData()),
       ]);
-      toast.success(`${pupilName} ist zurück in der Klasse.`);
+      setHistoryRefreshKey((k) => k + 1);
+      setResolveTarget(null);
+      setResolveNote('');
+      toast.success(`${target.pupil_name} ist zurück in der Klasse.`);
     } catch (e: any) {
-      toast.error(e.message || 'Fehler beim Zurückschicken');
+      setResolveError(e?.message || 'Fehler beim Zurückschicken');
     } finally {
+      setSubmittingResolve(false);
       mutation.finish();
     }
   };
@@ -1093,6 +1104,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       ];
       if (currentClass) tasks.push(loadClassCards(currentClass.id));
       await Promise.all(tasks);
+      setHistoryRefreshKey((k) => k + 1);
       toast.success('Time-Out gelöscht.');
     } catch (e: any) {
       toast.error(e.message || 'Fehler beim Löschen');
@@ -1902,13 +1914,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleResolveTimeout(
-                          currentClassIntervention.id,
-                          currentClassIntervention.pupil_name,
-                          currentClassIntervention.kind,
-                        )
-                      }
+                      onClick={() => handleOpenResolveModal(currentClassIntervention)}
                       className="pressable focus-ring flex-1 px-2.5 py-1.5 rounded-lg smile-card-green text-2xs font-bold transition-colors text-center"
                     >
                       Rückkehr
@@ -2198,7 +2204,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => void loadTimeoutsData({ rerunIfInFlight: true })}
+                  onClick={() => {
+                    void loadTimeoutsData({ rerunIfInFlight: true });
+                    setHistoryRefreshKey((k) => k + 1);
+                  }}
                   className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-3 hover:bg-surface-bright text-on-surface text-sm font-semibold transition"
                 >
                   Aktualisieren
@@ -2291,7 +2300,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleResolveTimeout(item.id, item.pupil_name, item.kind)}
+                          onClick={() => handleOpenResolveModal(item)}
                           className="pressable focus-ring flex-1 py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
                         >
                           <Check className="w-4 h-4" />
@@ -2320,60 +2329,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </div>
           </div>
 
-          {timeoutHistory.length > 0 && (
-            <div className="bg-surface-1 border border-hairline rounded-2xl p-4 shadow-md">
-              <h2 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-on-surface-variant" />
-                <span>Kürzlich erledigte Lernwerkstatt-Einträge (letzte 48 Stunden)</span>
-              </h2>
-
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {timeoutHistory.map((h) => (
-                  <div
-                    key={h.id}
-                    className="p-3 rounded-xl bg-surface-2 border border-hairline/70 text-sm flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-on-surface">
-                        {h.pupil_name} ({h.class_name})
-                        <span className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}>
-                          {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
-                        </span>
-                        {h.retroactive && (
-                          <span className="ml-1 rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
-                            Nachtrag
-                          </span>
-                        )}
-                        <span className="ml-2 text-on-surface-variant font-normal text-2xs">
-                          von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')} {new Date(h.sent_at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
-                        &bdquo;{h.task_assignment}&ldquo;
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-right text-2xs text-positive font-bold">
-                        {h.status === 'resolved' ? 'Erledigt' : 'Aktiv'}
-                      </span>
-                      {canDeleteTimeout(h) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTimeout(h.id, h.pupil_name)}
-                          className="icon-button pressable focus-ring text-critical-soft"
-                          title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
-                          aria-label={`Time-Out von ${h.pupil_name} löschen`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <LernwerkstattHistoryPanel
+            defaultHistory={timeoutHistory}
+            classes={classes}
+            refreshKey={historyRefreshKey}
+            canDeleteTimeout={canDeleteTimeout}
+            onDeleteTimeout={handleDeleteTimeout}
+          />
         </div>
       ) : isAllClassesView ? (
         <Suspense fallback={<div className="p-8 text-center text-sm text-on-surface-muted">Übersicht wird geladen...</div>}>
@@ -3139,6 +3101,22 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           />
         </>
 
+      )}
+
+      {resolveTarget && (
+        <ResolveTimeoutModal
+          target={resolveTarget}
+          note={resolveNote}
+          onNoteChange={setResolveNote}
+          submitting={submittingResolve}
+          error={resolveError}
+          onClose={() => {
+            setResolveTarget(null);
+            setResolveNote('');
+            setResolveError(null);
+          }}
+          onSubmit={handleConfirmResolve}
+        />
       )}
 
       <Suspense fallback={null}>

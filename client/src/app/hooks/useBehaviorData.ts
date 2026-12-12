@@ -43,6 +43,7 @@ export interface TimeoutItem {
   sent_by_name: string;
   resolved_at?: string;
   resolved_by?: number;
+  resolved_by_short?: string | null;
   resolution_note?: string;
   tag_id?: string | null;
   tag_label?: string | null;

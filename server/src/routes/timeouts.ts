@@ -630,11 +630,153 @@ error:
     return reply.send({ success: true, id });
   });
 
-  /** GET /api/timeouts/history — recent timeouts, scoped to the caller's classes. */
+  /** GET /api/timeouts/history — recent or filtered timeouts, scoped to the caller's classes. */
   fastify.get('/history', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
     const global = await getGlobalAccess(user);
     if (global.classIds !== null && global.classIds.length === 0) return reply.send([]);
+
+    const query = (request.query ?? {}) as {
+      q?: unknown;
+      classId?: unknown;
+      kind?: unknown;
+      from?: unknown;
+      to?: unknown;
+      limit?: unknown;
+      offset?: unknown;
+    };
+
+    const readOptionalString = (raw: unknown): string | undefined => {
+      if (raw === undefined || raw === null) return undefined;
+      if (typeof raw !== 'string') return undefined;
+      const trimmed = raw.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    };
+
+    const parseBoundaryTimestamp = (raw: string, bound: 'from' | 'to'): string | null => {
+      const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+      if (dateOnlyMatch) {
+        const year = Number(dateOnlyMatch[1]);
+        const month = Number(dateOnlyMatch[2]);
+        const day = Number(dateOnlyMatch[3]);
+        const check = new Date(Date.UTC(year, month - 1, day));
+        if (
+          check.getUTCFullYear() !== year ||
+          check.getUTCMonth() !== month - 1 ||
+          check.getUTCDate() !== day
+        ) {
+          return null;
+        }
+        return bound === 'from'
+          ? `${raw}T00:00:00.000Z`
+          : `${raw}T23:59:59.999Z`;
+      }
+      const parsed = Date.parse(raw);
+      if (!Number.isFinite(parsed)) return null;
+      return new Date(parsed).toISOString();
+    };
+
+    const q = readOptionalString(query.q);
+    if (q && q.length > 200) return badRequest(reply, 'Der Suchbegriff ist zu lang.');
+
+    const rawClassId = readOptionalString(query.classId);
+    let parsedClassId: number | null = null;
+    if (rawClassId !== undefined) {
+      parsedClassId = parseIdParam(rawClassId, 'classId');
+      if (!parsedClassId) return badRequest(reply, 'Ungültige Klassen-ID.');
+    }
+
+    const rawKind = readOptionalString(query.kind);
+    let kind: 'timeout' | 'cooldown' | null = null;
+    if (rawKind !== undefined) {
+      if (rawKind !== 'timeout' && rawKind !== 'cooldown') {
+        return badRequest(reply, 'Ungültige Art. Erlaubt sind "timeout" oder "cooldown".');
+      }
+      kind = rawKind;
+    }
+
+    const rawFrom = readOptionalString(query.from);
+    const rawTo = readOptionalString(query.to);
+    let fromIso: string | null = null;
+    let toIso: string | null = null;
+    if (rawFrom !== undefined) {
+      fromIso = parseBoundaryTimestamp(rawFrom, 'from');
+      if (!fromIso) return badRequest(reply, 'Ungültiges Startdatum (from).');
+    }
+    if (rawTo !== undefined) {
+      toIso = parseBoundaryTimestamp(rawTo, 'to');
+      if (!toIso) return badRequest(reply, 'Ungültiges Enddatum (to).');
+    }
+    if (fromIso && toIso && Date.parse(fromIso) > Date.parse(toIso)) {
+      return badRequest(reply, 'Das Startdatum darf nicht nach dem Enddatum liegen.');
+    }
+
+    const rawLimit = readOptionalString(query.limit);
+    let limit = 50;
+    if (rawLimit !== undefined) {
+      if (!/^\d+$/.test(rawLimit)) return badRequest(reply, 'Ungültiges Limit.');
+      const parsed = Number.parseInt(rawLimit, 10);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        return badRequest(reply, 'Ungültiges Limit.');
+      }
+      limit = Math.min(parsed, 200);
+    }
+
+    const rawOffset = readOptionalString(query.offset);
+    let offset = 0;
+    if (rawOffset !== undefined) {
+      if (!/^\d+$/.test(rawOffset)) return badRequest(reply, 'Ungültiger Offset.');
+      const parsed = Number.parseInt(rawOffset, 10);
+      if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > MAX_POSTGRES_INTEGER) {
+        return badRequest(reply, 'Ungültiger Offset.');
+      }
+      offset = parsed;
+    }
+
+    const params: unknown[] = [global.classIds];
+    const whereClauses: string[] = ['($1::int[] IS NULL OR sc.id = ANY($1::int[]))'];
+
+    if (!fromIso && !toIso) {
+      whereClauses.push(
+        "(ti.sent_at >= NOW() - INTERVAL '48 hours' OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))",
+      );
+    } else {
+      if (fromIso) {
+        params.push(fromIso);
+        const idx = params.length;
+        whereClauses.push(
+          `(ti.sent_at >= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at >= $${idx}::timestamptz))`,
+        );
+      }
+      if (toIso) {
+        params.push(toIso);
+        const idx = params.length;
+        whereClauses.push(
+          `(ti.sent_at <= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at <= $${idx}::timestamptz))`,
+        );
+      }
+    }
+
+    if (q) {
+      const escaped = q.replace(/[\\%_]/g, '\\$&');
+      params.push(`%${escaped}%`);
+      whereClauses.push(`p.full_name ILIKE $${params.length} ESCAPE '\\'`);
+    }
+
+    if (parsedClassId !== null) {
+      params.push(parsedClassId);
+      whereClauses.push(`sc.id = $${params.length}`);
+    }
+
+    if (kind !== null) {
+      params.push(kind);
+      whereClauses.push(`ti.kind = $${params.length}`);
+    }
+
+    params.push(limit);
+    const limitIdx = params.length;
+    params.push(offset);
+    const offsetIdx = params.length;
 
     const rows = await getPool().query(
       `SELECT ti.id,
@@ -662,12 +804,11 @@ error:
          LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
          LEFT JOIN teachers rt ON rt.id = ti.resolved_by
          LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
-        WHERE (ti.sent_at >= NOW() - INTERVAL '48 hours'
-               OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))
-          AND ($1::int[] IS NULL OR sc.id = ANY($1::int[]))
+        WHERE ${whereClauses.join('\n          AND ')}
         ORDER BY ti.recorded_at DESC, ti.sent_at DESC
-        LIMIT 50`,
-      [global.classIds],
+        LIMIT $${limitIdx}
+        OFFSET $${offsetIdx}`,
+      params,
     );
     return reply.send(rows.rows);
   });

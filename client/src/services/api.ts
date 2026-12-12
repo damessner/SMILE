@@ -743,8 +743,29 @@ export async function deleteTimeout(id: string) {
   return unwrap(res);
 }
 
-export async function getTimeoutHistory() {
-  const res = await apiFetch('/timeouts/history');
+export interface TimeoutHistoryParams {
+  q?: string;
+  classId?: number;
+  kind?: 'timeout' | 'cooldown';
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+  const qs = new URLSearchParams();
+  if (params) {
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    if (params.classId !== undefined) qs.set('classId', String(params.classId));
+    if (params.kind) qs.set('kind', params.kind);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+  }
+  const suffix = qs.toString();
+  const res = await apiFetch(suffix ? `/timeouts/history?${suffix}` : '/timeouts/history');
   return unwrap(res);
 }
 

@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -33,6 +33,9 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   dbUpdateReturningMock: vi.fn<() => any[]>(() => []),
   dbInsertValuesMock: vi.fn((_row?: unknown) => undefined),
   classAccessMock: vi.fn(async () => ({ exists: true, canRecord: true })),
+  globalAccessMock: vi.fn<(user: unknown) => Promise<{ classIds: number[] | null }>>(async () => ({
+    classIds: null,
+  })),
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
   getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
 }));
@@ -85,6 +88,7 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   return {
     ...actual,
     getClassAccess: classAccessMock,
+    getGlobalAccess: globalAccessMock,
     findPupilInClass: findPupilMock,
     getPupil: getPupilMock,
   };
@@ -135,6 +139,7 @@ beforeEach(() => {
   dbSelectMock.mockReturnValue([]);
   dbUpdateReturningMock.mockReturnValue([]);
   classAccessMock.mockResolvedValue({ exists: true, canRecord: true } as never);
+  globalAccessMock.mockResolvedValue({ classIds: null });
   findPupilMock.mockResolvedValue({ id: 5 } as never);
   getPupilMock.mockResolvedValue({ id: 5 } as never);
 });
@@ -452,5 +457,99 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain('2 Time-Outs');
+  });
+});
+
+describe('GET /api/timeouts/history — backward compatibility, filtering, and class scoping', () => {
+  const getHistory = (qs = '') =>
+    app!.inject({ method: 'GET', url: `/api/timeouts/history${qs ? `?${qs}` : ''}` });
+
+  it('preserves the default 48-hour window and 50-row limit when no query params are supplied', async () => {
+    globalAccessMock.mockResolvedValue({ classIds: [3, 4] });
+    queryMock.mockResolvedValue({
+      rows: [
+        {
+          id: 'h1',
+          pupil_name: 'Jonas Weber',
+          resolution_note: 'Arbeitsauftrag ruhig erledigt',
+          resolved_by_short: 'HUB',
+        },
+      ],
+    });
+
+    const res = await getHistory();
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toHaveLength(1);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain("INTERVAL '48 hours'");
+    expect(sql).toContain('($1::int[] IS NULL OR sc.id = ANY($1::int[]))');
+    expect(sql.indexOf('sc.id = ANY($1::int[])')).toBeLessThan(sql.indexOf('LIMIT $2'));
+    expect(params).toEqual([[3, 4], 50, 0]);
+  });
+
+  it('short-circuits with an empty array when the caller has no authorized classes', async () => {
+    globalAccessMock.mockResolvedValue({ classIds: [] });
+
+    const res = await getHistory('q=Lukas&kind=timeout');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('applies q, classId, kind, from, to, limit, and offset in SQL while keeping class scope before LIMIT', async () => {
+    globalAccessMock.mockResolvedValue({ classIds: [3, 4] });
+
+    const res = await getHistory(
+      'q=Lukas%25_test&classId=3&kind=cooldown&from=2026-10-01&to=2026-10-15&limit=120&offset=10',
+    );
+    expect(res.statusCode).toBe(200);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).not.toContain("INTERVAL '48 hours'");
+    expect(sql).toContain('($1::int[] IS NULL OR sc.id = ANY($1::int[]))');
+    expect(sql).toContain('ti.sent_at >= $2::timestamptz');
+    expect(sql).toContain('ti.sent_at <= $3::timestamptz');
+    expect(sql).toContain("p.full_name ILIKE $4 ESCAPE '\\'");
+    expect(sql).toContain('sc.id = $5');
+    expect(sql).toContain('ti.kind = $6');
+    expect(sql).toContain('LIMIT $7');
+    expect(sql).toContain('OFFSET $8');
+    expect(sql.indexOf('sc.id = ANY($1::int[])')).toBeLessThan(sql.indexOf('LIMIT $7'));
+    expect(params).toEqual([
+      [3, 4],
+      '2026-10-01T00:00:00.000Z',
+      '2026-10-15T23:59:59.999Z',
+      '%Lukas\\%\\_test%',
+      3,
+      'cooldown',
+      120,
+      10,
+    ]);
+  });
+
+  it('caps limit at 200', async () => {
+    globalAccessMock.mockResolvedValue({ classIds: null });
+    const res = await getHistory('limit=999');
+    expect(res.statusCode).toBe(200);
+    const [, params] = queryMock.mock.calls[0]!;
+    expect(params).toEqual([null, 200, 0]);
+  });
+
+  it('rejects invalid query parameters with 400 before touching the database', async () => {
+    for (const qs of [
+      'classId=abc',
+      'kind=red',
+      'from=2026-02-31',
+      'to=not-a-date',
+      'from=2026-10-20&to=2026-10-01',
+      'limit=0',
+      'limit=-5',
+      'offset=-1',
+    ]) {
+      const res = await getHistory(qs);
+      expect(res.statusCode, `expected 400 for ${qs}`).toBe(400);
+    }
+    expect(queryMock).not.toHaveBeenCalled();
   });
 });
