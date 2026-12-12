@@ -1,6 +1,6 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { Button, Dialog, FormField, IconButton, SegmentedTabs, StatusBanner } from '../../components/ui';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -257,6 +257,9 @@ export function WebUntisView({
   const [modalText, setModalText] = useState<string>('');
   const [submittingEvent, setSubmittingEvent] = useState<boolean>(false);
   const [eventError, setEventError] = useState<string | null>(null);
+  const [pupilError, setPupilError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
+  const eventErrorId = useId();
 
   // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
   const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
@@ -688,11 +691,30 @@ export function WebUntisView({
     };
   }, [isNewEventModalOpen, eventTargetClassId, currentClass?.id]);
 
+  useEffect(() => {
+    if (!isNewEventModalOpen) {
+      setEventError(null);
+      setPupilError(null);
+      setTextError(null);
+    }
+  }, [isNewEventModalOpen]);
+
   // Submit New Klassenbucheintrag
   const handleCreateEvent = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!modalPupilId || !modalText.trim()) {
-      setEventError('Bitte wählen Sie einen Schüler und geben Sie einen Text ein.');
+    setEventError(null);
+    setPupilError(null);
+    setTextError(null);
+
+    const missingPupil = !modalPupilId;
+    const missingText = !modalText.trim();
+    if (missingPupil || missingText) {
+      if (missingPupil) {
+        setPupilError('Bitte wählen Sie eine*n Schüler*in aus.');
+      }
+      if (missingText) {
+        setTextError('Bitte geben Sie eine Beschreibung ein.');
+      }
       return;
     }
 
@@ -1974,6 +1996,7 @@ export function WebUntisView({
 
             {eventError && (
               <StatusBanner
+                id={eventErrorId}
                 tone="error"
                 className="p-3 rounded-lg bg-rose-500/10 border-rose-500/20 text-critical"
               >
@@ -1986,12 +2009,18 @@ export function WebUntisView({
               <FormField
                 label={`Schüler*in${eventTargetClass ? ` (${eventTargetClass.name})` : ''}:`}
                 labelClassName="text-sm font-semibold text-on-surface-muted"
+                error={pupilError ?? undefined}
                 className="space-y-1.5"
               >
                 <select
                   value={modalPupilId}
-                  onChange={(e) => setModalPupilId(Number(e.target.value))}
+                  onChange={(e) => {
+                    setModalPupilId(Number(e.target.value));
+                    if (pupilError) setPupilError(null);
+                  }}
                   disabled={loadingModalPupils}
+                  aria-invalid={Boolean(pupilError || eventError) || undefined}
+                  aria-describedby={eventError ? eventErrorId : undefined}
                   className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface focus:border-sky-500 disabled:opacity-60"
                 >
                   <option value={0}>
@@ -2025,13 +2054,19 @@ export function WebUntisView({
               <FormField
                 label="Beschreibung / Vorfall:"
                 labelClassName="text-sm font-semibold text-on-surface-muted"
+                error={textError ?? undefined}
                 className="space-y-1.5"
               >
                 <textarea
                   rows={4}
                   value={modalText}
-                  onChange={(e) => setModalText(e.target.value)}
+                  onChange={(e) => {
+                    setModalText(e.target.value);
+                    if (textError) setTextError(null);
+                  }}
                   placeholder="Beschreibung des Vorfalls im Unterricht..."
+                  aria-invalid={Boolean(textError || eventError) || undefined}
+                  aria-describedby={eventError ? eventErrorId : undefined}
                   className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
                 />
               </FormField>

@@ -173,4 +173,35 @@ describe('NotificationSettingsModal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('marks email invalid with accessible error text and clears it when edited or all flags are cleared', async () => {
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('1A');
+    const emailInput = screen.getByLabelText('Empfängeradresse');
+    const flagCheckbox = screen.getByLabelText('1A: Grüne Karten');
+
+    await userEvent.click(flagCheckbox);
+    await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+
+    expect(emailInput).toBeInvalid();
+    expect(emailInput).toHaveAccessibleDescription(
+      /Bitte eine gültige E-Mail-Adresse eingeben\./,
+    );
+
+    // Editing email clears the inline error
+    await userEvent.type(emailInput, 'a');
+    expect(emailInput).not.toHaveAttribute('aria-invalid');
+
+    // Submitting again with invalid email re-triggers error; clearing all flags clears it
+    await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+    expect(emailInput).toBeInvalid();
+
+    await userEvent.click(flagCheckbox);
+    expect(emailInput).not.toHaveAttribute('aria-invalid');
+  });
 });

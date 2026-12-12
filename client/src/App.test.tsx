@@ -666,6 +666,15 @@ describe('App offline banner and reconnect outbox', () => {
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
     }
   });
+
+  it('renders a main landmark with an accessible status label while auth is loading', () => {
+    vi.mocked(api.getMe).mockImplementationOnce(() => new Promise(() => {}));
+    renderApp();
+
+    const main = screen.getByRole('main');
+    const status = within(main).getByRole('status');
+    expect(status).toHaveTextContent('Anmeldestatus wird geladen');
+  });
 });
 
 describe('App scroll-padding chrome state and skip link', () => {

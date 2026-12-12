@@ -40,10 +40,10 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
+        <main className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-critical/15 text-critical flex items-center justify-center mx-auto border border-critical/30">
-              <AlertTriangle className="w-7 h-7" />
+              <AlertTriangle className="w-7 h-7" aria-hidden="true" />
             </div>
             <h1 className="text-xl font-bold text-on-surface">Anwendungsfehler aufgetreten</h1>
             <p className="text-sm text-on-surface-muted">
@@ -55,7 +55,11 @@ export class ErrorBoundary extends Component<Props, State> {
                 <summary className="cursor-pointer text-sm font-medium text-on-surface-muted hover:text-on-surface select-none">
                   Technische Details
                 </summary>
-                <pre className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-critical font-mono text-left overflow-auto max-h-36 border border-hairline">
+                <pre
+                  tabIndex={0}
+                  aria-label="Fehlerdetails"
+                  className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-critical font-mono text-left overflow-auto max-h-36 border border-hairline focus-ring"
+                >
                   {this.state.error.message || String(this.state.error)}
                 </pre>
               </details>
@@ -78,7 +82,7 @@ export class ErrorBoundary extends Component<Props, State> {
               </Button>
             </div>
           </div>
-        </div>
+        </main>
       );
     }
 

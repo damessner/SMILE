@@ -1,10 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-<<<<<<< HEAD
 import clsx from 'clsx';
-=======
-import { twMerge } from 'tailwind-merge';
->>>>>>> origin/stitch/portal-print-shell-and-paper-tokens-jm1-9dd164cd-688e-4722-a2e2-0ecb961205d9
 import { useDialogA11y } from './useDialogA11y';
 
 export interface DialogProps {
@@ -56,16 +52,12 @@ export const Dialog: React.FC<DialogProps> = ({
     initialFocusRef,
   });
 
-<<<<<<< HEAD
   const hasCustomZ = Boolean(backdropClassName && /(?:^|\s)z-/.test(backdropClassName));
   const hasCustomPadding = Boolean(
     backdropClassName && /(?:^|\s)p[xytrbl]?-/.test(backdropClassName),
   );
 
   const content = (
-=======
-  const dialogMarkup = (
->>>>>>> origin/stitch/portal-print-shell-and-paper-tokens-jm1-9dd164cd-688e-4722-a2e2-0ecb961205d9
     <div
       id={backdropId}
       className={clsx(
@@ -92,16 +84,12 @@ export const Dialog: React.FC<DialogProps> = ({
     </div>
   );
 
-<<<<<<< HEAD
-  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
-=======
-  if (printIsolated && typeof document !== 'undefined' && document.body) {
+  if (typeof document !== 'undefined' && document.body) {
     return createPortal(
-      <div data-print-modal-root="true">{dialogMarkup}</div>,
+      printIsolated ? <div data-print-modal-root="true">{content}</div> : content,
       document.body,
     );
   }
 
-  return dialogMarkup;
->>>>>>> origin/stitch/portal-print-shell-and-paper-tokens-jm1-9dd164cd-688e-4722-a2e2-0ecb961205d9
+  return printIsolated ? <div data-print-modal-root="true">{content}</div> : content;
 };

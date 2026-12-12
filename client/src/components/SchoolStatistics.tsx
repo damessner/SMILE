@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef, useCallback } from 'react';
 import {
   BarChart3,
   Search,
@@ -817,6 +817,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     return computePresetDateRange(periodPreset);
   }, [periodPreset, customStartDate, customEndDate]);
 
+  const rangeErrorId = useId();
+
   const customRangeError = useMemo(() => {
     if (
       periodPreset === 'custom' &&
@@ -1543,6 +1545,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         shouldSyncUrlRef.current = true;
                         setCustomStartDate(e.target.value);
                       }}
+                      aria-invalid={Boolean(customRangeError) || undefined}
+                      aria-describedby={customRangeError ? rangeErrorId : undefined}
                       className="field focus-ring px-2 py-1 text-2xs tabular"
                     />
                   </label>
@@ -1558,6 +1562,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         shouldSyncUrlRef.current = true;
                         setCustomEndDate(e.target.value);
                       }}
+                      aria-invalid={Boolean(customRangeError) || undefined}
+                      aria-describedby={customRangeError ? rangeErrorId : undefined}
                       className="field focus-ring px-2 py-1 text-2xs tabular"
                     />
                   </label>
@@ -1572,7 +1578,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
 
           {customRangeError && (
-            <p role="alert" className="text-2xs text-critical">
+            <p id={rangeErrorId} role="alert" className="text-2xs text-critical">
               {customRangeError}
             </p>
           )}

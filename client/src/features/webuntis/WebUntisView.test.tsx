@@ -844,4 +844,57 @@ describe('WebUntisView', () => {
     });
     expect(screen.getByLabelText('Lehrstoff (Was wurde gemacht?):')).toBe(input);
   });
+
+  it('wires per-field FormField errors and server eventError in the Klassenbucheintrag modal', async () => {
+    vi.mocked(api.createWebUntisEvent).mockRejectedValueOnce(
+      new Error('WebUntis-Server lehnte den Eintrag ab.'),
+    );
+
+    render(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[{ id: 77, fullName: 'Max Mustermann' } as any]}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Klassenbuch & Disziplinar'));
+    const newEntryBtn = await screen.findByRole('button', { name: /Neuer Eintrag/i });
+    fireEvent.click(newEntryBtn);
+
+    const pupilSelect = await screen.findByLabelText(/Schüler\*in/i);
+    const textArea = screen.getByLabelText('Beschreibung / Vorfall:');
+
+    // Submit with both empty
+    fireEvent.click(screen.getByRole('button', { name: /In WebUntis eintragen/i }));
+
+    expect(pupilSelect).toBeInvalid();
+    expect(textArea).toBeInvalid();
+    expect(pupilSelect).toHaveAccessibleDescription(
+      'Bitte wählen Sie eine*n Schüler*in aus.',
+    );
+    expect(textArea).toHaveAccessibleDescription('Bitte geben Sie eine Beschreibung ein.');
+
+    // Selecting pupil and typing text clear field errors
+    fireEvent.change(pupilSelect, { target: { value: '77' } });
+    expect(pupilSelect).toBeValid();
+    expect(textArea).toBeInvalid();
+
+    fireEvent.change(textArea, { target: { value: 'Unterricht gestört' } });
+    expect(textArea).toBeValid();
+
+    // Server error links to both fields
+    fireEvent.click(screen.getByRole('button', { name: /In WebUntis eintragen/i }));
+
+    await waitFor(() => {
+      expect(pupilSelect).toBeInvalid();
+      expect(textArea).toBeInvalid();
+    });
+    expect(pupilSelect).toHaveAccessibleDescription(
+      'WebUntis-Server lehnte den Eintrag ab.',
+    );
+    expect(textArea).toHaveAccessibleDescription(
+      'WebUntis-Server lehnte den Eintrag ab.',
+    );
+  });
 });

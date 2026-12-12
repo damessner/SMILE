@@ -29,6 +29,7 @@ function hasAnyFlag(row: NotificationClassSubscription): boolean {
 export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
   const toast = useToast();
   const [email, setEmail] = useState('');
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [classes, setClasses] = useState<NotificationClassSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -71,6 +72,12 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
 
+  useEffect(() => {
+    if (selectedCount === 0 && emailError) {
+      setEmailError(null);
+    }
+  }, [selectedCount, emailError]);
+
   const setFlag = (classId: number, key: FlagKey, value: boolean) => {
     setClasses((prev) =>
       prev.map((row) => (row.classId === classId ? { ...row, [key]: value } : row)),
@@ -87,9 +94,10 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
 
     const active = classes.filter(hasAnyFlag);
     if (active.length > 0 && !EMAIL_RE.test(email.trim())) {
-      toast.error('Bitte eine gültige E-Mail-Adresse eingeben.');
+      setEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
       return;
     }
+    setEmailError(null);
 
     setSaving(true);
     try {
@@ -155,6 +163,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
             hint="Die Mails enthalten Schülernamen, Klasse und die Notiz der Lehrkraft. Nur für Schulpersonal bestimmt. Bitte die Adresse sorgfältig eingeben."
             hintClassName="mt-2 max-w-2xl text-2xs leading-relaxed text-caution"
+            error={emailError ?? undefined}
+            errorClassName="mt-1.5 text-2xs text-critical"
             className=""
           >
             {(fieldProps) => (
@@ -167,7 +177,10 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
                   {...fieldProps}
                   type="email"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    if (emailError) setEmailError(null);
+                  }}
                   disabled={loading || loadFailed}
                   placeholder="lehrkraft@schule.at"
                   className="min-h-[44px] w-full rounded-xl border border-hairline-strong bg-surface-0 pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
