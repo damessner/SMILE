@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
 import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
-import { IconButton } from './ui';
+import { IconButton } from './ui/IconButton';
 
 interface Props {
   user: User;
