@@ -96,7 +96,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
     [tags, activeType],
   );
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newLabel.trim();
     if (!trimmed) return;

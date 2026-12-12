@@ -34,6 +34,7 @@ export interface IconButtonProps
   size?: IconButtonSize;
   /** Decorative icon element (automatically marked `aria-hidden="true"`). */
   children: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 function decorateIcon(node: React.ReactNode): React.ReactNode {
@@ -47,20 +48,18 @@ function decorateIcon(node: React.ReactNode): React.ReactNode {
 }
 
 /** Accessible icon-only button primitive: requires `label` (`aria-label`) and hides decorative icon SVG. */
-export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  {
-    label,
-    tooltip = false,
-    variant = 'ghost',
-    size = 'md',
-    className = '',
-    type = 'button',
-    title,
-    children,
-    ...rest
-  },
+export function IconButton({
+  label,
+  tooltip = false,
+  variant = 'ghost',
+  size = 'md',
+  className = '',
+  type = 'button',
+  title,
+  children,
   ref,
-) {
+  ...rest
+}: IconButtonProps) {
   return (
     <button
       ref={ref}
@@ -73,4 +72,4 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       {React.Children.map(children, decorateIcon)}
     </button>
   );
-});
+}

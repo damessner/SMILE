@@ -96,7 +96,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const api = useMemo(() => ({ theme, toggle, forceDark }), [theme, toggle, forceDark]);
 
-  return <ThemeContext.Provider value={api}>{children}</ThemeContext.Provider>;
+  return <ThemeContext value={api}>{children}</ThemeContext>;
 }
 
 export function useTheme(): ThemeApi {

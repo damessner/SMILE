@@ -97,10 +97,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <ToastContext.Provider value={api}>
+    <ToastContext value={api}>
       {children}
       <ToastViewport toasts={toasts} onDismiss={dismiss} />
-    </ToastContext.Provider>
+    </ToastContext>
   );
 }
 
