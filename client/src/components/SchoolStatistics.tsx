@@ -350,7 +350,7 @@ const HotspotsPanel: React.FC<{
     <div className="surface-1 rounded-2xl p-4 shadow-lg">
       <div className="flex items-center gap-2 mb-3">
         <Flame className="w-4 h-4 text-critical" />
-        <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h3>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">Hotspots</h2>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
@@ -417,9 +417,9 @@ const TagBreakdownPanel: React.FC<{ items: TagBreakdownItem[] }> = ({ items }) =
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <Tag className="w-4 h-4 text-accent" />
-          <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
             Häufigste Verhaltenstags
-          </h3>
+          </h2>
         </div>
         <span className="text-2xs text-on-surface-muted">
           {items.reduce((sum, item) => sum + item.count, 0)} getaggte Einträge
@@ -1166,9 +1166,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Gesamte Farb- &amp; Vorfallsverteilung
-              </h3>
+              </h2>
               <span className="text-2xs text-on-surface-muted">
                 ({totals.total} Einträge)
               </span>
@@ -1229,9 +1229,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Klassenübersicht (Karten &amp; Vorfälle)
-              </h3>
+              </h2>
             </div>
             <span className="text-2xs text-on-surface-muted hidden sm:inline">
               Jahrgang antippen zum Ein-/Ausklappen · Klasse antippen zum Filtern
@@ -1426,9 +1426,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-accent" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Wochentag
-                </h3>
+                </h2>
               </div>
               <span className="text-2xs text-on-surface-muted">Montag – Freitag</span>
             </div>
@@ -1444,9 +1444,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-orange-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Vorfälle nach Unterrichtsstunde
-                </h3>
+                </h2>
               </div>
               <span className="text-2xs text-on-surface-muted">1. bis 6. Stunde</span>
             </div>
@@ -1464,9 +1464,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <CalendarClock className="w-4 h-4 text-critical" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-on-surface">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Heatmap: Wochentag × Unterrichtsstunde
-                </h3>
+                </h2>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-2xs text-on-surface-muted">Gelbe/rote Karten &amp; Time-Outs</span>

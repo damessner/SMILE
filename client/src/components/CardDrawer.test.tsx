@@ -44,6 +44,9 @@ describe('CardDrawer dialog shell', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-labelledby', 'card-drawer-title');
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Karte vergeben' }),
+    ).toHaveAttribute('id', 'card-drawer-title');
 
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 

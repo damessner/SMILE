@@ -747,4 +747,35 @@ describe('ConferenceVotingModal hardening regressions', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('uses h2 dialog title and sequential h3/h4 child headings with no h1', async () => {
+    renderModal();
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 3, name: 'Anna Muster' })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
+    ).toHaveAttribute('id', 'conference-mode-title');
+    expect(
+      screen.getByRole('heading', { level: 4, name: /Lehrer-Votings & Vorschläge/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('uses h2 dialog title and h4 table overview heading in table mode with no h1', async () => {
+    renderModal({ initialViewMode: 'table' });
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 4,
+        name: /Klasse 1A: Beschlüsse bearbeiten/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
+    ).toHaveAttribute('id', 'conference-mode-title');
+  });
 });

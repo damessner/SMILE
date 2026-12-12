@@ -45,7 +45,7 @@ export const PrintReportModalShell: React.FC<PrintReportModalShellProps> = ({
       <div className="shrink-0 sticky top-0 z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 bg-surface-1 border-b border-hairline text-on-surface print:hidden">
         <div className="flex items-center gap-2 min-w-0">
           {icon}
-          <h3 id={titleId} className="font-bold text-sm text-on-surface truncate">{title}</h3>
+          <h2 id={titleId} className="font-bold text-sm text-on-surface truncate">{title}</h2>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button

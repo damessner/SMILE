@@ -1023,4 +1023,39 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
   });
+
+  it('exposes sequential h1 -> h2 headings with media-scoped h1 visibility and zero skipped h3 headings', async () => {
+    const withTags = {
+      ...mockData,
+      tagBreakdown: [
+        { tagId: 1, label: 'Hilfsbereit', targetType: 'green', count: 4 },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValueOnce(withTags);
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Hotspots' })).toBeInTheDocument();
+    });
+
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(2);
+    expect(h1s[0].closest('.hidden.print\\:block')).not.toBeNull();
+    expect(h1s[1].closest('.print\\:hidden')).not.toBeNull();
+
+    const expectedH2s = [
+      /Gesamte Farb- & Vorfallsverteilung/i,
+      /^Hotspots$/i,
+      /Häufigste Verhaltenstags/i,
+      /Klassenübersicht \(Karten & Vorfälle\)/i,
+      /Vorfälle nach Wochentag/i,
+      /Vorfälle nach Unterrichtsstunde/i,
+      /Heatmap: Wochentag × Unterrichtsstunde/i,
+    ];
+    for (const pattern of expectedH2s) {
+      expect(screen.getByRole('heading', { level: 2, name: pattern })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  });
 });

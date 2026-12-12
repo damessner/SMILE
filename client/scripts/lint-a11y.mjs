@@ -12,11 +12,15 @@
  *     <label>, or direct <FormField> ownership
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
+ *   - headings must not skip levels relative to the previous heading in the same component
+ *   - dialog titles referenced by <Dialog labelledBy> or role="dialog"/"alertdialog"
+ *     aria-labelledby must use <h2>
+ *   - <h1> elements must not appear inside <Dialog>, <PrintReportModalShell>, or .map()
  *
  * Run: npm run lint:a11y --workspace=client
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -177,37 +181,124 @@ function isControlLabeled(attrs, insideLabel, directChildOfFormField) {
   return false;
 }
 
-const violations = [];
+function getHeadingLevel(tag) {
+  const match = /^h([1-6])$/.exec(tag);
+  return match ? Number(match[1]) : null;
+}
 
-for (const file of walk(SRC)) {
-  const rel = relative(SRC, file).split('\\').join('/');
-  const sourceText = readFileSync(file, 'utf8');
-  const sf = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function getIdReferenceKey(attr) {
+  if (!attr || !attr.initializer) return null;
+  const staticVal = getStaticStringValue(attr);
+  if (staticVal !== null) return `str:${staticVal}`;
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    if (ts.isIdentifier(expr)) {
+      return `ident:${expr.text}`;
+    }
+  }
+  return null;
+}
+
+export function lintSourceText(sourceText, rel = 'fixture.tsx') {
+  const sf = ts.createSourceFile(rel, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const fileViolations = [];
+  const dialogRefs = [];
+  const idElements = new Map();
 
   function lineOf(node) {
     return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   }
 
+  function recordHeadingAndDialogMeta(node, tag, attrs, ctx) {
+    const at = `${rel}:${lineOf(node)}`;
+    const idKey = getIdReferenceKey(getAttr(attrs, 'id'));
+    if (idKey && !idElements.has(idKey)) {
+      idElements.set(idKey, { tag, line: lineOf(node) });
+    }
+
+    const isDialogComponent = tag === 'Dialog';
+    const roleVal = getStaticStringValue(getAttr(attrs, 'role'));
+    const isDialogRole = roleVal === 'dialog' || roleVal === 'alertdialog';
+
+    if (isDialogComponent) {
+      const refKey = getIdReferenceKey(getAttr(attrs, 'labelledBy'));
+      if (refKey) {
+        dialogRefs.push({ key: refKey, line: lineOf(node), kind: '<Dialog>' });
+      }
+    } else if (isDialogRole) {
+      const refKey = getIdReferenceKey(getAttr(attrs, 'aria-labelledby'));
+      if (refKey) {
+        dialogRefs.push({ key: refKey, line: lineOf(node), kind: `role="${roleVal}"` });
+      }
+    }
+
+    const headingLevel = getHeadingLevel(tag);
+    if (headingLevel !== null) {
+      if (headingLevel === 1 && ctx.insideDialog) {
+        fileViolations.push(
+          `${at}  <h1> inside dialog or PrintReportModalShell — use <h2> for dialog titles and <h3>+ for nested headings`,
+        );
+      }
+      if (headingLevel === 1 && ctx.insideMap) {
+        fileViolations.push(
+          `${at}  <h1> inside .map() callback — avoid duplicate page-level headings in mapped lists`,
+        );
+      }
+      if (ctx.headingScope.lastLevel !== null && headingLevel > ctx.headingScope.lastLevel + 1) {
+        fileViolations.push(
+          `${at}  heading <h${headingLevel}> skips level after <h${ctx.headingScope.lastLevel}> — use sequential heading levels (WCAG 1.3.1)`,
+        );
+      }
+      ctx.headingScope.lastLevel = headingLevel;
+    }
+
+    return ctx.insideDialog || isDialogComponent || isDialogRole || tag === 'PrintReportModalShell';
+  }
+
   function visit(node, ctx) {
+    if (ts.isCallExpression(node)) {
+      const isMapCall =
+        ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'map';
+      visit(node.expression, { ...ctx, directChildOfFormField: false });
+      for (const arg of node.arguments) {
+        visit(arg, {
+          ...ctx,
+          directChildOfFormField: false,
+          insideMap: ctx.insideMap || isMapCall,
+        });
+      }
+      return;
+    }
+
     if (ts.isJsxElement(node)) {
       const tag = node.openingElement.tagName.getText();
       const attrs = node.openingElement.attributes;
       const at = `${rel}:${lineOf(node)}`;
+      const nextInsideDialog = recordHeadingAndDialogMeta(node, tag, attrs, ctx);
 
       if (tag === 'label') {
         const hasFor = Boolean(getAttr(attrs, 'htmlFor'));
         if (!hasFor && !hasControlDescendant(node)) {
-          violations.push(`${at}  <label> without htmlFor or nested form control`);
+          fileViolations.push(`${at}  <label> without htmlFor or nested form control`);
         }
         for (const child of node.children) {
-          visit(child, { insideLabel: true, directChildOfFormField: false });
+          visit(child, {
+            ...ctx,
+            insideLabel: true,
+            directChildOfFormField: false,
+            insideDialog: nextInsideDialog,
+          });
         }
         return;
       }
 
       if (tag === 'FormField') {
         for (const child of node.children) {
-          visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: true });
+          visit(child, {
+            ...ctx,
+            directChildOfFormField: true,
+            insideDialog: nextInsideDialog,
+          });
         }
         return;
       }
@@ -216,13 +307,13 @@ for (const file of walk(SRC)) {
         const labelAttr = getAttr(attrs, 'label');
         const staticVal = getStaticStringValue(labelAttr);
         if (!labelAttr || (staticVal !== null && staticVal.trim().length === 0)) {
-          violations.push(`${at}  <IconButton> requires a non-empty label prop`);
+          fileViolations.push(`${at}  <IconButton> requires a non-empty label prop`);
         }
       }
 
       if (tag === 'select' || tag === 'textarea') {
         if (!isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
           );
         }
@@ -237,14 +328,18 @@ for (const file of walk(SRC)) {
           !hasSpreadAttr(attrs) &&
           !hasVisibleTextOrNonIconChild(node.children)
         ) {
-          violations.push(
+          fileViolations.push(
             `${at}  icon-only <button> without aria-label or aria-labelledby — use IconButton`,
           );
         }
       }
 
       for (const child of node.children) {
-        visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: false });
+        visit(child, {
+          ...ctx,
+          directChildOfFormField: false,
+          insideDialog: nextInsideDialog,
+        });
       }
       return;
     }
@@ -253,12 +348,13 @@ for (const file of walk(SRC)) {
       const tag = node.tagName.getText();
       const attrs = node.attributes;
       const at = `${rel}:${lineOf(node)}`;
+      recordHeadingAndDialogMeta(node, tag, attrs, ctx);
 
       if (tag === 'IconButton') {
         const labelAttr = getAttr(attrs, 'label');
         const staticVal = getStaticStringValue(labelAttr);
         if (!labelAttr || (staticVal !== null && staticVal.trim().length === 0)) {
-          violations.push(`${at}  <IconButton> requires a non-empty label prop`);
+          fileViolations.push(`${at}  <IconButton> requires a non-empty label prop`);
         }
       }
 
@@ -266,7 +362,7 @@ for (const file of walk(SRC)) {
         const typeAttr = getAttr(attrs, 'type');
         const isHidden = getStaticStringValue(typeAttr) === 'hidden';
         if (!isHidden && !isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
-          violations.push(
+          fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
           );
         }
@@ -274,18 +370,48 @@ for (const file of walk(SRC)) {
       return;
     }
 
-    ts.forEachChild(node, (child) =>
-      visit(child, { insideLabel: ctx.insideLabel, directChildOfFormField: false }),
-    );
+    ts.forEachChild(node, (child) => visit(child, { ...ctx, directChildOfFormField: false }));
   }
 
-  visit(sf, { insideLabel: false, directChildOfFormField: false });
+  for (const stmt of sf.statements) {
+    visit(stmt, {
+      insideLabel: false,
+      directChildOfFormField: false,
+      insideDialog: false,
+      insideMap: false,
+      headingScope: { lastLevel: null },
+    });
+  }
+
+  for (const ref of dialogRefs) {
+    const target = idElements.get(ref.key);
+    if (target && target.tag !== 'h2') {
+      fileViolations.push(
+        `${rel}:${target.line}  dialog title referenced by ${ref.kind} uses <${target.tag}> instead of <h2>`,
+      );
+    }
+  }
+
+  return fileViolations;
 }
 
-if (violations.length > 0) {
-  console.error(`lint:a11y — ${violations.length} violation(s):\n`);
-  for (const v of violations) console.error('  ' + v);
-  process.exit(1);
-}
+const isCliEntry =
+  Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-console.log('lint:a11y — clean.');
+if (isCliEntry) {
+  const violations = [];
+
+  for (const file of walk(SRC)) {
+    const rel = relative(SRC, file).split('\\').join('/');
+    const sourceText = readFileSync(file, 'utf8');
+    violations.push(...lintSourceText(sourceText, rel));
+  }
+
+  if (violations.length > 0) {
+    console.error(`lint:a11y — ${violations.length} violation(s):\n`);
+    for (const v of violations) console.error('  ' + v);
+    process.exit(1);
+  }
+
+  console.log('lint:a11y — clean.');
+}

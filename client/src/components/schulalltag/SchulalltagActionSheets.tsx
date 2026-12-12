@@ -142,14 +142,14 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
         >
           <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
-            <h3 id="schulalltag-card-modal-title" className="font-bold text-on-surface text-base flex items-center gap-2">
+            <h2 id="schulalltag-card-modal-title" className="font-bold text-on-surface text-base flex items-center gap-2">
               <span>
                 {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'}{' '}
                 {activeCardModal.targets.length > 1
                   ? `an ${activeCardModal.targets.length} Schüler*innen vergeben`
                   : 'vergeben'}
               </span>
-            </h3>
+            </h2>
             <button
               type="button"
               aria-label="Schließen"
@@ -270,11 +270,11 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
             <div className="flex items-center gap-2.5 text-rose-400">
               <ShieldAlert className="w-5 h-5 flex-shrink-0 animate-bounce" />
-              <h3 id="schulalltag-redcard-modal-title" className="font-bold text-on-surface text-base">
+              <h2 id="schulalltag-redcard-modal-title" className="font-bold text-on-surface text-base">
                 {redCardStep === 1
                   ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
                   : 'Schritt 2: Vorfallsbeschreibung erfassen'}
-              </h3>
+              </h2>
             </div>
             <button
               type="button"
@@ -437,11 +437,11 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 ) : (
                   <Clock className="w-5 h-5 flex-shrink-0 animate-pulse" />
                 )}
-                <h3 id="schulalltag-timeout-modal-title" className="font-bold text-on-surface text-base">
+                <h2 id="schulalltag-timeout-modal-title" className="font-bold text-on-surface text-base">
                   {isCooldown
                     ? 'Cool-Down (Lernwerkstatt) – kein Rangverlust'
                     : 'Schüler*in ins Time-Out (Lernwerkstatt) schicken'}
-                </h3>
+                </h2>
               </div>
               <button
                 type="button"

@@ -966,12 +966,12 @@ export function WebUntisView({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-on-surface flex items-center gap-2">
+              <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
                 <span>Eigenes WebUntis-Konto noch nicht verknüpft</span>
                 <span className="px-2 py-0.5 rounded text-2xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                   Empfohlen
                 </span>
-              </h3>
+              </h2>
               <p className="text-sm text-on-surface-muted mt-0.5">
                 Verbinden Sie Ihren persönlichen WebUntis-Account, um Ihren individuellen Wochenplan, fehlenden Lehrstoff und offene Anwesenheiten direkt zu sehen.
               </p>
@@ -1954,10 +1954,10 @@ export function WebUntisView({
           panelClassName="w-full max-w-lg rounded-2xl bg-surface-1 border border-hairline p-6 shadow-2xl space-y-4 animate-fade-in"
         >
             <div className="flex items-center justify-between border-b border-hairline pb-3">
-              <h3 id="webuntis-new-event-title" className="flex items-center gap-2 text-on-surface font-bold">
+              <h2 id="webuntis-new-event-title" className="flex items-center gap-2 text-on-surface font-bold">
                 <ShieldAlert className="w-5 h-5 text-sky-400" />
                 <span>Neuer Klassenbucheintrag in WebUntis</span>
-              </h3>
+              </h2>
               <button
                 type="button"
                 onClick={() => setIsNewEventModalOpen(false)}

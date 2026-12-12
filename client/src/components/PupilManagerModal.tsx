@@ -99,7 +99,7 @@ export const PupilManagerModal: React.FC<PupilManagerModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-hairline mb-4">
           <div>
-            <h3 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">Schülerverwaltung</h3>
+            <h2 id="pupil-manager-modal-title" className="text-xl font-bold text-on-surface">Schülerverwaltung</h2>
             <p className="text-sm text-on-surface-muted">Klasse {currentClass.name} · Schüler hinzufügen, bearbeiten oder archivieren</p>
           </div>
           <IconButton

@@ -135,5 +135,14 @@ describe('AllClassesConferenceExportModal accessibility', () => {
       expect(fill).toHaveAttribute('aria-hidden', 'true');
       expect(fill).not.toHaveAttribute('role');
     }
+
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /Gesamtexport Konferenz \(Alle Klassen\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Klasse 1A' })).toBeInTheDocument();
   });
 });
