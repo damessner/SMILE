@@ -21,6 +21,7 @@ npm test
 npm run test:demo --workspace=client
 npm run test:scripts
 npm run build
+npm run build:demo --workspace=client
 python3 scripts/deploy.py --dry-run
 ```
 

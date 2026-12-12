@@ -422,13 +422,69 @@ const FIXTURES: Record<string, unknown> = {
   getAdminUsers: { users: [] },
   listBackups: { backups: [] },
   getAuditLog: { entries: [], total: 0 },
+  apiFetch: () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
   issueCard: (pupilId: number, classId: number, cardType: string, note?: string) => ({
     card: { id: `card-new-${Date.now()}`, pupil_id: pupilId, class_id: classId, card_type: cardType, note, created_at: new Date().toISOString() },
   }),
+  issueBulkCards: (items: Array<{ pupilId: number; classId: number }>, cardType: string, note?: string) => ({
+    cards: (items ?? []).map((item, i) => ({
+      id: `card-bulk-${Date.now()}-${i}`,
+      pupilId: item.pupilId,
+      classId: item.classId,
+      teacherId: DEMO_USER.teacherId,
+      cardType,
+      note: note ?? null,
+      createdAt: new Date().toISOString(),
+      revokedAt: null,
+    })),
+    alertTriggered: false,
+    alertPupilIds: [],
+  }),
   revokeCard: { ok: true },
+  revokeBulkCards: (cardIds: string[]) => ({
+    success: true,
+    cards: [],
+    revokedCount: Array.isArray(cardIds) ? cardIds.length : 0,
+  }),
+  getBehaviorTags: { tags: [] },
+  createBehaviorTag: (data: { targetType?: string; label?: string; sortOrder?: number }) => ({
+    tag: {
+      id: `tag-new-${Date.now()}`,
+      targetType: data?.targetType ?? 'green',
+      label: data?.label ?? '',
+      sortOrder: data?.sortOrder ?? 0,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
+  updateBehaviorTag: (id: string, data?: { label?: string; isActive?: boolean; sortOrder?: number }) => ({
+    tag: {
+      id,
+      targetType: 'green',
+      label: data?.label ?? '',
+      sortOrder: data?.sortOrder ?? 0,
+      isActive: data?.isActive ?? true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
+  reorderBehaviorTags: { success: true },
+  archiveBehaviorTag: (id: string) => ({
+    tag: {
+      id,
+      targetType: 'green',
+      label: '',
+      sortOrder: 0,
+      isActive: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  }),
   sendToTimeout: { id: `to-new-${Date.now()}` },
   sendToCooldown: { id: `to-new-${Date.now()}` },
   resolveTimeout: { ok: true },
+  deleteTimeout: { ok: true },
   saveStatus: { ok: true },
   saveEvaluationComment: { ok: true },
   submitEvaluation: { ok: true },
@@ -477,6 +533,7 @@ function stub(name: string) {
 // Re-exports matching the real module's surface
 // ---------------------------------------------------------------------------
 
+export const apiFetch = stub('apiFetch');
 export const login = stub('login');
 export const logout = stub('logout');
 export const getMe = stub('getMe');
@@ -494,8 +551,15 @@ export const addPupil = stub('addPupil');
 export const updatePupil = stub('updatePupil');
 export const archivePupil = stub('archivePupil');
 export const issueCard = stub('issueCard');
+export const issueBulkCards = stub('issueBulkCards');
 export const revokeCard = stub('revokeCard');
+export const revokeBulkCards = stub('revokeBulkCards');
 export const updateCardNote = stub('updateCardNote');
+export const getBehaviorTags = stub('getBehaviorTags');
+export const createBehaviorTag = stub('createBehaviorTag');
+export const updateBehaviorTag = stub('updateBehaviorTag');
+export const reorderBehaviorTags = stub('reorderBehaviorTags');
+export const archiveBehaviorTag = stub('archiveBehaviorTag');
 export const getYellowCardAlerts = stub('getYellowCardAlerts');
 export const getClassCards = stub('getClassCards');
 export const getPupilCardHistory = stub('getPupilCardHistory');
@@ -517,6 +581,7 @@ export const sendToTimeout = stub('sendToTimeout');
 export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
 export const resolveTimeout = stub('resolveTimeout');
+export const deleteTimeout = stub('deleteTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
@@ -542,3 +607,14 @@ export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+
+// ---------------------------------------------------------------------------
+// Compile-time export parity check against `services/api`
+// ---------------------------------------------------------------------------
+
+type RealApiModule = typeof import('../services/api');
+type MockApiModule = typeof import('./mockApi');
+type AssertNoMissingExports<T extends never> = T;
+export type _MockApiParityCheck = AssertNoMissingExports<
+  Exclude<keyof RealApiModule, keyof MockApiModule>
+>;

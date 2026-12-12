@@ -13,6 +13,7 @@
     "dev:client": "npm run client",
     "client": "vite --config client/vite.config.ts",
     "build": "npm run build --workspaces",
+    "build:demo": "npm run build:demo --workspace=client",
     "start": "npm run start --workspace=server",
     "test": "npm run test --workspaces",
     "test:scripts": "vitest run --config scripts/vitest.config.ts",
