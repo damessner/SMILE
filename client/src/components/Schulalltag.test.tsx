@@ -51,6 +51,7 @@ vi.mock('../services/api', () => ({
   }),
   savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
   deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
 }));
 
 const CLASS_ID = 3;
@@ -2157,6 +2158,167 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+    });
+  });
+
+  describe('Daily WebUntis absences and attendance-aware bulk selection', () => {
+    function todayKey(): string {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    it('renders Abwesend badge with time window and excused state, dims row without disabling actions, and supports hide/show toggle', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 501,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: true,
+            reason: 'Krank',
+          },
+        ],
+      });
+
+      renderSchulalltag([pupil(1, 'Anna Anwesend'), pupil(2, 'Noah Abwesend')]);
+
+      const badge = await screen.findByTestId('pupil-absent-badge');
+      expect(badge).toHaveTextContent('Abwesend · 00:00–23:59 · Entschuldigt');
+
+      const absentRow = screen.getByText('Noah Abwesend').closest<HTMLElement>('[data-absent="true"]');
+      expect(absentRow).not.toBeNull();
+      expect(absentRow?.className).toContain('opacity-60');
+
+      // Individual card action on absent pupil stays enabled (not blocked)
+      const greenBtn = screen.getByRole('button', { name: 'Grüne Karte für Noah Abwesend' });
+      expect(greenBtn).toBeEnabled();
+
+      // Toolbar summary pill toggles hiding/showing absent pupils
+      const toggleBtn = screen.getByTestId('toggle-hide-absent');
+      expect(toggleBtn).toHaveTextContent('1 abwesend · Ausblenden');
+      await user.click(toggleBtn);
+      expect(screen.queryByText('Noah Abwesend')).toBeNull();
+      expect(toggleBtn).toHaveTextContent('1 abwesend · Anzeigen');
+
+      await user.click(toggleBtn);
+      expect(screen.getByText('Noah Abwesend')).toBeInTheDocument();
+    });
+
+    it('excludes absent pupils from Ganze Klasse by default and supports one-click Abwesende einschließen override', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 601,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: false,
+          },
+          {
+            id: 602,
+            studentId: 3,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: true,
+          },
+        ],
+      });
+
+      renderSchulalltag([
+        pupil(1, 'Anna Anwesend'),
+        pupil(2, 'Noah Abwesend'),
+        pupil(3, 'Lukas Abwesend'),
+        pupil(4, 'Clara Anwesend'),
+      ]);
+
+      await screen.findAllByTestId('pupil-absent-badge');
+
+      // Clicking Ganze Klasse selects only the 2 present pupils
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).getByTestId('bulk-skipped-absent-notice')).toHaveTextContent(
+        '2 abwesende übersprungen',
+      );
+      expect(within(actionBar).queryByTestId('bulk-included-absent-warning')).toBeNull();
+
+      // Clicking Abwesende einschließen adds the skipped absent pupils and displays caution note
+      await user.click(within(actionBar).getByRole('button', { name: 'Abwesende einschließen' }));
+      expect(within(actionBar).getByText('4 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).queryByTestId('bulk-skipped-absent-notice')).toBeNull();
+      expect(within(actionBar).getByTestId('bulk-included-absent-warning')).toHaveTextContent(
+        '2 abwesende Schüler*innen eingeschlossen',
+      );
+    });
+
+    it('shows caution warning when teacher manually checks an absent pupil checkbox', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const today = todayKey();
+      vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+        absences: [
+          {
+            id: 701,
+            studentId: 2,
+            classId: CLASS_ID,
+            startTime: '0000',
+            endTime: '2359',
+            startDate: today,
+            endDate: today,
+            excused: false,
+          },
+        ],
+      });
+
+      renderSchulalltag([pupil(1, 'Anna Anwesend'), pupil(2, 'Noah Abwesend')]);
+      await screen.findByTestId('pupil-absent-badge');
+
+      await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+      await user.click(screen.getByRole('checkbox', { name: 'Noah Abwesend auswählen' }));
+
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).getByTestId('bulk-included-absent-warning')).toHaveTextContent(
+        '1 abwesende*r Schüler*in eingeschlossen',
+      );
+    });
+
+    it('fails open on 409 WEBUNTIS_NOT_CONNECTED without error toast and selects all filtered pupils', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+        Object.assign(new Error('WebUntis nicht verbunden'), {
+          status: 409,
+          code: 'WEBUNTIS_NOT_CONNECTED',
+        }),
+      );
+
+      renderSchulalltag([pupil(1, 'Anna Eins'), pupil(2, 'Ben Zwei')]);
+
+      const hint = await screen.findByTestId('absences-unavailable-hint');
+      expect(hint).toHaveTextContent('Abwesenheiten nicht verfügbar');
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+      expect(within(actionBar).queryByTestId('bulk-skipped-absent-notice')).toBeNull();
     });
   });
 });
