@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModals } from './AppModals';
 import type { AppModals as AppModalsState } from '../hooks/useAppModals';
@@ -310,7 +310,9 @@ describe('AppModals lazy gating', () => {
       />,
     );
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('WebUntis Connect Modal Active');
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveTextContent('WebUntis Connect Modal Active');
+    });
     expect(webUntisModalFactorySpy).toHaveBeenCalledTimes(1);
     expect(webUntisModalRenderSpy).toHaveBeenCalledWith(expect.objectContaining({ isOpen: true }));
   });

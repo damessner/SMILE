@@ -1284,7 +1284,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
       expect(
-        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · von MUE/),
+        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
       ).toBeInTheDocument();
 
       const returnBtn = await screen.findByRole('button', {

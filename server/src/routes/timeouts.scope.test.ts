@@ -222,8 +222,8 @@ describe('GET /api/timeouts/history — scoping', () => {
 
     const [sql, params] = queryMock.mock.calls[0]!;
     expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
-    expect(params).toEqual([false, [3, 4]]);
-    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT 50'));
+    expect(params).toEqual([false, [3, 4], 50, 0]);
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $3'));
   });
 
   it('grants an on-duty teacher an unrestricted cross-class history read', async () => {
@@ -235,7 +235,7 @@ describe('GET /api/timeouts/history — scoping', () => {
     const res = await getHistory();
     expect(res.statusCode).toBe(200);
     const [, params] = queryMock.mock.calls[0]!;
-    expect(params).toEqual([true, null]);
+    expect(params).toEqual([true, null, 50, 0]);
     expect(res.json()).toEqual([
       { id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' },
     ]);
@@ -716,7 +716,7 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
     app!.inject({ method: 'GET', url: `/api/timeouts/history${qs ? `?${qs}` : ''}` });
 
   it('preserves the default 48-hour window and 50-row limit when no query params are supplied', async () => {
-    globalAccessMock.mockResolvedValue({ classIds: [3, 4] });
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
     queryMock.mockResolvedValue({
       rows: [
         {
@@ -734,13 +734,13 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
 
     const [sql, params] = queryMock.mock.calls[0]!;
     expect(sql).toContain("INTERVAL '48 hours'");
-    expect(sql).toContain('($1::int[] IS NULL OR sc.id = ANY($1::int[]))');
-    expect(sql.indexOf('sc.id = ANY($1::int[])')).toBeLessThan(sql.indexOf('LIMIT $2'));
-    expect(params).toEqual([[3, 4], 50, 0]);
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $3'));
+    expect(params).toEqual([false, [3, 4], 50, 0]);
   });
 
   it('short-circuits with an empty array when the caller has no authorized classes', async () => {
-    globalAccessMock.mockResolvedValue({ classIds: [] });
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
 
     const res = await getHistory('q=Lukas&kind=timeout');
     expect(res.statusCode).toBe(200);
@@ -749,7 +749,7 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
   });
 
   it('applies q, classId, kind, from, to, limit, and offset in SQL while keeping class scope before LIMIT', async () => {
-    globalAccessMock.mockResolvedValue({ classIds: [3, 4] });
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
 
     const res = await getHistory(
       'q=Lukas%25_test&classId=3&kind=cooldown&from=2026-10-01&to=2026-10-15&limit=120&offset=10',
@@ -758,16 +758,17 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
 
     const [sql, params] = queryMock.mock.calls[0]!;
     expect(sql).not.toContain("INTERVAL '48 hours'");
-    expect(sql).toContain('($1::int[] IS NULL OR sc.id = ANY($1::int[]))');
-    expect(sql).toContain('ti.sent_at >= $2::timestamptz');
-    expect(sql).toContain('ti.sent_at <= $3::timestamptz');
-    expect(sql).toContain("p.full_name ILIKE $4 ESCAPE '\\'");
-    expect(sql).toContain('sc.id = $5');
-    expect(sql).toContain('ti.kind = $6');
-    expect(sql).toContain('LIMIT $7');
-    expect(sql).toContain('OFFSET $8');
-    expect(sql.indexOf('sc.id = ANY($1::int[])')).toBeLessThan(sql.indexOf('LIMIT $7'));
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(sql).toContain('ti.sent_at >= $3::timestamptz');
+    expect(sql).toContain('ti.sent_at <= $4::timestamptz');
+    expect(sql).toContain("p.full_name ILIKE $5 ESCAPE '\\'");
+    expect(sql).toContain('sc.id = $6');
+    expect(sql).toContain('ti.kind = $7');
+    expect(sql).toContain('LIMIT $8');
+    expect(sql).toContain('OFFSET $9');
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $8'));
     expect(params).toEqual([
+      false,
       [3, 4],
       '2026-10-01T00:00:00.000Z',
       '2026-10-15T23:59:59.999Z',
@@ -780,14 +781,15 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
   });
 
   it('caps limit at 200', async () => {
-    globalAccessMock.mockResolvedValue({ classIds: null });
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
     const res = await getHistory('limit=999');
     expect(res.statusCode).toBe(200);
     const [, params] = queryMock.mock.calls[0]!;
-    expect(params).toEqual([null, 200, 0]);
+    expect(params).toEqual([true, null, 200, 0]);
   });
 
   it('rejects invalid query parameters with 400 before touching the database', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
     for (const qs of [
       'classId=abc',
       'kind=red',

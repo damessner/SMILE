@@ -61,7 +61,7 @@ const BehaviorTagManagerModal = lazyWithRetry(() =>
     default: m.BehaviorTagManagerModal,
   })),
 );
-const WebUntisConnectModal = lazy(() =>
+const WebUntisConnectModal = lazyWithRetry(() =>
   import('../../features/webuntis/WebUntisConnectModal').then((m) => ({
     default: m.WebUntisConnectModal,
   })),

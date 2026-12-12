@@ -45,14 +45,20 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField } from './ui/FormField';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { useClassAbsences } from '../hooks/useClassAbsences';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { formatElapsedMinutes, localDateKey } from './schulalltag/dateHelpers';
+import { formatElapsedMinutes } from './schulalltag/dateHelpers';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
-import type { ActiveCardModalState } from './schulalltag/SchulalltagActionSheets';
+import type {
+  ActiveCardModalState,
+  CardConfirmPayload,
+  RedCardConfirmPayload,
+  RedCardTargetState,
+  TimeoutConfirmPayload,
+  TimeoutTargetState,
+} from './schulalltag/SchulalltagActionSheets';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
 import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
@@ -85,7 +91,7 @@ const SchulalltagActionSheets = lazyWithRetry(() =>
 const AllClassesBehaviorPanel = lazyWithRetry(() =>
   import('./AllClassesBehaviorPanel').then((m) => ({ default: m.AllClassesBehaviorPanel })),
 );
-const LernwerkstattPanel = lazy(() =>
+const LernwerkstattPanel = lazyWithRetry(() =>
   import('./schulalltag/LernwerkstattPanel').then((m) => ({ default: m.LernwerkstattPanel })),
 );
 
@@ -2402,7 +2408,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               data={allClassesData}
               loading={allClassesLoading}
               error={allClassesError}
-              onRefresh={() => void loadAllClasses()}
+              onRefresh={handleRefreshAllClasses}
               onAction={handleAllClassesAction}
               onBulkAction={handleAllClassesBulkAction}
               selectionResetKey={allClassesSelectionResetKey}

@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
 import type { BehaviorTag, User } from '../../types';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { updateCardNote } from '../../services/api';
 import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
-import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import { useToast } from '../Toast';
+
+const LazyBehaviorTagPicker = lazyWithRetry(() =>
+  import('../BehaviorTagPicker').then((m) => ({ default: m.BehaviorTagPicker })),
+);
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
 
@@ -138,13 +142,15 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {behaviorTags.length > 0 && (
-          <BehaviorTagPicker
-            compact
-            targetType={cardType}
-            tags={behaviorTags}
-            selectedTagId={draftTagId}
-            onSelectTag={setDraftTagId}
-          />
+          <Suspense fallback={null}>
+            <LazyBehaviorTagPicker
+              compact
+              targetType={cardType}
+              tags={behaviorTags}
+              selectedTagId={draftTagId}
+              onSelectTag={setDraftTagId}
+            />
+          </Suspense>
         )}
         <textarea
           rows={2}
