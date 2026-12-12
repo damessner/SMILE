@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConferenceVotingModal } from './ConferenceVotingModal';
@@ -762,14 +762,16 @@ describe('ConferenceVotingModal hardening regressions', () => {
     expect(stateLiveRegion).toBeInTheDocument();
     expect(stateLiveRegion).toHaveAttribute('aria-atomic', 'true');
 
-    // Resolve with two pupils.
-    resolveLoad({
-      totalClassTeachers: 2,
-      isAuthorized: true,
-      summary: [
-        pupil({ id: 10, fullName: 'Anna Muster' }),
-        pupil({ id: 11, fullName: 'Bernd Berger' }),
-      ],
+    // Resolve with two pupils and flush passive effects (including keydown listener).
+    await act(async () => {
+      resolveLoad({
+        totalClassTeachers: 2,
+        isAuthorized: true,
+        summary: [
+          pupil({ id: 10, fullName: 'Anna Muster' }),
+          pupil({ id: 11, fullName: 'Bernd Berger' }),
+        ],
+      });
     });
 
     await waitFor(() => {
