@@ -86,7 +86,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   });
 
   it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
-    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
       totalClassTeachers: 3,
       isAuthorized: true,
       summary: [
@@ -126,14 +126,13 @@ describe('AllClassesConferenceExportModal accessibility', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      const fills = container.querySelectorAll('.meter-fill');
+      expect(fills.length).toBeGreaterThanOrEqual(4);
+      for (const fill of fills) {
+        expect(fill).toHaveAttribute('aria-hidden', 'true');
+        expect(fill).not.toHaveAttribute('role');
+      }
     });
-
-    expect(screen.queryByRole('progressbar')).toBeNull();
-    const fills = container.querySelectorAll('.meter-fill');
-    expect(fills.length).toBeGreaterThanOrEqual(4);
-    for (const fill of fills) {
-      expect(fill).toHaveAttribute('aria-hidden', 'true');
-      expect(fill).not.toHaveAttribute('role');
-    }
   });
 });
