@@ -451,7 +451,8 @@ describe('Backup streaming export & async filesystem regressions', () => {
       payload: { backupId: path.basename(encFile) },
     });
     expect(encRestoreRes.statusCode).toBe(200);
-    expect(observedTempMode).toBe(0o600);
+    // NTFS does not enforce POSIX permission bits (returns 0o666 for newly written files).
+    expect(observedTempMode).toBe(process.platform === 'win32' ? 0o666 : 0o600);
 
     // 5. defaultRollbackRunner (existing safety file & missing safety file)
     execFileMock.mockImplementation(
