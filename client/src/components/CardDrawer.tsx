@@ -41,7 +41,11 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (undoTimerRef.current) clearInterval(undoTimerRef.current);
   }, []);
 
-  const submitCard = async (type: 'green' | 'yellow', noteSnapshot: string) => {
+  const submitCard = async (
+    type: 'green' | 'yellow',
+    noteSnapshot: string,
+    tagIdSnapshot?: string,
+  ) => {
     const colour = type === 'green' ? 'Grüne' : 'Gelbe';
     if (isBrowserOffline()) {
       offlineOutbox.enqueue({
@@ -49,21 +53,24 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         label: `${colour} Karte für ${pupilName}`,
         classId,
         path: '/cards',
-        execute: () => issueCard(pupilId, classId, type, noteSnapshot),
+        execute: () =>
+          tagIdSnapshot
+            ? issueCard(pupilId, classId, type, noteSnapshot, tagIdSnapshot)
+            : issueCard(pupilId, classId, type, noteSnapshot),
         onSuccess: () => {
           onCardUpdated();
         },
       });
       setNote('');
+      setSelectedTagId(null);
       toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
       return;
     }
 
     setLoading(true);
     try {
-      const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
-      const res = matchedTag?.id
-        ? await issueCard(pupilId, classId, type, noteSnapshot, matchedTag.id)
+      const res = tagIdSnapshot
+        ? await issueCard(pupilId, classId, type, noteSnapshot, tagIdSnapshot)
         : await issueCard(pupilId, classId, type, noteSnapshot);
       onCardUpdated();
       setNote('');
@@ -95,7 +102,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitCard(type, noteSnapshot),
+            onClick: () => submitCard(type, noteSnapshot, tagIdSnapshot),
           },
         });
       } else {
@@ -107,7 +114,8 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   };
 
   const handleIssue = async (type: 'green' | 'yellow') => {
-    await submitCard(type, note);
+    const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
+    await submitCard(type, note, matchedTag?.id);
   };
 
   const handleUndo = async () => {

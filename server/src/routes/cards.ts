@@ -306,6 +306,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             },
             cardType: { enum: ['green', 'yellow'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -314,10 +315,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const { items, cardType, note } = (request.body ?? {}) as {
+      const { items, cardType, note, tagId } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
         cardType?: string;
         note?: string | null;
+        tagId?: string | null;
       };
 
       if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
@@ -339,6 +341,15 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const cleanNote = note?.trim() || null;
       if (cleanNote && cleanNote.length > 2000) {
         return badRequest(reply, 'Die Begründung ist zu lang.');
+      }
+
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, typedCard);
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
       }
 
       const actorId = user.teacherId;
@@ -388,6 +399,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
+      const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
+
       const createdCards = await db.transaction(async (tx) => {
         const inserted = await tx
           .insert(behaviorCards)
@@ -397,6 +410,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
               classId: target.classId,
               teacherId: actorId,
               cardType: typedCard,
+              tagId: selectedTag?.id ?? null,
               note: cleanNote,
             })),
           )
@@ -413,6 +427,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
               payload: {
                 classId: target.classId,
                 cardType: typedCard,
+                tagId: selectedTag?.id ?? null,
+                tagLabel: selectedTag?.label ?? null,
                 note: cleanNote,
                 bulk: true,
               },
@@ -422,6 +438,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
         return inserted;
       });
+
+      const createdCardsWithTag = createdCards.map((card) => ({
+        ...card,
+        tagLabel: selectedTag?.label ?? null,
+      }));
 
       // Evaluate yellow-card escalation alerts across all affected pupils.
       let alertPupilIds: number[] = [];
@@ -451,8 +472,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const alertPupilSet = new Set(alertPupilIds);
-      const cardsByClass = new Map<number, typeof createdCards>();
-      for (const card of createdCards) {
+      const cardsByClass = new Map<number, typeof createdCardsWithTag>();
+      for (const card of createdCardsWithTag) {
         const group = cardsByClass.get(card.classId) ?? [];
         group.push(card);
         cardsByClass.set(card.classId, group);
@@ -473,14 +494,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const pupilNameById = new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName]));
-      for (const card of createdCards) {
+      for (const card of createdCardsWithTag) {
         const pupilName = pupilNameById.get(card.pupilId) ?? '';
         queueClassEventNotification({
           type: typedCard,
           classId: card.classId,
           pupilName,
           teacherId: actorId,
-          note: cleanNote,
+          note: combinedNote,
         });
 
         if (typedCard === 'yellow') {
@@ -488,7 +509,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             pupilId: card.pupilId,
             classId: card.classId,
             type: 'yellow',
-            note: cleanNote,
+            note: combinedNote,
             teacherUserId: user.id,
             sourceId: card.id,
           });
@@ -500,13 +521,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             cardType: 'yellow',
             cardId: card.id,
             source: `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-            note: cleanNote,
+            note: combinedNote,
           });
         }
       }
 
       return reply.status(201).send({
-        cards: createdCards,
+        cards: createdCardsWithTag,
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
       });

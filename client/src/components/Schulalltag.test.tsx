@@ -14,6 +14,7 @@ vi.mock('../services/api', () => ({
   getCurrentTimetable: vi.fn().mockResolvedValue({ lessons: [], currentPeriod: null }),
   getActiveTimeouts: vi.fn().mockResolvedValue([]),
   getTimeoutHistory: vi.fn().mockResolvedValue([]),
+  getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
   issueCard: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1' } }),
   issueBulkCards: vi.fn().mockResolvedValue({
     cards: [
@@ -2157,6 +2158,148 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+    });
+
+    it('forwards selected behavior tagId on bulk card issuance and resets modal tag/note state on submit and close', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          { id: 'tag-green-1', targetType: 'green', label: 'Teamgeist', isActive: true, sortOrder: 1 },
+          { id: 'tag-yellow-1', targetType: 'yellow', label: 'Unruhe', isActive: true, sortOrder: 1 },
+        ],
+      } as any);
+
+      try {
+        renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
+
+        await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+        const actionBar = await screen.findByTestId('bulk-card-action-bar');
+        await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+        const tagBtn = await screen.findByRole('button', { name: 'Teamgeist' });
+        await user.click(tagBtn);
+        expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+
+        await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Tolle Hilfe');
+        await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+        await waitFor(() => {
+          expect(vi.mocked(api.issueBulkCards)).toHaveBeenCalledWith(
+            [
+              { pupilId: 1, classId: CLASS_ID },
+              { pupilId: 2, classId: CLASS_ID },
+            ],
+            'green',
+            'Tolle Hilfe',
+            'tag-green-1',
+          );
+        });
+
+        // Re-open bulk modal -> previous tag and note must be cleared
+        await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+        const secondActionBar = await screen.findByTestId('bulk-card-action-bar');
+        await user.click(within(secondActionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+        const reopenedTagBtn = await screen.findByRole('button', { name: 'Teamgeist' });
+        expect(reopenedTagBtn).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByPlaceholderText(/Vorbildliches Engagement/)).toHaveValue('');
+
+        // Select a tag and type a note, then cancel/close modal -> re-opening via single button must start clean
+        await user.click(reopenedTagBtn);
+        await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Nicht gesendet');
+        await user.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+        await user.click(within(secondActionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+        expect(await screen.findByRole('button', { name: 'Teamgeist' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByPlaceholderText(/Vorbildliches Engagement/)).toHaveValue('');
+      } finally {
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] } as any);
+      }
+    });
+
+    it('preserves tagId when retrying a recoverable bulk card error and when queueing offline bulk cards', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const { offlineOutbox } = await import('../services/offlineOutbox');
+      vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          { id: 'tag-green-1', targetType: 'green', label: 'Teamgeist', isActive: true, sortOrder: 1 },
+        ],
+      } as any);
+
+      vi.mocked(api.issueBulkCards)
+        .mockRejectedValueOnce(Object.assign(new Error('Temporärer Fehler'), { status: 503 }))
+        .mockResolvedValueOnce({
+          cards: [
+            { id: 'bc-1', pupilId: 1, classId: 3, teacherId: 1, cardType: 'green', note: 'Retry-Notiz', createdAt: '', revokedAt: null },
+            { id: 'bc-2', pupilId: 2, classId: 3, teacherId: 1, cardType: 'green', note: 'Retry-Notiz', createdAt: '', revokedAt: null },
+          ],
+          alertTriggered: false,
+          alertPupilIds: [],
+        });
+
+      const enqueueSpy = vi
+        .spyOn(offlineOutbox, 'enqueue')
+        .mockImplementation((input) => ({ ...input, id: 'q-bulk-1', createdAt: Date.now() }));
+
+      try {
+        renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
+
+        // 1. Recoverable retry preserves tagId
+        await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+        const actionBar = await screen.findByTestId('bulk-card-action-bar');
+        await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+        await user.click(await screen.findByRole('button', { name: 'Teamgeist' }));
+        await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Retry-Notiz');
+        await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+        const retryBtn = await screen.findByRole('button', { name: /Erneut versuchen/i });
+        await user.click(retryBtn);
+
+        await waitFor(() => {
+          expect(vi.mocked(api.issueBulkCards)).toHaveBeenCalledTimes(2);
+        });
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenNthCalledWith(
+          2,
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          'Retry-Notiz',
+          'tag-green-1',
+        );
+
+        // 2. Offline bulk queueing forwards tagId
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+        vi.mocked(api.issueBulkCards).mockClear();
+
+        await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+        const offlineBar = await screen.findByTestId('bulk-card-action-bar');
+        await user.click(within(offlineBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+        await user.click(await screen.findByRole('button', { name: 'Teamgeist' }));
+        await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Offline-Notiz');
+        await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+        expect(enqueueSpy).toHaveBeenCalledTimes(1);
+        await enqueueSpy.mock.calls[0]![0].execute();
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenCalledWith(
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          'Offline-Notiz',
+          'tag-green-1',
+        );
+      } finally {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+        enqueueSpy.mockRestore();
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] } as any);
+      }
     });
   });
 });

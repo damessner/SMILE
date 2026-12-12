@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
   Search,
@@ -219,6 +219,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [cardNote, setCardNote] = useState('');
   const [cardTagId, setCardTagId] = useState<string | null>(null);
   const [submittingCard, setSubmittingCard] = useState(false);
+
+  const openStandardCardModal = useCallback((modal: ActiveCardModalState) => {
+    setCardNote('');
+    setCardTagId(null);
+    setActiveCardModal(modal);
+  }, []);
+
+  const closeStandardCardModal = useCallback(() => {
+    setActiveCardModal(null);
+    setCardNote('');
+    setCardTagId(null);
+  }, []);
 
   // Roster multi-select state (class view)
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -572,12 +584,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
           classId: affectedClassIds[0] ?? currentClass.id,
           path: '/cards/bulk',
-          execute: () =>
-            issueBulkCards(
-              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-              target.cardType,
-              note,
-            ),
+          execute: () => {
+            const bulkItems = target.targets.map((item) => ({
+              pupilId: item.pupilId,
+              classId: item.classId,
+            }));
+            return tagId
+              ? issueBulkCards(bulkItems, target.cardType, note, tagId)
+              : issueBulkCards(bulkItems, target.cardType, note);
+          },
           onSuccess: async () => {
             await refreshAfterBehaviourAction(affectedClassIds);
           },
@@ -586,9 +601,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           `${colour} Karte für ${target.targets.length} Schüler*innen in Warteschlange gespeichert.`,
         );
       }
-      setActiveCardModal(null);
-      setCardNote('');
-      setCardTagId(null);
+      closeStandardCardModal();
       if (multiSelectMode) {
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
@@ -619,9 +632,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           : await issueCard(only.pupilId, only.classId, target.cardType, note);
         mutation.recordEntityId(res.card?.id);
         await refreshAfterBehaviourAction(only.classId);
-        setActiveCardModal(null);
-        setCardNote('');
-        setCardTagId(null);
+        closeStandardCardModal();
         if (multiSelectMode) {
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
@@ -654,15 +665,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           },
         });
       } else {
-        const res = await issueBulkCards(
-          target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-          target.cardType,
-          note,
-        );
+        const bulkItems = target.targets.map((item) => ({
+          pupilId: item.pupilId,
+          classId: item.classId,
+        }));
+        const res = tagId
+          ? await issueBulkCards(bulkItems, target.cardType, note, tagId)
+          : await issueBulkCards(bulkItems, target.cardType, note);
         const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
         await refreshAfterBehaviourAction(affectedClassIds);
-        setActiveCardModal(null);
-        setCardNote('');
+        closeStandardCardModal();
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
         if (isAllClassesView) {
@@ -692,7 +704,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitStandardCard(target, note),
+            onClick: () => submitStandardCard(target, note, tagId),
           },
         });
       } else {
@@ -981,9 +993,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   ) => {
     const classInfo = { classId: pupil.classId, className: pupil.className };
     if (action === 'green' || action === 'yellow') {
-      setCardNote('');
-      setCardTagId(null);
-      setActiveCardModal({
+      openStandardCardModal({
         cardType: action,
         targets: [
           {
@@ -1016,8 +1026,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     cardType: 'green' | 'yellow',
   ) => {
     if (selected.length === 0) return;
-    setCardNote('');
-    setActiveCardModal({
+    openStandardCardModal({
       cardType,
       targets: selected.map((pupil) => ({
         pupilId: pupil.id,
@@ -1620,7 +1629,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         case 'G':
           e.preventDefault();
           setExpandedPupilId(pupil.id);
-          setActiveCardModal({
+          openStandardCardModal({
             cardType: 'green',
             targets: [
               {
@@ -1637,7 +1646,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         case 'Y':
           e.preventDefault();
           setExpandedPupilId(pupil.id);
-          setActiveCardModal({
+          openStandardCardModal({
             cardType: 'yellow',
             targets: [
               {
@@ -1689,6 +1698,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     multiSelectMode,
     currentClass.id,
     currentClass.name,
+    openStandardCardModal,
   ]);
 
   // Multi-select helpers for the class view
@@ -1730,8 +1740,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   const openBulkClassCardModal = (cardType: 'green' | 'yellow') => {
     if (selectedClassPupils.length === 0) return;
-    setCardNote('');
-    setActiveCardModal({
+    openStandardCardModal({
       cardType,
       targets: selectedClassPupils.map((pupil) => ({
         pupilId: pupil.id,
@@ -2636,7 +2645,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveCardModal({
+                            openStandardCardModal({
                               cardType: 'green',
                               targets: [
                                 {
@@ -2647,8 +2656,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -2682,7 +2689,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveCardModal({
+                            openStandardCardModal({
                               cardType: 'yellow',
                               targets: [
                                 {
@@ -2693,8 +2700,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 },
                               ],
                             });
-                            setCardNote('');
-                            setCardTagId(null);
                           }}
                           className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
                           title={
@@ -3148,10 +3153,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             canManageTags={canManageBehaviorTags}
             onManageTags={onManageBehaviorTags}
             activeCardModal={activeCardModal}
-            onCloseCardModal={() => {
-              setActiveCardModal(null);
-              setCardTagId(null);
-            }}
+            onCloseCardModal={closeStandardCardModal}
             cardNote={cardNote}
             onCardNoteChange={setCardNote}
             cardTagId={cardTagId}
