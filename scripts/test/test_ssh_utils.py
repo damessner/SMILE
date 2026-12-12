@@ -501,5 +501,19 @@ class TestLazyParamikoImport(unittest.TestCase):
                 sys.modules.pop('ssh_utils', None)
 
 
+class TestOptionalParamiko(unittest.TestCase):
+    def test_create_ssh_client_raises_module_not_found_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            with self.assertRaises(ModuleNotFoundError):
+                ssh_utils.create_ssh_client()
+
+    def test_non_ssh_helpers_work_when_paramiko_missing(self):
+        with patch.object(ssh_utils, 'paramiko', None):
+            cfg = ssh_utils.load_proxmox_config(env={})
+            self.assertEqual(cfg.host, ssh_utils.DEFAULT_PROXMOX_HOST)
+            cmd = ssh_utils.build_pct_exec_command('115', 'echo ok')
+            self.assertIn('pct exec 115 -- bash -c', cmd)
+
+
 if __name__ == '__main__':
     unittest.main()
