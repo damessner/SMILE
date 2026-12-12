@@ -86,7 +86,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   });
 
   it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
-    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
       totalClassTeachers: 3,
       isAuthorized: true,
       summary: [
@@ -125,6 +125,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByRole('button', { name: /HTML herunterladen/i })).toBeEnabled();
       expect(screen.getByText('Anna Muster')).toBeInTheDocument();
     });
 
