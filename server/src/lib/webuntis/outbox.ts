@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, lte } from 'drizzle-orm';
 import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { webuntisSyncOutbox } from '../../db/schema.js';
@@ -51,6 +51,24 @@ export async function enqueueWebUntisOutbox(input: EnqueueOutboxInput): Promise<
       nextAttemptAt: new Date(),
     })
     .onConflictDoNothing();
+}
+
+/**
+ * Cancel an unsent (`pending` or `failed`) outbox row by its idempotency key.
+ * Returns `true` if a row was removed before it could be sent, or `false` if
+ * the row is already `done`, currently `processing`, or absent.
+ */
+export async function cancelPendingWebUntisOutboxByKey(idempotencyKey: string): Promise<boolean> {
+  const deleted = await db
+    .delete(webuntisSyncOutbox)
+    .where(
+      and(
+        eq(webuntisSyncOutbox.idempotencyKey, idempotencyKey),
+        inArray(webuntisSyncOutbox.status, ['pending', 'failed']),
+      ),
+    )
+    .returning({ id: webuntisSyncOutbox.id });
+  return deleted.length > 0;
 }
 
 export interface OutboxProcessResult {

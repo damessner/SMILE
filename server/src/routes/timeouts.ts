@@ -29,7 +29,10 @@ import { canActOnTimeout, timeoutVisibility } from '../lib/lw-duty.js';
 import { timeoutExpiry } from '../lib/period-times.js';
 import { resolveRetroactiveOccurrence } from '../lib/retroactive-timeout.js';
 import { broadcastToClass } from '../ws/live-sync.js';
-import { queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
+import {
+  queueWebUntisClassregEvent,
+  reconcileWebUntisClassregDeletion,
+} from '../lib/webuntis/sync.js';
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
@@ -626,6 +629,18 @@ error:
     };
     broadcastToClass(existing.classId, event);
     broadcastToClass(LW_CLASS_ID, event);
+
+    if (existing.kind !== 'cooldown') {
+      await reconcileWebUntisClassregDeletion({
+        pupilId: existing.pupilId,
+        classId: existing.classId,
+        type: 'timeout',
+        note: existing.taskAssignment,
+        occurredAt: existing.sentAt,
+        teacherUserId: user.id,
+        sourceId: existing.id,
+      });
+    }
 
     return reply.send({ success: true, id });
   });

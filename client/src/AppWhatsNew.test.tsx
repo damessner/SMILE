@@ -21,6 +21,9 @@ vi.mock('./services/api', () => ({
   saveNotificationPreferences: vi.fn(),
   logout: vi.fn(),
   exportBackup: vi.fn(),
+  getWebUntisAccount: vi.fn().mockResolvedValue({ connected: false, account: null }),
+  getWebUntisOutbox: vi.fn().mockResolvedValue({ items: [], pendingCount: 0, failedCount: 0 }),
+  retryWebUntisOutbox: vi.fn(),
 }));
 
 vi.mock('./hooks/useLiveSync', () => ({

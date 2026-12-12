@@ -8,15 +8,24 @@ import {
   classifyDutySlot,
   isMiddleManagement,
 } from './client.js';
-import { classregText, queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from './sync.js';
+import {
+  classregText,
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregEvent,
+  reconcileWebUntisClassregDeletion,
+} from './sync.js';
 import { isWebUntisError } from './errors.js';
 
-const enqueued = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+const { enqueued, cancelPendingMock } = vi.hoisted(() => ({
+  enqueued: [] as Array<Record<string, unknown>>,
+  cancelPendingMock: vi.fn(async (_key: string) => false),
+}));
 
 vi.mock('./outbox.js', () => ({
   enqueueWebUntisOutbox: vi.fn(async (input: Record<string, unknown>) => {
     enqueued.push(input);
   }),
+  cancelPendingWebUntisOutboxByKey: cancelPendingMock,
 }));
 
 describe('WebUntis client configuration', () => {
@@ -153,6 +162,8 @@ describe('WebUntis host allowlist', () => {
 describe('WebUntis class-register mirror', () => {
   beforeEach(() => {
     enqueued.length = 0;
+    cancelPendingMock.mockReset();
+    cancelPendingMock.mockResolvedValue(false);
   });
 
   it('renders the same text for cards and time-outs', () => {
@@ -208,6 +219,44 @@ describe('WebUntis class-register mirror', () => {
     const payload = enqueued[0]!.payload as { text: string };
     expect(payload.text).toContain('[Korrektur]');
     expect(payload.text).toContain('[Rote Karte - Rangverlust]');
+  });
+
+  it('reconciles a deleted Time-Out by cancelling pending upsert without queuing correction', async () => {
+    cancelPendingMock.mockResolvedValueOnce(true);
+    await reconcileWebUntisClassregDeletion({
+      pupilId: 101,
+      classId: 430,
+      type: 'timeout',
+      note: 'Arbeitsblatt',
+      teacherUserId: 'user-1',
+      sourceId: 'timeout-1',
+    });
+
+    expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-1');
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('reconciles a deleted Time-Out by queuing [Korrektur] when upsert was already sent', async () => {
+    cancelPendingMock.mockResolvedValueOnce(false);
+    await reconcileWebUntisClassregDeletion({
+      pupilId: 101,
+      classId: 430,
+      type: 'timeout',
+      note: 'Arbeitsblatt',
+      teacherUserId: 'user-1',
+      sourceId: 'timeout-2',
+    });
+    await Promise.resolve();
+
+    expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-2');
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]).toMatchObject({
+      kind: 'classreg_correction',
+      idempotencyKey: 'classreg:correction:timeout-2',
+      payload: {
+        text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
+      },
+    });
   });
 });
 

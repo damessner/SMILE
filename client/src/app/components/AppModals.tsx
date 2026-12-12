@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import type { WebUntisAccountStatus } from '../../services/api';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { AppModals } from '../hooks/useAppModals';
 import type { AppTab } from '../types';
@@ -51,6 +52,11 @@ const BehaviorTagManagerModal = lazy(() =>
     default: m.BehaviorTagManagerModal,
   })),
 );
+const WebUntisConnectModal = lazy(() =>
+  import('../../features/webuntis/WebUntisConnectModal').then((m) => ({
+    default: m.WebUntisConnectModal,
+  })),
+);
 
 export interface AppModalsProps {
   modals: AppModals;
@@ -73,6 +79,9 @@ export interface AppModalsProps {
   loadClassData: (classId: number) => Promise<void>;
   refreshPendingTimeoutCount: () => void;
   onReloadSelectedClass: () => void;
+  webUntisAccountStatus?: WebUntisAccountStatus | null;
+  onWebUntisConnected?: () => void;
+  onWebUntisDisconnected?: () => void;
 }
 
 /** Every modal, drawer and the onboarding tour, each mounted only while open. */
@@ -97,6 +106,9 @@ export function AppModals({
   loadClassData,
   refreshPendingTimeoutCount,
   onReloadSelectedClass,
+  webUntisAccountStatus = null,
+  onWebUntisConnected,
+  onWebUntisDisconnected,
 }: AppModalsProps) {
   const {
     activeCardDrawer,
@@ -127,6 +139,8 @@ export function AppModals({
     setNotificationSettingsOpen,
     behaviorTagManagerOpen,
     setBehaviorTagManagerOpen,
+    webUntisConnectOpen,
+    setWebUntisConnectOpen,
   } = modals;
 
   return (
@@ -219,6 +233,20 @@ export function AppModals({
 
       {behaviorTagManagerOpen && (
         <BehaviorTagManagerModal onClose={() => setBehaviorTagManagerOpen(false)} />
+      )}
+
+      {webUntisConnectOpen && (
+        <WebUntisConnectModal
+          isOpen={webUntisConnectOpen}
+          onClose={() => setWebUntisConnectOpen(false)}
+          accountStatus={webUntisAccountStatus}
+          onSuccess={() => {
+            onWebUntisConnected?.();
+          }}
+          onDisconnected={() => {
+            onWebUntisDisconnected?.();
+          }}
+        />
       )}
 
       {/* One-time "Was ist neu?" notice for the current release */}

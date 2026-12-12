@@ -89,6 +89,8 @@ const mockModals: AppModals = {
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,
   setBehaviorTagManagerOpen: vi.fn(),
+  webUntisConnectOpen: false,
+  setWebUntisConnectOpen: vi.fn(),
   resetModals: vi.fn(),
 };
 
