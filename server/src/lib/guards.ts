@@ -234,6 +234,16 @@ export interface GlobalAccessOptions {
       headTeacher2: string | null;
     }>
   >;
+  /**
+   * Optional pre-started `teaching_assignments` query promise for `user.teacherId`
+   * so callers that also resolve per-class access (e.g. `getClassAccessMap`) do not
+   * query `teaching_assignments` twice.
+   */
+  teachingAssignmentsPromise?: Promise<
+    Array<{
+      classId: number;
+    }>
+  >;
 }
 
 export async function getGlobalAccess(
@@ -255,10 +265,11 @@ export async function getGlobalAccess(
 
   // Fetch assigned classes and homeroom metadata concurrently.
   const [assignments, allClasses] = await Promise.all([
-    db
-      .select({ classId: teachingAssignments.classId })
-      .from(teachingAssignments)
-      .where(eq(teachingAssignments.teacherId, user.teacherId)),
+    options?.teachingAssignmentsPromise ??
+      db
+        .select({ classId: teachingAssignments.classId })
+        .from(teachingAssignments)
+        .where(eq(teachingAssignments.teacherId, user.teacherId)),
     options?.schoolClassesPromise ?? db.select().from(schoolClasses),
   ]);
 
@@ -430,6 +441,43 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
   return buildClassAccess(user, classId, cls, teacher, assignments, isLwDuty);
 }
 
+export interface ClassAccessMapOptions {
+  /**
+   * Optional preloaded `school_classes` rows (or promise) so callers that already
+   * queried `school_classes` do not execute a duplicate query.
+   */
+  schoolClasses?:
+    | ReadonlyArray<{
+        id: number;
+        headTeacher1: string | null;
+        headTeacher2: string | null;
+      }>
+    | Promise<
+        ReadonlyArray<{
+          id: number;
+          headTeacher1: string | null;
+          headTeacher2: string | null;
+        }>
+      >;
+  /**
+   * Optional preloaded `teaching_assignments` rows (or promise) for `user.teacherId`
+   * so callers that already queried `teaching_assignments` do not execute a duplicate query.
+   */
+  teachingAssignments?:
+    | ReadonlyArray<{
+        classId: number;
+        subjectName: string;
+        subjectCode: string;
+      }>
+    | Promise<
+        ReadonlyArray<{
+          classId: number;
+          subjectName: string;
+          subjectCode: string;
+        }>
+      >;
+}
+
 /**
  * Batch version of {@link getClassAccess} for endpoints that resolve permissions across
  * multiple classes (e.g. `GET /api/classes`, `GET /api/behavior/overview`).
@@ -441,15 +489,19 @@ export async function getClassAccess(user: Identity, classId: number): Promise<C
 export async function getClassAccessMap(
   user: Identity,
   classIds: readonly number[],
+  options?: ClassAccessMapOptions,
 ): Promise<Map<number, ClassAccess>> {
   const uniqueClassIds = Array.from(new Set(classIds));
   const result = new Map<number, ClassAccess>();
   if (uniqueClassIds.length === 0) return result;
+  const uniqueClassIdSet = new Set(uniqueClassIds);
 
-  const classRows = await db
-    .select()
-    .from(schoolClasses)
-    .where(inArray(schoolClasses.id, uniqueClassIds));
+  const classRows = options?.schoolClasses
+    ? (await options.schoolClasses).filter((row) => uniqueClassIdSet.has(row.id))
+    : await db
+        .select()
+        .from(schoolClasses)
+        .where(inArray(schoolClasses.id, uniqueClassIds));
   const classById = new Map(classRows.map((row) => [row.id, row]));
 
   if (user.role === 'admin' || classById.size === 0) {
@@ -465,19 +517,21 @@ export async function getClassAccessMap(
   const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
   const assignmentsByClassId = new Map<number, TeachingAssignmentSubjectRow[]>();
   if (user.teacherId) {
-    const assignmentRows = await db
-      .select({
-        classId: teachingAssignments.classId,
-        subjectName: teachingAssignments.subjectName,
-        subjectCode: teachingAssignments.subjectCode,
-      })
-      .from(teachingAssignments)
-      .where(
-        and(
-          eq(teachingAssignments.teacherId, user.teacherId),
-          inArray(teachingAssignments.classId, uniqueClassIds),
-        ),
-      );
+    const assignmentRows = options?.teachingAssignments
+      ? (await options.teachingAssignments).filter((row) => uniqueClassIdSet.has(row.classId))
+      : await db
+          .select({
+            classId: teachingAssignments.classId,
+            subjectName: teachingAssignments.subjectName,
+            subjectCode: teachingAssignments.subjectCode,
+          })
+          .from(teachingAssignments)
+          .where(
+            and(
+              eq(teachingAssignments.teacherId, user.teacherId),
+              inArray(teachingAssignments.classId, uniqueClassIds),
+            ),
+          );
     for (const row of assignmentRows) {
       const list = assignmentsByClassId.get(row.classId);
       if (list) {

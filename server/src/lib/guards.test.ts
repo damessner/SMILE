@@ -905,6 +905,34 @@ describe('getClassAccessMap authorization parity with getClassAccess', () => {
     expect(afterHoursMap.get(LW_CLASS_ID)).toEqual(await getClassAccess(dutyTeacher, LW_CLASS_ID));
     expect(afterHoursMap.get(LW_CLASS_ID)?.canRead).toBe(false);
   });
+
+  it('reuses preloaded schoolClasses and teachingAssignments without duplicate DB queries', async () => {
+    const teacher: Identity = { role: 'teacher', teacherId: 20 };
+
+    // Warm teacher cache so we isolate school_classes and teaching_assignments counts.
+    await getClassAccess(teacher, 1);
+
+    dbState.selectTables = [];
+    const preloadedClasses = Promise.resolve(dbState.schoolClasses);
+    const preloadedAssignments = Promise.resolve(
+      dbState.teachingAssignments.filter((a) => a.teacherId === 20),
+    );
+
+    const global = await getGlobalAccess(teacher, {
+      schoolClassesPromise: preloadedClasses,
+      teachingAssignmentsPromise: preloadedAssignments,
+    });
+    const accessMap = await getClassAccessMap(teacher, [1, 2, 3], {
+      schoolClasses: preloadedClasses,
+      teachingAssignments: preloadedAssignments,
+    });
+
+    expect(dbState.selectTables).toEqual([]);
+    expect(global.classIds).toEqual(expect.arrayContaining([1, 2]));
+    for (const cid of [1, 2, 3]) {
+      expect(accessMap.get(cid)).toEqual(await getClassAccess(teacher, cid));
+    }
+  });
 });
 
 describe('findPupilsInClasses batch lookup parity with findPupilInClass', () => {
