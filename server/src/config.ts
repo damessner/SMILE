@@ -47,7 +47,7 @@ export class ConfigError extends Error {
 const PLACEHOLDER_SECRET =
   /CHANGE[_\-\s]?ME|CHANGEME|REPLACE[_\-\s]?ME|YOUR[_\-\s]?SECRET|INSERT[_\-\s]?SECRET/i;
 
-export function isPlaceholderSecret(value: string | null | undefined): boolean {
+function isPlaceholderSecret(value: string | null | undefined): boolean {
   return typeof value === 'string' && PLACEHOLDER_SECRET.test(value);
 }
 
@@ -56,7 +56,7 @@ const PLACEHOLDER_REMEDY =
   'with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"';
 
 /** True when the variable is present and not blank. */
-export function isEnvSet(name: string): boolean {
+function isEnvSet(name: string): boolean {
   const raw = process.env[name];
   return raw !== undefined && raw.trim() !== '';
 }
@@ -85,7 +85,7 @@ export function readBool(name: string, fallback: boolean): boolean {
 }
 
 /** Read a value that must be one of `allowed`; anything else fails loudly at boot. */
-export function readEnum<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
+function readEnum<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = raw.trim();

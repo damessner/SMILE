@@ -295,7 +295,7 @@ export type TeachingAssignmentSubjectRow = Pick<
  * Pure builder for {@link ClassAccess} from preloaded rows. Shared by {@link getClassAccess}
  * and {@link getClassAccessMap} so single-class and batched lookups cannot drift.
  */
-export function buildClassAccess(
+function buildClassAccess(
   user: Identity,
   classId: number,
   cls: SchoolClassAccessRow | null | undefined,

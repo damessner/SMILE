@@ -166,7 +166,7 @@ export const RELEASES: Release[] = [
 /** The most recent release: what the one-time "Was ist neu?" notice shows. */
 export const LATEST_RELEASE: Release = RELEASES[0]!;
 
-export const CURRENT_APP_VERSION = LATEST_RELEASE.version;
+const CURRENT_APP_VERSION = LATEST_RELEASE.version;
 
 /** Formats an ISO release date for the German UI (e.g. 12.11.2026). */
 export function formatReleaseDate(isoDate: string): string {

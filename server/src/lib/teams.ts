@@ -255,7 +255,7 @@ export function buildBeforeAndAfterCards(
  * and 3-yellow-card thresholds downgrade and notify properly). Before conference
  * confirmation, the base is the hours-weighted suggestion from submitted votes.
  */
-export async function computePupilRankChange(
+async function computePupilRankChange(
   pupilId: number,
   classId: number,
   beforeDemotionSteps: number,
