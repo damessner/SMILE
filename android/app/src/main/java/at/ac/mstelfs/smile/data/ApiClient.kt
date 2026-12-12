@@ -47,57 +47,81 @@ sealed class ApiException(message: String) : Exception(message) {
 }
 
 /**
+ * Read-only API contract used by tab ViewModels so loaders can be unit-tested
+ * with fake implementations without Android Context or real network sockets.
+ */
+interface SmileApi {
+    suspend fun getCurrentTimetable(day: Int? = null, period: Int? = null): TimetableResponse
+    suspend fun getClasses(): List<SchoolClass>
+    suspend fun getClassPupils(classId: Int): ClassPupilsResponse
+    suspend fun getClassCards(classId: Int): List<ClassCardItem>
+    suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident>
+    suspend fun getActiveTimeouts(): List<TimeoutIncident>
+    suspend fun getTimeoutHistory(): List<TimeoutIncident>
+    suspend fun getStatistics(classId: String = "all"): StatisticsResponse
+}
+
+/**
  * OkHttp CookieJar that persists cookies in SharedPreferences — the Android
  * equivalent of iOS `HTTPCookieStorage.shared` (session-cookie auth like the browser).
  */
-private class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
+internal class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
+    private val lock = Any()
     private val store = mutableMapOf<String, Cookie>()
 
     init {
-        prefs.getString(KEY_COOKIES, null)?.let { raw ->
-            try {
-                Json.decodeFromString<Map<String, String>>(raw).forEach { (k, v) ->
-                    v.split("\u0001").let { parts ->
-                        if (parts.size >= 4) {
-                            store[k] = Cookie.Builder()
-                                .name(parts[0]).value(parts[1])
-                                .domain(parts[2]).path(parts[3])
-                                .expiresAt(parts[4].toLongOrNull() ?: Long.MAX_VALUE)
-                                .apply {
-                                    if (parts.size > 5 && parts[5] == "1") secure()
-                                    if (parts.size > 6 && parts[6] == "1") httpOnly()
-                                }
-                                .build()
+        synchronized(lock) {
+            prefs.getString(KEY_COOKIES, null)?.let { raw ->
+                try {
+                    Json.decodeFromString<Map<String, String>>(raw).forEach { (k, v) ->
+                        v.split("\u0001").let { parts ->
+                            if (parts.size >= 4) {
+                                store[k] = Cookie.Builder()
+                                    .name(parts[0]).value(parts[1])
+                                    .domain(parts[2]).path(parts[3])
+                                    .expiresAt(parts[4].toLongOrNull() ?: Long.MAX_VALUE)
+                                    .apply {
+                                        if (parts.size > 5 && parts[5] == "1") secure()
+                                        if (parts.size > 6 && parts[6] == "1") httpOnly()
+                                    }
+                                    .build()
+                            }
                         }
                     }
-                }
-            } catch (_: Exception) { /* corrupt store: start empty */ }
+                } catch (_: Exception) { /* corrupt store: start empty */ }
+            }
         }
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        for (cookie in cookies) {
-            val key = "${url.host}|${cookie.path}|${cookie.name}"
-            if (cookie.expiresAt < System.currentTimeMillis()) {
-                store.remove(key)
-            } else {
-                store[key] = cookie
+        synchronized(lock) {
+            for (cookie in cookies) {
+                val key = "${url.host}|${cookie.path}|${cookie.name}"
+                if (cookie.expiresAt < System.currentTimeMillis()) {
+                    store.remove(key)
+                } else {
+                    store[key] = cookie
+                }
             }
+            persistLocked()
         }
-        persist()
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val now = System.currentTimeMillis()
-        return store.values.filter { it.expiresAt > now && it.matches(url) }
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            return store.values.filter { it.expiresAt > now && it.matches(url) }
+        }
     }
 
     fun clearAll() {
-        store.clear()
-        prefs.edit().remove(KEY_COOKIES).apply()
+        synchronized(lock) {
+            store.clear()
+            prefs.edit().remove(KEY_COOKIES).apply()
+        }
     }
 
-    private fun persist() {
+    private fun persistLocked() {
         val map = store.mapValues { (_, c) ->
             listOf(c.name, c.value, c.domain, c.path, c.expiresAt.toString(), if (c.secure) "1" else "0", if (c.httpOnly) "1" else "0")
                 .joinToString("\u0001")
@@ -189,7 +213,7 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) {
+class ApiClient(private val appContext: Context) : SmileApi {
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
@@ -494,7 +518,7 @@ class ApiClient(private val appContext: Context) {
 
     // MARK: - Timetable & Classes
 
-    suspend fun getCurrentTimetable(day: Int? = null, period: Int? = null): TimetableResponse {
+    override suspend fun getCurrentTimetable(day: Int?, period: Int?): TimetableResponse {
         if (isDemoMode.value) return demoService.getCurrentTimetable()
         val query = buildList {
             if (day != null) add("day=$day")
@@ -503,19 +527,19 @@ class ApiClient(private val appContext: Context) {
         return request("/timetable/current$query")
     }
 
-    suspend fun getClasses(): List<SchoolClass> {
+    override suspend fun getClasses(): List<SchoolClass> {
         if (isDemoMode.value) return demoService.getClasses()
         return request("/classes")
     }
 
-    suspend fun getClassPupils(classId: Int): ClassPupilsResponse {
+    override suspend fun getClassPupils(classId: Int): ClassPupilsResponse {
         if (isDemoMode.value) return demoService.getClassPupils(classId)
         return request("/classes/$classId/pupils")
     }
 
     // MARK: - Cards (Grün, Gelb, Rot)
 
-    suspend fun getClassCards(classId: Int): List<ClassCardItem> {
+    override suspend fun getClassCards(classId: Int): List<ClassCardItem> {
         if (isDemoMode.value) return demoService.getClassCards(classId)
         return request("/cards/class/$classId")
     }
@@ -544,17 +568,17 @@ class ApiClient(private val appContext: Context) {
 
     // MARK: - Time-Out & Cool-Down (Lernwerkstatt)
 
-    suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident> {
+    override suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident> {
         if (isDemoMode.value) return demoService.getClassTimeouts(classId)
         return request("/timeouts/class/$classId")
     }
 
-    suspend fun getActiveTimeouts(): List<TimeoutIncident> {
+    override suspend fun getActiveTimeouts(): List<TimeoutIncident> {
         if (isDemoMode.value) return demoService.getActiveTimeouts()
         return request("/timeouts/active")
     }
 
-    suspend fun getTimeoutHistory(): List<TimeoutIncident> {
+    override suspend fun getTimeoutHistory(): List<TimeoutIncident> {
         if (isDemoMode.value) return demoService.getTimeoutHistory()
         return request("/timeouts/history")
     }
@@ -614,7 +638,7 @@ class ApiClient(private val appContext: Context) {
 
     // MARK: - Schulstatistik
 
-    suspend fun getStatistics(classId: String = "all"): StatisticsResponse {
+    override suspend fun getStatistics(classId: String): StatisticsResponse {
         if (isDemoMode.value) return demoService.getStatistics(classId)
         return request("/statistics/overview?classId=$classId&includeEvaluations=false")
     }

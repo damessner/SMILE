@@ -39,7 +39,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,19 +67,48 @@ private enum class AppTab(val label: String, val icon: androidx.compose.ui.graph
     Statistik("Schulstatistik", Icons.Default.BarChart),
 }
 
+internal fun buildSessionKey(user: User, baseURL: String): String =
+    "${user.username}|${user.actUsername.orEmpty()}|$baseURL"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(api: ApiClient, user: User) {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val viewModelStoreOwner = LocalViewModelStoreOwner.current
 
-    var selectedTab by remember { mutableStateOf(AppTab.Schulalltag) }
+    val sessionKey = buildSessionKey(user, api.baseURL)
+    val schulalltagViewModel: SchulalltagViewModel = viewModel(
+        key = "schulalltag:$sessionKey",
+        factory = remember(api) { SchulalltagViewModel.factory(api) },
+    )
+    val lernwerkstattViewModel: LernwerkstattViewModel = viewModel(
+        key = "lernwerkstatt:$sessionKey",
+        factory = remember(api) { LernwerkstattViewModel.factory(api) },
+    )
+    val statisticsViewModel: StatisticsViewModel = viewModel(
+        key = "statistics:$sessionKey",
+        factory = remember(api) { StatisticsViewModel.factory(api) },
+    )
+
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.Schulalltag) }
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
+
+    LaunchedEffect(schulalltagViewModel) {
+        schulalltagViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
+    LaunchedEffect(lernwerkstattViewModel) {
+        lernwerkstattViewModel.activeTimeoutCountUpdates.collect { count ->
+            onActiveCountChanged(count)
+        }
+    }
 
     suspend fun refreshActiveBadge() {
         try {
@@ -190,9 +222,9 @@ fun MainScreen(api: ApiClient, user: User) {
                 }
             }
             when (selectedTab) {
-                AppTab.Schulalltag -> SchulalltagScreen(api, user, onActiveCountChanged)
-                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, onActiveCountChanged)
-                AppTab.Statistik -> StatisticsScreen(api, user)
+                AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel)
+                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel)
+                AppTab.Statistik -> StatisticsScreen(statisticsViewModel)
             }
         }
     }
@@ -210,6 +242,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 onLogout = {
                     scope.launch {
                         api.logout()
+                        viewModelStoreOwner?.viewModelStore?.clear()
                         showAccountSheet = false
                     }
                 },
