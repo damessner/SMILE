@@ -176,7 +176,9 @@ describe('strict config parsing', () => {
     const { readInt, ConfigError } = await import('./config.js');
     process.env.TEST_INT = '12abc';
     expect(() => readInt('TEST_INT', 0)).toThrow(ConfigError);
-    expect(() => readInt('TEST_INT', 0)).toThrow('Environment variable TEST_INT must be an integer.');
+    expect(() => readInt('TEST_INT', 0)).toThrow(
+      'Environment variable TEST_INT must be an integer.',
+    );
 
     process.env.TEST_INT = '12.5';
     expect(() => readInt('TEST_INT', 0)).toThrow(ConfigError);
@@ -422,7 +424,10 @@ describe('deployment configuration fields', () => {
     it('does not change HttpOnly or SameSite behaviour (session cookie options unchanged)', async () => {
       const fs = await import('node:fs');
       const { fileURLToPath } = await import('node:url');
-      const source = fs.readFileSync(fileURLToPath(new URL('./lib/session.ts', import.meta.url)), 'utf8');
+      const source = fs.readFileSync(
+        fileURLToPath(new URL('./lib/session.ts', import.meta.url)),
+        'utf8',
+      );
       expect(source).toContain('httpOnly: true');
       expect(source).toContain("sameSite: 'strict'");
     });
@@ -431,17 +436,23 @@ describe('deployment configuration fields', () => {
   describe('productionCookieError', () => {
     it('returns an error when NODE_ENV=production and COOKIE_SECURE is unset', async () => {
       const { productionCookieError } = await import('./config.js');
-      expect(productionCookieError({ env: 'production', cookieSecureConfigured: false })).toMatch(/COOKIE_SECURE is not set/);
+      expect(productionCookieError({ env: 'production', cookieSecureConfigured: false })).toMatch(
+        /COOKIE_SECURE is not set/,
+      );
     });
 
     it('is silent when COOKIE_SECURE was set explicitly, true or false', async () => {
       const { productionCookieError } = await import('./config.js');
-      expect(productionCookieError({ env: 'production', cookieSecureConfigured: true })).toBeUndefined();
+      expect(
+        productionCookieError({ env: 'production', cookieSecureConfigured: true }),
+      ).toBeUndefined();
     });
 
     it('is silent outside production', async () => {
       const { productionCookieError } = await import('./config.js');
-      expect(productionCookieError({ env: 'development', cookieSecureConfigured: false })).toBeUndefined();
+      expect(
+        productionCookieError({ env: 'development', cookieSecureConfigured: false }),
+      ).toBeUndefined();
       expect(productionCookieError({ env: 'test', cookieSecureConfigured: false })).toBeUndefined();
     });
 

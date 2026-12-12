@@ -27,7 +27,11 @@ const overview: BehaviorOverview = {
     { id: 4, name: '4b', grade: 4 },
   ],
   pupils: [
-    pupil({ id: 11, fullName: 'Anna Muster', counts: { green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0 } }),
+    pupil({
+      id: 11,
+      fullName: 'Anna Muster',
+      counts: { green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
+    }),
     pupil({ id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', grade: 4 }),
   ],
 };
@@ -52,7 +56,9 @@ describe('school-wide behaviour overview', () => {
     expect(screen.queryByRole('group', { name: 'Klasse auswählen' })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Schüler suchen' })).toBeInTheDocument();
-    expect(screen.getAllByText(/2 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/2 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(
+      1,
+    );
     expect(screen.getByText('Anna Muster')).toBeInTheDocument();
     expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
   });
@@ -66,7 +72,9 @@ describe('school-wide behaviour overview', () => {
 
     expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
     expect(screen.queryByText('Anna Muster')).toBeNull();
-    expect(screen.getAllByText(/1 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/1 von 2 Schüler\*innen · 2 Klassen/).length).toBeGreaterThanOrEqual(
+      1,
+    );
 
     await user.clear(searchInput);
     await user.type(searchInput, 'Unbekannt');
@@ -132,10 +140,7 @@ describe('school-wide behaviour overview', () => {
     expect(screen.getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Grüne Karte (1)' }));
 
-    expect(onBulkAction).toHaveBeenCalledWith(
-      [expect.objectContaining({ id: 11 })],
-      'green',
-    );
+    expect(onBulkAction).toHaveBeenCalledWith([expect.objectContaining({ id: 11 })], 'green');
   });
 
   it('is wrapped in React.memo and skips re-rendering when parent re-renders with identical props', async () => {

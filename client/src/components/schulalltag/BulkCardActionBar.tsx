@@ -83,15 +83,9 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
   }, [isVisible]);
 
   const selectionLabel =
-    selectedCount === 1
-      ? '1 Schüler*in ausgewählt'
-      : `${selectedCount} Schüler*innen ausgewählt`;
+    selectedCount === 1 ? '1 Schüler*in ausgewählt' : `${selectedCount} Schüler*innen ausgewählt`;
   const announcement =
-    selectedCount > 0
-      ? `${selectionLabel}.`
-      : hadSelectionRef.current
-        ? 'Auswahl aufgehoben.'
-        : '';
+    selectedCount > 0 ? `${selectionLabel}.` : hadSelectionRef.current ? 'Auswahl aufgehoben.' : '';
 
   return (
     <>
@@ -132,7 +126,10 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
             )}
           </div>
 
-          <span className="hidden lg:block h-5 w-px bg-hairline-strong shrink-0" aria-hidden="true" />
+          <span
+            className="hidden lg:block h-5 w-px bg-hairline-strong shrink-0"
+            aria-hidden="true"
+          />
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             {skippedAbsentCount > 0 && onIncludeAbsent && (

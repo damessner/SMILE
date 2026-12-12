@@ -105,6 +105,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
         return query;
       },
       limit: async (n: number) => evaluate().slice(0, n),
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
       then: <T>(onFulfilled: (value: unknown[]) => T) =>
         Promise.resolve(evaluate()).then(onFulfilled),
     };
@@ -461,13 +462,11 @@ describe('buildSessionGuard durable identity', () => {
     request: unknown,
     reply: unknown,
   ): Promise<void> {
-    return (
-      guard as unknown as (
-        req: unknown,
-        res: unknown,
-        done: () => void,
-      ) => Promise<void>
-    )(request, reply, () => {});
+    return (guard as unknown as (req: unknown, res: unknown, done: () => void) => Promise<void>)(
+      request,
+      reply,
+      () => {},
+    );
   }
 
   it('ends the session when the durable teacher link differs from the token', async () => {
@@ -543,7 +542,14 @@ describe('buildSessionGuard durable identity', () => {
     it('allows an active admin actor even when teacherActive is false', async () => {
       const guard = buildSessionGuard(async (userId) =>
         userId === 'actor-1'
-          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: false, role: 'admin', teacherId: 1, teacherShortName: 'ADM' }
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: false,
+              role: 'admin',
+              teacherId: 1,
+              teacherShortName: 'ADM',
+            }
           : targetState,
       );
       const { reply, calls } = fakeReply();
@@ -555,7 +561,14 @@ describe('buildSessionGuard durable identity', () => {
       for (const shortName of ['SLC', 'MED', ' slc ', 'med']) {
         const guard = buildSessionGuard(async (userId) =>
           userId === 'actor-1'
-            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 183, teacherShortName: shortName }
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'head_teacher',
+                teacherId: 183,
+                teacherShortName: shortName,
+              }
             : targetState,
         );
         const { reply, calls } = fakeReply();
@@ -568,7 +581,13 @@ describe('buildSessionGuard durable identity', () => {
       const guard = buildSessionGuard(
         async (userId) =>
           userId === 'actor-1'
-            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 183 }
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'teacher',
+                teacherId: 183,
+              }
             : targetState,
         async (teacherId) =>
           teacherId === 183
@@ -584,7 +603,13 @@ describe('buildSessionGuard durable identity', () => {
       const guard = buildSessionGuard(
         async (userId) =>
           userId === 'actor-1'
-            ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 42 }
+            ? {
+                sessionVersion: 1,
+                mustChangePassword: false,
+                teacherActive: true,
+                role: 'teacher',
+                teacherId: 42,
+              }
             : targetState,
         async () => ({ id: 42, shortName: 'ZIA', fullName: 'Alfred Zimmermann', active: true }),
       );
@@ -598,7 +623,14 @@ describe('buildSessionGuard durable identity', () => {
     it('ends the session with 401 when the actor is re-linked away from SLC/MED', async () => {
       const guard = buildSessionGuard(async (userId) =>
         userId === 'actor-1'
-          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 42, teacherShortName: 'ZIA' }
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              role: 'head_teacher',
+              teacherId: 42,
+              teacherShortName: 'ZIA',
+            }
           : targetState,
       );
       const { reply, calls } = fakeReply();
@@ -610,7 +642,14 @@ describe('buildSessionGuard durable identity', () => {
     it('ends the session with 401 when the actor role is pupil even if linked to SLC', async () => {
       const guard = buildSessionGuard(async (userId) =>
         userId === 'actor-1'
-          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'pupil', teacherId: 183, teacherShortName: 'SLC' }
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              role: 'pupil',
+              teacherId: 183,
+              teacherShortName: 'SLC',
+            }
           : targetState,
       );
       const { reply, calls } = fakeReply();
@@ -622,7 +661,12 @@ describe('buildSessionGuard durable identity', () => {
     it('fails closed with 401 when the actor role is missing', async () => {
       const guard = buildSessionGuard(async (userId) =>
         userId === 'actor-1'
-          ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, teacherShortName: 'SLC' }
+          ? {
+              sessionVersion: 1,
+              mustChangePassword: false,
+              teacherActive: true,
+              teacherShortName: 'SLC',
+            }
           : targetState,
       );
       const { reply, calls } = fakeReply();
@@ -693,9 +737,7 @@ describe('getClassAccessMap authorization parity with getClassAccess', () => {
       { id: 6, teacherId: 40, classId: 2, subjectCode: 'BSP', subjectName: 'Bewegung und Sport' },
     ];
     // Monday period 2 (09:00 local): teacher 30 is on Lernwerkstatt duty.
-    dbState.timetableLessons = [
-      { classId: LW_CLASS_ID, dayOfWeek: 1, period: 2, teacherId: 30 },
-    ];
+    dbState.timetableLessons = [{ classId: LW_CLASS_ID, dayOfWeek: 1, period: 2, teacherId: 30 }];
   });
 
   afterEach(() => {

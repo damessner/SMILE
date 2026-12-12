@@ -53,7 +53,7 @@ function isPlaceholderSecret(value: string | null | undefined): boolean {
 
 const PLACEHOLDER_REMEDY =
   'This value is the placeholder from .env.example, not a secret. Generate a real random value ' +
-  'with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"';
+  "with: node -e \"console.log(require('crypto').randomBytes(48).toString('base64url'))\"";
 
 /** True when the variable is present and not blank. */
 function isEnvSet(name: string): boolean {
@@ -81,7 +81,9 @@ export function readBool(name: string, fallback: boolean): boolean {
   const lower = raw.trim().toLowerCase();
   if (['1', 'true', 'yes', 'on'].includes(lower)) return true;
   if (['0', 'false', 'no', 'off'].includes(lower)) return false;
-  throw new ConfigError(`Environment variable ${name} must be a boolean (true/false, 1/0, yes/no, on/off).`);
+  throw new ConfigError(
+    `Environment variable ${name} must be a boolean (true/false, 1/0, yes/no, on/off).`,
+  );
 }
 
 /** Read a value that must be one of `allowed`; anything else fails loudly at boot. */
@@ -101,7 +103,8 @@ function readEnum<T extends string>(name: string, allowed: readonly T[], fallbac
 export function readTimestamp(name: string, fallback: string): Date {
   const raw = process.env[name];
   const value = (raw && raw.trim()) || fallback;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.exec(value);
   if (!match) {
     throw new ConfigError(`Environment variable ${name} must be an ISO-8601 timestamp.`);
   }
@@ -118,9 +121,13 @@ export function readTimestamp(name: string, fallback: string): Date {
   const offset = zone === 'Z' ? null : /[+-](\d{2}):(\d{2})$/.exec(zone);
   const offsetIsValid = !offset || (Number(offset[1]) <= 23 && Number(offset[2]) <= 59);
   if (
-    month < 1 || month > 12 ||
-    day < 1 || day > daysInMonth[month - 1] ||
-    hour > 23 || minute > 59 || second > 59 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth[month - 1] ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
     !offsetIsValid
   ) {
     throw new ConfigError(`Environment variable ${name} must be a valid ISO-8601 timestamp.`);
@@ -133,7 +140,10 @@ export function readTimestamp(name: string, fallback: string): Date {
   return parsed;
 }
 
-export function readRankAggregation(name: string = 'RANK_AGGREGATION', fallback: 'total' | 'normalized' = 'total'): 'total' | 'normalized' {
+export function readRankAggregation(
+  name: string = 'RANK_AGGREGATION',
+  fallback: 'total' | 'normalized' = 'total',
+): 'total' | 'normalized' {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const trimmed = raw.trim().toLowerCase();
@@ -212,7 +222,7 @@ export function jwtSecret(): string {
   if (!secret) {
     throw new ConfigError(
       'JWT_SECRET is not set. Generate one with:\n' +
-        '  node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"',
+        "  node -e \"console.log(require('crypto').randomBytes(48).toString('base64url'))\"",
     );
   }
   if (LEAKED_SECRETS.has(secret)) {
@@ -498,7 +508,8 @@ export const config = {
      */
     credentialKey: process.env.WEBUNTIS_CREDENTIAL_KEY ?? '',
     playgroundServer: 'playground.webuntis.com',
-    playgroundSchool: (process.env.WEBUNTIS_PLAYGROUND_SCHOOL ?? '').trim() ||
+    playgroundSchool:
+      (process.env.WEBUNTIS_PLAYGROUND_SCHOOL ?? '').trim() ||
       'PG6ef0f7d3-abdf-49b5-ab74-044ef932d877',
     environment: readEnum('WEBUNTIS_ENV', ['production', 'playground'] as const, 'production'),
     autoSyncDisciplinary: readBool('WEBUNTIS_AUTO_SYNC_DISCIPLINARY', true),
@@ -686,7 +697,12 @@ export function deadlineWarnings(
  * reserved for school leadership; teachers always use their personal account.
  */
 export function webuntisServiceAccountConfigured(): boolean {
-  return Boolean(config.webuntis.server && config.webuntis.school && config.webuntis.user && config.webuntis.password);
+  return Boolean(
+    config.webuntis.server &&
+      config.webuntis.school &&
+      config.webuntis.user &&
+      config.webuntis.password,
+  );
 }
 
 /**

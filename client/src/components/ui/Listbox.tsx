@@ -70,9 +70,7 @@ export function Listbox<V extends ListboxValue = ListboxValue>({
         break;
       case 'ArrowUp':
         nextIdx =
-          currentIdx < 0
-            ? options.length - 1
-            : (currentIdx - 1 + options.length) % options.length;
+          currentIdx < 0 ? options.length - 1 : (currentIdx - 1 + options.length) % options.length;
         break;
       case 'Home':
         nextIdx = 0;

@@ -174,6 +174,8 @@ export function SegmentedTabs<V extends string = string>({
   const itemBaseClass = variant === 'segmented' ? 'segmented-item focus-ring' : 'focus-ring';
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Keyboard navigation is active when role is 'tablist' (mode === 'tabs').
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: Both 'tablist' and 'group' roles support aria-label and aria-labelledby.
     <div
       role={mode === 'tabs' ? 'tablist' : 'group'}
       aria-label={ariaLabel}
@@ -195,6 +197,7 @@ export function SegmentedTabs<V extends string = string>({
           : (item.inactiveClassName ?? inactiveItemClassName);
 
         return (
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-selected is only passed when role is 'tab' (mode === 'tabs').
           <button
             key={item.value}
             ref={(node) => setButtonRef(item.value, node)}

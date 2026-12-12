@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect as useEffectFn, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { isTopDialog, registerDialog, type DialogStackEntry } from './dialogStack';
 
 /**
@@ -60,7 +60,8 @@ export function useDialogA11y({
 
   onCloseRef.current = onClose;
 
-  useEffectFn(() => {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is captured once per open transition; re-running on every render would steal focus.
+  useEffect(() => {
     if (!open) return;
 
     previousFocusRef.current =
@@ -78,7 +79,7 @@ export function useDialogA11y({
     // stays on the page behind an overlay.
     const root = dialogRef.current;
     const explicit = initialFocusRef?.current ?? fallbackFocusRef.current;
-    const firstFocusable = root ? getVisibleFocusable(root)[0] ?? null : null;
+    const firstFocusable = root ? (getVisibleFocusable(root)[0] ?? null) : null;
     (explicit ?? firstFocusable ?? root)?.focus();
 
     let observer: MutationObserver | null = null;
@@ -113,8 +114,6 @@ export function useDialogA11y({
       previousFocusRef.current = null;
       if (previous && document.contains(previous)) previous.focus();
     };
-    // Focus is captured once per open transition; re-running on every render would steal focus.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -135,10 +134,7 @@ export function useDialogA11y({
       (event.shiftKey ? last : first).focus();
       return;
     }
-    if (
-      event.shiftKey &&
-      (document.activeElement === first || document.activeElement === root)
-    ) {
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

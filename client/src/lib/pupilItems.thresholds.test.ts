@@ -32,7 +32,9 @@ describe('scoreSubject derives the rank from the configured thresholds', () => {
   const RUBRIC = Array.from({ length: 18 }, (_, i) => `k${i + 1}`);
 
   it('reaches Meister at the configured meister threshold', () => {
-    expect(scoreSubject([evaluation(itemsWith(14))], 'D', RUBRIC, DEFAULTS).rank).toBe<AssessmentRank | null>('Meister');
+    expect(
+      scoreSubject([evaluation(itemsWith(14))], 'D', RUBRIC, DEFAULTS).rank,
+    ).toBe<AssessmentRank | null>('Meister');
   });
 
   it('stays Geselle directly below the configured meister threshold', () => {

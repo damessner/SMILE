@@ -47,6 +47,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
           where: () => ({
             orderBy: async () => (name === 'behavior_tags' ? [...state.tags] : []),
             limit: async () => (name === 'behavior_tags' ? state.tags.slice(0, 1) : []),
+            // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
             then: (resolve: (v: unknown) => void) => resolve(makeResult(state.tags)),
           }),
           orderBy: async () => (name === 'behavior_tags' ? [...state.tags] : []),
@@ -79,11 +80,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
       set: (values: Record<string, unknown>) => ({
         where: () => {
           const name = tableName(table);
-          const updated = name === 'behavior_tags' && state.tags[0]
-            ? Object.assign(state.tags[0], values)
-            : null;
+          const updated =
+            name === 'behavior_tags' && state.tags[0] ? Object.assign(state.tags[0], values) : null;
           return {
             returning: async () => (updated ? [updated] : []),
+            // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
             then: (resolve: (v: unknown) => void) => resolve(undefined),
           };
         },

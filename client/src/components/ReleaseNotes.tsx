@@ -19,10 +19,13 @@ const KIND_META: Record<ReleaseNoteKind, { label: string; className: string }> =
 
 const ReleaseNoteList: React.FC<{ release: Release; dense?: boolean }> = ({ release, dense }) => (
   <ul className={dense ? 'space-y-1.5' : 'space-y-2.5'}>
-    {release.notes.map((note, index) => {
+    {release.notes.map((note) => {
       const meta = KIND_META[note.kind];
       return (
-        <li key={`${release.version}-${index}`} className="flex items-start gap-2.5">
+        <li
+          key={`${release.version}-${note.kind}-${note.title}`}
+          className="flex items-start gap-2.5"
+        >
           <span
             className={`mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wide ${meta.className}`}
           >
@@ -91,9 +94,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <p className="text-sm leading-relaxed text-on-surface-variant">
-          Hallo {displayName},
-        </p>
+        <p className="text-sm leading-relaxed text-on-surface-variant">Hallo {displayName},</p>
         <p className="text-sm leading-relaxed text-on-surface-variant">{release.summary}</p>
         <ReleaseNoteList release={release} />
         <p className="text-2xs leading-relaxed text-on-surface-muted/80">
@@ -111,11 +112,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
           <History className="h-4 w-4" aria-hidden="true" />
           <span>Alle Änderungen ansehen</span>
         </button>
-        <Button
-          variant="primary"
-          onClick={onClose}
-          className="px-4 font-black"
-        >
+        <Button variant="primary" onClick={onClose} className="px-4 font-black">
           <span>Verstanden</span>
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -148,7 +145,10 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
           <History className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>
-          <h2 id="release-history-title" className="text-lg font-black leading-tight text-on-surface">
+          <h2
+            id="release-history-title"
+            className="text-lg font-black leading-tight text-on-surface"
+          >
             Hilfe &amp; Versionsverlauf
           </h2>
           <p className="mt-0.5 text-sm font-semibold text-on-surface-muted">
@@ -177,9 +177,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
           key={release.version}
           aria-label={`Version ${release.version}`}
           className={`rounded-2xl border p-4 ${
-            index === 0
-              ? 'border-amber-500/35 bg-amber-500/5'
-              : 'border-hairline bg-surface-0/40'
+            index === 0 ? 'border-amber-500/35 bg-amber-500/5' : 'border-hairline bg-surface-0/40'
           }`}
         >
           <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -202,7 +200,9 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
             )}
           </div>
           <h3 className="text-base font-bold leading-tight text-on-surface">{release.title}</h3>
-          <p className="mb-3 mt-1 text-sm leading-relaxed text-on-surface-muted">{release.summary}</p>
+          <p className="mb-3 mt-1 text-sm leading-relaxed text-on-surface-muted">
+            {release.summary}
+          </p>
           <ReleaseNoteList release={release} dense />
         </section>
       ))}
@@ -217,11 +217,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
         <GraduationCap className="h-4 w-4" aria-hidden="true" />
         <span>Einführung &amp; Tour starten</span>
       </button>
-      <Button
-        variant="primary"
-        onClick={onClose}
-        className="px-4 font-black"
-      >
+      <Button variant="primary" onClick={onClose} className="px-4 font-black">
         <span>Schließen</span>
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </Button>

@@ -25,15 +25,15 @@ describe('TimeoutEscalationModal', () => {
     render(<TimeoutEscalationModal onClose={() => {}} />);
 
     await waitFor(() =>
-      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument()
+      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument(),
     );
 
     expect(screen.getByText('Schulleitung')).toBeInTheDocument();
     expect(screen.getByText('Time-Out-Eskalationen (3., 6., 9. …)')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits von der Schulleitung bearbeitet.'
-      )
+        'Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits von der Schulleitung bearbeitet.',
+      ),
     ).toBeInTheDocument();
 
     const bodyText = document.body.textContent ?? '';
@@ -123,8 +123,8 @@ describe('TimeoutEscalationModal', () => {
           contactChannel: 'phone',
           logContactAttempt: true,
           notes: 'Mutter erreicht',
-        })
-      )
+        }),
+      ),
     );
     expect(onUpdated).toHaveBeenCalledTimes(1);
   });
@@ -133,7 +133,7 @@ describe('TimeoutEscalationModal', () => {
     render(<TimeoutEscalationModal onClose={vi.fn()} />);
 
     await waitFor(() =>
-      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument()
+      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument(),
     );
 
     const tablist = screen.getByRole('tablist', { name: 'Eskalationslisten' });
@@ -191,7 +191,7 @@ describe('TimeoutEscalationModal', () => {
     render(<TimeoutEscalationModal onClose={vi.fn()} onUpdated={onUpdated} />);
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Erledigt (1)' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Erledigt (1)' })).toBeInTheDocument(),
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Erledigt (1)' }));
 
@@ -213,15 +213,15 @@ describe('TimeoutEscalationModal', () => {
           milestoneCount: 6,
           status: 'completed',
           notes: 'Korrigierte Notiz',
-        })
-      )
+        }),
+      ),
     );
 
     // Test reopen on completed card
     await userEvent.click(screen.getByRole('button', { name: 'Wieder öffnen' }));
     await userEvent.type(
       screen.getByLabelText('Grund für Wiederöffnung (optional)'),
-      'Termin versäumt'
+      'Termin versäumt',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Jetzt wieder öffnen' }));
 
@@ -232,8 +232,8 @@ describe('TimeoutEscalationModal', () => {
           milestoneCount: 6,
           status: 'open',
           reopenReason: 'Termin versäumt',
-        })
-      )
+        }),
+      ),
     );
     expect(onUpdated).toHaveBeenCalledTimes(2);
   });

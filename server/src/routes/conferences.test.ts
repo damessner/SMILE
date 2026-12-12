@@ -122,46 +122,48 @@ vi.mock('../db/index.js', async (importOriginal) => {
    * production.
    */
   const writeApi = {
-      insert: (table: unknown) => ({
-        values: (values: Record<string, unknown>) => {
-          // `insert().values()` is awaitable on its own (audit rows) and continues
-          // into `.onConflictDoUpdate()` for the upserts, which may return rows.
-          const pending = recordedInsert(table, values).then(() => undefined);
-          const chain = pending as Promise<unknown> & {
-            onConflictDoUpdate: () => Promise<unknown> & { returning: () => Promise<Array<Record<string, unknown>>> };
-          };
-          chain.onConflictDoUpdate = () => {
-            const upserted = pending.then(() => undefined) as Promise<unknown> & {
-              returning: () => Promise<Array<Record<string, unknown>>>;
-            };
-            upserted.returning = async () => {
-              if (tableName(table) === 'final_ranks') {
-                return [{ confirmedAt: new Date('2026-01-01T00:00:00.000Z') }];
-              }
-              return [];
-            };
-            return upserted;
-          };
-          return chain;
-        },
-      }),
-      delete: (table: unknown) => ({
-        where: () => {
-          lockState.deletes.push({ table });
-          const pending = Promise.resolve(undefined) as Promise<undefined> & {
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        // `insert().values()` is awaitable on its own (audit rows) and continues
+        // into `.onConflictDoUpdate()` for the upserts, which may return rows.
+        const pending = recordedInsert(table, values).then(() => undefined);
+        const chain = pending as Promise<unknown> & {
+          onConflictDoUpdate: () => Promise<unknown> & {
             returning: () => Promise<Array<Record<string, unknown>>>;
           };
-          pending.returning = async () =>
-            tableName(table) === 'final_ranks' ? lockState.deletedRankRows : [];
-          return pending;
-        },
-      }),
-      update: (table: unknown) => ({
-        set: (values: Record<string, unknown>) => {
-          lockState.updates.push({ table, values });
-          return { where: async () => undefined };
-        },
-      }),
+        };
+        chain.onConflictDoUpdate = () => {
+          const upserted = pending.then(() => undefined) as Promise<unknown> & {
+            returning: () => Promise<Array<Record<string, unknown>>>;
+          };
+          upserted.returning = async () => {
+            if (tableName(table) === 'final_ranks') {
+              return [{ confirmedAt: new Date('2026-01-01T00:00:00.000Z') }];
+            }
+            return [];
+          };
+          return upserted;
+        };
+        return chain;
+      },
+    }),
+    delete: (table: unknown) => ({
+      where: () => {
+        lockState.deletes.push({ table });
+        const pending = Promise.resolve(undefined) as Promise<undefined> & {
+          returning: () => Promise<Array<Record<string, unknown>>>;
+        };
+        pending.returning = async () =>
+          tableName(table) === 'final_ranks' ? lockState.deletedRankRows : [];
+        return pending;
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => {
+        lockState.updates.push({ table, values });
+        return { where: async () => undefined };
+      },
+    }),
   };
 
   return {
@@ -234,29 +236,41 @@ describe('conference summary authorization', () => {
 
   it('allows a teacher assigned to that class', async () => {
     const { canReadConferenceSummary } = await import('./conferences.js');
-    expect(canReadConferenceSummary({ role: 'teacher', teacherId: 7 }, access({ canRead: true }))).toBe(true);
+    expect(
+      canReadConferenceSummary({ role: 'teacher', teacherId: 7 }, access({ canRead: true })),
+    ).toBe(true);
   });
 
   it('allows the homeroom head of that class', async () => {
     const { canReadConferenceSummary } = await import('./conferences.js');
     expect(
-      canReadConferenceSummary({ role: 'head_teacher', teacherId: 9 }, access({ canRead: true, isKv: true })),
+      canReadConferenceSummary(
+        { role: 'head_teacher', teacherId: 9 },
+        access({ canRead: true, isKv: true }),
+      ),
     ).toBe(true);
   });
 
   it('allows school leadership and the administrator', async () => {
     const { canReadConferenceSummary } = await import('./conferences.js');
     expect(
-      canReadConferenceSummary({ role: 'head_teacher', teacherId: 1 }, access({ canRead: true, isHeadmaster: true })),
+      canReadConferenceSummary(
+        { role: 'head_teacher', teacherId: 1 },
+        access({ canRead: true, isHeadmaster: true }),
+      ),
     ).toBe(true);
-    expect(canReadConferenceSummary({ role: 'admin' }, access({ canRead: true, isAdmin: true }))).toBe(true);
+    expect(
+      canReadConferenceSummary({ role: 'admin' }, access({ canRead: true, isAdmin: true })),
+    ).toBe(true);
   });
 
   it('does not widen when the class does not exist', async () => {
     const { canReadConferenceSummary } = await import('./conferences.js');
     // `exists` is checked by the route before this gate; the gate must not read as
     // "permitted" merely because a caller can read *some* class.
-    expect(canReadConferenceSummary({ role: 'teacher', teacherId: 7 }, access({ exists: false }))).toBe(false);
+    expect(
+      canReadConferenceSummary({ role: 'teacher', teacherId: 7 }, access({ exists: false })),
+    ).toBe(false);
   });
 });
 
@@ -291,9 +305,48 @@ describe('submitted conference proposals', () => {
   it('keeps withdrawn proposals pending and excludes them from every weighted rank total', async () => {
     const { summarizeSubmittedTeacherVotes } = await import('./conferences.js');
     const summary = summarizeSubmittedTeacherVotes([
-      { teacherId: 1, teacherShort: 'MUE', teacherName: 'MUE', subjectCode: 'D', isSubmitted: true, submittedAt: new Date(), proposedStatus: 'Meister', positiveCount: 14, totalRated: 18, hours: 4, weight: 4, isTeamTeaching: true },
-      { teacherId: 2, teacherShort: 'SCH', teacherName: 'SCH', subjectCode: 'M', isSubmitted: false, submittedAt: null, proposedStatus: 'Lehrling', positiveCount: 4, totalRated: 18, hours: 4, weight: 8, isTeamTeaching: true },
-      { teacherId: 3, teacherShort: 'WEB', teacherName: 'WEB', subjectCode: 'BO', isSubmitted: true, submittedAt: new Date(), proposedStatus: 'Geselle', positiveCount: 8, totalRated: 18, hours: 2, weight: 2, isTeamTeaching: false },
+      {
+        teacherId: 1,
+        teacherShort: 'MUE',
+        teacherName: 'MUE',
+        subjectCode: 'D',
+        isSubmitted: true,
+        submittedAt: new Date(),
+        proposedStatus: 'Meister',
+        positiveCount: 14,
+        totalRated: 18,
+        hours: 4,
+        weight: 4,
+        isTeamTeaching: true,
+      },
+      {
+        teacherId: 2,
+        teacherShort: 'SCH',
+        teacherName: 'SCH',
+        subjectCode: 'M',
+        isSubmitted: false,
+        submittedAt: null,
+        proposedStatus: 'Lehrling',
+        positiveCount: 4,
+        totalRated: 18,
+        hours: 4,
+        weight: 8,
+        isTeamTeaching: true,
+      },
+      {
+        teacherId: 3,
+        teacherShort: 'WEB',
+        teacherName: 'WEB',
+        subjectCode: 'BO',
+        isSubmitted: true,
+        submittedAt: new Date(),
+        proposedStatus: 'Geselle',
+        positiveCount: 8,
+        totalRated: 18,
+        hours: 2,
+        weight: 2,
+        isTeamTeaching: false,
+      },
     ]);
 
     expect(summary.teacherVotes.map((vote) => vote.proposedStatus)).toEqual([
@@ -400,7 +453,11 @@ beforeAll(async () => {
 
   const { buildServer } = await import('../index.js');
   try {
-    lockApp = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    lockApp = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     await lockApp.ready();
   } finally {
     for (const key of Object.keys(process.env)) {
@@ -428,7 +485,8 @@ function tableName(table: unknown): string | null {
 }
 
 /** A signed session cookie for a caller the mocked access check will allow. */
-function lockSessionCookie(app: FastifyInstance): string {  return app.jwt.sign(
+function lockSessionCookie(app: FastifyInstance): string {
+  return app.jwt.sign(
     {
       id: 'teacher-1',
       username: 'kv',
@@ -503,8 +561,12 @@ describe('POST /api/conferences/:classId/lock', () => {
     // A regression that re-couples the conference lock to observation_rounds
     // would show up here as an update call on the rounds table.
     expect(lockState.updates).toHaveLength(0);
-    expect(lockState.inserts.some((i) => i.table === lockState.schemaTables.classRoundLocks)).toBe(true);
-    expect(lockState.inserts.some((i) => i.table === lockState.schemaTables.observationRounds)).toBe(false);
+    expect(lockState.inserts.some((i) => i.table === lockState.schemaTables.classRoundLocks)).toBe(
+      true,
+    );
+    expect(
+      lockState.inserts.some((i) => i.table === lockState.schemaTables.observationRounds),
+    ).toBe(false);
   });
 
   it('refuses a caller without canRunConference before any write or broadcast', async () => {
@@ -683,7 +745,9 @@ describe('conference decisions remain usable while the class is locked', () => {
     });
 
     expect(res.statusCode).toBe(500);
-    expect(lockState.deletes.some((d) => d.table === lockState.schemaTables.finalRanks)).toBe(false);
+    expect(lockState.deletes.some((d) => d.table === lockState.schemaTables.finalRanks)).toBe(
+      false,
+    );
     expect(lockState.broadcasts.some((b) => b.payload.type === 'FINAL_RANK_REVOKED')).toBe(false);
   });
 
@@ -710,10 +774,14 @@ describe('conference decisions remain usable while the class is locked', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ success: true, count: 3 });
-    const rankInserts = lockState.inserts.filter((i) => i.table === lockState.schemaTables.finalRanks);
+    const rankInserts = lockState.inserts.filter(
+      (i) => i.table === lockState.schemaTables.finalRanks,
+    );
     expect(rankInserts).toHaveLength(1);
     expect(rankInserts[0]!.values).toHaveLength(3);
-    expect(lockState.inserts.filter((i) => i.table === lockState.schemaTables.auditLogs)).toHaveLength(1);
+    expect(
+      lockState.inserts.filter((i) => i.table === lockState.schemaTables.auditLogs),
+    ).toHaveLength(1);
   });
 
   it('refuses the whole batch when any pupil belongs to another class', async () => {

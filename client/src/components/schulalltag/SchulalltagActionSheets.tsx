@@ -11,11 +11,7 @@ import { Button, Dialog, FormField } from '../ui';
 import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import type { BehaviorTag } from '../../types';
 
-import {
-  RETROACTIVE_TIMEOUT_DAYS,
-  localDateKey,
-  earliestRetroactiveDateKey,
-} from './dateHelpers';
+import { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey } from './dateHelpers';
 
 export { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey };
 
@@ -180,7 +176,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
         >
           <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
-            <h2 id="schulalltag-card-modal-title" className="font-bold text-on-surface text-base flex items-center gap-2">
+            <h2
+              id="schulalltag-card-modal-title"
+              className="font-bold text-on-surface text-base flex items-center gap-2"
+            >
               <span>
                 {activeCardModal.cardType === 'green' ? '★ Grüne Karte' : '▲ Gelbe Karte'}{' '}
                 {activeCardModal.targets.length > 1
@@ -270,6 +269,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
           <div className="flex items-center justify-end gap-2">
             <button
+              type="button"
               onClick={onCloseCardModal}
               className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
             >
@@ -304,7 +304,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
             <div className="flex items-center gap-2.5 text-critical">
               <ShieldAlert className="w-5 h-5 shrink-0 animate-bounce" />
-              <h2 id="schulalltag-redcard-modal-title" className="font-bold text-on-surface text-base">
+              <h2
+                id="schulalltag-redcard-modal-title"
+                className="font-bold text-on-surface text-base"
+              >
                 {redCardStep === 1
                   ? 'Sicherheitswarnung: Rote Karte (Sofortiger Rangverlust)'
                   : 'Schritt 2: Vorfallsbeschreibung erfassen'}
@@ -328,8 +331,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Möchten Sie dem Schüler {redCardTarget.pupilName} wirklich eine Rote Karte geben?
                 </p>
                 <p className="text-on-surface-variant leading-relaxed">
-                  Eine <strong className="text-critical">Rote Karte</strong> führt zu einem <strong>sofortigen Rangverlust</strong>.
-                  Der Schüler wird je Fach um eine Rangstufe degradiert:
+                  Eine <strong className="text-critical">Rote Karte</strong> führt zu einem{' '}
+                  <strong>sofortigen Rangverlust</strong>. Der Schüler wird je Fach um eine
+                  Rangstufe degradiert:
                 </p>
                 <div className="flex flex-col gap-2 pt-2 font-bold text-sm">
                   {redCardTarget.deductions.map((d) => (
@@ -346,8 +350,8 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
                 {redCardTarget.deductions.length === 0 && !redCardTarget.pendingNote && (
                   <p className="text-on-surface-muted text-sm">
-                    Die Rote Karte zählt als Rangverlust. Die betroffenen Fächer
-                    werden beim Laden der Klasse berechnet.
+                    Die Rote Karte zählt als Rangverlust. Die betroffenen Fächer werden beim Laden
+                    der Klasse berechnet.
                   </p>
                 )}
                 {redCardTarget.pendingNote && (
@@ -356,11 +360,13 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               </div>
 
               <p className="text-sm text-on-surface-muted">
-                Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist, bevor die Rote Karte im System gespeichert wird.
+                Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist,
+                bevor die Rote Karte im System gespeichert wird.
               </p>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
+                  type="button"
                   onClick={onCloseRedCard}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                 >
@@ -382,7 +388,8 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           {redCardStep === 2 && (
             <div className="space-y-4">
               <div className="text-sm text-on-surface-variant space-y-1.5">
-                Schüler*in: <strong className="text-on-surface">{redCardTarget.pupilName}</strong> (Klasse {redCardTarget.className})
+                Schüler*in: <strong className="text-on-surface">{redCardTarget.pupilName}</strong>{' '}
+                (Klasse {redCardTarget.className})
                 {redCardTarget.deductions.length > 0 && (
                   <>
                     <span className="block text-critical font-bold">Degradierung:</span>
@@ -396,7 +403,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </>
                 )}
                 {redCardTarget.pendingNote && (
-                  <span className="block text-on-surface-muted font-normal">{redCardTarget.pendingNote}</span>
+                  <span className="block text-on-surface-muted font-normal">
+                    {redCardTarget.pendingNote}
+                  </span>
                 )}
               </div>
 
@@ -425,6 +434,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
               <div className="flex items-center justify-between pt-2">
                 <button
+                  type="button"
                   onClick={() => setRedCardStep(1)}
                   className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
                 >
@@ -433,6 +443,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={onCloseRedCard}
                     className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition"
                   >
@@ -445,7 +456,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                     className="px-5 py-2.5 gap-1.5"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />
-                    <span>{submittingRedCard ? 'Speichere...' : 'Rote Karte & Degradierung bestätigen'}</span>
+                    <span>
+                      {submittingRedCard ? 'Speichere...' : 'Rote Karte & Degradierung bestätigen'}
+                    </span>
                   </Button>
                 </div>
               </div>
@@ -455,279 +468,308 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
       )}
 
       {/* Modal: Time-Out or consequence-free Cool-Down */}
-      {timeoutTarget && (() => {
-        const isCooldown = timeoutTarget.kind === 'cooldown';
-        return (
-          <Dialog
-            onClose={onCloseTimeout}
-            labelledBy="schulalltag-timeout-modal-title"
-            align="sheet"
-            panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
-          >
-            <div className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}>
-              <div className={`flex items-center gap-2 ${isCooldown ? 'text-info' : 'text-caution'}`}>
-                {isCooldown ? (
-                  <Snowflake className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Clock className="w-5 h-5 shrink-0 animate-pulse" />
-                )}
-                <h2 id="schulalltag-timeout-modal-title" className="font-bold text-on-surface text-base">
-                  {isCooldown
-                    ? 'Cool-Down (Lernwerkstatt) – kein Rangverlust'
-                    : 'Schüler*in ins Time-Out (Lernwerkstatt) schicken'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Schließen"
-                onClick={onCloseTimeout}
-                className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
+      {timeoutTarget &&
+        (() => {
+          const isCooldown = timeoutTarget.kind === 'cooldown';
+          return (
+            <Dialog
+              onClose={onCloseTimeout}
+              labelledBy="schulalltag-timeout-modal-title"
+              align="sheet"
+              panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
+            >
+              <div
+                className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className={`${isCooldown ? 'bg-sky-500/10 border-sky-500/30 text-info' : 'bg-amber-500/10 border-amber-500/30 text-caution'} border rounded-2xl p-3.5 text-sm`}>
-                <p className={`font-bold ${isCooldown ? 'text-info' : 'text-caution'} mb-1`}>
+                <div
+                  className={`flex items-center gap-2 ${isCooldown ? 'text-info' : 'text-caution'}`}
+                >
                   {isCooldown ? (
-                    <Snowflake className="w-5 h-5 inline align-text-bottom" aria-hidden="true" />
+                    <Snowflake className="w-5 h-5 shrink-0" />
                   ) : (
-                    <ShieldAlertIcon className="w-5 h-5 inline align-text-bottom" aria-hidden="true" />
-                  )}{' '}
-                  {isCooldown ? 'Cool-Down für' : 'Disziplinäres Time-Out für'} {timeoutTarget.pupilName} (Klasse {timeoutTarget.className})
-                </p>
-                <p className="text-on-surface-variant leading-relaxed">
-                  {isCooldown
-                    ? 'Der Schüler wird zur Beruhigung in die Lernwerkstatt geschickt. Es gibt keine Rote Karte, keinen Rangverlust und keine Eskalationsstufe. Eine Notiz ist optional.'
-                    : timeoutRetroactive
-                      ? 'Dieses Time-Out wird nachträglich für die gewählte Stunde erfasst. Es ist eine eigenständige Konsequenz; eine Rote Karte wird dadurch nicht ausgestellt.'
-                      : 'Dieses Time-Out ist eine eigenständige Konsequenz. Es wird keine Rote Karte ausgestellt; eine Rote Karte würde den Rang separat senken.'}
-                </p>
-              </div>
-
-              {!isCooldown && (
-                <div className="rounded-2xl border border-hairline-strong bg-surface-0/40 p-3.5 space-y-3">
-                  <label className="flex items-center gap-2 text-sm font-bold text-on-surface">
-                    <input
-                      type="checkbox"
-                      checked={timeoutRetroactive}
-                      onChange={(event) => setTimeoutRetroactive(event.target.checked)}
-                      className="h-4 w-4 accent-amber-500"
-                    />
-                    Time-Out nachträglich erfassen (vergangene Stunde)
-                  </label>
-                  {timeoutRetroactive && (
-                    <>
-                      <div className="grid grid-cols-2 gap-2">
-                        <FormField
-                          label="Datum"
-                          labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
-                          className=""
-                        >
-                          <input
-                            type="date"
-                            value={timeoutRetroDate}
-                            min={earliestRetroactiveDateKey()}
-                            max={localDateKey()}
-                            onChange={(event) => setTimeoutRetroDate(event.target.value)}
-                            className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
-                          />
-                        </FormField>
-                        <FormField
-                          label="Schulstunde"
-                          labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
-                          className=""
-                        >
-                          <select
-                            value={timeoutRetroPeriod}
-                            onChange={(event) => setTimeoutRetroPeriod(Number(event.target.value))}
-                            className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
-                          >
-                            {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
-                              <option key={period} value={period}>
-                                {period}. Stunde
-                              </option>
-                            ))}
-                          </select>
-                        </FormField>
-                      </div>
-                      <p className="text-2xs leading-relaxed text-on-surface-muted">
-                        Nur die letzten {RETROACTIVE_TIMEOUT_DAYS} Tage. Der Eintrag wird als
-                        bereits beendet gespeichert und erscheint nicht als aktiver
-                        Lernwerkstatt-Aufenthalt.
-                      </p>
-                    </>
+                    <Clock className="w-5 h-5 shrink-0 animate-pulse" />
                   )}
+                  <h2
+                    id="schulalltag-timeout-modal-title"
+                    className="font-bold text-on-surface text-base"
+                  >
+                    {isCooldown
+                      ? 'Cool-Down (Lernwerkstatt) – kein Rangverlust'
+                      : 'Schüler*in ins Time-Out (Lernwerkstatt) schicken'}
+                  </h2>
                 </div>
-              )}
-
-              <BehaviorTagPicker
-                targetType={isCooldown ? 'cooldown' : 'timeout'}
-                tags={behaviorTags}
-                selectedTagId={timeoutTagId}
-                onSelectTag={setTimeoutTagId}
-                canManage={canManageTags}
-                onManageTags={onManageTags}
-              />
-
-              <FormField
-                label={
-                  isCooldown
-                    ? 'Notiz / Beobachtung (optional):'
-                    : timeoutTagId
-                      ? 'Arbeitsauftrag / Zusatznotiz (optional bei gewähltem Tag):'
-                      : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'
-                }
-                labelClassName={`text-2xs font-bold uppercase ${isCooldown ? 'text-info' : 'text-caution'} block mb-1.5`}
-                hint={
-                  !isCooldown && timeoutTask.trim().length === 0 && !timeoutTagId
-                    ? '* Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag an.'
-                    : undefined
-                }
-                hintClassName="text-2xs text-caution mt-1 block"
-                className=""
-              >
-                <textarea
-                  rows={4}
-                  value={timeoutTask}
-                  onChange={(e) => setTimeoutTask(e.target.value)}
-                  placeholder={
-                    isCooldown
-                      ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
-                      : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
-                  }
-                  className={`field w-full p-3.5 rounded-2xl bg-surface-0 ${isCooldown ? 'border-info focus:border-sky-400' : 'border-accent focus:border-amber-400'} text-sm focus-ring`}
-                />
-              </FormField>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
+                  type="button"
+                  aria-label="Schließen"
                   onClick={onCloseTimeout}
-                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+                  className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
                 >
-                  Abbrechen
+                  <X className="w-4 h-4" />
                 </button>
-                <Button
-                  variant={isCooldown ? 'info' : 'danger'}
-                  onClick={() =>
-                    onConfirmTimeout({
-                      task: timeoutTask,
-                      tagId: timeoutTagId,
-                      retroactive: timeoutRetroactive,
-                      retroDate: timeoutRetroDate,
-                      retroPeriod: timeoutRetroPeriod,
-                    })
-                  }
-                  disabled={
-                    submittingTimeout ||
-                    (!isCooldown && !timeoutTask.trim() && !timeoutTagId) ||
-                    (!isCooldown && timeoutRetroactive && (!timeoutRetroDate || !timeoutRetroPeriod))
-                  }
-                  className="px-5 py-2.5 gap-1.5"
+              </div>
+
+              <div className="space-y-4">
+                <div
+                  className={`${isCooldown ? 'bg-sky-500/10 border-sky-500/30 text-info' : 'bg-amber-500/10 border-amber-500/30 text-caution'} border rounded-2xl p-3.5 text-sm`}
                 >
-                  {isCooldown ? <Snowflake className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                  <span>
-                    {submittingTimeout
-                      ? 'Übermittle...'
-                      : isCooldown
-                        ? 'Cool-Down senden'
-                        : timeoutRetroactive
-                          ? 'Time-Out nachtragen'
-                          : 'Ins Time-Out schicken'}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          </Dialog>
-        );
-      })()}
-
-      {/* Modal: Release pupil back to class from Lernwerkstatt with optional feedback */}
-      {releaseTarget && onCloseRelease && onConfirmRelease && (() => {
-        const isCooldown = releaseTarget.kind === 'cooldown';
-        return (
-          <Dialog
-            onClose={() => {
-              if (!submittingRelease) onCloseRelease();
-            }}
-            labelledBy="schulalltag-release-modal-title"
-            align="sheet"
-            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
-              <h2 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
-                Zurück in die Klasse
-              </h2>
-              <button
-                type="button"
-                aria-label="Schließen"
-                disabled={submittingRelease}
-                onClick={onCloseRelease}
-                className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="rounded-2xl bg-surface-0/70 border border-hairline p-3.5 space-y-1">
-                <p className={`text-sm font-bold ${isCooldown ? 'text-info' : 'text-accent'}`}>
-                  {releaseTarget.pupilName} · Klasse {releaseTarget.className} ·{' '}
-                  {isCooldown ? 'Cool-Down' : 'Time-Out'}
-                </p>
-                {releaseTarget.taskAssignment.trim().length > 0 && (
-                  <p className="text-sm text-on-surface-variant">
-                    {isCooldown ? 'Notiz:' : 'Arbeitsauftrag:'}{' '}
-                    <span className="text-on-surface">{releaseTarget.taskAssignment}</span>
+                  <p className={`font-bold ${isCooldown ? 'text-info' : 'text-caution'} mb-1`}>
+                    {isCooldown ? (
+                      <Snowflake className="w-5 h-5 inline align-text-bottom" aria-hidden="true" />
+                    ) : (
+                      <ShieldAlertIcon
+                        className="w-5 h-5 inline align-text-bottom"
+                        aria-hidden="true"
+                      />
+                    )}{' '}
+                    {isCooldown ? 'Cool-Down für' : 'Disziplinäres Time-Out für'}{' '}
+                    {timeoutTarget.pupilName} (Klasse {timeoutTarget.className})
                   </p>
-                )}
-              </div>
+                  <p className="text-on-surface-variant leading-relaxed">
+                    {isCooldown
+                      ? 'Der Schüler wird zur Beruhigung in die Lernwerkstatt geschickt. Es gibt keine Rote Karte, keinen Rangverlust und keine Eskalationsstufe. Eine Notiz ist optional.'
+                      : timeoutRetroactive
+                        ? 'Dieses Time-Out wird nachträglich für die gewählte Stunde erfasst. Es ist eine eigenständige Konsequenz; eine Rote Karte wird dadurch nicht ausgestellt.'
+                        : 'Dieses Time-Out ist eine eigenständige Konsequenz. Es wird keine Rote Karte ausgestellt; eine Rote Karte würde den Rang separat senken.'}
+                  </p>
+                </div>
 
-              <div>
+                {!isCooldown && (
+                  <div className="rounded-2xl border border-hairline-strong bg-surface-0/40 p-3.5 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-bold text-on-surface">
+                      <input
+                        type="checkbox"
+                        checked={timeoutRetroactive}
+                        onChange={(event) => setTimeoutRetroactive(event.target.checked)}
+                        className="h-4 w-4 accent-amber-500"
+                      />
+                      Time-Out nachträglich erfassen (vergangene Stunde)
+                    </label>
+                    {timeoutRetroactive && (
+                      <>
+                        <div className="grid grid-cols-2 gap-2">
+                          <FormField
+                            label="Datum"
+                            labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
+                            className=""
+                          >
+                            <input
+                              type="date"
+                              value={timeoutRetroDate}
+                              min={earliestRetroactiveDateKey()}
+                              max={localDateKey()}
+                              onChange={(event) => setTimeoutRetroDate(event.target.value)}
+                              className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
+                            />
+                          </FormField>
+                          <FormField
+                            label="Schulstunde"
+                            labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
+                            className=""
+                          >
+                            <select
+                              value={timeoutRetroPeriod}
+                              onChange={(event) =>
+                                setTimeoutRetroPeriod(Number(event.target.value))
+                              }
+                              className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
+                            >
+                              {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
+                                <option key={period} value={period}>
+                                  {period}. Stunde
+                                </option>
+                              ))}
+                            </select>
+                          </FormField>
+                        </div>
+                        <p className="text-2xs leading-relaxed text-on-surface-muted">
+                          Nur die letzten {RETROACTIVE_TIMEOUT_DAYS} Tage. Der Eintrag wird als
+                          bereits beendet gespeichert und erscheint nicht als aktiver
+                          Lernwerkstatt-Aufenthalt.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <BehaviorTagPicker
+                  targetType={isCooldown ? 'cooldown' : 'timeout'}
+                  tags={behaviorTags}
+                  selectedTagId={timeoutTagId}
+                  onSelectTag={setTimeoutTagId}
+                  canManage={canManageTags}
+                  onManageTags={onManageTags}
+                />
+
                 <FormField
-                  label="Rückmeldung aus der Lernwerkstatt (optional)"
-                  labelClassName="text-sm font-semibold text-on-surface block mb-1.5"
+                  label={
+                    isCooldown
+                      ? 'Notiz / Beobachtung (optional):'
+                      : timeoutTagId
+                        ? 'Arbeitsauftrag / Zusatznotiz (optional bei gewähltem Tag):'
+                        : 'Arbeitsauftrag für das Time-Out (zwingend erforderlich):'
+                  }
+                  labelClassName={`text-2xs font-bold uppercase ${isCooldown ? 'text-info' : 'text-caution'} block mb-1.5`}
+                  hint={
+                    !isCooldown && timeoutTask.trim().length === 0 && !timeoutTagId
+                      ? '* Bitte wählen Sie einen Verhaltenstag oder geben Sie einen Arbeitsauftrag an.'
+                      : undefined
+                  }
+                  hintClassName="text-2xs text-caution mt-1 block"
                   className=""
                 >
                   <textarea
                     rows={4}
-                    maxLength={2000}
-                    value={releaseNote}
-                    onChange={(e) => onReleaseNoteChange?.(e.target.value)}
-                    placeholder="z. B. Arbeitsauftrag ruhig erledigt…"
-                    className="field w-full p-3.5 rounded-2xl bg-surface-0 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-accent focus-ring resize-none"
+                    value={timeoutTask}
+                    onChange={(e) => setTimeoutTask(e.target.value)}
+                    placeholder={
+                      isCooldown
+                        ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
+                        : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
+                    }
+                    className={`field w-full p-3.5 rounded-2xl bg-surface-0 ${isCooldown ? 'border-info focus:border-sky-400' : 'border-accent focus:border-amber-400'} text-sm focus-ring`}
                   />
                 </FormField>
-                <div className="flex justify-end mt-1">
-                  <span className="text-2xs text-on-surface-muted tabular">
-                    {releaseNote.length} / 2000
-                  </span>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={onCloseTimeout}
+                    className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+                  >
+                    Abbrechen
+                  </button>
+                  <Button
+                    variant={isCooldown ? 'info' : 'danger'}
+                    onClick={() =>
+                      onConfirmTimeout({
+                        task: timeoutTask,
+                        tagId: timeoutTagId,
+                        retroactive: timeoutRetroactive,
+                        retroDate: timeoutRetroDate,
+                        retroPeriod: timeoutRetroPeriod,
+                      })
+                    }
+                    disabled={
+                      submittingTimeout ||
+                      (!isCooldown && !timeoutTask.trim() && !timeoutTagId) ||
+                      (!isCooldown &&
+                        timeoutRetroactive &&
+                        (!timeoutRetroDate || !timeoutRetroPeriod))
+                    }
+                    className="px-5 py-2.5 gap-1.5"
+                  >
+                    {isCooldown ? (
+                      <Snowflake className="w-3.5 h-3.5" />
+                    ) : (
+                      <Clock className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {submittingTimeout
+                        ? 'Übermittle...'
+                        : isCooldown
+                          ? 'Cool-Down senden'
+                          : timeoutRetroactive
+                            ? 'Time-Out nachtragen'
+                            : 'Ins Time-Out schicken'}
+                    </span>
+                  </Button>
                 </div>
               </div>
+            </Dialog>
+          );
+        })()}
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+      {/* Modal: Release pupil back to class from Lernwerkstatt with optional feedback */}
+      {releaseTarget &&
+        onCloseRelease &&
+        onConfirmRelease &&
+        (() => {
+          const isCooldown = releaseTarget.kind === 'cooldown';
+          return (
+            <Dialog
+              onClose={() => {
+                if (!submittingRelease) onCloseRelease();
+              }}
+              labelledBy="schulalltag-release-modal-title"
+              align="sheet"
+              panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
+                <h2
+                  id="schulalltag-release-modal-title"
+                  className="font-bold text-on-surface text-base"
+                >
+                  Zurück in die Klasse
+                </h2>
                 <button
                   type="button"
+                  aria-label="Schließen"
                   disabled={submittingRelease}
                   onClick={onCloseRelease}
-                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
+                  className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
                 >
-                  Abbrechen
-                </button>
-                <button
-                  type="button"
-                  disabled={submittingRelease}
-                  onClick={onConfirmRelease}
-                  className="px-5 py-2.5 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm transition shadow-sm disabled:opacity-40"
-                >
-                  {submittingRelease ? 'Speichere...' : 'Zurück schicken'}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-          </Dialog>
-        );
-      })()}
+
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-surface-0/70 border border-hairline p-3.5 space-y-1">
+                  <p className={`text-sm font-bold ${isCooldown ? 'text-info' : 'text-accent'}`}>
+                    {releaseTarget.pupilName} · Klasse {releaseTarget.className} ·{' '}
+                    {isCooldown ? 'Cool-Down' : 'Time-Out'}
+                  </p>
+                  {releaseTarget.taskAssignment.trim().length > 0 && (
+                    <p className="text-sm text-on-surface-variant">
+                      {isCooldown ? 'Notiz:' : 'Arbeitsauftrag:'}{' '}
+                      <span className="text-on-surface">{releaseTarget.taskAssignment}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <FormField
+                    label="Rückmeldung aus der Lernwerkstatt (optional)"
+                    labelClassName="text-sm font-semibold text-on-surface block mb-1.5"
+                    className=""
+                  >
+                    <textarea
+                      rows={4}
+                      maxLength={2000}
+                      value={releaseNote}
+                      onChange={(e) => onReleaseNoteChange?.(e.target.value)}
+                      placeholder="z. B. Arbeitsauftrag ruhig erledigt…"
+                      className="field w-full p-3.5 rounded-2xl bg-surface-0 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-accent focus-ring resize-none"
+                    />
+                  </FormField>
+                  <div className="flex justify-end mt-1">
+                    <span className="text-2xs text-on-surface-muted tabular">
+                      {releaseNote.length} / 2000
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={submittingRelease}
+                    onClick={onCloseRelease}
+                    className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
+                  >
+                    Abbrechen
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingRelease}
+                    onClick={onConfirmRelease}
+                    className="px-5 py-2.5 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm transition shadow-sm disabled:opacity-40"
+                  >
+                    {submittingRelease ? 'Speichere...' : 'Zurück schicken'}
+                  </button>
+                </div>
+              </div>
+            </Dialog>
+          );
+        })()}
     </>
   );
 };

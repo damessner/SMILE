@@ -191,7 +191,9 @@ describe('buildConferenceExportClass', () => {
           participation: { submittedTeachers: 4, eligibleTeachers: 5, teachersMissing: 1 },
           cards: {
             green: [],
-            yellow: [{ id: 'y1', teacherShort: 'MUE', teacherName: 'Müller', createdAt: '2026-10-01' }],
+            yellow: [
+              { id: 'y1', teacherShort: 'MUE', teacherName: 'Müller', createdAt: '2026-10-01' },
+            ],
             red: [],
           },
         }),

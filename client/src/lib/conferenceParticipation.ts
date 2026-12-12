@@ -28,7 +28,7 @@ export interface ParticipationSummary {
 
 export function describeParticipation(
   participation: ConferenceParticipation | undefined,
-  voteStats: Partial<ConferenceVoteStats> | undefined
+  voteStats: Partial<ConferenceVoteStats> | undefined,
 ): ParticipationSummary {
   const submitted = participation?.submittedTeachers ?? 0;
   const eligible = participation?.eligibleTeachers ?? 0;

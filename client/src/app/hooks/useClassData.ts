@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import { getClasses, getClassPupils, getClassRubric, getCurrentTimetable } from '../../services/api';
+import {
+  getClasses,
+  getClassPupils,
+  getClassRubric,
+  getCurrentTimetable,
+} from '../../services/api';
 import { setActiveRubricConfig } from '../../lib/rubricConfig';
 import type { ClassSyncState } from '../../hooks/useLiveSync';
 import { isOpenableClass, pickTimetableClassId, type TimetableSnapshot } from '../helpers';
@@ -125,10 +130,14 @@ export function useClassData({
               setCriteria(rubricData.criteria);
             }
             setSubmissionDeadline(
-              typeof pupilData.submissionDeadline === 'string' ? pupilData.submissionDeadline : null,
+              typeof pupilData.submissionDeadline === 'string'
+                ? pupilData.submissionDeadline
+                : null,
             );
             setOfficialConferenceDate(
-              typeof pupilData.officialConferenceDate === 'string' ? pupilData.officialConferenceDate : null,
+              typeof pupilData.officialConferenceDate === 'string'
+                ? pupilData.officialConferenceDate
+                : null,
             );
             setRoundName(
               typeof pupilData.round?.name === 'string' && pupilData.round.name.trim() !== ''
@@ -203,9 +212,8 @@ export function useClassData({
       validClasses = cls.filter((c: any) => isOpenableClass(c));
       setClasses(validClasses);
 
-      const hasUrlClass =
-        urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
-      targetClassId = hasUrlClass ? urlClassId : (validClasses[0]?.id || null);
+      const hasUrlClass = urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
+      targetClassId = hasUrlClass ? urlClassId : validClasses[0]?.id || null;
       if (!manualSelectionRef.current) {
         userSelectedClassRef.current = hasUrlClass;
         // Select the URL or fallback class as soon as getClasses() resolves so a

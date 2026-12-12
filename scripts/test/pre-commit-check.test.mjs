@@ -152,22 +152,35 @@ describe('secret pattern detection and allowlists', () => {
     assert.equal(jwtFindings.length, 1);
     assert.equal(jwtFindings[0].rule, 'secret-hardcoded-jwt');
 
-    const realDb = ['DATABASE_URL="postgres://smile_user:', 'Pr0dP4ss!', '99@10.0.0.5:5432/smile_db"'].join('');
+    const realDb = [
+      'DATABASE_URL="postgres://smile_user:',
+      'Pr0dP4ss!',
+      '99@10.0.0.5:5432/smile_db"',
+    ].join('');
     const dbFindings = scanAddedLineForSecrets(realDb, 'server/src/foo.ts');
     assert.equal(dbFindings.length, 1);
     assert.equal(dbFindings[0].rule, 'secret-hardcoded-database-url');
 
     // Safe placeholders and CI test defaults are allowed
     assert.deepEqual(
-      scanAddedLineForSecrets('JWT_SECRET="CHANGE_ME_TO_A_RANDOM_VALUE_AT_LEAST_32_CHARS"', 'docs/guide.md'),
+      scanAddedLineForSecrets(
+        'JWT_SECRET="CHANGE_ME_TO_A_RANDOM_VALUE_AT_LEAST_32_CHARS"',
+        'docs/guide.md',
+      ),
       [],
     );
     assert.deepEqual(
-      scanAddedLineForSecrets('JWT_SECRET: ci-only-secret-that-is-long-enough-to-pass-123456', '.github/workflows/ci.yml'),
+      scanAddedLineForSecrets(
+        'JWT_SECRET: ci-only-secret-that-is-long-enough-to-pass-123456',
+        '.github/workflows/ci.yml',
+      ),
       [],
     );
     assert.deepEqual(
-      scanAddedLineForSecrets('DATABASE_URL: postgres://smile_test:password@127.0.0.1:5432/smile_db_test', '.github/workflows/ci.yml'),
+      scanAddedLineForSecrets(
+        'DATABASE_URL: postgres://smile_test:password@127.0.0.1:5432/smile_db_test',
+        '.github/workflows/ci.yml',
+      ),
       [],
     );
   });
@@ -274,10 +287,14 @@ describe('end-to-end git hook and CI guard behavior', () => {
       writeFileSync(join(dir, 'school.dump'), 'dump');
       writeFileSync(join(dir, 'notes.txt'), `${pem}\n${hash}\n`);
 
-      execFileSync('git', ['add', '-f', '.env', 'pupil_group_mappings.json', 'school.dump', 'notes.txt'], {
-        cwd: dir,
-        stdio: 'pipe',
-      });
+      execFileSync(
+        'git',
+        ['add', '-f', '.env', 'pupil_group_mappings.json', 'school.dump', 'notes.txt'],
+        {
+          cwd: dir,
+          stdio: 'pipe',
+        },
+      );
 
       const commit = spawnSync('git', ['commit', '-m', 'should fail'], {
         cwd: dir,
@@ -302,7 +319,10 @@ describe('end-to-end git hook and CI guard behavior', () => {
   it('blocks staged shell and Python files with syntax errors', () => {
     const dir = makeTempGitRepo();
     try {
-      writeFileSync(join(dir, 'broken.sh'), '#!/usr/bin/env bash\nif true; then\n  echo "missing fi"\n');
+      writeFileSync(
+        join(dir, 'broken.sh'),
+        '#!/usr/bin/env bash\nif true; then\n  echo "missing fi"\n',
+      );
       execFileSync('git', ['add', 'broken.sh'], { cwd: dir, stdio: 'pipe' });
 
       const shCommit = spawnSync('git', ['commit', '-m', 'broken sh'], {

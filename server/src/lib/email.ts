@@ -40,12 +40,7 @@ function fromAddress(): string {
 }
 
 function hasSmtpCredentials(): boolean {
-  return Boolean(
-    config.email.host &&
-      config.email.user &&
-      config.email.password &&
-      fromAddress(),
-  );
+  return Boolean(config.email.host && config.email.user && config.email.password && fromAddress());
 }
 
 /** SMTP transport is ready; recipients are supplied per message. */
@@ -177,7 +172,10 @@ export interface PasswordResetEmailOptions {
  * Builds the password reset link using `config.teams.appUrl` and a `#resetToken=`
  * URL fragment so proxies and HTTP access logs do not capture the reset secret.
  */
-export function buildPasswordResetUrl(token: string, baseUrl: string = config.teams.appUrl): string {
+export function buildPasswordResetUrl(
+  token: string,
+  baseUrl: string = config.teams.appUrl,
+): string {
   const cleanBase = baseUrl.split('#', 1)[0].replace(/\/+$/, '');
   return `${cleanBase}/#resetToken=${encodeURIComponent(token)}`;
 }

@@ -15,10 +15,34 @@ vi.mock('../services/api', () => ({
 
 describe('BehaviorTagManagerModal', () => {
   const initialTags = [
-    { id: 't1', targetType: 'green' as const, label: 'Vorbildliches Engagement', isActive: true, sortOrder: 10 },
-    { id: 't2', targetType: 'green' as const, label: 'Herausragende Mitarbeit', isActive: true, sortOrder: 20 },
-    { id: 't3', targetType: 'green' as const, label: 'Alter Lob-Tag', isActive: false, sortOrder: 30 },
-    { id: 't4', targetType: 'red' as const, label: 'Körperliche Gewalt', isActive: true, sortOrder: 10 },
+    {
+      id: 't1',
+      targetType: 'green' as const,
+      label: 'Vorbildliches Engagement',
+      isActive: true,
+      sortOrder: 10,
+    },
+    {
+      id: 't2',
+      targetType: 'green' as const,
+      label: 'Herausragende Mitarbeit',
+      isActive: true,
+      sortOrder: 20,
+    },
+    {
+      id: 't3',
+      targetType: 'green' as const,
+      label: 'Alter Lob-Tag',
+      isActive: false,
+      sortOrder: 30,
+    },
+    {
+      id: 't4',
+      targetType: 'red' as const,
+      label: 'Körperliche Gewalt',
+      isActive: true,
+      sortOrder: 10,
+    },
   ];
 
   beforeEach(() => {
@@ -28,11 +52,23 @@ describe('BehaviorTagManagerModal', () => {
       tag: { id: 't5', targetType: 'green', label: 'Teamgeist', isActive: true, sortOrder: 40 },
     });
     (api.updateBehaviorTag as any).mockResolvedValue({
-      tag: { id: 't1', targetType: 'green', label: 'Sehr gutes Engagement', isActive: true, sortOrder: 10 },
+      tag: {
+        id: 't1',
+        targetType: 'green',
+        label: 'Sehr gutes Engagement',
+        isActive: true,
+        sortOrder: 10,
+      },
     });
     (api.reorderBehaviorTags as any).mockResolvedValue({ success: true });
     (api.archiveBehaviorTag as any).mockResolvedValue({
-      tag: { id: 't1', targetType: 'green', label: 'Vorbildliches Engagement', isActive: false, sortOrder: 10 },
+      tag: {
+        id: 't1',
+        targetType: 'green',
+        label: 'Vorbildliches Engagement',
+        isActive: false,
+        sortOrder: 10,
+      },
     });
   });
 
@@ -65,7 +101,9 @@ describe('BehaviorTagManagerModal', () => {
     });
 
     // Reorder first tag down
-    fireEvent.click(screen.getByRole('button', { name: 'Vorbildliches Engagement nach unten verschieben' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Vorbildliches Engagement nach unten verschieben' }),
+    );
     await waitFor(() => {
       expect(api.reorderBehaviorTags).toHaveBeenCalledWith('green', ['t2', 't1']);
     });
@@ -147,7 +185,10 @@ describe('BehaviorTagManagerModal', () => {
   it('announces tag loading and empty category states inside a persistent polite LiveRegion', async () => {
     let resolveTags!: (value: { tags: typeof initialTags }) => void;
     (api.getBehaviorTags as any).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveTags = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveTags = resolve;
+        }),
     );
 
     renderModal();

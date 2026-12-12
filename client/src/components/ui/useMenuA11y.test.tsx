@@ -8,7 +8,9 @@ function mockVisibleRects(element: HTMLElement, visible: boolean) {
     configurable: true,
     value: () =>
       visible
-        ? ([{ top: 0, left: 0, right: 100, bottom: 32, width: 100, height: 32 }] as unknown as DOMRectList)
+        ? ([
+            { top: 0, left: 0, right: 100, bottom: 32, width: 100, height: 32 },
+          ] as unknown as DOMRectList)
         : ([] as unknown as DOMRectList),
   });
 }
@@ -42,7 +44,13 @@ function MenuHarness() {
           Open menu
         </button>
         {isOpen && (
-          <div ref={menuRef} id={menuId} role="menu" aria-label="Actions" onKeyDown={handleMenuKeyDown}>
+          <div
+            ref={menuRef}
+            id={menuId}
+            role="menu"
+            aria-label="Actions"
+            onKeyDown={handleMenuKeyDown}
+          >
             <button type="button" role="menuitem" className="sm:hidden" onClick={() => closeMenu()}>
               Mobile only
             </button>
@@ -77,7 +85,9 @@ function installDesktopVisibilityMock() {
       if (this.classList.contains('sm:hidden')) {
         return [] as unknown as DOMRectList;
       }
-      return [{ top: 0, left: 0, right: 100, bottom: 32, width: 100, height: 32 }] as unknown as DOMRectList;
+      return [
+        { top: 0, left: 0, right: 100, bottom: 32, width: 100, height: 32 },
+      ] as unknown as DOMRectList;
     },
   });
   return () => {

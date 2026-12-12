@@ -79,6 +79,7 @@ describe('OnboardingTour dismissal', () => {
   it('exposes dialog semantics, supports ArrowRight/ArrowLeft navigation, traps Tab, and restores focus', async () => {
     const keyboardUser = userEvent.setup();
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for tour open/close lifecycle.
     function TourHarness() {
       const [open, setOpen] = useState(false);
       return (
@@ -131,10 +132,20 @@ describe('OnboardingTour dismissal', () => {
     renderTour(vi.fn());
 
     const progressbar = screen.getByRole('progressbar', { name: 'Einführungstour Fortschritt' });
-    expect(progressbar).toHaveAttribute('aria-valuetext', expect.stringMatching(/^Schritt 1 von \d+$/));
+    expect(progressbar).toHaveAttribute(
+      'aria-valuetext',
+      expect.stringMatching(/^Schritt 1 von \d+$/),
+    );
 
     const firstStepDot = screen.getByRole('button', { name: 'Gehe zu Schritt 1' });
-    expect(firstStepDot).toHaveClass('min-w-6', 'min-h-6', 'inline-flex', 'items-center', 'justify-center', 'focus-ring');
+    expect(firstStepDot).toHaveClass(
+      'min-w-6',
+      'min-h-6',
+      'inline-flex',
+      'items-center',
+      'justify-center',
+      'focus-ring',
+    );
     const visualDot = firstStepDot.querySelector('span[aria-hidden="true"]');
     expect(visualDot).toBeInTheDocument();
     expect(visualDot).toHaveClass('h-1.5', 'w-6');
@@ -157,6 +168,7 @@ describe('OnboardingTour dismissal', () => {
 describe('OnboardingTour role and visibility filtering', () => {
   it('omits Bewertung and Konferenz for a regular teacher while bewertung is hidden', () => {
     const viewTransitions: Array<'class' | 'lw' | 'all'> = [];
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for stateful view transitions.
     function StatefulTour() {
       const [view, setView] = React.useState<'class' | 'lw' | 'all'>('class');
       return (

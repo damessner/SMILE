@@ -49,7 +49,7 @@ export function createRatingWriteHandlers({
     pupilId: number,
     proposedStatus?: string,
     comment?: string,
-    subjectCode?: string
+    subjectCode?: string,
   ) => {
     if (!selectedClassId) return;
     const activeSub = subjectCode || getActiveSubjectCode(currentClass);
@@ -76,7 +76,7 @@ export function createRatingWriteHandlers({
   const handleBatchUpdate = async (
     pupilId: number,
     items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>,
-    subjectCode?: string
+    subjectCode?: string,
   ) => {
     if (!selectedClassId) return;
     const activeSub = subjectCode || getActiveSubjectCode(currentClass);

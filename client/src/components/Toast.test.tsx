@@ -2,13 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from './Toast';
 
-function ToastHarness({
-  onRetry,
-  onUndo,
-}: {
-  onRetry?: () => void;
-  onUndo?: () => void;
-}) {
+function ToastHarness({ onRetry, onUndo }: { onRetry?: () => void; onUndo?: () => void }) {
   const toast = useToast();
   return (
     <div>

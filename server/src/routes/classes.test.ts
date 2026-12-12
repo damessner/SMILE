@@ -49,7 +49,9 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   return {
     ...actual,
     getClassAccess: vi.fn(async (user, classId: number) =>
-      classState.useRealGuards ? actual.getClassAccess(user, classId) : (classState.access as never),
+      classState.useRealGuards
+        ? actual.getClassAccess(user, classId)
+        : (classState.access as never),
     ),
   };
 });
@@ -139,6 +141,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
         return query;
       },
       orderBy: () => query,
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock is intentionally thenable.
       then: <T>(onFulfilled: (value: unknown[]) => T) => Promise.resolve(rows()).then(onFulfilled),
       limit: async () => rows(),
     };
@@ -182,7 +185,11 @@ beforeAll(async () => {
 
   const { buildServer } = await import('../index.js');
   try {
-    app = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    app = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     await app.ready();
   } finally {
     for (const key of Object.keys(process.env)) {
@@ -319,8 +326,22 @@ describe('GET /api/classes/:classId/pupils rubric configuration', () => {
       { id: 4633, classId: 1, fullName: 'Gülderen Tanriseven', isArchived: false },
     ];
     classState.pupilSubjectTeachers = [
-      { id: 1, pupilId: 4632, classId: 1, subjectCode: 'TUD', teacherId: 314, groupName: 'TUD_4B_TAS' },
-      { id: 2, pupilId: 4633, classId: 1, subjectCode: 'TUD', teacherId: 247, groupName: 'TUD_4B_AKU' },
+      {
+        id: 1,
+        pupilId: 4632,
+        classId: 1,
+        subjectCode: 'TUD',
+        teacherId: 314,
+        groupName: 'TUD_4B_TAS',
+      },
+      {
+        id: 2,
+        pupilId: 4633,
+        classId: 1,
+        subjectCode: 'TUD',
+        teacherId: 247,
+        groupName: 'TUD_4B_AKU',
+      },
     ];
 
     const res = await app!.inject({
@@ -361,11 +382,35 @@ describe('GET /api/classes/:classId/pupils rubric configuration', () => {
     ];
     classState.behaviorCards = [
       // Emil: 3 active yellow cards after conference confirmation -> 1 demotion step.
-      { id: 'y1', pupilId: 5572, cardType: 'yellow', createdAt: new Date('2026-11-04T07:55:10Z'), revokedAt: null },
-      { id: 'y2', pupilId: 5572, cardType: 'yellow', createdAt: new Date('2026-11-06T09:41:27Z'), revokedAt: null },
-      { id: 'y3', pupilId: 5572, cardType: 'yellow', createdAt: new Date('2026-11-17T06:51:59Z'), revokedAt: null },
+      {
+        id: 'y1',
+        pupilId: 5572,
+        cardType: 'yellow',
+        createdAt: new Date('2026-11-04T07:55:10Z'),
+        revokedAt: null,
+      },
+      {
+        id: 'y2',
+        pupilId: 5572,
+        cardType: 'yellow',
+        createdAt: new Date('2026-11-06T09:41:27Z'),
+        revokedAt: null,
+      },
+      {
+        id: 'y3',
+        pupilId: 5572,
+        cardType: 'yellow',
+        createdAt: new Date('2026-11-17T06:51:59Z'),
+        revokedAt: null,
+      },
       // Pre Red Pupil: red card issued before confirmation -> already factored in -> 0 steps.
-      { id: 'r1', pupilId: 5573, cardType: 'red', createdAt: new Date('2026-10-20T09:00:00Z'), revokedAt: null },
+      {
+        id: 'r1',
+        pupilId: 5573,
+        cardType: 'red',
+        createdAt: new Date('2026-10-20T09:00:00Z'),
+        revokedAt: null,
+      },
     ];
 
     const res = await app!.inject({
@@ -534,4 +579,3 @@ describe('GET /api/classes batched access and pagination', () => {
     expect(idLookupParams).toEqual([[30, 31]]);
   });
 });
-

@@ -3,11 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConferenceVotingModal } from './ConferenceVotingModal';
 import { ConfirmProvider } from './ConfirmDialog';
-import {
-  getConferenceSummary,
-  voteConference,
-  voteAllConference,
-} from '../services/api';
+import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { dissentingVotes, describeDissent } from './ConferenceVotingModal';
 import type { SchoolClass, User } from '../types';
 
@@ -43,7 +39,9 @@ function pupil(overrides: Record<string, unknown> = {}) {
   return {
     id: 10,
     fullName: 'Anna Muster',
-    subjectEvidence: [{ subjectCode: 'D', subjectName: 'Deutsch', positiveCount: 10, totalRated: 18 }],
+    subjectEvidence: [
+      { subjectCode: 'D', subjectName: 'Deutsch', positiveCount: 10, totalRated: 18 },
+    ],
     suggestedRank: 'Meister',
     finalRank: null,
     hasRedCardDemotion: false,
@@ -165,7 +163,10 @@ describe('ConferenceVotingModal', () => {
   });
 
   it('navigates to the next pupil with the arrow keys', async () => {
-    mockSummary([pupil({ id: 10, fullName: 'Anna Muster' }), pupil({ id: 11, fullName: 'Bernd Berger' })]);
+    mockSummary([
+      pupil({ id: 10, fullName: 'Anna Muster' }),
+      pupil({ id: 11, fullName: 'Bernd Berger' }),
+    ]);
 
     renderModal();
 
@@ -305,7 +306,8 @@ describe('ConferenceVotingModal', () => {
 });
 
 describe('ConferenceVotingModal dissent indicator (Decision 0.3)', () => {
-  it('counts the teachers whose proposal differs from the rank the board picked', async () => {    // Anna is decided as Meister, but Schmidt proposed Lehrling for Mathe.
+  it('counts the teachers whose proposal differs from the rank the board picked', async () => {
+    // Anna is decided as Meister, but Schmidt proposed Lehrling for Mathe.
     mockSummary([pupil({ isConfirmed: true, finalRank: 'Meister' })]);
     renderModal();
 
@@ -357,7 +359,12 @@ describe('dissentingVotes', () => {
     expect(dissentingVotes([withdrawn], 'Meister')).toEqual([]);
   });
 
-  const vote = (teacherShort: string, proposedStatus: string, hours: number, isSubmitted = true) => ({
+  const vote = (
+    teacherShort: string,
+    proposedStatus: string,
+    hours: number,
+    isSubmitted = true,
+  ) => ({
     teacherId: 1,
     teacherShort,
     teacherName: teacherShort,
@@ -385,38 +392,42 @@ describe('dissentingVotes', () => {
   });
 
   it('renders an unsubmitted teacher evaluation as pending rather than an active rank', async () => {
-    mockSummary([pupil({
-      teacherVotes: [
-        {
-          teacherId: 2,
-          teacherShort: 'SCH',
-          teacherName: 'Stefan Schmidt',
-          subjectCode: 'M',
-          proposedStatus: 'Lehrling',
-          isSubmitted: false,
-          positiveCount: 3,
-          totalRated: 18,
-          hours: 2,
-          comment: 'veralteter Kommentar',
+    mockSummary([
+      pupil({
+        teacherVotes: [
+          {
+            teacherId: 2,
+            teacherShort: 'SCH',
+            teacherName: 'Stefan Schmidt',
+            subjectCode: 'M',
+            proposedStatus: 'Lehrling',
+            isSubmitted: false,
+            positiveCount: 3,
+            totalRated: 18,
+            hours: 2,
+            comment: 'veralteter Kommentar',
+          },
+        ],
+        voteStats: {
+          Lehrling: 0,
+          Geselle: 0,
+          Meister: 0,
+          hoursLehrling: 0,
+          hoursGeselle: 0,
+          hoursMeister: 0,
+          totalVotedHours: 0,
+          pctLehrling: 0,
+          pctGeselle: 0,
+          pctMeister: 0,
         },
-      ],
-      voteStats: {
-        Lehrling: 0,
-        Geselle: 0,
-        Meister: 0,
-        hoursLehrling: 0,
-        hoursGeselle: 0,
-        hoursMeister: 0,
-        totalVotedHours: 0,
-        pctLehrling: 0,
-        pctGeselle: 0,
-        pctMeister: 0,
-      },
-    })]);
+      }),
+    ]);
     renderModal();
 
     await waitFor(() => {
-      expect(screen.getByText('Lehrer-Votings & Vorschläge (1 Rückmeldung · 0h gewichtet)')).toBeInTheDocument();
+      expect(
+        screen.getByText('Lehrer-Votings & Vorschläge (1 Rückmeldung · 0h gewichtet)'),
+      ).toBeInTheDocument();
     });
     const pendingVote = within(screen.getByRole('article', { name: 'M · SCH' }));
     expect(pendingVote.getByText('Ausstehend')).toBeInTheDocument();
@@ -667,7 +678,8 @@ describe('ConferenceVotingModal hardening regressions', () => {
             teacherName: 'Maria Müller',
             subjectCode: 'D',
             proposedStatus: 'Meister',
-            nextStep: 'Vertiefungsprojekt für das kommende Halbjahr anbieten und regelmäßig reflektieren.',
+            nextStep:
+              'Vertiefungsprojekt für das kommende Halbjahr anbieten und regelmäßig reflektieren.',
             isSubmitted: true,
             positiveCount: 15,
             totalRated: 18,
@@ -679,7 +691,8 @@ describe('ConferenceVotingModal hardening regressions', () => {
             teacherName: 'Stefan Schmidt',
             subjectCode: 'M',
             proposedStatus: 'Lehrling',
-            comment: 'Hausaufgaben in Mathematik wurden mehrfach unvollständig abgegeben und müssen nachgeholt werden.',
+            comment:
+              'Hausaufgaben in Mathematik wurden mehrfach unvollständig abgegeben und müssen nachgeholt werden.',
             isSubmitted: true,
             positiveCount: 3,
             totalRated: 18,
@@ -688,14 +701,38 @@ describe('ConferenceVotingModal hardening regressions', () => {
         ],
         cards: {
           green: [
-            { id: 'g1', teacherShort: 'MUE', teacherName: 'Müller', note: 'Grüne Karte 1', createdAt: '2026-10-14T10:00:00Z' },
-            { id: 'g2', teacherShort: 'WEI', teacherName: 'Weiß', note: 'Grüne Karte 2', createdAt: '2026-11-02T10:00:00Z' },
+            {
+              id: 'g1',
+              teacherShort: 'MUE',
+              teacherName: 'Müller',
+              note: 'Grüne Karte 1',
+              createdAt: '2026-10-14T10:00:00Z',
+            },
+            {
+              id: 'g2',
+              teacherShort: 'WEI',
+              teacherName: 'Weiß',
+              note: 'Grüne Karte 2',
+              createdAt: '2026-11-02T10:00:00Z',
+            },
           ],
           yellow: [
-            { id: 'y1', teacherShort: 'SCH', teacherName: 'Schmidt', note: 'Gelbe Karte 1', createdAt: '2026-10-21T10:00:00Z' },
+            {
+              id: 'y1',
+              teacherShort: 'SCH',
+              teacherName: 'Schmidt',
+              note: 'Gelbe Karte 1',
+              createdAt: '2026-10-21T10:00:00Z',
+            },
           ],
           red: [
-            { id: 'r1', teacherShort: 'SCH', teacherName: 'Schmidt', note: 'Rote Karte 1', createdAt: '2026-11-11T10:00:00Z' },
+            {
+              id: 'r1',
+              teacherShort: 'SCH',
+              teacherName: 'Schmidt',
+              note: 'Rote Karte 1',
+              createdAt: '2026-11-11T10:00:00Z',
+            },
           ],
         },
       }),
@@ -714,7 +751,9 @@ describe('ConferenceVotingModal hardening regressions', () => {
     const nextStepEl = screen.getByText(/Vertiefungsprojekt für das kommende Halbjahr/);
     expect(nextStepEl.closest('div')?.className).not.toContain('truncate');
 
-    const dissentCommentEls = screen.getAllByText(/Hausaufgaben in Mathematik wurden mehrfach unvollständig/);
+    const dissentCommentEls = screen.getAllByText(
+      /Hausaufgaben in Mathematik wurden mehrfach unvollständig/,
+    );
     expect(dissentCommentEls.length).toBeGreaterThanOrEqual(2);
     for (const el of dissentCommentEls) {
       expect(el.className).not.toContain('truncate');
@@ -756,9 +795,10 @@ describe('ConferenceVotingModal hardening regressions', () => {
     });
 
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
-    ).toHaveAttribute('id', 'conference-mode-title');
+    expect(screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i })).toHaveAttribute(
+      'id',
+      'conference-mode-title',
+    );
     expect(
       screen.getByRole('heading', { level: 4, name: /Lehrer-Votings & Vorschläge/i }),
     ).toBeInTheDocument();
@@ -774,9 +814,10 @@ describe('ConferenceVotingModal hardening regressions', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
-    ).toHaveAttribute('id', 'conference-mode-title');
+    expect(screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i })).toHaveAttribute(
+      'id',
+      'conference-mode-title',
+    );
   });
 
   it('exposes role="group" with accessible names and aria-pressed states on class, view-mode, and rank toggles', async () => {
@@ -787,12 +828,24 @@ describe('ConferenceVotingModal hardening regressions', () => {
     });
 
     const classGroup = screen.getByRole('group', { name: 'Klassenauswahl' });
-    expect(within(classGroup).getByRole('button', { name: '1A' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(classGroup).getByRole('button', { name: '1B' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(classGroup).getByRole('button', { name: '1A' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(classGroup).getByRole('button', { name: '1B' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     const viewGroup = screen.getByRole('group', { name: 'Ansichtsmodus' });
-    expect(within(viewGroup).getByRole('button', { name: 'Präsentation' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(viewGroup).getByRole('button', { name: 'Bearbeiten' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(viewGroup).getByRole('button', { name: 'Präsentation' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(viewGroup).getByRole('button', { name: 'Bearbeiten' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     const rankGroup = screen.getByRole('group', { name: 'Rang für Anna Muster' });
     const meisterBtn = within(rankGroup).getByRole('button', { name: 'Meister' });
@@ -810,7 +863,10 @@ describe('ConferenceVotingModal hardening regressions', () => {
   it('announces loading, empty class, and ArrowLeft/ArrowRight walkthrough changes via persistent polite live regions without moving focus', async () => {
     let resolveLoad!: (value: any) => void;
     vi.mocked(getConferenceSummary).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveLoad = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        }),
     );
 
     renderModal();

@@ -32,25 +32,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   it('exposes dialog semantics, preserves print IDs/classes, traps Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            Gesamtexport öffnen
-          </button>
-          {open && (
-            <AllClassesConferenceExportModal
-              classes={mockClasses}
-              currentUser={mockUser}
-              onClose={() => setOpen(false)}
-            />
-          )}
-        </div>
-      );
-    }
-
-    render(<Harness />);
+    render(<AllClassesConferenceExportHarness classes={mockClasses} currentUser={mockUser} />);
     const trigger = screen.getByRole('button', { name: 'Gesamtexport öffnen' });
     await user.click(trigger);
 
@@ -166,3 +148,27 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Klasse 1A' })).toBeInTheDocument();
   });
 });
+
+function AllClassesConferenceExportHarness({
+  classes,
+  currentUser,
+}: {
+  classes: React.ComponentProps<typeof AllClassesConferenceExportModal>['classes'];
+  currentUser: React.ComponentProps<typeof AllClassesConferenceExportModal>['currentUser'];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Gesamtexport öffnen
+      </button>
+      {open && (
+        <AllClassesConferenceExportModal
+          classes={classes}
+          currentUser={currentUser}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

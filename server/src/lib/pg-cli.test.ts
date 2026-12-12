@@ -149,11 +149,10 @@ describe('runTool guard and redaction', () => {
   it('passes a passphrase to openssl through the environment, not argv', async () => {
     respondWith(null);
     const passphrase = 'backup-key-do-not-leak-42';
-    await runTool(
-      'openssl',
-      ['enc', '-d', '-pass', 'env:SMILE_BACKUP_PASSPHRASE'],
-      { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] },
-    );
+    await runTool('openssl', ['enc', '-d', '-pass', 'env:SMILE_BACKUP_PASSPHRASE'], {
+      env: { SMILE_BACKUP_PASSPHRASE: passphrase },
+      secrets: [passphrase],
+    });
     expect(allArgvText()).not.toContain(passphrase);
     expect(lastInvocation().env.SMILE_BACKUP_PASSPHRASE).toBe(passphrase);
   });

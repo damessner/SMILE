@@ -118,7 +118,9 @@ describe('WebUntis outbox worker', () => {
     const row = pendingRow();
     mocks.rows.push(row);
     mocks.createEntry.mockRejectedValueOnce(
-      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', { retryable: true }),
+      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', {
+        retryable: true,
+      }),
     );
 
     const result = await processWebUntisOutbox({ now: new Date(2026, 10, 5, 9, 40) });

@@ -258,31 +258,15 @@ describe('WebUntisConnectModal', () => {
     expect(screen.queryByText('Falsches Passwort')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('NEU')).toBeInTheDocument();
     expect(screen.getByDisplayValue('playground.webuntis.com')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Spielwiese \(Test\)/ }).className).toContain('bg-amber-500/20');
+    expect(screen.getByRole('button', { name: /Spielwiese \(Test\)/ }).className).toContain(
+      'bg-amber-500/20',
+    );
   });
 
   it('focuses the username input via initialFocusRef, traps Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = React.useState(false);
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            WebUntis verbinden
-          </button>
-          <WebUntisConnectModal
-            isOpen={open}
-            onClose={() => setOpen(false)}
-            accountStatus={null}
-            onSuccess={vi.fn()}
-            onDisconnected={vi.fn()}
-          />
-        </div>
-      );
-    }
-
-    render(<Harness />);
+    render(<WebUntisConnectModalHarness />);
     const trigger = screen.getByRole('button', { name: 'WebUntis verbinden' });
     await user.click(trigger);
 
@@ -335,9 +319,7 @@ describe('WebUntisConnectModal', () => {
     expect(usernameInput).toHaveAccessibleDescription(
       'Bitte geben Sie Ihren WebUntis-Benutzernamen ein.',
     );
-    expect(secretInput).toHaveAccessibleDescription(
-      'Bitte geben Sie Ihr WebUntis-Passwort ein.',
-    );
+    expect(secretInput).toHaveAccessibleDescription('Bitte geben Sie Ihr WebUntis-Passwort ein.');
 
     // Editing clears per-field errors
     fireEvent.change(usernameInput, { target: { value: 'OFJ' } });
@@ -358,3 +340,21 @@ describe('WebUntisConnectModal', () => {
     expect(secretInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
   });
 });
+
+function WebUntisConnectModalHarness() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        WebUntis verbinden
+      </button>
+      <WebUntisConnectModal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+      />
+    </div>
+  );
+}

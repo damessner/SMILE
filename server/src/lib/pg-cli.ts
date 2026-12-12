@@ -42,7 +42,9 @@ export function runTool(
   const secrets = (options.secrets ?? []).filter((s) => s.length > 0);
   if (args.some((arg) => secrets.some((s) => arg.includes(s)))) {
     return Promise.reject(
-      new ToolError(`${command}: Zugangsdaten dürfen nicht über die Kommandozeile übergeben werden.`),
+      new ToolError(
+        `${command}: Zugangsdaten dürfen nicht über die Kommandozeile übergeben werden.`,
+      ),
     );
   }
 
@@ -59,7 +61,8 @@ export function runTool(
         const errno = (error as NodeJS.ErrnoException).code;
         const exitCode = typeof errno === 'number' ? errno : undefined;
         const detail =
-          String(stderr ?? '').trim() || (typeof errno === 'string' ? errno : 'Prozess fehlgeschlagen');
+          String(stderr ?? '').trim() ||
+          (typeof errno === 'string' ? errno : 'Prozess fehlgeschlagen');
         const suffix = exitCode !== undefined ? ` (Exit ${exitCode})` : '';
         reject(
           new ToolError(

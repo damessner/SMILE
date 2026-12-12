@@ -130,15 +130,22 @@ export function App() {
     setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
-  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
-    useAuthSession({
-      toast,
-      loadClasses,
-      clearClassState: clearAllClassState,
-      setLoadingClass: classData.setLoadingClass,
-      setYellowAlerts,
-      setYellowAlertError,
-    });
+  const {
+    currentUser,
+    loadingAuth,
+    authBootError,
+    retryAuthBoot,
+    handleLoginSuccess,
+    handleLogout,
+    handlePasswordChanged,
+  } = useAuthSession({
+    toast,
+    loadClasses,
+    clearClassState: clearAllClassState,
+    setLoadingClass: classData.setLoadingClass,
+    setYellowAlerts,
+    setYellowAlertError,
+  });
 
   const selectedClassIdRef = useRef<number | null>(selectedClassId);
   selectedClassIdRef.current = selectedClassId;
@@ -225,6 +232,7 @@ export function App() {
       3. Read-only "view as" sessions never auto-open either dialog or consume
          the viewed teacher's storage flags.
   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: One-shot startup modal coordination runs only when user identity, viewAs, or mustChangePassword changes.
   useEffect(() => {
     if (!currentUser || currentUser.viewAs || currentUser.mustChangePassword) return;
     if (!hasSeenOnboardingTour(currentUser.username)) {
@@ -289,6 +297,7 @@ export function App() {
     handleOutboxFlushResult(result);
   }, [live.classRoundLocks, handleOutboxFlushResult]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: live.isConnected intentionally triggers an outbox flush upon live reconnection.
   useEffect(() => {
     if (isOnline && outbox.pendingCount > 0) {
       void flushOutbox();
@@ -366,7 +375,7 @@ export function App() {
     : selectedClassId;
   const navCurrentClass = isStatisticsTab
     ? typeof statisticsScope === 'number'
-      ? classes.find((c) => c.id === statisticsScope) ?? null
+      ? (classes.find((c) => c.id === statisticsScope) ?? null)
       : null
     : currentClass;
   const navAllActive =
@@ -381,7 +390,9 @@ export function App() {
   const currentLessonLabel = currentLesson
     ? `${classData.timetableSnapshot?.period ?? ''}. Std · ${
         currentLesson.subjectCode || currentLesson.subject_code || ''
-      } ${currentLesson.className || currentLesson.class_name || ''}`.replace(/\s+/g, ' ').trim()
+      } ${currentLesson.className || currentLesson.class_name || ''}`
+        .replace(/\s+/g, ' ')
+        .trim()
     : null;
   // `live.canRate === null` means "no verdict yet" — treat it as read-only, not
   // writable: the server has not confirmed the caller may write this class, and
@@ -390,13 +401,14 @@ export function App() {
   const canRateCurrentClass = currentClass?.canRate === true && live.canRate === true;
   const canWriteSubject = (subjectCode?: string) =>
     canWriteSubjectInClass(currentClass, canRateCurrentClass, isSchoolLeadership, subjectCode);
-  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } = createRatingWriteHandlers({
-    selectedClassId,
-    currentClass,
-    canWriteSubject,
-    loadClassData,
-    toast,
-  });
+  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } =
+    createRatingWriteHandlers({
+      selectedClassId,
+      currentClass,
+      canWriteSubject,
+      loadClassData,
+      toast,
+    });
 
   const reloadSelectedClass = () => {
     if (selectedClassId) return loadClassData(selectedClassId);
@@ -482,6 +494,7 @@ export function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-surface-0 text-on-surface">
+      {/* biome-ignore lint/a11y/useValidAnchor: Skip link targets #main-content landmark and programmatically moves focus for keyboard users. */}
       <a
         href="#main-content"
         onClick={(event) => {
@@ -595,12 +608,14 @@ export function App() {
 
       <AppBanners
         yellowAlertError={yellowAlertError}
-        yellowAlerts={yellowAlerts as Array<{
-          pupil_id: number;
-          pupil_name: string;
-          class_name: string;
-          yellow_count: number;
-        }>}
+        yellowAlerts={
+          yellowAlerts as Array<{
+            pupil_id: number;
+            pupil_name: string;
+            class_name: string;
+            yellow_count: number;
+          }>
+        }
         onRetryAlerts={() => void refreshYellowCardAlerts()}
         isLockedByConference={live.isLockedByConference}
         isOnline={isOnline}

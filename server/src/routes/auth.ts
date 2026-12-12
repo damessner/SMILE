@@ -3,14 +3,26 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
-import { auditLogs, notificationPreferences, passwordResets, teachers, users } from '../db/schema.js';
+import {
+  auditLogs,
+  notificationPreferences,
+  passwordResets,
+  teachers,
+  users,
+} from '../db/schema.js';
 import {
   buildPasswordResetEmail,
   buildPasswordResetUrl,
   isSmtpConfigured,
   sendMail,
 } from '../lib/email.js';
-import { badRequest, forbid, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import {
+  badRequest,
+  forbid,
+  invalidateTeacherCache,
+  requireAuth,
+  safeTeacherId,
+} from '../lib/guards.js';
 import { hashPassword, verifyPassword } from '../lib/password-hash.js';
 import {
   assertPasswordCurrent,
@@ -45,8 +57,7 @@ export const BCRYPT_ROUNDS = 12;
  * The value is a hash of an undisclosed string; a password that happened to match
  * it still cannot log in because the account does not exist.
  */
-export const DUMMY_PASSWORD_HASH =
-  `$2a$${String(BCRYPT_ROUNDS).padStart(2, '0')}$${'a'.repeat(22)}${'a'.repeat(31)}`;
+export const DUMMY_PASSWORD_HASH = `$2a$${String(BCRYPT_ROUNDS).padStart(2, '0')}$${'a'.repeat(22)}${'a'.repeat(31)}`;
 
 /** Read-only "Ansehen als": backup cookie holding the viewer's own session token. */
 const VIEW_AS_BACKUP_COOKIE = 'smile_view_as_backup';
@@ -247,9 +258,10 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           // (all staff behind a proxy) exhaust the whole school's login budget.
           keyGenerator: (request) => {
             const body = request.body as { username?: unknown } | undefined;
-            const name = typeof body?.username === 'string'
-              ? body.username.trim().toLowerCase().slice(0, 64)
-              : '';
+            const name =
+              typeof body?.username === 'string'
+                ? body.username.trim().toLowerCase().slice(0, 64)
+                : '';
             return `login:${request.ip}:${name}`;
           },
         },
@@ -295,9 +307,16 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // session guard already exempts admins from the deactivation check; login must
       // use the same rule or the seeded admin can never sign in.
       if (user.teacherId && user.role !== 'admin') {
-        const [teacher] = await db.select().from(teachers).where(eq(teachers.id, user.teacherId)).limit(1);
+        const [teacher] = await db
+          .select()
+          .from(teachers)
+          .where(eq(teachers.id, user.teacherId))
+          .limit(1);
         if (teacher && !teacher.active) {
-          return forbid(reply, 'Dieses Konto wurde deaktiviert. Bitte wenden Sie sich an die Schulleitung.');
+          return forbid(
+            reply,
+            'Dieses Konto wurde deaktiviert. Bitte wenden Sie sich an die Schulleitung.',
+          );
         }
       }
 
@@ -359,97 +378,108 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (request, reply) => {
-    const authUser = requireAuth(request);
-    const { currentPassword, newPassword } = (request.body ?? {}) as { currentPassword?: string; newPassword?: string };
+      const authUser = requireAuth(request);
+      const { currentPassword, newPassword } = (request.body ?? {}) as {
+        currentPassword?: string;
+        newPassword?: string;
+      };
 
-    if (!newPassword) {
-      return badRequest(reply, 'Ein neues Passwort ist erforderlich.');
-    }
-    const problem = validateNewPassword(newPassword);
-    if (problem) return badRequest(reply, problem);
-
-    const [user] = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
-    if (!user) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
-
-    if (user.mustChangePassword) {
-      // First-time set: the bootstrap password is still on file, so require it.
-      if (!currentPassword) {
-        return badRequest(reply, 'Bitte geben Sie Ihr bisheriges Passwort an.');
+      if (!newPassword) {
+        return badRequest(reply, 'Ein neues Passwort ist erforderlich.');
       }
-      if (!(await verifyPassword(currentPassword, user.passwordHash))) {
-        return reply.status(401).send({
-          error: 'Das bisherige Passwort ist nicht korrekt.',
-          code: 'INVALID_CURRENT_PASSWORD',
-        });
+      const problem = validateNewPassword(newPassword);
+      if (problem) return badRequest(reply, problem);
+
+      const [user] = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+      if (!user) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+
+      if (user.mustChangePassword) {
+        // First-time set: the bootstrap password is still on file, so require it.
+        if (!currentPassword) {
+          return badRequest(reply, 'Bitte geben Sie Ihr bisheriges Passwort an.');
+        }
+        if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+          return reply.status(401).send({
+            error: 'Das bisherige Passwort ist nicht korrekt.',
+            code: 'INVALID_CURRENT_PASSWORD',
+          });
+        }
+        // The one-time credential must actually be replaced: whoever issued it (the
+        // administrator, or anyone who learned the shared bootstrap password) would
+        // otherwise keep knowing an active password after the "change".
+        if (await verifyPassword(newPassword, user.passwordHash)) {
+          return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
+        }
+      } else {
+        if (!currentPassword) {
+          return badRequest(reply, 'Bitte geben Sie Ihr aktuelles Passwort an.');
+        }
+        if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+          return reply.status(401).send({
+            error: 'Das aktuelle Passwort ist nicht korrekt.',
+            code: 'INVALID_CURRENT_PASSWORD',
+          });
+        }
+        if (await verifyPassword(newPassword, user.passwordHash)) {
+          return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
+        }
       }
-      // The one-time credential must actually be replaced: whoever issued it (the
-      // administrator, or anyone who learned the shared bootstrap password) would
-      // otherwise keep knowing an active password after the "change".
-      if (await verifyPassword(newPassword, user.passwordHash)) {
-        return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
+
+      const nextPasswordHash = await hashPassword(newPassword, BCRYPT_ROUNDS);
+
+      let newSessionVersion = user.sessionVersion;
+      let passwordChangeApplied = false;
+      await db.transaction(async (tx) => {
+        const [updatedUser] = await tx
+          .update(users)
+          .set({
+            passwordHash: nextPasswordHash,
+            mustChangePassword: false,
+            passwordIssuedAt: new Date(),
+            sessionVersion: sql`${users.sessionVersion} + 1`,
+          })
+          .where(and(eq(users.id, authUser.id), eq(users.sessionVersion, user.sessionVersion)))
+          .returning({ sessionVersion: users.sessionVersion });
+        if (!updatedUser) return;
+        newSessionVersion = updatedUser.sessionVersion;
+        passwordChangeApplied = true;
+
+        // Close any outstanding reset request.
+        await tx
+          .update(passwordResets)
+          .set({ completedAt: sql`NOW()` })
+          .where(
+            sql`${passwordResets.userId} = ${authUser.id} AND ${passwordResets.completedAt} IS NULL`,
+          );
+      });
+
+      if (!passwordChangeApplied) {
+        return reply
+          .status(409)
+          .send({ error: 'Die Sitzung wurde zurückgesetzt. Bitte laden Sie die Seite neu.' });
       }
-    } else {
-      if (!currentPassword) {
-        return badRequest(reply, 'Bitte geben Sie Ihr aktuelles Passwort an.');
-      }
-      if (!(await verifyPassword(currentPassword, user.passwordHash))) {
-        return reply.status(401).send({
-          error: 'Das aktuelle Passwort ist nicht korrekt.',
-          code: 'INVALID_CURRENT_PASSWORD',
-        });
-      }
-      if (await verifyPassword(newPassword, user.passwordHash)) {
-        return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
-      }
-    }
 
-    const nextPasswordHash = await hashPassword(newPassword, BCRYPT_ROUNDS);
+      clearUserMustChangePassword(authUser.id);
+      invalidateTeacherCache();
 
-    let newSessionVersion = user.sessionVersion;
-    let passwordChangeApplied = false;
-    await db.transaction(async (tx) => {
-      const [updatedUser] = await tx
-        .update(users)
-        .set({
-          passwordHash: nextPasswordHash,
-          mustChangePassword: false,
-          passwordIssuedAt: new Date(),
-          sessionVersion: sql`${users.sessionVersion} + 1`,
-        })
-        .where(and(eq(users.id, authUser.id), eq(users.sessionVersion, user.sessionVersion)))
-        .returning({ sessionVersion: users.sessionVersion });
-      if (!updatedUser) return;
-      newSessionVersion = updatedUser.sessionVersion;
-      passwordChangeApplied = true;
+      // Re-issue so the new token carries mustChangePassword: false.
+      const token = issueSessionToken((payload, opts) => fastify.jwt.sign(payload, opts), {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        teacherId: user.teacherId,
+        pupilId: user.pupilId,
+        mustChangePassword: false,
+        sessionVersion: newSessionVersion,
+      });
+      setSessionCookie(reply, token);
 
-      // Close any outstanding reset request.
-      await tx
-        .update(passwordResets)
-        .set({ completedAt: sql`NOW()` })
-        .where(sql`${passwordResets.userId} = ${authUser.id} AND ${passwordResets.completedAt} IS NULL`);
-    });
-
-    if (!passwordChangeApplied) {
-      return reply.status(409).send({ error: 'Die Sitzung wurde zurückgesetzt. Bitte laden Sie die Seite neu.' });
-    }
-
-    clearUserMustChangePassword(authUser.id);
-    invalidateTeacherCache();
-
-    // Re-issue so the new token carries mustChangePassword: false.
-    const token = issueSessionToken((payload, opts) => fastify.jwt.sign(payload, opts), {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      teacherId: user.teacherId,
-      pupilId: user.pupilId,
-      mustChangePassword: false,
-      sessionVersion: newSessionVersion,
-    });
-    setSessionCookie(reply, token);
-
-    return reply.send({ success: true, user: { ...(await publicUser(user)), mustChangePassword: false } });
-  });
+      return reply.send({
+        success: true,
+        user: { ...(await publicUser(user)), mustChangePassword: false },
+      });
+    },
+  );
 
   /**
    * GET /api/auth/users — account list for the administrator's credential handover.
@@ -542,11 +572,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
       }
 
-      let [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.username, normalized))
-        .limit(1);
+      let [user] = await db.select().from(users).where(eq(users.username, normalized)).limit(1);
 
       if (!user && normalized.includes('@')) {
         [user] = await db
@@ -701,11 +727,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
         if (!claimed) return null;
 
-        const [user] = await tx
-          .select()
-          .from(users)
-          .where(eq(users.id, claimed.userId))
-          .limit(1);
+        const [user] = await tx.select().from(users).where(eq(users.id, claimed.userId)).limit(1);
         if (!user || user.role === 'admin') return null;
 
         if (user.teacherId) {
@@ -822,7 +844,10 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // mint a credential for `admin` and, once the admin can log in again, take
       // over the only account that may restore backups.
       if (user.role === 'admin' && requester.role !== 'admin') {
-        return forbid(reply, 'Nur ein Administratorkonto darf Zugangsdaten für Administration vergeben.');
+        return forbid(
+          reply,
+          'Nur ein Administratorkonto darf Zugangsdaten für Administration vergeben.',
+        );
       }
 
       const temporaryPassword = generateTemporaryPassword();
@@ -1096,7 +1121,9 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Die eigene Ansicht kann nicht geöffnet werden.');
       }
       if (target.role === 'admin') {
-        return reply.status(403).send({ error: 'Administrator-Konten können nicht angesehen werden.' });
+        return reply
+          .status(403)
+          .send({ error: 'Administrator-Konten können nicht angesehen werden.' });
       }
 
       const token = fastify.jwt.sign(
@@ -1140,31 +1167,38 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
    * POST /api/auth/view-as/stop — restores the viewer's own session token. The session
    * guard allows this POST even though the active token is read-only.
    */
-  fastify.post('/view-as/stop', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const authUser = requireAuth(request);
-    if (!authUser.viewAs) return badRequest(reply, 'Es ist keine Ansicht aktiv.');
+  fastify.post(
+    '/view-as/stop',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const authUser = requireAuth(request);
+      if (!authUser.viewAs) return badRequest(reply, 'Es ist keine Ansicht aktiv.');
 
-    const backup = request.cookies?.[VIEW_AS_BACKUP_COOKIE];
-    reply.clearCookie(VIEW_AS_BACKUP_COOKIE, { path: '/' });
-    if (backup) {
-      setSessionCookie(reply, backup);
-    } else {
-      clearSessionCookie(reply);
-    }
+      const backup = request.cookies?.[VIEW_AS_BACKUP_COOKIE];
+      reply.clearCookie(VIEW_AS_BACKUP_COOKIE, { path: '/' });
+      if (backup) {
+        setSessionCookie(reply, backup);
+      } else {
+        clearSessionCookie(reply);
+      }
 
-    const [actor] = authUser.act
-      ? await db.select().from(users).where(eq(users.id, authUser.act)).limit(1)
-      : [];
-    await db.insert(auditLogs).values({
-      actorId: safeTeacherId(actor?.teacherId),
-      action: 'VIEW_AS_STOPPED',
-      entity: 'user',
-      entityId: authUser.id,
-      payload: { targetUsername: authUser.username, by: authUser.actUsername ?? authUser.act ?? null },
-    });
+      const [actor] = authUser.act
+        ? await db.select().from(users).where(eq(users.id, authUser.act)).limit(1)
+        : [];
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(actor?.teacherId),
+        action: 'VIEW_AS_STOPPED',
+        entity: 'user',
+        entityId: authUser.id,
+        payload: {
+          targetUsername: authUser.username,
+          by: authUser.actUsername ?? authUser.act ?? null,
+        },
+      });
 
-    return reply.send({ success: true });
-  });
+      return reply.send({ success: true });
+    },
+  );
 };
 
 export { SESSION_COOKIE, extractToken, assertPasswordCurrent };

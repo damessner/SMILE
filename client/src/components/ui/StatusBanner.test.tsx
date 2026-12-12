@@ -143,7 +143,14 @@ describe('StatusBanner primitive', () => {
     expect(region).toHaveClass('gap-1.5');
 
     const dismissButton = screen.getByRole('button', { name: 'Hinweis schließen' });
-    expect(dismissButton).toHaveClass('min-h-6', 'min-w-6', 'inline-flex', 'items-center', 'justify-center', 'focus-ring');
+    expect(dismissButton).toHaveClass(
+      'min-h-6',
+      'min-w-6',
+      'inline-flex',
+      'items-center',
+      'justify-center',
+      'focus-ring',
+    );
     expect(dismissButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
 
     fireEvent.click(dismissButton);
@@ -313,7 +320,9 @@ describe('Migrated components expose expected WCAG 2.2 live-region semantics', (
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent(/Export gesperrt/i);
 
-    const perClassErrors = screen.getAllByText(/konnte nicht geladen werden: Server nicht erreichbar/);
+    const perClassErrors = screen.getAllByText(
+      /konnte nicht geladen werden: Server nicht erreichbar/,
+    );
     expect(perClassErrors).toHaveLength(2);
     for (const card of perClassErrors) {
       expect(card).toHaveAttribute('aria-live', 'off');

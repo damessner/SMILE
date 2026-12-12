@@ -77,34 +77,38 @@ export function useSaveFeedback() {
         generation !== saveGenerationRef.current ||
         pendingSaveCountRef.current > 0 ||
         pendingCommentRef.current !== null
-      ) return;
+      )
+        return;
       saveFeedbackTimerRef.current = null;
       setIsSaving(false);
       setLastSavedTime(new Date());
       setRatingSaveError(null);
     }, 350);
-  }, []);
+  }, [cancelSavedFeedback]);
 
-  const finishSave = useCallback((error?: unknown) => {
-    pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
-    if (error) {
-      saveFailedRef.current = true;
-      if (isMountedRef.current) {
-        setRatingSaveError(error instanceof Error ? error.message : 'Speichern fehlgeschlagen.');
+  const finishSave = useCallback(
+    (error?: unknown) => {
+      pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
+      if (error) {
+        saveFailedRef.current = true;
+        if (isMountedRef.current) {
+          setRatingSaveError(error instanceof Error ? error.message : 'Speichern fehlgeschlagen.');
+        }
       }
-    }
-    if (!isMountedRef.current) return;
-    if (pendingSaveCountRef.current > 0) {
-      setIsSaving(true);
-      return;
-    }
-    if (saveFailedRef.current) {
-      setIsSaving(false);
-      setLastSavedTime(null);
-      return;
-    }
-    markSaved();
-  }, [markSaved]);
+      if (!isMountedRef.current) return;
+      if (pendingSaveCountRef.current > 0) {
+        setIsSaving(true);
+        return;
+      }
+      if (saveFailedRef.current) {
+        setIsSaving(false);
+        setLastSavedTime(null);
+        return;
+      }
+      markSaved();
+    },
+    [markSaved],
+  );
 
   return {
     isSaving,

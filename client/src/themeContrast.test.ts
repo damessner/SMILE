@@ -61,7 +61,11 @@ const TAILWIND_DEFAULT_SLATE: Record<string, string> = {
   '--color-slate-950': '#020617',
 };
 
-function resolveToken(name: string, tokens: Record<string, string>, seen = new Set<string>()): string {
+function resolveToken(
+  name: string,
+  tokens: Record<string, string>,
+  seen = new Set<string>(),
+): string {
   if (seen.has(name)) {
     throw new Error(`Circular CSS variable reference: ${name}`);
   }
@@ -157,9 +161,21 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
   { label: 'on-surface / surface-0', fg: '--color-on-surface', bg: '--color-surface-0' },
   { label: 'on-surface / surface-1', fg: '--color-on-surface', bg: '--color-surface-1' },
   { label: 'on-surface / surface-2', fg: '--color-on-surface', bg: '--color-surface-2' },
-  { label: 'on-surface-variant / surface-0', fg: '--color-on-surface-variant', bg: '--color-surface-0' },
-  { label: 'on-surface-variant / surface-1', fg: '--color-on-surface-variant', bg: '--color-surface-1' },
-  { label: 'on-surface-variant / surface-2', fg: '--color-on-surface-variant', bg: '--color-surface-2' },
+  {
+    label: 'on-surface-variant / surface-0',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-0',
+  },
+  {
+    label: 'on-surface-variant / surface-1',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-1',
+  },
+  {
+    label: 'on-surface-variant / surface-2',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-2',
+  },
   // Heatmap & card counter tokens
   { label: 'heat-hot-fg / critical', fg: '--heat-hot-fg', bg: '--color-critical' },
   { label: 'card-count-green', fg: '--card-count-green-fg', bg: '--card-count-green-bg' },

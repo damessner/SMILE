@@ -13,11 +13,7 @@ const SIX_CRITERIA: RubricCriterion[] = Array.from({ length: 6 }, (_, i) => ({
   id: `crit_${i + 1}`,
   name: `Dimension ${i + 1}`,
   position: i + 1,
-  items: [
-    { key: `item_${i * 3 + 1}` },
-    { key: `item_${i * 3 + 2}` },
-    { key: `item_${i * 3 + 3}` },
-  ],
+  items: [{ key: `item_${i * 3 + 1}` }, { key: `item_${i * 3 + 2}` }, { key: `item_${i * 3 + 3}` }],
 }));
 
 const ONE_ITEM_CRITERIA: RubricCriterion[] = Array.from({ length: 6 }, (_, i) => ({
@@ -134,6 +130,7 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     const user = userEvent.setup();
     const anna = pupil(1, 'Anna Multi', [evaluation('D', [])]);
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for focus-restoration lifecycle.
     function Harness() {
       const [open, setOpen] = React.useState(false);
       return (
@@ -198,7 +195,9 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
     expect(portalRoot).not.toBeNull();
     expect(portalRoot?.parentElement).toBe(document.body);
     expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
-    expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(
+      baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible'),
+    ).not.toBeNull();
     expect(baseElement.querySelector('.sticky.top-0.print\\:hidden')).not.toBeNull();
 
     rerender(

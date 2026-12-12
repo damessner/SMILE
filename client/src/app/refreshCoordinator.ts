@@ -110,11 +110,7 @@ function extractEventMetadata(event: LiveSyncEvent): {
 }
 
 export interface RefreshCoordinator {
-  run: (
-    key: string,
-    fetcher: () => Promise<void>,
-    options?: RunRefreshOptions,
-  ) => Promise<void>;
+  run: (key: string, fetcher: () => Promise<void>, options?: RunRefreshOptions) => Promise<void>;
   beginLocalMutation: (
     eventTypes: readonly string[],
     matcher?: LocalMutationMatcher,
@@ -131,9 +127,7 @@ export interface RefreshCoordinator {
  * 3. Deduplicates dual-room WebSocket timeout broadcasts (selectedClassId + room 999).
  * 4. Coalesces/suppresses the initiating tab's own WebSocket echo during local mutations.
  */
-export function createRefreshCoordinator(
-  now: () => number = () => Date.now(),
-): RefreshCoordinator {
+export function createRefreshCoordinator(now: () => number = () => Date.now()): RefreshCoordinator {
   const inFlight = new Map<string, InFlightEntry>();
   const localMutations: LocalMutationRecord[] = [];
   const recentBroadcasts = new Map<string, number>();

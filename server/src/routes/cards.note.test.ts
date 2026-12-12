@@ -5,7 +5,10 @@ const CARD_ID = '11111111-1111-4111-8111-111111111111';
 
 const state = vi.hoisted(() => ({
   access: {} as Record<string, unknown>,
-  pupil: { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false } as Record<string, unknown> | null,
+  pupil: { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false } as Record<
+    string,
+    unknown
+  > | null,
   existingCard: null as Record<string, unknown> | null,
   updatedRow: null as Record<string, unknown> | null,
   insertedAudits: [] as Array<{ table: string | null; values: Record<string, any> }>,
@@ -102,11 +105,7 @@ function cookieFor(overrides: Record<string, unknown> = {}) {
   })}`;
 }
 
-function updateNote(
-  note: string | null,
-  cookie = cookieFor(),
-  cardId = CARD_ID,
-) {
+function updateNote(note: string | null, cookie = cookieFor(), cardId = CARD_ID) {
   return app.inject({
     method: 'PUT',
     url: `/api/cards/${cardId}/note`,

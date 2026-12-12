@@ -12,8 +12,9 @@ describe('verify-env backup detection', () => {
       fs.mkdirSync(deepDir, { recursive: true });
       fs.writeFileSync(path.join(deepDir, 'backup-deep.zip'), 'synthetic test data');
 
-      expect(findStrayBackups(tmpDir).map((entry) => path.basename(entry.path)))
-        .toContain('backup-deep.zip');
+      expect(findStrayBackups(tmpDir).map((entry) => path.basename(entry.path))).toContain(
+        'backup-deep.zip',
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

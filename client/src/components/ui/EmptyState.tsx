@@ -29,9 +29,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       aria-atomic={announce ? 'true' : undefined}
       className={`surface-1 rounded-2xl px-6 py-14 text-center text-on-surface-muted ${className}`}
     >
-      {icon && <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2/70 text-on-surface-muted">{icon}</div>}
+      {icon && (
+        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2/70 text-on-surface-muted">
+          {icon}
+        </div>
+      )}
       <TitleTag className="text-base font-bold text-on-surface">{title}</TitleTag>
-      {description && <p className="mx-auto mt-1 max-w-md text-sm text-on-surface-muted">{description}</p>}
+      {description && (
+        <p className="mx-auto mt-1 max-w-md text-sm text-on-surface-muted">{description}</p>
+      )}
       {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );

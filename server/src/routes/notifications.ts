@@ -40,7 +40,9 @@ export const notificationRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/preferences', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
     if (user.role === 'pupil') {
-      return reply.status(403).send({ error: 'Schülerkonten können keine Benachrichtigungen abonnieren.' });
+      return reply
+        .status(403)
+        .send({ error: 'Schülerkonten können keine Benachrichtigungen abonnieren.' });
     }
 
     const [preference] = await db
@@ -116,7 +118,9 @@ export const notificationRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const user = requireAuth(request);
       if (user.role === 'pupil') {
-        return reply.status(403).send({ error: 'Schülerkonten können keine Benachrichtigungen abonnieren.' });
+        return reply
+          .status(403)
+          .send({ error: 'Schülerkonten können keine Benachrichtigungen abonnieren.' });
       }
       if (!assertPasswordCurrent(user, reply)) return;
 
@@ -131,10 +135,15 @@ export const notificationRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Bitte eine gültige E-Mail-Adresse angeben.');
       }
       if (active.length > 0 && !cleanEmail) {
-        return badRequest(reply, 'Bitte eine gültige E-Mail-Adresse für die Benachrichtigungen angeben.');
+        return badRequest(
+          reply,
+          'Bitte eine gültige E-Mail-Adresse für die Benachrichtigungen angeben.',
+        );
       }
 
-      const classIds = [...new Set(active.map((s) => s.classId).filter((id): id is number => !!id))];
+      const classIds = [
+        ...new Set(active.map((s) => s.classId).filter((id): id is number => !!id)),
+      ];
       if (classIds.length !== active.length) {
         return badRequest(reply, 'Jede Klasse darf nur einmal ausgewählt werden.');
       }

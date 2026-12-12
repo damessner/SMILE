@@ -35,7 +35,12 @@ import {
   timetableLessons,
   webuntisSyncOutbox,
 } from '../db/schema.js';
-import { assertPasswordCurrent, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import {
+  assertPasswordCurrent,
+  invalidateTeacherCache,
+  requireAuth,
+  safeTeacherId,
+} from '../lib/guards.js';
 import { invalidateSessionStateCache } from '../lib/session.js';
 import type { AuthUser } from '../lib/guards.js';
 import { parsePageParams } from '../lib/pagination.js';
@@ -67,7 +72,9 @@ const defaultRestoreRunner: RestoreRunner = async (dbUrl, backupPath, safetyPath
     await runTool('pg_dump', ['--version']);
     await runTool('pg_restore', ['--version']);
   } catch {
-    throw new PreRestoreError('PostgreSQL-Werkzeuge (pg_dump / pg_restore) sind auf dem Server nicht im PATH verfügbar.');
+    throw new PreRestoreError(
+      'PostgreSQL-Werkzeuge (pg_dump / pg_restore) sind auf dem Server nicht im PATH verfügbar.',
+    );
   }
 
   // Pre-flight: the archive must actually be a pg_dump archive. `--list` reads the file
@@ -235,23 +242,125 @@ function idCursor(row: ExportRow): string | number | null {
 }
 
 const EXPORT_TABLES: readonly ExportTableSpec[] = [
-  { key: 'teachers', table: teachers, cursorKind: 'single', cursorColumn: teachers.id, getCursor: idCursor },
-  { key: 'classes', table: schoolClasses, cursorKind: 'single', cursorColumn: schoolClasses.id, getCursor: idCursor },
-  { key: 'pupils', table: pupils, cursorKind: 'single', cursorColumn: pupils.id, getCursor: idCursor },
-  { key: 'pupilSubjectTeachers', table: pupilSubjectTeachers, cursorKind: 'single', cursorColumn: pupilSubjectTeachers.id, getCursor: idCursor },
-  { key: 'teachingAssignments', table: teachingAssignments, cursorKind: 'single', cursorColumn: teachingAssignments.id, getCursor: idCursor },
-  { key: 'timetableLessons', table: timetableLessons, cursorKind: 'single', cursorColumn: timetableLessons.id, getCursor: idCursor },
-  { key: 'observationRounds', table: observationRounds, cursorKind: 'single', cursorColumn: observationRounds.id, getCursor: idCursor },
-  { key: 'classRoundLocks', table: classRoundLocks, cursorKind: 'single', cursorColumn: classRoundLocks.id, getCursor: idCursor },
-  { key: 'rubrics', table: assessmentRubrics, cursorKind: 'single', cursorColumn: assessmentRubrics.id, getCursor: idCursor },
-  { key: 'rubricCriteria', table: rubricCriteria, cursorKind: 'single', cursorColumn: rubricCriteria.id, getCursor: idCursor },
-  { key: 'evaluations', table: evaluations, cursorKind: 'single', cursorColumn: evaluations.id, getCursor: idCursor },
-  { key: 'evaluationItems', table: evaluationItems, cursorKind: 'single', cursorColumn: evaluationItems.id, getCursor: idCursor },
-  { key: 'behaviorCards', table: behaviorCards, cursorKind: 'single', cursorColumn: behaviorCards.id, getCursor: idCursor },
-  { key: 'pupilBehaviorActions', table: pupilBehaviorActions, cursorKind: 'single', cursorColumn: pupilBehaviorActions.id, getCursor: idCursor },
-  { key: 'finalRanks', table: finalRanks, cursorKind: 'single', cursorColumn: finalRanks.id, getCursor: idCursor },
-  { key: 'timeoutIncidents', table: timeoutIncidents, cursorKind: 'single', cursorColumn: timeoutIncidents.id, getCursor: idCursor },
-  { key: 'timeoutEscalations', table: timeoutEscalations, cursorKind: 'single', cursorColumn: timeoutEscalations.id, getCursor: idCursor },
+  {
+    key: 'teachers',
+    table: teachers,
+    cursorKind: 'single',
+    cursorColumn: teachers.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'classes',
+    table: schoolClasses,
+    cursorKind: 'single',
+    cursorColumn: schoolClasses.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'pupils',
+    table: pupils,
+    cursorKind: 'single',
+    cursorColumn: pupils.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'pupilSubjectTeachers',
+    table: pupilSubjectTeachers,
+    cursorKind: 'single',
+    cursorColumn: pupilSubjectTeachers.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'teachingAssignments',
+    table: teachingAssignments,
+    cursorKind: 'single',
+    cursorColumn: teachingAssignments.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'timetableLessons',
+    table: timetableLessons,
+    cursorKind: 'single',
+    cursorColumn: timetableLessons.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'observationRounds',
+    table: observationRounds,
+    cursorKind: 'single',
+    cursorColumn: observationRounds.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'classRoundLocks',
+    table: classRoundLocks,
+    cursorKind: 'single',
+    cursorColumn: classRoundLocks.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'rubrics',
+    table: assessmentRubrics,
+    cursorKind: 'single',
+    cursorColumn: assessmentRubrics.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'rubricCriteria',
+    table: rubricCriteria,
+    cursorKind: 'single',
+    cursorColumn: rubricCriteria.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'evaluations',
+    table: evaluations,
+    cursorKind: 'single',
+    cursorColumn: evaluations.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'evaluationItems',
+    table: evaluationItems,
+    cursorKind: 'single',
+    cursorColumn: evaluationItems.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'behaviorCards',
+    table: behaviorCards,
+    cursorKind: 'single',
+    cursorColumn: behaviorCards.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'pupilBehaviorActions',
+    table: pupilBehaviorActions,
+    cursorKind: 'single',
+    cursorColumn: pupilBehaviorActions.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'finalRanks',
+    table: finalRanks,
+    cursorKind: 'single',
+    cursorColumn: finalRanks.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'timeoutIncidents',
+    table: timeoutIncidents,
+    cursorKind: 'single',
+    cursorColumn: timeoutIncidents.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'timeoutEscalations',
+    table: timeoutEscalations,
+    cursorKind: 'single',
+    cursorColumn: timeoutEscalations.id,
+    getCursor: idCursor,
+  },
   {
     key: 'notificationPreferences',
     table: notificationPreferences,
@@ -269,9 +378,27 @@ const EXPORT_TABLES: readonly ExportTableSpec[] = [
         ? [row.userId, row.classId]
         : null,
   },
-  { key: 'webuntisSyncOutbox', table: webuntisSyncOutbox, cursorKind: 'single', cursorColumn: webuntisSyncOutbox.id, getCursor: idCursor },
-  { key: 'auditLogs', table: auditLogs, cursorKind: 'single', cursorColumn: auditLogs.id, getCursor: idCursor },
-  { key: 'passwordResetRequests', table: passwordResets, cursorKind: 'single', cursorColumn: passwordResets.id, getCursor: idCursor },
+  {
+    key: 'webuntisSyncOutbox',
+    table: webuntisSyncOutbox,
+    cursorKind: 'single',
+    cursorColumn: webuntisSyncOutbox.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'auditLogs',
+    table: auditLogs,
+    cursorKind: 'single',
+    cursorColumn: auditLogs.id,
+    getCursor: idCursor,
+  },
+  {
+    key: 'passwordResetRequests',
+    table: passwordResets,
+    cursorKind: 'single',
+    cursorColumn: passwordResets.id,
+    getCursor: idCursor,
+  },
 ];
 
 const DEFAULT_EXPORT_BATCH_SIZE = 1000;
@@ -328,7 +455,8 @@ async function* streamTableBatches(
       if (lastSingleCursor !== null && typeof base.where === 'function') {
         scoped = base.where(gt(spec.cursorColumn, lastSingleCursor));
       }
-      ordered = typeof scoped.orderBy === 'function' ? scoped.orderBy(asc(spec.cursorColumn)) : scoped;
+      ordered =
+        typeof scoped.orderBy === 'function' ? scoped.orderBy(asc(spec.cursorColumn)) : scoped;
     } else {
       const [colA, colB] = spec.cursorColumns;
       if (lastCompositeCursor !== null && typeof base.where === 'function') {
@@ -685,7 +813,9 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       const targetFilePath = path.join(backupDir, cleanId);
 
       if (!(await fileExists(targetFilePath))) {
-        return reply.status(404).send({ error: 'Das ausgewählte Backup wurde auf dem Server nicht gefunden.' });
+        return reply
+          .status(404)
+          .send({ error: 'Das ausgewählte Backup wurde auf dem Server nicht gefunden.' });
       }
 
       // Ensure backup directory exists if writing safety snapshot
@@ -718,12 +848,22 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
           // a crash mid-decrypt cannot leave a world-readable plaintext dump behind.
           await fsPromises.writeFile(tempDecryptedPath, '', { mode: 0o600 });
           // The passphrase travels in the child environment, not argv (visible in the process list).
-          await runTool('openssl', [
-            'enc', '-d', '-aes-256-cbc', '-pbkdf2',
-            '-in', targetFilePath,
-            '-out', tempDecryptedPath,
-            '-pass', 'env:SMILE_BACKUP_PASSPHRASE',
-          ], { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] });
+          await runTool(
+            'openssl',
+            [
+              'enc',
+              '-d',
+              '-aes-256-cbc',
+              '-pbkdf2',
+              '-in',
+              targetFilePath,
+              '-out',
+              tempDecryptedPath,
+              '-pass',
+              'env:SMILE_BACKUP_PASSPHRASE',
+            ],
+            { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] },
+          );
           targetRestorePath = tempDecryptedPath;
         }
 
@@ -740,12 +880,19 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
         const failAfterDestructiveStep = async (err: unknown) => {
           const rolledBack = await rollbackToSafety(dbUrl, safetyFilePath, request.log);
           request.log.error(
-            { ...safeErrorLogFields(err), safetyBackup: safetyFileName, rollbackSucceeded: rolledBack },
+            {
+              ...safeErrorLogFields(err),
+              safetyBackup: safetyFileName,
+              rollbackSucceeded: rolledBack,
+            },
             'Database restore failed',
           );
           if (rolledBack) {
             await invalidateAfterRestore().catch((cacheErr) => {
-              request.log.error(safeErrorLogFields(cacheErr), 'Failed to invalidate sessions after rollback');
+              request.log.error(
+                safeErrorLogFields(cacheErr),
+                'Failed to invalidate sessions after rollback',
+              );
             });
           } else {
             // The database may be half-restored. Do not release the gate and let
@@ -795,7 +942,8 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
               request.log,
             );
             return reply.status(500).send({
-              error: 'Wiederherstellung fehlgeschlagen. Die Datenbank wurde nicht verändert. Überprüfen Sie die Server-Logs.',
+              error:
+                'Wiederherstellung fehlgeschlagen. Die Datenbank wurde nicht verändert. Überprüfen Sie die Server-Logs.',
               preRestoreBackup: safetyExists ? safetyFileName : null,
               rollback: { attempted: false, succeeded: false },
               liveSyncReopened: true,

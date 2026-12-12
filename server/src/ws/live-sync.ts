@@ -1,16 +1,27 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import {
-  evaluationItems,
-  evaluations,
-  teachingAssignments,
-} from '../db/schema.js';
+import { evaluationItems, evaluations, teachingAssignments } from '../db/schema.js';
 import { config } from '../config.js';
 import { getPersistedUserSessionState, type PersistedUserSessionState } from '../lib/session.js';
 import { TokenBucket } from '../lib/ws-rate-limit.js';
 import { safeErrorLogFields } from '../lib/log-safety.js';
-import { getClassAccess, findPupilInClass, canRatePupilSubject, canRateSubject, hasPersistedTeacherActor, MAX_POSTGRES_INTEGER, parsePositiveInt, LW_CLASS_ID, type AuthUser } from '../lib/guards.js';
-import { isValidRating, invalidateRubricCache, loadRubricIndex, resolveCriterionId } from '../lib/rubric.js';
+import {
+  getClassAccess,
+  findPupilInClass,
+  canRatePupilSubject,
+  canRateSubject,
+  hasPersistedTeacherActor,
+  MAX_POSTGRES_INTEGER,
+  parsePositiveInt,
+  LW_CLASS_ID,
+  type AuthUser,
+} from '../lib/guards.js';
+import {
+  isValidRating,
+  invalidateRubricCache,
+  loadRubricIndex,
+  resolveCriterionId,
+} from '../lib/rubric.js';
 import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
 import {
   acquireClassRoundSharedLock,
@@ -56,7 +67,14 @@ const MAX_LOGGED_TYPE_CHARS = 64;
 const SUBSCRIBE_PAYLOAD_KEYS = ['classId'] as const;
 const FOCUS_PAYLOAD_KEYS = ['classId', 'pupilId', 'itemKey', 'subjectCode'] as const;
 const UPDATE_RATING_PAYLOAD_KEYS = [
-  'classId', 'pupilId', 'subjectCode', 'itemKey', 'rating', 'expectedVersion', 'criterionId', 'clientMutationId',
+  'classId',
+  'pupilId',
+  'subjectCode',
+  'itemKey',
+  'rating',
+  'expectedVersion',
+  'criterionId',
+  'clientMutationId',
 ] as const;
 
 function isClientMutationId(value: unknown): value is string {
@@ -77,7 +95,10 @@ function sendRatingError(
   });
 }
 
-function acknowledgeRatingWrite(client: ClientConnection, clientMutationId: string | undefined): void {
+function acknowledgeRatingWrite(
+  client: ClientConnection,
+  clientMutationId: string | undefined,
+): void {
   if (clientMutationId) sendTo(client, { type: 'RATING_ACK', clientMutationId });
 }
 
@@ -85,7 +106,10 @@ function isPayloadRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasOnlyKeys(payload: unknown, allowedKeys: readonly string[]): payload is Record<string, unknown> {
+function hasOnlyKeys(
+  payload: unknown,
+  allowedKeys: readonly string[],
+): payload is Record<string, unknown> {
   return isPayloadRecord(payload) && Object.keys(payload).every((key) => allowedKeys.includes(key));
 }
 
@@ -104,12 +128,14 @@ function isInboundEnvelope(value: unknown): value is InboundEnvelope {
  */
 function logUnknownMessageType(messageType: string, suppressedSinceLastLog: number): void {
   const type = Array.from(messageType).slice(0, MAX_LOGGED_TYPE_CHARS).join('');
-  console.warn(JSON.stringify({
-    level: 'warn',
-    event: 'ws_unknown_message_type',
-    messageType: type,
-    suppressedSinceLastLog,
-  }));
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      event: 'ws_unknown_message_type',
+      messageType: type,
+      suppressedSinceLastLog,
+    }),
+  );
 }
 
 function rawMessageLength(raw: unknown): number | undefined {
@@ -175,7 +201,12 @@ async function canStillReadClass(
   return allowed;
 }
 
-function softLockKey(classId: number, subjectCode: string, pupilId: number, itemKey: string): string {
+function softLockKey(
+  classId: number,
+  subjectCode: string,
+  pupilId: number,
+  itemKey: string,
+): string {
   return `${classId}|${subjectCode}|${pupilId}|${itemKey}`;
 }
 
@@ -196,25 +227,32 @@ export function broadcastToClass(
 ): Promise<void> {
   const room = classRooms.get(classId);
   if (!room) return Promise.resolve();
-  return Promise.all(Array.from(room).map(async (client) => {
-    if (client.ws === excludeClient || client.ws.readyState !== WS_OPEN || !(await ensureLiveSession(client))) return;
-    const readable = await canStillReadClass(client, classId);
-    // Unknown (lookup failed): deliver nothing to this recipient this time, but keep the
-    // room membership so live sync recovers on the next event instead of staying dead
-    // until a page reload.
-    if (readable === null) return;
-    if (!readable) {
-      leaveRoom(client, classId);
-      sendTo(client, {
-        type: 'ERROR',
-        message: 'Ihr Zugriff auf diese Klasse wurde beendet.',
-        code: 'CLASS_ACCESS_REVOKED',
-        classId,
-      });
-      return;
-    }
-    sendTo(client, message);
-  })).then(() => undefined);
+  return Promise.all(
+    Array.from(room).map(async (client) => {
+      if (
+        client.ws === excludeClient ||
+        client.ws.readyState !== WS_OPEN ||
+        !(await ensureLiveSession(client))
+      )
+        return;
+      const readable = await canStillReadClass(client, classId);
+      // Unknown (lookup failed): deliver nothing to this recipient this time, but keep the
+      // room membership so live sync recovers on the next event instead of staying dead
+      // until a page reload.
+      if (readable === null) return;
+      if (!readable) {
+        leaveRoom(client, classId);
+        sendTo(client, {
+          type: 'ERROR',
+          message: 'Ihr Zugriff auf diese Klasse wurde beendet.',
+          code: 'CLASS_ACCESS_REVOKED',
+          classId,
+        });
+        return;
+      }
+      sendTo(client, message);
+    }),
+  ).then(() => undefined);
 }
 
 /**
@@ -222,7 +260,10 @@ export function broadcastToClass(
  * closeUserWebSockets handles resets on this worker; this check covers sockets
  * owned by other workers, both when they send and before they receive broadcasts.
  */
-async function ensureLiveSession(client: ClientConnection, clientMutationId?: string): Promise<boolean> {
+async function ensureLiveSession(
+  client: ClientConnection,
+  clientMutationId?: string,
+): Promise<boolean> {
   let state: PersistedUserSessionState | null;
   try {
     state = await getPersistedUserSessionState(client.user.id);
@@ -232,7 +273,9 @@ async function ensureLiveSession(client: ClientConnection, clientMutationId?: st
 
   // Priority: deactivated > password change required > revoked session.
   const accountDeactivated = state?.teacherActive === false && client.user.role !== 'admin';
-  const passwordChangeRequired = Boolean(client.user.mustChangePassword || state?.mustChangePassword);
+  const passwordChangeRequired = Boolean(
+    client.user.mustChangePassword || state?.mustChangePassword,
+  );
   // Durable role/teacher linkage is part of the session, exactly as in `buildSessionGuard`.
   // A socket keeps the identity frozen at handshake time, so without this comparison an
   // account demoted by out-of-band SQL (or re-linked to another teacher row) kept its old
@@ -382,7 +425,11 @@ export function handleWebSocketConnection(ws: WsLike, user: AuthUser, teacherNam
       const envelope: unknown = JSON.parse(String(raw));
       if (!isInboundEnvelope(envelope)) return;
       const payload = envelope.payload ?? {};
-      if (envelope.type === 'UPDATE_RATING' && isPayloadRecord(payload) && isClientMutationId(payload.clientMutationId)) {
+      if (
+        envelope.type === 'UPDATE_RATING' &&
+        isPayloadRecord(payload) &&
+        isClientMutationId(payload.clientMutationId)
+      ) {
         responseMutationId = payload.clientMutationId;
       }
       if (!(await ensureLiveSession(client, responseMutationId))) return;
@@ -407,7 +454,10 @@ export function handleWebSocketConnection(ws: WsLike, user: AuthUser, teacherNam
         default: {
           // Still no reply to the client; only the server-side record is throttled.
           const now = Date.now();
-          if (lastUnknownTypeLogAt === undefined || now - lastUnknownTypeLogAt >= UNKNOWN_TYPE_LOG_INTERVAL_MS) {
+          if (
+            lastUnknownTypeLogAt === undefined ||
+            now - lastUnknownTypeLogAt >= UNKNOWN_TYPE_LOG_INTERVAL_MS
+          ) {
             logUnknownMessageType(envelope.type, unknownTypesSuppressed);
             lastUnknownTypeLogAt = now;
             unknownTypesSuppressed = 0;
@@ -456,9 +506,9 @@ async function onSubscribe(client: ClientConnection, payload: unknown): Promise<
   if (!access.canRead) {
     if (classId !== LW_CLASS_ID) {
       sendTo(client, {
-      type: 'ERROR',
-      message: 'Zugriff verweigert: Sie sind in dieser Klasse nicht eingeteilt.',
-    });
+        type: 'ERROR',
+        message: 'Zugriff verweigert: Sie sind in dieser Klasse nicht eingeteilt.',
+      });
       ws_disconnect(client);
     }
     return;
@@ -528,13 +578,19 @@ async function onCellFocus(client: ClientConnection, payload: unknown): Promise<
   if (!hasOnlyKeys(payload, FOCUS_PAYLOAD_KEYS)) return;
   const classId = parsePositiveInt(payload?.classId);
   const pupilId = parsePositiveInt(payload?.pupilId);
-  const itemKey = typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64 ? payload.itemKey.trim() : null;
+  const itemKey =
+    typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64
+      ? payload.itemKey.trim()
+      : null;
   const knownSubject = normalizeKnownSubject(payload?.subjectCode);
   if (!classId || !client.roomIds.has(classId) || !pupilId || !itemKey || !knownSubject) return;
 
   const access = await getClassAccess(client.user, classId);
   if (!canRateSubject(access, knownSubject.code)) return;
-  if (!(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))) return;
+  if (
+    !(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))
+  )
+    return;
 
   // Focus is advisory presence only; allow it for archived pupils so a cell
   // that is still rendered does not lose its lock signal. Writes reject them.
@@ -585,7 +641,10 @@ async function onCellBlur(client: ClientConnection, payload: unknown): Promise<v
   if (!hasOnlyKeys(payload, FOCUS_PAYLOAD_KEYS)) return;
   const classId = parsePositiveInt(payload?.classId);
   const pupilId = parsePositiveInt(payload?.pupilId);
-  const itemKey = typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64 ? payload.itemKey.trim() : null;
+  const itemKey =
+    typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64
+      ? payload.itemKey.trim()
+      : null;
   const knownSubject = normalizeKnownSubject(payload?.subjectCode);
   if (!classId || !client.roomIds.has(classId) || !pupilId || !itemKey || !knownSubject) return;
 
@@ -625,8 +684,14 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
 
   const classId = parsePositiveInt(payload?.classId);
   const pupilId = parsePositiveInt(payload?.pupilId);
-  const itemKey = typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64 ? payload.itemKey.trim() : null;
-  const rating = typeof payload?.rating === 'string' && payload.rating.length <= 16 ? payload.rating.trim() : null;
+  const itemKey =
+    typeof payload?.itemKey === 'string' && payload.itemKey.length <= 64
+      ? payload.itemKey.trim()
+      : null;
+  const rating =
+    typeof payload?.rating === 'string' && payload.rating.length <= 16
+      ? payload.rating.trim()
+      : null;
 
   if (!classId || !pupilId || !itemKey || rating === null) {
     sendRatingError(client, clientMutationId, 'Unvollständige Bewertung.');
@@ -664,12 +729,20 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
 
   const access = await getClassAccess(client.user, classId);
   if (!access.canRate) {
-    sendRatingError(client, clientMutationId, 'Zugriff verweigert: Sie sind für diese Klasse nicht als Lehrkraft eingeteilt.');
+    sendRatingError(
+      client,
+      clientMutationId,
+      'Zugriff verweigert: Sie sind für diese Klasse nicht als Lehrkraft eingeteilt.',
+    );
     return;
   }
 
   if (!canRateSubject(access, subjectCode)) {
-    sendRatingError(client, clientMutationId, 'Zugriff verweigert: Sie sind für dieses Fach in dieser Klasse nicht eingeteilt.');
+    sendRatingError(
+      client,
+      clientMutationId,
+      'Zugriff verweigert: Sie sind für dieses Fach in dieser Klasse nicht eingeteilt.',
+    );
     return;
   }
 
@@ -824,10 +897,7 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       .select()
       .from(evaluationItems)
       .where(
-        and(
-          eq(evaluationItems.evaluationId, evalRecord.id),
-          eq(evaluationItems.itemKey, itemKey),
-        ),
+        and(eq(evaluationItems.evaluationId, evalRecord.id), eq(evaluationItems.itemKey, itemKey)),
       )
       .limit(1);
 
@@ -889,10 +959,7 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
         updatedAt: new Date(),
       })
       .where(
-        and(
-          eq(evaluationItems.id, existingItem.id),
-          eq(evaluationItems.version, expectedVersion),
-        ),
+        and(eq(evaluationItems.id, existingItem.id), eq(evaluationItems.version, expectedVersion)),
       )
       .returning();
 
@@ -935,7 +1002,11 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       );
       return;
     case 'race_error':
-      sendRatingError(client, clientMutationId, 'Diese Bewertung wurde gerade von einer Kollegin gesetzt.');
+      sendRatingError(
+        client,
+        clientMutationId,
+        'Diese Bewertung wurde gerade von einer Kollegin gesetzt.',
+      );
       return;
     case 'conflict_missing':
       sendTo(client, {

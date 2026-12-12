@@ -57,8 +57,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
   function makeSelect() {
     let tableName = 'unknown';
-    const resolveRows = () =>
-      (dbMocks.tables as Record<string, unknown[]>)[tableName] ?? [];
+    const resolveRows = () => (dbMocks.tables as Record<string, unknown[]>)[tableName] ?? [];
 
     const chain: any = {
       from: (table: unknown) => {
@@ -73,6 +72,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
       where: () => chain,
       orderBy: () => chain,
       limit: async (n: number) => resolveRows().slice(0, n),
+      // biome-ignore lint/suspicious/noThenProperty: Intentional thenable mock for Drizzle query builder.
       then: <T>(onFulfilled: (value: unknown[]) => T) =>
         Promise.resolve(resolveRows()).then(onFulfilled),
     };
@@ -219,9 +219,7 @@ describe('buildRedCardCard', () => {
     const payload = buildRedCardCard({ ...message, direction: 'revoked' });
     const content = payload.attachments[0]!.content as any;
 
-    expect(content.body[0].text).toBe(
-      'Rote Karte zurückgezogen – Rang wiederhergestellt',
-    );
+    expect(content.body[0].text).toBe('Rote Karte zurückgezogen – Rang wiederhergestellt');
     expect(content.body[0].color).toBe('Good');
     expect(content.body[1].facts).toContainEqual({
       title: 'Zurückgezogen von',
@@ -266,23 +264,17 @@ describe('postTeamsCard', () => {
     expect(init?.method).toBe('POST');
     const sent = JSON.parse(String(init?.body));
     expect(sent.type).toBe('message');
-    expect(sent.attachments[0].contentType).toBe(
-      'application/vnd.microsoft.card.adaptive',
-    );
+    expect(sent.attachments[0].contentType).toBe('application/vnd.microsoft.card.adaptive');
   });
 
   it('returns false instead of throwing when Teams rejects the card', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('nope', { status: 500 }),
-    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('nope', { status: 500 }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(
       postTeamsCard(buildRedCardCard(message), 'https://example.test/webhook'),
     ).resolves.toBe(false);
-    expect(warn).toHaveBeenCalledWith(
-      '[teams] webhook rejected the card with HTTP 500',
-    );
+    expect(warn).toHaveBeenCalledWith('[teams] webhook rejected the card with HTTP 500');
   });
 
   it('returns false instead of throwing when the network fails', async () => {

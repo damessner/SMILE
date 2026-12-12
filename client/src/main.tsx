@@ -28,5 +28,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         </ConfirmProvider>
       </ToastProvider>
     </ThemeProvider>
-  </React.StrictMode>
+  </React.StrictMode>,
 );

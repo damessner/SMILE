@@ -91,7 +91,9 @@ async function seed() {
   // 2. Classes and pupils ----------------------------------------------------
   console.log('Ingesting classes and pupils...');
   const csvRaw = fs.readFileSync(pupilsFile, 'utf8').replace(/^\uFEFF/, '');
-  const records = parse(csvRaw, { columns: true, skip_empty_lines: true }) as Array<Record<string, string>>;
+  const records = parse(csvRaw, { columns: true, skip_empty_lines: true }) as Array<
+    Record<string, string>
+  >;
 
   const classMap = new Map<
     number,
@@ -263,7 +265,9 @@ async function seed() {
   if (created > 0) {
     // Say the one thing an operator must not leave this log without.
     console.warn('  WARNING: all ' + created + ' new accounts share one bootstrap password.');
-    console.warn('  Hand each teacher their credential privately and have them change it at first login.');
+    console.warn(
+      '  Hand each teacher their credential privately and have them change it at first login.',
+    );
   }
   console.log(`  New accounts start on the bootstrap password and must change it at first login.`);
 
@@ -349,7 +353,10 @@ async function seed() {
         name: 'Verstehen statt Erledigen',
         position: 6,
         items: [
-          { key: 'verst_1', label: 'Überprüft das eigene Verständnis, nicht nur die Vollständigkeit' },
+          {
+            key: 'verst_1',
+            label: 'Überprüft das eigene Verständnis, nicht nur die Vollständigkeit',
+          },
           { key: 'verst_2', label: 'Arbeitet Fehlerursachen konstruktiv auf' },
           { key: 'verst_3', label: 'Setzt auf Qualität vor Quantität' },
         ],

@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { LW_CLASS_ID } from './guards.js';
 
-const { updateReturningMock, selectWhereMock, insertValuesMock, broadcastMock, poolQueryMock } = vi.hoisted(() => ({
-  updateReturningMock: vi.fn(),
-  selectWhereMock: vi.fn(),
-  insertValuesMock: vi.fn(async () => undefined),
-  broadcastMock: vi.fn(),
-  poolQueryMock: vi.fn(async () => ({ rows: [{ pupil_name: 'Max Muster', class_name: '3a' }] })),
-}));
+const { updateReturningMock, selectWhereMock, insertValuesMock, broadcastMock, poolQueryMock } =
+  vi.hoisted(() => ({
+    updateReturningMock: vi.fn(),
+    selectWhereMock: vi.fn(),
+    insertValuesMock: vi.fn(async () => undefined),
+    broadcastMock: vi.fn(),
+    poolQueryMock: vi.fn(async () => ({ rows: [{ pupil_name: 'Max Muster', class_name: '3a' }] })),
+  }));
 
 vi.mock('../db/index.js', () => ({
   getPool: vi.fn(() => ({ query: poolQueryMock })),
@@ -174,7 +175,10 @@ describe('timeout sweeper', () => {
       resolvedByShort: null,
       resolutionNote: null,
     });
-    expect(broadcastMock).toHaveBeenCalledWith(LW_CLASS_ID, expect.objectContaining({ type: 'TIMEOUT_OVERDUE' }));
+    expect(broadcastMock).toHaveBeenCalledWith(
+      LW_CLASS_ID,
+      expect.objectContaining({ type: 'TIMEOUT_OVERDUE' }),
+    );
 
     broadcastMock.mockClear();
     const second = await sweepOverdueTimeouts(now, 5);

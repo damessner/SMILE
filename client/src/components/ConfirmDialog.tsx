@@ -26,9 +26,7 @@ export interface ConfirmOptions {
 
 type Resolver = (value: boolean) => void;
 
-const ConfirmContext = createContext<
-  ((options: ConfirmOptions) => Promise<boolean>) | null
->(null);
+const ConfirmContext = createContext<((options: ConfirmOptions) => Promise<boolean>) | null>(null);
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const [request, setRequest] = useState<ConfirmOptions | null>(null);
@@ -93,41 +91,46 @@ function ConfirmDialog({
       initialFocusRef={danger ? cancelRef : confirmRef}
     >
       <div className="flex items-start gap-3 mb-4">
-          {danger && (
-            <div className="shrink-0 w-10 h-10 rounded-xl bg-critical/15 text-critical
-                            flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-            </div>
-          )}
-          <h2 id="confirm-title" className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight">
-            {title}
-          </h2>
-        </div>
-
-        {message && (
-          <p id="confirm-message" className="text-sm text-on-surface-variant leading-relaxed mb-6">
-            {message}
-          </p>
+        {danger && (
+          <div
+            className="shrink-0 w-10 h-10 rounded-xl bg-critical/15 text-critical
+                            flex items-center justify-center"
+          >
+            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+          </div>
         )}
+        <h2
+          id="confirm-title"
+          className="text-lg font-extrabold text-on-surface pt-1.5 leading-tight"
+        >
+          {title}
+        </h2>
+      </div>
 
-        <div className="flex gap-3">
-          <Button
-            ref={cancelRef}
-            variant="secondary"
-            onClick={() => onSettle(false)}
-            className="flex-1"
-          >
-            {cancelLabel}
-          </Button>
-          <Button
-            ref={confirmRef}
-            variant={danger ? 'danger' : 'primary'}
-            onClick={() => onSettle(true)}
-            className="flex-1"
-          >
-            {confirmLabel}
-          </Button>
-        </div>
+      {message && (
+        <p id="confirm-message" className="text-sm text-on-surface-variant leading-relaxed mb-6">
+          {message}
+        </p>
+      )}
+
+      <div className="flex gap-3">
+        <Button
+          ref={cancelRef}
+          variant="secondary"
+          onClick={() => onSettle(false)}
+          className="flex-1"
+        >
+          {cancelLabel}
+        </Button>
+        <Button
+          ref={confirmRef}
+          variant={danger ? 'danger' : 'primary'}
+          onClick={() => onSettle(true)}
+          className="flex-1"
+        >
+          {confirmLabel}
+        </Button>
+      </div>
     </Dialog>
   );
 }

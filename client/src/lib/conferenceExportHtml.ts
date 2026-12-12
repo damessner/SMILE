@@ -177,9 +177,7 @@ function voteBar(pupil: ConferenceExportPupil): string {
 
 function pupilRow(pupil: ConferenceExportPupil): string {
   const suggestion = `${escapeHtml(pupil.suggestedRank ?? 'Ausstehend')}${pupil.hasRedCardDemotion ? ' (Rangabzug Karten)' : ''}`;
-  const decision = pupil.confirmedRank
-    ? `✓ ${escapeHtml(pupil.confirmedRank)}`
-    : '○ Ausstehend';
+  const decision = pupil.confirmedRank ? `✓ ${escapeHtml(pupil.confirmedRank)}` : '○ Ausstehend';
   const cards = [
     pupil.redCards > 0 ? `<span class="card red">${pupil.redCards} rot</span>` : '',
     pupil.yellowCards > 0 ? `<span class="card yellow">${pupil.yellowCards} gelb</span>` : '',

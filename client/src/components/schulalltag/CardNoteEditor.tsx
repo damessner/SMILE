@@ -82,9 +82,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
     tagChanged: boolean,
   ) => {
     const saveCall = () =>
-      tagChanged
-        ? updateCardNote(cardId, nextNote, nextTagId)
-        : updateCardNote(cardId, nextNote);
+      tagChanged ? updateCardNote(cardId, nextNote, nextTagId) : updateCardNote(cardId, nextNote);
     const savedTagArg = tagChanged ? nextTagId : undefined;
     const enqueueNoteEdit = () => {
       offlineOutbox.enqueue({
@@ -151,10 +149,9 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   if (isEditing) {
     return (
-      <div
-        className="mt-2 space-y-2.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      // biome-ignore lint/a11y/noStaticElementInteractions: Stops pointer click propagation to parent card row while editing.
+      // biome-ignore lint/a11y/useKeyWithClickEvents: Not an interactive control; only stops click propagation to parent card row.
+      <div className="mt-2 space-y-2.5" onClick={(e) => e.stopPropagation()}>
         {behaviorTags.length > 0 && (
           <Suspense fallback={null}>
             <LazyBehaviorTagPicker
@@ -169,6 +166,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
         <textarea
           rows={2}
           maxLength={2000}
+          // biome-ignore lint/a11y/noAutofocus: Focuses the inline note editor immediately upon entering edit mode.
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={

@@ -119,7 +119,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
         onClose();
       }, 1200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verbindung fehlgeschlagen. Bitte Zugangsdaten prüfen.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Verbindung fehlgeschlagen. Bitte Zugangsdaten prüfen.',
+      );
     } finally {
       setLoading(false);
     }
@@ -152,249 +156,252 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       panelClassName="relative w-full max-w-lg rounded-2xl bg-surface-1 border border-hairline shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
       {/* Header */}
-        <div className="px-6 py-4 border-b border-hairline/80 flex items-center justify-between bg-surface-1/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-info flex items-center justify-center">
-              <KeyRound className="w-5 h-5" />
+      <div className="px-6 py-4 border-b border-hairline/80 flex items-center justify-between bg-surface-1/50">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-info flex items-center justify-center">
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 id="connect-modal-title" className="text-base font-bold text-on-surface">
+              Eigenes WebUntis-Konto verknüpfen
+            </h2>
+            <p className="text-sm text-on-surface-muted">
+              Stundenplan, fehlender Lehrstoff & Anwesenheitskontrolle
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1.5 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
+          aria-label="Schließen"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Content */}
+      <div className="p-6 overflow-y-auto space-y-5">
+        {/* Active Connection Notice (if connected) */}
+        {accountStatus?.connected && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-sm">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-positive shrink-0" />
+              <div>
+                <p className="font-bold text-positive">
+                  Aktuell verbunden als Lehrkraft: {currentTeacherShort || currentUsername}
+                </p>
+                <p className="text-positive mt-0.5 text-2xs">
+                  Benutzer: <span className="font-mono">{currentUsername}</span> ({currentSchool})
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 id="connect-modal-title" className="text-base font-bold text-on-surface">
-                Eigenes WebUntis-Konto verknüpfen
-              </h2>
-              <p className="text-sm text-on-surface-muted">
-                Stundenplan, fehlender Lehrstoff & Anwesenheitskontrolle
-              </p>
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              disabled={disconnecting}
+              className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/40 font-semibold transition shrink-0 flex items-center gap-1.5"
+            >
+              {disconnecting ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : (
+                <LogOut className="w-3 h-3" />
+              )}
+              <span>Konto trennen</span>
+            </button>
+          </div>
+        )}
+
+        {/* Intro Explanation */}
+        <p className="text-sm text-on-surface-variant leading-relaxed">
+          Verbinden Sie Ihren persönlichen WebUntis-Zugang, damit SMILE automatisch Ihre Stunden
+          abgleicht, Sie an fehlenden Lehrstoff und nicht geprüfte Anwesenheiten erinnert und
+          Vorfälle direkt in Ihrem Namen erfasst.
+        </p>
+
+        <form onSubmit={handleConnect} className="space-y-4">
+          {/* Server & School Preset Chips */}
+          <div className="space-y-1.5">
+            <div
+              id="webuntis-server-preset-label"
+              className="text-sm font-semibold text-on-surface-muted flex items-center justify-between"
+            >
+              <span>Schul-Server</span>
+              <span className="text-2xs text-on-surface-muted">Schnellauswahl:</span>
+            </div>
+            {/* biome-ignore lint/a11y/useSemanticElements: Flex preset button group styled without fieldset layout constraints. */}
+            <div role="group" aria-labelledby="webuntis-server-preset-label" className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => handleSelectPreset('telfs')}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
+                  school === TELFS_SCHOOL
+                    ? 'bg-sky-500/20 text-info border-sky-500/40'
+                    : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
+                }`}
+              >
+                <Server className="w-3 h-3" />
+                <span>MS-Telfs (Live)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectPreset('playground')}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
+                  school === PLAYGROUND_SCHOOL
+                    ? 'bg-amber-500/20 text-caution border-amber-500/40'
+                    : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
+                }`}
+              >
+                <Server className="w-3 h-3" />
+                <span>Spielwiese (Test)</span>
+              </button>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
-            aria-label="Schließen"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          {/* Active Connection Notice (if connected) */}
-          {accountStatus?.connected && (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-sm">
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-5 h-5 text-positive shrink-0" />
-                <div>
-                  <p className="font-bold text-positive">
-                    Aktuell verbunden als Lehrkraft: {currentTeacherShort || currentUsername}
-                  </p>
-                  <p className="text-positive mt-0.5 text-2xs">
-                    Benutzer: <span className="font-mono">{currentUsername}</span> ({currentSchool})
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleDisconnect}
-                disabled={disconnecting}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/40 font-semibold transition shrink-0 flex items-center gap-1.5"
-              >
-                {disconnecting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <LogOut className="w-3 h-3" />}
-                <span>Konto trennen</span>
-              </button>
-            </div>
+          {/* Server Host & School Identifier */}
+          <div className="grid grid-cols-2 gap-3">
+            <FormField
+              label="Server Host"
+              labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
+              className=""
+            >
+              <input
+                type="text"
+                value={server}
+                onChange={(e) => setServer(e.target.value)}
+                placeholder="ms-telfs.webuntis.com"
+                className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
+                required
+              />
+            </FormField>
+            <FormField
+              label="Schulname / ID"
+              labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
+              className=""
+            >
+              <input
+                type="text"
+                value={school}
+                onChange={(e) => setSchool(e.target.value)}
+                placeholder="ms-telfs"
+                className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
+                required
+              />
+            </FormField>
+          </div>
+
+          {/* Username & Secret */}
+          <div className="space-y-3">
+            <FormField
+              label="WebUntis Benutzername"
+              labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+              error={usernameError ?? undefined}
+              errorClassName="mt-1 text-2xs text-critical"
+              className=""
+            >
+              <input
+                ref={usernameInputRef}
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (usernameError) setUsernameError(null);
+                }}
+                placeholder="z. B. dames oder Lehrkraft-Kürzel"
+                aria-invalid={Boolean(usernameError || error) || undefined}
+                aria-describedby={error ? errorBannerId : undefined}
+                className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
+                required
+              />
+            </FormField>
+
+            <FormField
+              label="WebUntis Passwort"
+              labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+              error={secretError ?? undefined}
+              errorClassName="mt-1 text-2xs text-critical"
+              className=""
+            >
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={secret}
+                onChange={(e) => {
+                  setSecret(e.target.value);
+                  if (secretError) setSecretError(null);
+                }}
+                placeholder="••••••••••••"
+                aria-invalid={Boolean(secretError || error) || undefined}
+                aria-describedby={error ? errorBannerId : undefined}
+                className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
+                required
+              />
+            </FormField>
+          </div>
+
+          {/* Error & Success Feedback */}
+          {error && (
+            <StatusBanner
+              id={errorBannerId}
+              tone="error"
+              icon={<AlertCircle className="w-4 h-4 text-critical" />}
+              className="p-3 bg-rose-500/10 border-rose-500/30 text-critical"
+            >
+              {error}
+            </StatusBanner>
           )}
 
-          {/* Intro Explanation */}
-          <p className="text-sm text-on-surface-variant leading-relaxed">
-            Verbinden Sie Ihren persönlichen WebUntis-Zugang, damit SMILE automatisch Ihre Stunden abgleicht,
-            Sie an fehlenden Lehrstoff und nicht geprüfte Anwesenheiten erinnert und Vorfälle direkt in Ihrem Namen erfasst.
-          </p>
+          {successInfo && (
+            <StatusBanner
+              tone="success"
+              icon={<CheckCircle2 className="w-4 h-4 text-positive" />}
+              className="p-3 bg-emerald-500/10 border-emerald-500/30 text-positive"
+            >
+              {successInfo}
+            </StatusBanner>
+          )}
 
-          <form onSubmit={handleConnect} className="space-y-4">
-            {/* Server & School Preset Chips */}
-            <div className="space-y-1.5">
-              <div
-                id="webuntis-server-preset-label"
-                className="text-sm font-semibold text-on-surface-muted flex items-center justify-between"
-              >
-                <span>Schul-Server</span>
-                <span className="text-2xs text-on-surface-muted">Schnellauswahl:</span>
-              </div>
-              <div
-                role="group"
-                aria-labelledby="webuntis-server-preset-label"
-                className="flex gap-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('telfs')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === TELFS_SCHOOL
-                      ? 'bg-sky-500/20 text-info border-sky-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>MS-Telfs (Live)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('playground')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === PLAYGROUND_SCHOOL
-                      ? 'bg-amber-500/20 text-caution border-amber-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>Spielwiese (Test)</span>
-                </button>
-              </div>
-            </div>
+          {/* Privacy Note */}
+          <div className="p-3 rounded-xl bg-surface-2/40 border border-hairline text-2xs text-on-surface-muted flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-info shrink-0 mt-0.5" />
+            <span>
+              Ihre Anmeldedaten werden sicher verschlüsselt auf dem Server gespeichert und dienen
+              ausschließlich der Echtzeit-Synchronisierung Ihres Klassenbuchs.
+            </span>
+          </div>
 
-            {/* Server Host & School Identifier */}
-            <div className="grid grid-cols-2 gap-3">
-              <FormField
-                label="Server Host"
-                labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
-                className=""
-              >
-                <input
-                  type="text"
-                  value={server}
-                  onChange={(e) => setServer(e.target.value)}
-                  placeholder="ms-telfs.webuntis.com"
-                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
-                  required
-                />
-              </FormField>
-              <FormField
-                label="Schulname / ID"
-                labelClassName="block text-2xs font-semibold text-on-surface-muted mb-1"
-                className=""
-              >
-                <input
-                  type="text"
-                  value={school}
-                  onChange={(e) => setSchool(e.target.value)}
-                  placeholder="ms-telfs"
-                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
-                  required
-                />
-              </FormField>
-            </div>
-
-            {/* Username & Secret */}
-            <div className="space-y-3">
-              <FormField
-                label="WebUntis Benutzername"
-                labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
-                error={usernameError ?? undefined}
-                errorClassName="mt-1 text-2xs text-critical"
-                className=""
-              >
-                <input
-                  ref={usernameInputRef}
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    if (usernameError) setUsernameError(null);
-                  }}
-                  placeholder="z. B. dames oder Lehrkraft-Kürzel"
-                  aria-invalid={Boolean(usernameError || error) || undefined}
-                  aria-describedby={error ? errorBannerId : undefined}
-                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
-                  required
-                />
-              </FormField>
-
-              <FormField
-                label="WebUntis Passwort"
-                labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
-                error={secretError ?? undefined}
-                errorClassName="mt-1 text-2xs text-critical"
-                className=""
-              >
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={secret}
-                  onChange={(e) => {
-                    setSecret(e.target.value);
-                    if (secretError) setSecretError(null);
-                  }}
-                  placeholder="••••••••••••"
-                  aria-invalid={Boolean(secretError || error) || undefined}
-                  aria-describedby={error ? errorBannerId : undefined}
-                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
-                  required
-                />
-              </FormField>
-            </div>
-
-            {/* Error & Success Feedback */}
-            {error && (
-              <StatusBanner
-                id={errorBannerId}
-                tone="error"
-                icon={<AlertCircle className="w-4 h-4 text-critical" />}
-                className="p-3 bg-rose-500/10 border-rose-500/30 text-critical"
-              >
-                {error}
-              </StatusBanner>
-            )}
-
-            {successInfo && (
-              <StatusBanner
-                tone="success"
-                icon={<CheckCircle2 className="w-4 h-4 text-positive" />}
-                className="p-3 bg-emerald-500/10 border-emerald-500/30 text-positive"
-              >
-                {successInfo}
-              </StatusBanner>
-            )}
-
-            {/* Privacy Note */}
-            <div className="p-3 rounded-xl bg-surface-2/40 border border-hairline text-2xs text-on-surface-muted flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-info shrink-0 mt-0.5" />
-              <span>
-                Ihre Anmeldedaten werden sicher verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
-                Echtzeit-Synchronisierung Ihres Klassenbuchs.
-              </span>
-            </div>
-
-            {/* Submit Button */}
-            <div className="pt-2 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
-              >
-                Abbrechen
-              </button>
-              <Button
-                type="submit"
-                variant="info"
-                size="sm"
-                disabled={loading}
-                className="px-5 py-2 rounded-xl"
-              >
-                {loading ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Prüfe Verbindung...</span>
-                  </>
-                ) : (
-                  <>
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>Verbindung testen & verknüpfen</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          </form>
-        </div>
+          {/* Submit Button */}
+          <div className="pt-2 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-on-surface-muted hover:text-on-surface hover:bg-surface-2 transition"
+            >
+              Abbrechen
+            </button>
+            <Button
+              type="submit"
+              variant="info"
+              size="sm"
+              disabled={loading}
+              className="px-5 py-2 rounded-xl"
+            >
+              {loading ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Prüfe Verbindung...</span>
+                </>
+              ) : (
+                <>
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Verbindung testen & verknüpfen</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </form>
+      </div>
     </Dialog>
   );
 };

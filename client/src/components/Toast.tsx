@@ -188,12 +188,11 @@ function ToastViewport({
   onDismiss: (id: number) => void;
 }) {
   const viewport = (
-    <div
+    <section
       // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
       // so toasts are reachable with a thumb and never overlap bottom navigation.
       className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2
                  items-center w-[min(36rem,calc(100vw-2rem))] pointer-events-none"
-      role="region"
       aria-label="Benachrichtigungen"
       aria-live="off"
       {...{ [DIALOG_INERT_EXEMPT_ATTR]: 'true' }}
@@ -201,7 +200,7 @@ function ToastViewport({
       {toasts.map((t) => (
         <ToastRow key={t.id} toast={t} onDismiss={onDismiss} />
       ))}
-    </div>
+    </section>
   );
 
   return typeof document !== 'undefined' ? createPortal(viewport, document.body) : viewport;
@@ -245,6 +244,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
   const seconds = isPersistent ? 0 : Math.ceil(remaining / 1000);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Pauses toast auto-dismiss timer on pointer hover or descendant focus (WCAG 2.2.1).
     <div
       className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
                   backdrop-blur-md flex items-center gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
@@ -274,12 +274,16 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
       )}
 
       {!isPersistent && seconds > 0 && (
-        <span aria-hidden="true" className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right"
+        >
           {seconds}
         </span>
       )}
 
       <button
+        type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
         className="pressable focus-ring shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg

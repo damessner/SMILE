@@ -41,9 +41,12 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   const [loading, setLoading] = useState(false);
   const undoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => () => {
-    if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+    },
+    [],
+  );
 
   const submitCard = async (
     type: 'green' | 'yellow',
@@ -162,125 +165,129 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       labelledBy="card-drawer-title"
       panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg relative animate-modal-in"
     >
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 id="card-drawer-title" className="text-lg font-bold text-on-surface">Karte vergeben</h2>
-            <p className="text-sm text-caution font-medium">{pupilName}</p>
-          </div>
-          <IconButton
-            label="Schließen"
-            onClick={onClose}
-            className="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
-          >
-            <X className="w-5 h-5" />
-          </IconButton>
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h2 id="card-drawer-title" className="text-lg font-bold text-on-surface">
+            Karte vergeben
+          </h2>
+          <p className="text-sm text-caution font-medium">{pupilName}</p>
         </div>
-
-        {/* Undo Toast */}
-        {undoCardId && undoCountdown !== null && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-caution flex items-center justify-between gap-3 animate-pulse">
-            <div className="flex items-center gap-1.5 text-sm font-semibold">
-              <StatusBanner
-                density="inline"
-                tone="warning"
-                liveMode="polite"
-                className="text-sm font-semibold text-caution"
-              >
-                Karte gespeichert
-              </StatusBanner>
-              <span aria-live="off" className="tabular-nums">
-                ({undoCountdown}s)
-              </span>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Rückgängig</span>
-            </Button>
-          </div>
-        )}
-
-        {/* Preset behavior tags (Green / Yellow) for two-tap card issuance */}
-        <div className="mb-4 space-y-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setTagTab('green');
-                setSelectedTagId(null);
-              }}
-              aria-pressed={tagTab === 'green'}
-              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
-                tagTab === 'green'
-                  ? 'bg-emerald-500/20 text-positive border border-emerald-500/40'
-                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
-              }`}
-            >
-              Grüne Tags
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTagTab('yellow');
-                setSelectedTagId(null);
-              }}
-              aria-pressed={tagTab === 'yellow'}
-              className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
-                tagTab === 'yellow'
-                  ? 'bg-amber-500/20 text-caution border border-amber-500/40'
-                  : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
-              }`}
-            >
-              Gelbe Tags
-            </button>
-          </div>
-          <BehaviorTagPicker
-            targetType={tagTab}
-            tags={behaviorTags}
-            selectedTagId={selectedTagId}
-            onSelectTag={setSelectedTagId}
-            canManage={canManageTags}
-            onManageTags={onManageTags}
-          />
-        </div>
-
-        <FormField
-          label="Notiz (optional)"
-          labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-          className="mb-4"
+        <IconButton
+          label="Schließen"
+          onClick={onClose}
+          className="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
         >
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="field w-full px-4 py-3 rounded-xl focus:border-amber-400 text-sm"
-          />
-        </FormField>
+          <X className="w-5 h-5" />
+        </IconButton>
+      </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => handleIssue('green')}
-            disabled={loading}
-            className="h-16 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-positive font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
+      {/* Undo Toast */}
+      {undoCardId && undoCountdown !== null && (
+        <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-caution flex items-center justify-between gap-3 animate-pulse">
+          <div className="flex items-center gap-1.5 text-sm font-semibold">
+            <StatusBanner
+              density="inline"
+              tone="warning"
+              liveMode="polite"
+              className="text-sm font-semibold text-caution"
+            >
+              Karte gespeichert
+            </StatusBanner>
+            <span aria-live="off" className="tabular-nums">
+              ({undoCountdown}s)
+            </span>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleUndo}
+            className="px-3 py-1.5 rounded-xl gap-1.5"
           >
-            <Award className="w-6 h-6 text-positive" />
-            <span className="text-sm">Grüne Karte (Lob)</span>
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Rückgängig</span>
+          </Button>
+        </div>
+      )}
+
+      {/* Preset behavior tags (Green / Yellow) for two-tap card issuance */}
+      <div className="mb-4 space-y-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setTagTab('green');
+              setSelectedTagId(null);
+            }}
+            aria-pressed={tagTab === 'green'}
+            className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+              tagTab === 'green'
+                ? 'bg-emerald-500/20 text-positive border border-emerald-500/40'
+                : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
+            }`}
+          >
+            Grüne Tags
           </button>
-
           <button
-            onClick={() => handleIssue('yellow')}
-            disabled={loading}
-            className="h-16 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-caution font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
+            type="button"
+            onClick={() => {
+              setTagTab('yellow');
+              setSelectedTagId(null);
+            }}
+            aria-pressed={tagTab === 'yellow'}
+            className={`focus-ring rounded-lg px-2.5 py-1 text-2xs font-bold transition ${
+              tagTab === 'yellow'
+                ? 'bg-amber-500/20 text-caution border border-amber-500/40'
+                : 'bg-surface-2/70 text-on-surface-muted border border-hairline-strong/60 hover:text-on-surface'
+            }`}
           >
-            <AlertTriangle className="w-6 h-6 text-caution" />
-            <span className="text-sm">Gelbe Karte (Mahnung)</span>
+            Gelbe Tags
           </button>
         </div>
+        <BehaviorTagPicker
+          targetType={tagTab}
+          tags={behaviorTags}
+          selectedTagId={selectedTagId}
+          onSelectTag={setSelectedTagId}
+          canManage={canManageTags}
+          onManageTags={onManageTags}
+        />
+      </div>
+
+      <FormField
+        label="Notiz (optional)"
+        labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+        className="mb-4"
+      >
+        <input
+          type="text"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
+          className="field w-full px-4 py-3 rounded-xl focus:border-amber-400 text-sm"
+        />
+      </FormField>
+
+      <div className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => handleIssue('green')}
+          disabled={loading}
+          className="h-16 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-positive font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
+        >
+          <Award className="w-6 h-6 text-positive" />
+          <span className="text-sm">Grüne Karte (Lob)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleIssue('yellow')}
+          disabled={loading}
+          className="h-16 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-caution font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
+        >
+          <AlertTriangle className="w-6 h-6 text-caution" />
+          <span className="text-sm">Gelbe Karte (Mahnung)</span>
+        </button>
+      </div>
     </Dialog>
   );
 };

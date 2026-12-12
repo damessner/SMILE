@@ -33,7 +33,7 @@ export function getIntegrationTestMode(options: {
       return { run: false, reason: 'explicit local opt-out' };
     }
     throw new Error(
-      'TEST_DATABASE_URL is required unless SKIP_POSTGRES_INTEGRATION=true is explicitly set for a local run.'
+      'TEST_DATABASE_URL is required unless SKIP_POSTGRES_INTEGRATION=true is explicitly set for a local run.',
     );
   }
 
@@ -58,7 +58,9 @@ export function validateTestDatabaseUrl(urlStr: string | null | undefined): Vali
   }
 
   if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
-    throw new Error(`TEST_DATABASE_URL must use postgres: or postgresql: protocol, got '${parsed.protocol}'`);
+    throw new Error(
+      `TEST_DATABASE_URL must use postgres: or postgresql: protocol, got '${parsed.protocol}'`,
+    );
   }
 
   // node-postgres lets query-string parameters override URL fields (notably
@@ -75,7 +77,7 @@ export function validateTestDatabaseUrl(urlStr: string | null | undefined): Vali
   const dbName = parsed.pathname.replace(/^\//, '');
   if (dbName !== 'smile_db_test') {
     throw new Error(
-      `Integration tests must run strictly against 'smile_db_test'. Refusing target database: '${dbName || '(empty)'}'.`
+      `Integration tests must run strictly against 'smile_db_test'. Refusing target database: '${dbName || '(empty)'}'.`,
     );
   }
 
@@ -85,16 +87,23 @@ export function validateTestDatabaseUrl(urlStr: string | null | undefined): Vali
   } catch {
     throw new Error('TEST_DATABASE_URL contains invalid encoding in the test role name.');
   }
-  if (!user || /[\u0000-\u001f\u007f]/.test(user)) {
+  const hasControlChar = Array.from(user).some((ch) => {
+    const code = ch.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+  if (!user || hasControlChar) {
     throw new Error('TEST_DATABASE_URL must specify a valid dedicated test role.');
   }
   const parsedHost = parsed.hostname.toLowerCase() || 'localhost';
   if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsedHost)) {
-    throw new Error('TEST_DATABASE_URL must target a loopback host for an isolated integration database.');
+    throw new Error(
+      'TEST_DATABASE_URL must target a loopback host for an isolated integration database.',
+    );
   }
   // Pin DNS-based localhost to IPv4 loopback and strip URL syntax brackets from
   // IPv6 before handing the host to node-postgres.
-  const host = parsedHost === 'localhost' ? '127.0.0.1' : parsedHost === '[::1]' ? '::1' : parsedHost;
+  const host =
+    parsedHost === 'localhost' ? '127.0.0.1' : parsedHost === '[::1]' ? '::1' : parsedHost;
   const port = parsed.port ? parseInt(parsed.port, 10) : 5432;
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error('TEST_DATABASE_URL must specify a valid PostgreSQL port.');
@@ -221,7 +230,7 @@ export async function verifyTestDatabaseConnection(
                  )
             ) AS has_role_memberships
        FROM pg_roles r
-      WHERE r.rolname = current_user`
+      WHERE r.rolname = current_user`,
   );
 
   if (result.rows.length === 0) {
@@ -243,43 +252,43 @@ export async function verifyTestDatabaseConnection(
   } = result.rows[0];
   if (db !== 'smile_db_test') {
     throw new Error(
-      `Safety check failed: connected database is '${db}', expected 'smile_db_test'. Aborting immediately.`
+      `Safety check failed: connected database is '${db}', expected 'smile_db_test'. Aborting immediately.`,
     );
   }
 
   if (login_user !== expectedLoginUser) {
     throw new Error(
-      'Safety check failed: authenticated role does not match the validated test role.'
+      'Safety check failed: authenticated role does not match the validated test role.',
     );
   }
 
   if (login_user !== usr) {
     throw new Error(
-      'Safety check failed: authenticated login role must match the verified current user.'
+      'Safety check failed: authenticated login role must match the verified current user.',
     );
   }
 
   if (is_super || can_create_db || can_create_role || can_replicate || can_bypass_rls) {
     throw new Error(
-      `Safety check failed: connected user '${usr}' has cluster-wide privileges. Dedicated least-privilege test role required.`
+      `Safety check failed: connected user '${usr}' has cluster-wide privileges. Dedicated least-privilege test role required.`,
     );
   }
 
   if (has_role_memberships) {
     throw new Error(
-      `Safety check failed: connected user '${usr}' must not inherit privileges from other database roles.`
+      `Safety check failed: connected user '${usr}' must not inherit privileges from other database roles.`,
     );
   }
 
   if (!can_create_in_db) {
     throw new Error(
-      `Safety check failed: connected user '${usr}' cannot create the isolated test schema in '${db}'. Grant only the required privileges on the test database.`
+      `Safety check failed: connected user '${usr}' cannot create the isolated test schema in '${db}'. Grant only the required privileges on the test database.`,
     );
   }
 
   if (options.requireEmpty !== false && has_user_objects) {
     throw new Error(
-      'Safety check failed: test database must be empty before integration tests. Create a fresh disposable smile_db_test database.'
+      'Safety check failed: test database must be empty before integration tests. Create a fresh disposable smile_db_test database.',
     );
   }
 }

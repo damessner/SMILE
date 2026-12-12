@@ -62,13 +62,7 @@ export type MeterProps = MeterBaseProps & (MeterSemanticProps | MeterDecorativeP
  * applied by .meter-fill in index.css, so theme and motion stay in CSS.
  */
 export const Meter: React.FC<MeterProps> = (props) => {
-  const {
-    value,
-    vertical = false,
-    track = false,
-    className = '',
-    title,
-  } = props;
+  const { value, vertical = false, track = false, className = '', title } = props;
   const clampedValue = Math.max(0, Math.min(100, value));
   const ariaProps = props.decorative
     ? { 'aria-hidden': true as const }

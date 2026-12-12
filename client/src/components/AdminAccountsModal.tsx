@@ -44,9 +44,11 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyUsername, setBusyUsername] = useState<string | null>(null);
-  const [issued, setIssued] = useState<{ username: string; password: string; notice: string } | null>(
-    null
-  );
+  const [issued, setIssued] = useState<{
+    username: string;
+    password: string;
+    notice: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,9 +57,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
       const result = await getAdminUsers();
       setAccounts(result.users);
     } catch (error) {
-      setLoadError(
-        error instanceof Error ? error.message : 'Konten konnten nicht geladen werden.'
-      );
+      setLoadError(error instanceof Error ? error.message : 'Konten konnten nicht geladen werden.');
     } finally {
       setLoading(false);
     }
@@ -90,7 +90,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
       await load();
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Zugangsdaten konnten nicht erstellt werden.'
+        error instanceof Error ? error.message : 'Zugangsdaten konnten nicht erstellt werden.',
       );
     } finally {
       setBusyUsername(null);
@@ -100,8 +100,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
   const handleViewAs = async (username: string) => {
     const ok = await confirm({
       title: `App als ${username} ansehen?`,
-      message:
-        'Die Seite wird neu geladen und zeigt die schreibgeschützte Ansicht dieses Kontos.',
+      message: 'Die Seite wird neu geladen und zeigt die schreibgeschützte Ansicht dieses Kontos.',
       confirmLabel: 'Ansicht öffnen',
       tone: 'default',
     });
@@ -113,9 +112,7 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
       // The server swapped the session cookie; a reload renders the target's view.
       window.location.reload();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Ansicht konnte nicht geöffnet werden.'
-      );
+      toast.error(error instanceof Error ? error.message : 'Ansicht konnte nicht geöffnet werden.');
       setBusyUsername(null);
     }
   };
@@ -134,13 +131,11 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
     try {
       await requestPasswordReset(username);
       toast.success(
-        `${username} muss beim nächsten Anmelden ein neues Passwort setzen. Alle Sitzungen wurden beendet.`
+        `${username} muss beim nächsten Anmelden ein neues Passwort setzen. Alle Sitzungen wurden beendet.`,
       );
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Zurücksetzen ist nicht möglich.'
-      );
+      toast.error(error instanceof Error ? error.message : 'Zurücksetzen ist nicht möglich.');
     } finally {
       setBusyUsername(null);
     }
@@ -152,138 +147,135 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose }) => {
       labelledBy="admin-accounts-modal-title"
       panelClassName="w-full max-w-4xl max-h-[90vh] bg-surface-1 border border-hairline rounded-2xl shadow-lg flex flex-col overflow-hidden text-on-surface"
     >
-        <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-accent" />
-            <h2 id="admin-accounts-modal-title" className="text-lg font-bold">Konten &amp; Zugangsdaten</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Schließen"
-            className="rounded-full p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
-          >
-            <X className="h-5 w-5" />
-          </button>
+      <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
+        <div className="flex items-center gap-2">
+          <Users className="h-5 w-5 text-accent" />
+          <h2 id="admin-accounts-modal-title" className="text-lg font-bold">
+            Konten &amp; Zugangsdaten
+          </h2>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Schließen"
+          className="rounded-full p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {issued && (
-          <StatusBanner
-            tone="warning"
-            icon={<ShieldAlert className="mt-0.5 h-5 w-5" />}
-            className="mx-6 mt-4 items-start rounded-2xl border-2 p-4"
+      {issued && (
+        <StatusBanner
+          tone="warning"
+          icon={<ShieldAlert className="mt-0.5 h-5 w-5" />}
+          className="mx-6 mt-4 items-start rounded-2xl border-2 p-4"
+        >
+          <p className="text-sm font-bold">Einmal-Passwort für {issued.username}</p>
+          <p className="mt-2 font-mono text-xl tracking-wider select-all">{issued.password}</p>
+          <p className="mt-2 text-sm text-on-surface-variant">{issued.notice}</p>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setIssued(null)}
+            className="mt-3 rounded-xl"
           >
-            <p className="text-sm font-bold">
-              Einmal-Passwort für {issued.username}
-            </p>
-            <p className="mt-2 font-mono text-xl tracking-wider select-all">
-              {issued.password}
-            </p>
-            <p className="mt-2 text-sm text-on-surface-variant">{issued.notice}</p>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIssued(null)}
-              className="mt-3 rounded-xl"
-            >
-              Notiert — schließen
-            </Button>
+            Notiert — schließen
+          </Button>
+        </StatusBanner>
+      )}
+
+      <div className="flex items-center justify-between px-6 pt-4">
+        <p className="text-sm text-on-surface-muted">
+          Konten mit <span className="font-semibold text-caution">„Passwort offen“</span> haben ihre
+          Zugangsdaten noch nicht selbst gewählt.
+        </p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Neu laden"
+          className="rounded-xl bg-surface-2 p-2 text-on-surface-variant transition hover:bg-surface-3 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+
+      <div className="mt-3 flex-1 overflow-y-auto px-6 pb-6">
+        {loadError && (
+          <StatusBanner tone="error" className="rounded-2xl px-4 py-3">
+            {loadError}
           </StatusBanner>
         )}
-
-        <div className="flex items-center justify-between px-6 pt-4">
-          <p className="text-sm text-on-surface-muted">
-            Konten mit <span className="font-semibold text-caution">„Passwort offen“</span> haben ihre
-            Zugangsdaten noch nicht selbst gewählt.
+        {loading && !loadError && (
+          <p className="px-1 py-6 text-center text-sm text-on-surface-muted">
+            Konten werden geladen…
           </p>
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-            aria-label="Neu laden"
-            className="rounded-xl bg-surface-2 p-2 text-on-surface-variant transition hover:bg-surface-3 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+        )}
 
-        <div className="mt-3 flex-1 overflow-y-auto px-6 pb-6">
-          {loadError && (
-            <StatusBanner
-              tone="error"
-              className="rounded-2xl px-4 py-3"
-            >
-              {loadError}
-            </StatusBanner>
-          )}
-          {loading && !loadError && (
-            <p className="px-1 py-6 text-center text-sm text-on-surface-muted">Konten werden geladen…</p>
-          )}
-
-          {!loading && !loadError && (
-            <ul className="space-y-2">
-              {accounts.map((account) => (
-                <li
-                  key={account.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2/60 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-bold">
-                      <span className="truncate">{account.username}</span>
-                      {account.mustChangePassword && (
-                        <Chip tone="amber" className="rounded-full uppercase tracking-wide">
-                          Passwort offen
-                        </Chip>
-                      )}
-                    </p>
-                    <p className="text-sm text-on-surface-muted">
-                      {ROLE_LABEL[account.role]}
-                      {account.teacherShort ? ` · ${account.teacherShort}` : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(account.role === 'teacher' || account.role === 'head_teacher') && (
-                      <Button
-                        variant="info"
-                        size="sm"
-                        onClick={() => void handleViewAs(account.username)}
-                        disabled={busyUsername === account.username}
-                        title="App schreibgeschützt aus Sicht dieses Kontos ansehen"
-                        className="rounded-xl px-3 py-1.5 gap-1.5"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        Ansehen als
-                      </Button>
+        {!loading && !loadError && (
+          <ul className="space-y-2">
+            {accounts.map((account) => (
+              <li
+                key={account.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2/60 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 font-bold">
+                    <span className="truncate">{account.username}</span>
+                    {account.mustChangePassword && (
+                      <Chip tone="amber" className="rounded-full uppercase tracking-wide">
+                        Passwort offen
+                      </Chip>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void handleIssue(account.username)}
+                  </p>
+                  <p className="text-sm text-on-surface-muted">
+                    {ROLE_LABEL[account.role]}
+                    {account.teacherShort ? ` · ${account.teacherShort}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(account.role === 'teacher' || account.role === 'head_teacher') && (
+                    <Button
+                      variant="info"
+                      size="sm"
+                      onClick={() => void handleViewAs(account.username)}
                       disabled={busyUsername === account.username}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-on-accent transition hover:opacity-90 disabled:opacity-50"
+                      title="App schreibgeschützt aus Sicht dieses Kontos ansehen"
+                      className="rounded-xl px-3 py-1.5 gap-1.5"
                     >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Einmal-Passwort
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleForceReset(account.username)}
-                      disabled={busyUsername === account.username || account.mustChangePassword}
-                      title={
-                        account.mustChangePassword
-                          ? 'Ein Passwortwechsel ist für dieses Konto bereits vorgemerkt'
-                          : 'Sitzungen beenden und beim nächsten Anmelden zum Passwortwechsel zwingen'
-                      }
-                      className="rounded-xl bg-surface-3 px-3 py-1.5 text-sm font-bold text-on-surface transition hover:bg-surface-highest disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Passwortwechsel erzwingen
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                      <Eye className="h-3.5 w-3.5" />
+                      Ansehen als
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleIssue(account.username)}
+                    disabled={busyUsername === account.username}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-on-accent transition hover:opacity-90 disabled:opacity-50"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Einmal-Passwort
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleForceReset(account.username)}
+                    disabled={busyUsername === account.username || account.mustChangePassword}
+                    title={
+                      account.mustChangePassword
+                        ? 'Ein Passwortwechsel ist für dieses Konto bereits vorgemerkt'
+                        : 'Sitzungen beenden und beim nächsten Anmelden zum Passwortwechsel zwingen'
+                    }
+                    className="rounded-xl bg-surface-3 px-3 py-1.5 text-sm font-bold text-on-surface transition hover:bg-surface-highest disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Passwortwechsel erzwingen
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Dialog>
   );
 };

@@ -3,7 +3,9 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { sendMailMock, selectMock, selectResults, capturedWheres, configState } = vi.hoisted(() => ({
-  sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
+  sendMailMock: vi.fn(
+    async (_mail: { to: string[]; subject: string; text: string; html: string }) => true,
+  ),
   selectMock: vi.fn(),
   selectResults: { queue: [] as unknown[][] },
   capturedWheres: [] as unknown[],
@@ -109,9 +111,7 @@ describe('buildEventEmail', () => {
     expect(mail.subject).toContain(label);
     expect(mail.subject).toContain('Anna Muster');
     expect(mail.subject).toContain('3a');
-    expect(mail.text).toContain(
-      `Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`,
-    );
+    expect(mail.text).toContain(`Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`);
     expect(mail.text).toContain('Störte den Unterricht trotz Ermahnung.');
     expect(mail.html).not.toContain('<table');
   });
@@ -280,7 +280,14 @@ describe('queue notification delivery with timeout history', () => {
 
   it('filters out pupils and inactive non-admin teachers in the subscription SQL query', async () => {
     selectResults.queue = [
-      [{ email: 'active-teacher@example.test', userRole: 'teacher', teacherShortName: 'LBE', teacherActive: true }],
+      [
+        {
+          email: 'active-teacher@example.test',
+          userRole: 'teacher',
+          teacherShortName: 'LBE',
+          teacherActive: true,
+        },
+      ],
       [{ name: '3a' }],
       [{ fullName: 'Max Mustermann' }],
     ];
@@ -310,12 +317,42 @@ describe('queue notification delivery with timeout history', () => {
   it('excludes deactivated teachers, deactivated SLC/MED, null-teacher staff, and pupils without loading timeout history', async () => {
     selectResults.queue = [
       [
-        { email: 'active-teacher@example.test', userRole: 'teacher', teacherShortName: 'LBE', teacherActive: true },
-        { email: 'deactivated-teacher@example.test', userRole: 'teacher', teacherShortName: 'OLD', teacherActive: false },
-        { email: 'deactivated-slc@example.test', userRole: 'head_teacher', teacherShortName: 'SLC', teacherActive: false },
-        { email: 'deactivated-med@example.test', userRole: 'head_teacher', teacherShortName: 'MED', teacherActive: false },
-        { email: 'unlinked-staff@example.test', userRole: 'teacher', teacherShortName: null, teacherActive: null },
-        { email: 'pupil@example.test', userRole: 'pupil', teacherShortName: null, teacherActive: null },
+        {
+          email: 'active-teacher@example.test',
+          userRole: 'teacher',
+          teacherShortName: 'LBE',
+          teacherActive: true,
+        },
+        {
+          email: 'deactivated-teacher@example.test',
+          userRole: 'teacher',
+          teacherShortName: 'OLD',
+          teacherActive: false,
+        },
+        {
+          email: 'deactivated-slc@example.test',
+          userRole: 'head_teacher',
+          teacherShortName: 'SLC',
+          teacherActive: false,
+        },
+        {
+          email: 'deactivated-med@example.test',
+          userRole: 'head_teacher',
+          teacherShortName: 'MED',
+          teacherActive: false,
+        },
+        {
+          email: 'unlinked-staff@example.test',
+          userRole: 'teacher',
+          teacherShortName: null,
+          teacherActive: null,
+        },
+        {
+          email: 'pupil@example.test',
+          userRole: 'pupil',
+          teacherShortName: null,
+          teacherActive: null,
+        },
       ], // 1. subscription query
       [{ name: '3a' }], // 2. resolveNames: schoolClasses
       [{ fullName: 'Max Mustermann' }], // 3. resolveNames: teachers (no loadTimeoutHistory query)
@@ -340,8 +377,18 @@ describe('queue notification delivery with timeout history', () => {
   it('delivers subscribed notifications and timeout history to admin accounts with inactive placeholder teacher rows', async () => {
     selectResults.queue = [
       [
-        { email: 'admin@example.test', userRole: 'admin', teacherShortName: 'ADM-9000000', teacherActive: false },
-        { email: 'deactivated-slc@example.test', userRole: 'head_teacher', teacherShortName: 'SLC', teacherActive: false },
+        {
+          email: 'admin@example.test',
+          userRole: 'admin',
+          teacherShortName: 'ADM-9000000',
+          teacherActive: false,
+        },
+        {
+          email: 'deactivated-slc@example.test',
+          userRole: 'head_teacher',
+          teacherShortName: 'SLC',
+          teacherActive: false,
+        },
       ], // 1. subscription query
       [{ name: '3a' }], // 2. resolveNames: schoolClasses
       sampleHistory.map((h) => ({

@@ -33,7 +33,9 @@ async function lookupIncidentNames(
         LIMIT 1`,
       [pupilId, classId],
     );
-    const row = res.rows[0] as { pupil_name?: string | null; class_name?: string | null } | undefined;
+    const row = res.rows[0] as
+      | { pupil_name?: string | null; class_name?: string | null }
+      | undefined;
     return {
       pupilName: row?.pupil_name ?? null,
       className: row?.class_name ?? null,

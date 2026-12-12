@@ -123,9 +123,7 @@ export const QuickGradeCard: React.FC<QuickGradeCardProps> = ({
                     </span>
                   )}
                 </div>
-                <span className="text-2xs text-on-surface-muted mt-2 block">
-                  {opt.desc}
-                </span>
+                <span className="text-2xs text-on-surface-muted mt-2 block">{opt.desc}</span>
               </>
             ),
           };

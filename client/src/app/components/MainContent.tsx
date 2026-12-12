@@ -113,11 +113,7 @@ export function MainContent({
 
   if (activeTab === 'statistics') {
     return (
-      <ChunkErrorBoundary
-        variant="panel"
-        headingLevel={1}
-        resetKeys={[activeTab, selectedClassId]}
-      >
+      <ChunkErrorBoundary variant="panel" headingLevel={1} resetKeys={[activeTab, selectedClassId]}>
         <Suspense
           fallback={
             <div className="p-8 text-center text-sm text-on-surface-muted">
@@ -142,11 +138,7 @@ export function MainContent({
   }
   if (activeTab === 'webuntis') {
     return (
-      <ChunkErrorBoundary
-        variant="panel"
-        headingLevel={1}
-        resetKeys={[activeTab, selectedClassId]}
-      >
+      <ChunkErrorBoundary variant="panel" headingLevel={1} resetKeys={[activeTab, selectedClassId]}>
         <Suspense
           fallback={
             <div className="p-8 text-center text-sm text-on-surface-muted">
@@ -167,11 +159,19 @@ export function MainContent({
       </ChunkErrorBoundary>
     );
   }
-  if ((loadingClass && pupils.length === 0) || (loadingClasses && !currentClass && !classListError)) {
+  if (
+    (loadingClass && pupils.length === 0) ||
+    (loadingClasses && !currentClass && !classListError)
+  ) {
     // Layout-matched skeleton: the grid's shape appears immediately, so the table
     // does not jump when the roster lands.
     return (
-      <div className="space-y-3" aria-busy="true" aria-label="Klassendaten werden geladen">
+      <div
+        role="status"
+        className="space-y-3"
+        aria-busy="true"
+        aria-label="Klassendaten werden geladen"
+      >
         <div className="surface-1 rounded-2xl p-4 flex items-center gap-3">
           <Skeleton className="h-10 w-10 rounded-2xl" />
           <div className="flex-1 space-y-2">
@@ -180,9 +180,9 @@ export function MainContent({
           </div>
         </div>
         <div className="surface-1 rounded-2xl overflow-hidden">
-          {Array.from({ length: 6 }).map((_, row) => (
+          {['row-1', 'row-2', 'row-3', 'row-4', 'row-5', 'row-6'].map((rowKey) => (
             <div
-              key={row}
+              key={rowKey}
               className="flex items-center gap-3 px-4 py-3 border-b border-hairline last:border-b-0"
             >
               <Skeleton className="h-9 w-9 rounded-xl" />
@@ -208,7 +208,11 @@ export function MainContent({
         icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassendaten nicht verfügbar."
         description={classLoadError}
-        action={<Button variant="secondary" onClick={onRetryClass}>Erneut laden</Button>}
+        action={
+          <Button variant="secondary" onClick={onRetryClass}>
+            Erneut laden
+          </Button>
+        }
       />
     );
   }
@@ -219,7 +223,11 @@ export function MainContent({
         icon={<AlertTriangle className="h-6 w-6 text-critical" />}
         title="Klassenliste nicht verfügbar."
         description={classListError}
-        action={<Button variant="secondary" onClick={onRetryClassList}>Erneut laden</Button>}
+        action={
+          <Button variant="secondary" onClick={onRetryClassList}>
+            Erneut laden
+          </Button>
+        }
       />
     );
   }
@@ -256,7 +264,11 @@ export function MainContent({
           icon={<AlertTriangle className="h-6 w-6 text-critical" />}
           title="Klassenliste nicht verfügbar."
           description={classListError}
-          action={<Button variant="secondary" onClick={onRetryClassList}>Erneut laden</Button>}
+          action={
+            <Button variant="secondary" onClick={onRetryClassList}>
+              Erneut laden
+            </Button>
+          }
         />
       );
     }

@@ -58,6 +58,7 @@ export const Dialog: React.FC<DialogProps> = ({
   );
 
   const content = (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Captures Tab/Escape focus-trap events bubbling from the dialog panel.
     <div
       id={backdropId}
       className={clsx(
@@ -69,6 +70,7 @@ export const Dialog: React.FC<DialogProps> = ({
       )}
       onKeyDown={handleKeyDown}
     >
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: role prop is strictly typed as 'dialog' | 'alertdialog', both of which support aria-modal. */}
       <div
         id={panelId}
         ref={dialogRef}

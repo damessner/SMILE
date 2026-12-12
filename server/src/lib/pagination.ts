@@ -32,9 +32,7 @@ export interface PageOptions {
   maxLimit?: number;
 }
 
-export type PageParseResult =
-  | { ok: true; page: PageRequest }
-  | { ok: false; error: string };
+export type PageParseResult = { ok: true; page: PageRequest } | { ok: false; error: string };
 
 const LIMIT_ERROR = 'Ungültiger Wert für "limit": eine ganze Zahl ab 1 wird erwartet.';
 const OFFSET_ERROR = 'Ungültiger Wert für "offset": eine ganze Zahl ab 0 wird erwartet.';
@@ -60,7 +58,10 @@ function readWholeNumber(raw: unknown, max: number): number | null {
 export function parsePageParams(query: unknown, options: PageOptions = {}): PageParseResult {
   const defaultLimit = options.defaultLimit ?? DEFAULT_PAGE_LIMIT;
   const maxLimit = options.maxLimit ?? MAX_PAGE_LIMIT;
-  const params = (query !== null && typeof query === 'object' ? query : {}) as Record<string, unknown>;
+  const params = (query !== null && typeof query === 'object' ? query : {}) as Record<
+    string,
+    unknown
+  >;
 
   let limit = Math.min(defaultLimit, maxLimit);
   if (params.limit !== undefined) {

@@ -36,7 +36,9 @@ const schemaSource = readFileSync(schemaPath, 'utf-8');
 
 /** `pgTable('name', ...)` / `pgSequence('name', ...)` as declared in schema.ts. */
 function declaredObjects(kind: 'pgTable' | 'pgSequence'): string[] {
-  return [...schemaSource.matchAll(new RegExp(`${kind}\\(\\s*'([a-z0-9_]+)'`, 'g'))].map((m) => m[1]!);
+  return [...schemaSource.matchAll(new RegExp(`${kind}\\(\\s*'([a-z0-9_]+)'`, 'g'))].map(
+    (m) => m[1]!,
+  );
 }
 
 const declaredTables = declaredObjects('pgTable');
@@ -55,7 +57,10 @@ describe('schema is owned by the committed migrations', () => {
   });
 
   it.each(declaredSequences)('migration history creates sequence %s', (sequence) => {
-    const created = new RegExp(`CREATE\\s+SEQUENCE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?"?${sequence}"?\\b`, 'i');
+    const created = new RegExp(
+      `CREATE\\s+SEQUENCE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?"?${sequence}"?\\b`,
+      'i',
+    );
     expect(created.test(migrationSql)).toBe(true);
   });
 
@@ -70,7 +75,9 @@ describe('schema is owned by the committed migrations', () => {
   });
 
   it('every migration journal entry points at a file that exists', () => {
-    const journal = JSON.parse(readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf-8'));
+    const journal = JSON.parse(
+      readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf-8'),
+    );
     expect(Array.isArray(journal.entries)).toBe(true);
     expect(journal.entries.length).toBeGreaterThan(0);
     for (const entry of journal.entries) {
@@ -95,13 +102,18 @@ describe('schema is owned by the committed migrations', () => {
     expect(migrationSql).toMatch(
       /ALTER\s+TABLE\s+users\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?password_issued_at\s+TIMESTAMP[^;]*DEFAULT\s+now\(\)\s+NOT\s+NULL/i,
     );
-    expect(schemaSource).toMatch(/passwordIssuedAt: timestamp\('password_issued_at'\)\.defaultNow\(\)\.notNull\(\)/);
+    expect(schemaSource).toMatch(
+      /passwordIssuedAt: timestamp\('password_issued_at'\)\.defaultNow\(\)\.notNull\(\)/,
+    );
   });
 
   it('pgTable extraConfig callbacks use array syntax instead of deprecated object syntax', () => {
-    const deprecatedObjectCallback = /\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\(\s*\{|\{\s*return\s*\{)/;
+    const deprecatedObjectCallback =
+      /\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\(\s*\{|\{\s*return\s*\{)/;
     expect(schemaSource).not.toMatch(deprecatedObjectCallback);
-    const arrayCallbacks = [...schemaSource.matchAll(/\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\[/g)];
+    const arrayCallbacks = [
+      ...schemaSource.matchAll(/\},\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\[/g),
+    ];
     expect(arrayCallbacks.length).toBeGreaterThan(0);
   });
 
@@ -112,8 +124,12 @@ describe('schema is owned by the committed migrations', () => {
     expect(migrationSql).toMatch(
       /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_class_sent_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?class_id"?\s*,\s*"?sent_at"?\s*\)/i,
     );
-    expect(schemaSource).toContain("index('behavior_cards_class_created_idx').on(t.classId, t.createdAt)");
-    expect(schemaSource).toContain("index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt)");
+    expect(schemaSource).toContain(
+      "index('behavior_cards_class_created_idx').on(t.classId, t.createdAt)",
+    );
+    expect(schemaSource).toContain(
+      "index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt)",
+    );
   });
 
   it('every behavior-tag index in the migration is also declared in schema.ts', () => {

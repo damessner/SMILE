@@ -145,7 +145,10 @@ vi.mock('../lib/guards.js', () => ({
     isKv: false,
     teaches: true,
     isCoreTeacher: true,
-    subjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }, { code: 'M', name: 'Mathematik', isCoreSmile: true }],
+    subjects: [
+      { code: 'D', name: 'Deutsch', isCoreSmile: true },
+      { code: 'M', name: 'Mathematik', isCoreSmile: true },
+    ],
     canRead: true,
     canRecord: true,
     canRate: true,
@@ -154,11 +157,16 @@ vi.mock('../lib/guards.js', () => ({
   })),
   findPupilInClass: vi.fn(async (pupilId: number) => ({ id: pupilId, classId: 101 })),
   canRatePupilSubject: vi.fn(async () => true),
-  canRateSubject: vi.fn((access: any, code: string) => access.subjects.some((subject: any) => subject.code === code)),
+  canRateSubject: vi.fn((access: any, code: string) =>
+    access.subjects.some((subject: any) => subject.code === code),
+  ),
   MAX_POSTGRES_INTEGER: 2_147_483_647,
-  parsePositiveInt: (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null,
-  hasPersistedTeacherActor: (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0,
-  safeTeacherId: (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null),
+  parsePositiveInt: (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null,
+  hasPersistedTeacherActor: (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0,
+  safeTeacherId: (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null,
 }));
 
 vi.mock('../lib/session.js', () => ({
@@ -270,13 +278,15 @@ describe('subject-scoped WebSocket cell locks', () => {
     });
     owner.close();
 
-    await vi.waitFor(() => expect(observer.messages).toContainEqual({
+    await vi.waitFor(() =>
+      expect(observer.messages).toContainEqual({
         type: 'CELL_UNLOCKED',
         classId: 101,
         pupilId: 501,
         itemKey: 'org_1',
         subjectCode: 'D',
-      }));
+      }),
+    );
   });
 
   it('releases an owner’s locks when it unsubscribes from that class', async () => {
@@ -340,7 +350,8 @@ describe('subject-scoped WebSocket cell locks', () => {
 
     expect(socket.messages).toContainEqual({
       type: 'ERROR',
-      message: 'Bewertungen sind nicht verfügbar, weil kein Lehrkraftkonto zur Erfassung zugeordnet ist.',
+      message:
+        'Bewertungen sind nicht verfügbar, weil kein Lehrkraftkonto zur Erfassung zugeordnet ist.',
       code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
       clientMutationId: 'admin-rating-test',
     });
@@ -367,20 +378,24 @@ describe('subject-scoped WebSocket cell locks', () => {
     });
     await vi.advanceTimersByTimeAsync(1_000);
 
-    expect(class101Observer.messages).toContainEqual(expect.objectContaining({
-      type: 'CELL_UNLOCKED',
-      classId: 101,
-      subjectCode: 'D',
-      pupilId: 501,
-      itemKey: 'org_1',
-    }));
-    expect(class102Observer.messages).toContainEqual(expect.objectContaining({
-      type: 'CELL_UNLOCKED',
-      classId: 102,
-      subjectCode: 'D',
-      pupilId: 501,
-      itemKey: 'org_1',
-    }));
+    expect(class101Observer.messages).toContainEqual(
+      expect.objectContaining({
+        type: 'CELL_UNLOCKED',
+        classId: 101,
+        subjectCode: 'D',
+        pupilId: 501,
+        itemKey: 'org_1',
+      }),
+    );
+    expect(class102Observer.messages).toContainEqual(
+      expect.objectContaining({
+        type: 'CELL_UNLOCKED',
+        classId: 102,
+        subjectCode: 'D',
+        pupilId: 501,
+        itemKey: 'org_1',
+      }),
+    );
   });
 
   it('sends active subject locks to a client that subscribes after reconnecting', async () => {
@@ -396,13 +411,15 @@ describe('subject-scoped WebSocket cell locks', () => {
     const reconnect = new TestSocket();
     await subscribe(reconnect);
 
-    expect(reconnect.messages).toContainEqual(expect.objectContaining({
-      type: 'CELL_LOCKED',
-      classId: 101,
-      subjectCode: 'M',
-      pupilId: 501,
-      itemKey: 'org_1',
-    }));
+    expect(reconnect.messages).toContainEqual(
+      expect.objectContaining({
+        type: 'CELL_LOCKED',
+        classId: 101,
+        subjectCode: 'M',
+        pupilId: 501,
+        itemKey: 'org_1',
+      }),
+    );
   });
 
   it('rejects class subscription after the token session was revoked on another worker', async () => {
@@ -449,16 +466,22 @@ describe('subject-scoped WebSocket cell locks', () => {
     closeUserWebSockets(USER.id);
 
     expect(owner.closeCode).toBe(1008);
-    expect(owner.messages).toContainEqual(expect.objectContaining({
-      type: 'ERROR',
-      code: 'PASSWORD_CHANGE_REQUIRED',
-    }));
-    await vi.waitFor(() => expect(observer.messages).toContainEqual(expect.objectContaining({
-      type: 'CELL_UNLOCKED',
-      classId: 101,
-      subjectCode: 'D',
-      pupilId: 501,
-    })));
+    expect(owner.messages).toContainEqual(
+      expect.objectContaining({
+        type: 'ERROR',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(observer.messages).toContainEqual(
+        expect.objectContaining({
+          type: 'CELL_UNLOCKED',
+          classId: 101,
+          subjectCode: 'D',
+          pupilId: 501,
+        }),
+      ),
+    );
   });
 
   it('answers an empty-cell insert race with a reconcilable CONFLICT, not an error', async () => {

@@ -1,6 +1,14 @@
 import React from 'react';
 
-export type ChipTone = 'neutral' | 'green' | 'amber' | 'rose' | 'sky' | 'orange' | 'purple' | 'muted';
+export type ChipTone =
+  | 'neutral'
+  | 'green'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'orange'
+  | 'purple'
+  | 'muted';
 
 /*
   Tones consume the --chip-* component tokens: fg is the semantic color (the
@@ -26,7 +34,13 @@ export interface ChipProps {
 }
 
 /** Small status pill. text-2xs (11px) is the legibility floor for this UI. */
-export const Chip: React.FC<ChipProps> = ({ tone = 'neutral', icon, title, className = '', children }) => (
+export const Chip: React.FC<ChipProps> = ({
+  tone = 'neutral',
+  icon,
+  title,
+  className = '',
+  children,
+}) => (
   <span
     title={title}
     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-2xs font-bold leading-tight ${TONE[tone]} ${className}`}

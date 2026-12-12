@@ -128,12 +128,18 @@ describe('quickGradeFills', () => {
   it('never produces a fill that scores a different rank than the one clicked', () => {
     // The strongest property: whatever the configuration, the raster a
     // one-click grade produces must come back as that same rank.
-    for (const [meister, geselle] of [[14, 8], [20, 12], [10, 5], [30, 20]]) {
+    for (const [meister, geselle] of [
+      [14, 8],
+      [20, 12],
+      [10, 5],
+      [30, 20],
+    ]) {
       setActiveRubricConfig({ meister, geselle, itemCount: 30, aggregation: 'total' });
       for (const rank of ['Lehrling', 'Geselle', 'Meister'] as const) {
         const fills = quickGradeFills(rank, 30);
         const positives = fills.filter((f) => f !== 'struggle').length;
-        const expected = positives >= meister ? 'Meister' : positives >= geselle ? 'Geselle' : 'Lehrling';
+        const expected =
+          positives >= meister ? 'Meister' : positives >= geselle ? 'Geselle' : 'Lehrling';
         expect(expected).toBe(rank);
       }
     }

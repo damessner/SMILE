@@ -4,8 +4,20 @@ import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import type { BehaviorTag } from '../types';
 
 const SAMPLE_TAGS: BehaviorTag[] = [
-  { id: 't1', targetType: 'green', label: 'Vorbildliches Engagement', isActive: true, sortOrder: 10 },
-  { id: 't2', targetType: 'green', label: 'Herausragende Mitarbeit', isActive: true, sortOrder: 20 },
+  {
+    id: 't1',
+    targetType: 'green',
+    label: 'Vorbildliches Engagement',
+    isActive: true,
+    sortOrder: 10,
+  },
+  {
+    id: 't2',
+    targetType: 'green',
+    label: 'Herausragende Mitarbeit',
+    isActive: true,
+    sortOrder: 20,
+  },
   { id: 't3', targetType: 'green', label: 'Archivierter Lob-Tag', isActive: false, sortOrder: 30 },
   { id: 't4', targetType: 'yellow', label: 'Wiederholte Störung', isActive: true, sortOrder: 10 },
 ];

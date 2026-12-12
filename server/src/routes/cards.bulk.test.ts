@@ -70,8 +70,8 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   };
   return {
     ...actual,
-    getClassAccess: getClassAccessMock.mockImplementation(
-      async (_user: unknown, classId: number) => defaultAccess(classId),
+    getClassAccess: getClassAccessMock.mockImplementation(async (_user: unknown, classId: number) =>
+      defaultAccess(classId),
     ),
     getClassAccessMap: getClassAccessMapMock.mockImplementation(
       async (_user: unknown, classIds: readonly number[]) => {
@@ -160,7 +160,9 @@ vi.mock('../db/index.js', async (importOriginal) => {
         where: () => ({
           returning: async () => {
             const active = state.existingCards.filter((c) => !c.revokedAt);
-            const slice = state.simulateConcurrentRevoke ? active.slice(0, Math.max(0, active.length - 1)) : active;
+            const slice = state.simulateConcurrentRevoke
+              ? active.slice(0, Math.max(0, active.length - 1))
+              : active;
             const updated = slice.map((c) => {
               state.revokedIds.push(String(c.id));
               return { ...c, ...values };
@@ -473,7 +475,12 @@ describe('POST /api/cards/bulk', () => {
   });
 
   it('rejects archived pupils with 400 and writes zero rows', async () => {
-    state.pupilsByKey.set('3:2', { id: 2, classId: 3, fullName: 'Archived Pupil', isArchived: true });
+    state.pupilsByKey.set('3:2', {
+      id: 2,
+      classId: 3,
+      fullName: 'Archived Pupil',
+      isArchived: true,
+    });
 
     const res = await postBulk({
       items: [
@@ -601,9 +608,36 @@ describe('POST /api/cards/bulk-revoke', () => {
 
   it('revokes a batch of cards in one transaction and broadcasts once per class', async () => {
     state.existingCards = [
-      { id: CARD_A, pupilId: 1, classId: 3, teacherId: 101, cardType: 'yellow', note: 'n1', createdAt: new Date(), revokedAt: null },
-      { id: CARD_B, pupilId: 2, classId: 3, teacherId: 101, cardType: 'yellow', note: 'n1', createdAt: new Date(), revokedAt: null },
-      { id: CARD_C, pupilId: 3, classId: 4, teacherId: 101, cardType: 'green', note: null, createdAt: new Date(), revokedAt: null },
+      {
+        id: CARD_A,
+        pupilId: 1,
+        classId: 3,
+        teacherId: 101,
+        cardType: 'yellow',
+        note: 'n1',
+        createdAt: new Date(),
+        revokedAt: null,
+      },
+      {
+        id: CARD_B,
+        pupilId: 2,
+        classId: 3,
+        teacherId: 101,
+        cardType: 'yellow',
+        note: 'n1',
+        createdAt: new Date(),
+        revokedAt: null,
+      },
+      {
+        id: CARD_C,
+        pupilId: 3,
+        classId: 4,
+        teacherId: 101,
+        cardType: 'green',
+        note: null,
+        createdAt: new Date(),
+        revokedAt: null,
+      },
     ];
 
     const res = await postBulkRevoke({ cardIds: [CARD_A, CARD_B, CARD_C] });
@@ -643,8 +677,26 @@ describe('POST /api/cards/bulk-revoke', () => {
       isAdmin: false,
     });
     state.existingCards = [
-      { id: CARD_A, pupilId: 1, classId: 3, teacherId: 101, cardType: 'green', note: null, createdAt: new Date(), revokedAt: null },
-      { id: CARD_B, pupilId: 2, classId: 3, teacherId: 999, cardType: 'green', note: null, createdAt: new Date(), revokedAt: null },
+      {
+        id: CARD_A,
+        pupilId: 1,
+        classId: 3,
+        teacherId: 101,
+        cardType: 'green',
+        note: null,
+        createdAt: new Date(),
+        revokedAt: null,
+      },
+      {
+        id: CARD_B,
+        pupilId: 2,
+        classId: 3,
+        teacherId: 999,
+        cardType: 'green',
+        note: null,
+        createdAt: new Date(),
+        revokedAt: null,
+      },
     ];
 
     const res = await postBulkRevoke({ cardIds: [CARD_A, CARD_B] });
@@ -661,7 +713,16 @@ describe('POST /api/cards/bulk-revoke', () => {
 
   it('returns 404 when any requested card does not exist', async () => {
     state.existingCards = [
-      { id: CARD_A, pupilId: 1, classId: 3, teacherId: 101, cardType: 'green', note: null, createdAt: new Date(), revokedAt: null },
+      {
+        id: CARD_A,
+        pupilId: 1,
+        classId: 3,
+        teacherId: 101,
+        cardType: 'green',
+        note: null,
+        createdAt: new Date(),
+        revokedAt: null,
+      },
     ];
     const res = await postBulkRevoke({ cardIds: [CARD_A, CARD_B] });
     expect(res.statusCode).toBe(404);

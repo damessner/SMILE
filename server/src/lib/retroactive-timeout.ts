@@ -70,7 +70,10 @@ export function resolveRetroactiveOccurrence(
   }
 
   if (periodEnd > now) {
-    return { ok: false, error: 'Diese Stunde liegt noch in der Zukunft. Bitte eine vergangene Stunde wählen.' };
+    return {
+      ok: false,
+      error: 'Diese Stunde liegt noch in der Zukunft. Bitte eine vergangene Stunde wählen.',
+    };
   }
 
   const earliest = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);

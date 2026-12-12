@@ -48,12 +48,15 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
 
             {/* Category Quick Fill Buttons */}
             <div className="flex items-center gap-1 bg-surface-1 border border-hairline/90 p-0.5 rounded-lg">
-              <span className="text-2xs text-on-surface-muted/80 uppercase font-bold px-1 hidden sm:inline">Alle:</span>
+              <span className="text-2xs text-on-surface-muted/80 uppercase font-bold px-1 hidden sm:inline">
+                Alle:
+              </span>
               <button
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, 'crown')}
-                title="Alle Merkmale dieser Kategorie mit Krone (👑) füllen" aria-label="Alle Merkmale dieser Kategorie mit Krone füllen"
+                title="Alle Merkmale dieser Kategorie mit Krone (👑) füllen"
+                aria-label="Alle Merkmale dieser Kategorie mit Krone füllen"
                 className="pressable focus-ring w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-amber-400/15 hover:bg-amber-400/30 text-caution flex items-center justify-center transition disabled:opacity-30"
               >
                 <Crown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -62,7 +65,8 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, 'smile')}
-                title="Alle Merkmale dieser Kategorie mit Gut (😊) füllen" aria-label="Alle Merkmale dieser Kategorie mit Gut füllen"
+                title="Alle Merkmale dieser Kategorie mit Gut (😊) füllen"
+                aria-label="Alle Merkmale dieser Kategorie mit Gut füllen"
                 className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-emerald-500/15 hover:bg-emerald-500/30 text-positive text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 😊
@@ -71,7 +75,8 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, 'struggle')}
-                title="Alle Merkmale dieser Kategorie mit Mühe (😖) füllen" aria-label="Alle Merkmale dieser Kategorie mit Mühe füllen"
+                title="Alle Merkmale dieser Kategorie mit Mühe (😖) füllen"
+                aria-label="Alle Merkmale dieser Kategorie mit Mühe füllen"
                 className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-amber-500/15 hover:bg-amber-500/30 text-caution text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 😖
@@ -80,7 +85,8 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, 'sad')}
-                title="Alle Merkmale dieser Kategorie mit Traurig (😢) füllen" aria-label="Alle Merkmale dieser Kategorie mit Traurig füllen"
+                title="Alle Merkmale dieser Kategorie mit Traurig (😢) füllen"
+                aria-label="Alle Merkmale dieser Kategorie mit Traurig füllen"
                 className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-critical text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 😢
@@ -89,7 +95,8 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, 'newstart')}
-                title="Alle Merkmale dieser Kategorie mit Neustart (🔄) füllen" aria-label="Alle Merkmale dieser Kategorie mit Neustart füllen"
+                title="Alle Merkmale dieser Kategorie mit Neustart (🔄) füllen"
+                aria-label="Alle Merkmale dieser Kategorie mit Neustart füllen"
                 className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-sky-500/15 hover:bg-sky-500/30 text-info text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 🔄
@@ -98,7 +105,8 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
                 type="button"
                 disabled={writeBlocked}
                 onClick={() => onQuickFill(crit, '')}
-                title="Kategorie leeren" aria-label="Kategorie leeren"
+                title="Kategorie leeren"
+                aria-label="Kategorie leeren"
                 className="w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md bg-surface-2 hover:bg-surface-bright text-on-surface-muted text-sm flex items-center justify-center transition disabled:opacity-30"
               >
                 ✕

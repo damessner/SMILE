@@ -451,9 +451,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           Boolean(getAttr(attrs, 'aria-labelledby')) ||
           hasSpreadAttr(attrs);
         if (!hasAccessibleName) {
-          violations.push(
-            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
-          );
+          violations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
         }
       }
 
@@ -496,9 +494,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           Boolean(getAttr(attrs, 'aria-labelledby')) ||
           hasSpreadAttr(attrs);
         if (!hasAccessibleName) {
-          violations.push(
-            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
-          );
+          violations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
         }
       }
 
@@ -509,7 +505,10 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       }
 
       if (tag === 'Meter') {
-        if (isTruthyBooleanAttr(getAttr(attrs, 'decorative')) && Boolean(getAttr(attrs, 'children'))) {
+        if (
+          isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
+          Boolean(getAttr(attrs, 'children'))
+        ) {
           violations.push(
             `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
           );

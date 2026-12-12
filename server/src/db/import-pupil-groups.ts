@@ -67,12 +67,14 @@ export async function importPupilGroups(filePath?: string) {
     (r) =>
       knownPupilIds.has(r.pupilId) &&
       knownClassIds.has(r.classId) &&
-      knownTeacherIds.has(r.teacherId)
+      knownTeacherIds.has(r.teacherId),
   );
 
   const droppedCount = records.length - validRecords.length;
   if (droppedCount > 0) {
-    console.warn(`Skipped     : ${droppedCount} rows referencing unknown pupil/class/teacher IDs in DB`);
+    console.warn(
+      `Skipped     : ${droppedCount} rows referencing unknown pupil/class/teacher IDs in DB`,
+    );
   }
 
   await db.transaction(async (tx) => {
@@ -87,7 +89,9 @@ export async function importPupilGroups(filePath?: string) {
   console.log(`Pupils      : ${new Set(validRecords.map((r) => r.pupilId)).size} pupils`);
   console.log(`Classes     : ${new Set(validRecords.map((r) => r.classId)).size} classes`);
   console.log(`Teachers    : ${new Set(validRecords.map((r) => r.teacherId)).size} teachers`);
-  console.log(`Subjects    : ${new Set(validRecords.map((r) => r.subjectCode)).size} canonical subjects`);
+  console.log(
+    `Subjects    : ${new Set(validRecords.map((r) => r.subjectCode)).size} canonical subjects`,
+  );
   console.log(`--- done ---`);
 
   return {
