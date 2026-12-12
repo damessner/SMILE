@@ -1,8 +1,11 @@
 import base64
+import importlib.util
+import io
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import MagicMock, mock_open, patch
 
 import paramiko
 
@@ -307,6 +310,158 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         second_call_config = mock_connect.call_args_list[1].args[0]
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
+
+
+def _load_script_module(name: str, filename: str):
+    scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+    path = os.path.join(scripts_dir, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestLxcScriptsSshUtilsDelegation(unittest.TestCase):
+    def _sample_config(self):
+        return ssh_utils.ProxmoxConfig(
+            host='10.0.0.10',
+            user='root',
+            password='pw',
+            container_id='205',
+            key_file='/tmp/id_ed25519',
+        )
+
+    def test_run_preflight_delegates_to_ssh_utils(self):
+        mod = _load_script_module('run_preflight_delegation', 'run-preflight.py')
+        cfg = self._sample_config()
+        mock_ssh = MagicMock()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
+            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch('ssh_utils.exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
+            patch('builtins.open', mock_open(read_data='SELECT 1;\n')),
+            redirect_stdout(io.StringIO()) as stdout_buf,
+        ):
+            mod.main()
+
+        mock_load.assert_called_once_with()
+        mock_connect.assert_called_once_with(cfg)
+        mock_exec.assert_called_once()
+        args, kwargs = mock_exec.call_args
+        self.assertIs(args[0], mock_ssh)
+        self.assertEqual(args[1], '205')
+        self.assertIn('SQL_PREFLIGHT_EOF', args[2])
+        self.assertIn('SELECT 1;', args[2])
+        self.assertEqual(kwargs, {'timeout': 60})
+        mock_ssh.close.assert_called_once_with()
+        self.assertIn('[preflight exit code: 0]', stdout_buf.getvalue())
+
+    def test_run_preflight_exits_cleanly_on_config_error(self):
+        mod = _load_script_module('run_preflight_cfg_err', 'run-preflight.py')
+        cfg = self._sample_config()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg),
+            patch(
+                'ssh_utils.connect_proxmox_ssh',
+                side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
+            ),
+            redirect_stderr(io.StringIO()) as stderr_buf,
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            mod.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn('missing credentials', stderr_buf.getvalue())
+
+    def test_lxc_migration_check_delegates_to_ssh_utils(self):
+        mod = _load_script_module('lxc_migration_check_delegation', 'lxc-migration-check.py')
+        cfg = self._sample_config()
+        mock_ssh = MagicMock()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
+            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch('ssh_utils.exec_lxc_script', return_value=(0, 'ok\n', '')) as mock_exec,
+            redirect_stdout(io.StringIO()),
+        ):
+            mod.main()
+
+        mock_load.assert_called_once_with()
+        mock_connect.assert_called_once_with(cfg)
+        self.assertEqual(mock_exec.call_count, len(mod.CHECKS))
+        for call in mock_exec.call_args_list:
+            self.assertIs(call.args[0], mock_ssh)
+            self.assertEqual(call.args[1], '205')
+            self.assertEqual(call.kwargs, {'timeout': 180})
+        mock_ssh.close.assert_called_once_with()
+
+    def test_lxc_migration_check_exits_cleanly_on_config_error(self):
+        mod = _load_script_module('lxc_migration_check_cfg_err', 'lxc-migration-check.py')
+        cfg = self._sample_config()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg),
+            patch(
+                'ssh_utils.connect_proxmox_ssh',
+                side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
+            ),
+            redirect_stderr(io.StringIO()) as stderr_buf,
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            mod.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn('missing credentials', stderr_buf.getvalue())
+
+    def test_lxc_predeploy_delegates_to_ssh_utils(self):
+        mod = _load_script_module('lxc_predeploy_delegation', 'lxc-predeploy.py')
+        cfg = self._sample_config()
+        mock_ssh = MagicMock()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg) as mock_load,
+            patch('ssh_utils.connect_proxmox_ssh', return_value=mock_ssh) as mock_connect,
+            patch('ssh_utils.exec_lxc_script', return_value=(0, 'script-ok\n', '')) as mock_lxc,
+            patch('ssh_utils.exec_ssh_command', return_value=(0, 'cmd-ok\n', '')) as mock_cmd,
+            redirect_stdout(io.StringIO()),
+        ):
+            mod.main()
+
+        mock_load.assert_called_once_with()
+        mock_connect.assert_called_once_with(cfg)
+        self.assertEqual(mock_lxc.call_count, 3)
+        for call in mock_lxc.call_args_list:
+            self.assertIs(call.args[0], mock_ssh)
+            self.assertEqual(call.args[1], '205')
+            self.assertEqual(call.kwargs, {'timeout': 180})
+
+        self.assertEqual(mock_cmd.call_count, 3)
+        for call in mock_cmd.call_args_list:
+            self.assertIs(call.args[0], mock_ssh)
+            self.assertIn('pct exec 205 --', call.args[1])
+            self.assertEqual(call.kwargs, {'timeout': 180})
+
+        mock_ssh.close.assert_called_once_with()
+
+    def test_lxc_predeploy_exits_cleanly_on_config_error(self):
+        mod = _load_script_module('lxc_predeploy_cfg_err', 'lxc-predeploy.py')
+        cfg = self._sample_config()
+
+        with (
+            patch('ssh_utils.load_proxmox_config', return_value=cfg),
+            patch(
+                'ssh_utils.connect_proxmox_ssh',
+                side_effect=ssh_utils.SSHConfigurationError('missing credentials'),
+            ),
+            redirect_stderr(io.StringIO()) as stderr_buf,
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            mod.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn('missing credentials', stderr_buf.getvalue())
 
 
 if __name__ == '__main__':

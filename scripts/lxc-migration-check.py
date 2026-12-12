@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 """Determine precisely whether migrations have been applied, and whether
 re-running the migration would be a no-op or would fail."""
-import base64
 import os
 import sys
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-
-HOST = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-USER = os.environ.get('PROXMOX_USER', 'root')
-PASSWORD = os.environ.get('PROXMOX_PASSWORD')
-CID = os.environ.get('LXC_CONTAINER_ID', '115')
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pg_env_helper import pg_env_prelude
@@ -71,30 +65,24 @@ def build_script(inner):
 
 
 def main():
-    key_file = os.path.expanduser('~/.ssh/id_ed25519')
-    if not PASSWORD and not os.path.exists(key_file):
-        print('PROXMOX_PASSWORD not set and ~/.ssh/id_ed25519 not found', file=sys.stderr)
+    from ssh_utils import (
+        SSHConfigurationError,
+        connect_proxmox_ssh,
+        exec_lxc_script,
+        load_proxmox_config,
+    )
+
+    config = load_proxmox_config()
+    try:
+        ssh = connect_proxmox_ssh(config)
+    except SSHConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
         sys.exit(1)
-
-    from ssh_utils import create_ssh_client
-
-    ssh = create_ssh_client()
-    connect_kwargs = {'timeout': 20}
-    if PASSWORD:
-        connect_kwargs['password'] = PASSWORD
-    elif os.path.exists(key_file):
-        connect_kwargs['key_filename'] = key_file
-    ssh.connect(HOST, username=USER, **connect_kwargs)
 
     def run(label, inner, timeout=180):
         print(f'\n=== {label} ===')
         script = build_script(inner)
-        b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
-        cmd = f'pct exec {CID} -- bash -c "echo {b64} | base64 -d | bash"'
-        stdin, stdout, stderr = ssh.exec_command(cmd, timeout=timeout)
-        rc = stdout.channel.recv_exit_status()
-        out = stdout.read().decode('utf-8', errors='replace')
-        err = stderr.read().decode('utf-8', errors='replace')
+        rc, out, err = exec_lxc_script(ssh, config.container_id, script, timeout=timeout)
         print(out.strip())
         if rc != 0 and err.strip():
             print('[stderr]', err.strip()[:1500])

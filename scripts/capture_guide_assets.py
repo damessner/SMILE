@@ -1,9 +1,8 @@
+import json
 import os
 import re
 import shlex
 import sys
-import base64
-import json
 from urllib.parse import urlparse
 
 try:
@@ -12,7 +11,11 @@ except ImportError:  # pragma: no cover - allows unit testing without Playwright
     sync_playwright = None
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
-from ssh_utils import create_ssh_client
+from ssh_utils import (
+    connect_proxmox_ssh,
+    exec_lxc_script,
+    load_proxmox_config,
+)
 
 DEFAULT_TARGET_URL = 'https://172.16.1.11'
 TOKEN_TTL_SECONDS = 300
@@ -131,34 +134,17 @@ def build_remote_token_script(username: str) -> str:
 
 def get_real_token(username='ofj'):
     username = validate_username(username)
-    host = os.environ.get('PROXMOX_HOST', '172.16.1.54')
-    user = os.environ.get('PROXMOX_USER', 'root')
-    password = os.environ.get('PROXMOX_PASSWORD')
-    ssh = create_ssh_client()
-    key_file = os.path.expanduser('~/.ssh/id_ed25519')
-    if password:
-        ssh.connect(host, username=user, password=password, timeout=10)
-    elif os.path.exists(key_file):
-        ssh.connect(host, username=user, key_filename=key_file, timeout=10)
-    else:
-        raise ValueError("PROXMOX_PASSWORD or SSH key ~/.ssh/id_ed25519 must be present")
+    config = load_proxmox_config()
+    ssh = connect_proxmox_ssh(config)
 
     try:
         script = build_remote_token_script(username)
-        b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
-        cmd = f'pct exec 115 -- bash -c "echo {b64} | base64 -d | bash"'
-        stdin, stdout, stderr = ssh.exec_command(cmd)
-        token = stdout.read().decode('utf-8').strip()
-        stderr_text = stderr.read().decode('utf-8', errors='replace').strip()
-        channel = getattr(stdout, 'channel', None)
-        exit_status = (
-            channel.recv_exit_status()
-            if channel is not None and hasattr(channel, 'recv_exit_status')
-            else 0
-        )
+        exit_status, stdout_text, stderr_text = exec_lxc_script(ssh, config.container_id, script)
     finally:
         ssh.close()
 
+    token = stdout_text.strip()
+    stderr_text = stderr_text.strip()
     if exit_status != 0 or not token or token == 'NO_USER':
         raise RuntimeError(stderr_text or f"Failed to mint session token for account '{username}'")
     return token
