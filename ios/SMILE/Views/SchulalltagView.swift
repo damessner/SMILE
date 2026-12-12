@@ -64,6 +64,10 @@ struct SchulalltagView: View {
         }
     }
 
+    private var isReadOnly: Bool {
+        user.viewAs == true
+    }
+
     private var currentClass: SchoolClass? {
         classes.first(where: { $0.id == selectedClassId })
     }
@@ -166,7 +170,9 @@ struct SchulalltagView: View {
                 pupil: pupil,
                 cards: classCards.filter { $0.pupil_id == pupil.id && $0.card_type != "cooldown" },
                 timeouts: classTimeouts.filter { $0.pupil_id == pupil.id },
+                isReadOnly: isReadOnly,
                 onRevokeCard: { cardId in
+                    guard !isReadOnly else { return }
                     Task {
                         try? await api.revokeCard(cardId: cardId)
                         Haptics.notify(.success)
@@ -413,17 +419,35 @@ struct SchulalltagView: View {
 
     private func actionButtonsBlock(for pupil: PupilWithData, activeIncident: TimeoutIncident?) -> some View {
         HStack(spacing: 6) {
-            cardActionButton(title: "Grün", color: .green, icon: "hand.thumbsup.fill") {
+            cardActionButton(
+                title: "Grün",
+                color: .green,
+                icon: "hand.thumbsup.fill",
+                disabled: isReadOnly
+            ) {
+                guard !isReadOnly else { return }
                 Haptics.impact(.light)
                 pendingAction = PendingPupilAction(pupil: pupil, kind: .green)
             }
 
-            cardActionButton(title: "Gelb", color: .yellow, icon: "exclamationmark.triangle.fill") {
+            cardActionButton(
+                title: "Gelb",
+                color: .yellow,
+                icon: "exclamationmark.triangle.fill",
+                disabled: isReadOnly
+            ) {
+                guard !isReadOnly else { return }
                 Haptics.impact(.medium)
                 pendingAction = PendingPupilAction(pupil: pupil, kind: .yellow)
             }
 
-            cardActionButton(title: "Rot", color: .red, icon: "octagon.fill") {
+            cardActionButton(
+                title: "Rot",
+                color: .red,
+                icon: "octagon.fill",
+                disabled: isReadOnly
+            ) {
+                guard !isReadOnly else { return }
                 Haptics.impact(.heavy)
                 pendingAction = PendingPupilAction(pupil: pupil, kind: .red)
             }
@@ -432,8 +456,9 @@ struct SchulalltagView: View {
                 title: "Time-Out",
                 color: .orange,
                 icon: "clock.arrow.circlepath",
-                disabled: activeIncident != nil
+                disabled: isReadOnly || activeIncident != nil
             ) {
+                guard !isReadOnly else { return }
                 Haptics.impact(.medium)
                 pendingAction = PendingPupilAction(pupil: pupil, kind: .timeout)
             }
@@ -442,8 +467,9 @@ struct SchulalltagView: View {
                 title: "Cool-Down",
                 color: .cyan,
                 icon: "snowflake",
-                disabled: activeIncident != nil
+                disabled: isReadOnly || activeIncident != nil
             ) {
+                guard !isReadOnly else { return }
                 Haptics.impact(.light)
                 pendingAction = PendingPupilAction(pupil: pupil, kind: .cooldown)
             }
@@ -697,9 +723,11 @@ struct PupilHistorySheet: View {
     let pupil: PupilWithData
     let cards: [ClassCardItem]
     let timeouts: [TimeoutIncident]
+    var isReadOnly: Bool = false
     let onRevokeCard: (String) -> Void
 
     @State private var behaviorProfile: PupilBehaviorProfile?
+    @State private var cardToRevoke: ClassCardItem?
 
     var body: some View {
         NavigationStack {
@@ -782,13 +810,24 @@ struct PupilHistorySheet: View {
                                         .font(.caption2)
                                         .foregroundStyle(.tertiary)
                                 }
+
+                                if !isReadOnly {
+                                    Button(role: .destructive) {
+                                        cardToRevoke = card
+                                    } label: {
+                                        Text("Widerrufen")
+                                            .font(.caption.weight(.bold))
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
                             }
                             .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    onRevokeCard(card.id)
-                                    dismiss()
-                                } label: {
-                                    Label("Widerrufen", systemImage: "arrow.uturn.backward")
+                                if !isReadOnly {
+                                    Button(role: .destructive) {
+                                        cardToRevoke = card
+                                    } label: {
+                                        Label("Widerrufen", systemImage: "arrow.uturn.backward")
+                                    }
                                 }
                             }
                         }
@@ -838,6 +877,26 @@ struct PupilHistorySheet: View {
             }
             .task(id: pupil.id) {
                 behaviorProfile = try? await api.getPupilBehaviorProfile(pupilId: pupil.id)
+            }
+            .confirmationDialog(
+                "Karte widerrufen?",
+                isPresented: Binding(
+                    get: { cardToRevoke != nil },
+                    set: { if !$0 { cardToRevoke = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: cardToRevoke
+            ) { card in
+                Button("Widerrufen", role: .destructive) {
+                    onRevokeCard(card.id)
+                    cardToRevoke = nil
+                    dismiss()
+                }
+                Button("Abbrechen", role: .cancel) {
+                    cardToRevoke = nil
+                }
+            } message: { card in
+                Text("Möchten Sie die \(cardLabel(card.card_type)) für \(pupil.fullName) wirklich widerrufen? Diese Aktion kann nicht rückgängig gemacht werden.")
             }
         }
     }

@@ -37,18 +37,24 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,19 +74,39 @@ import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatisticsScreen(viewModel: StatisticsViewModel) {
+fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
     // Default when opening "Schulstatistik" is ALWAYS "all" (Alle Klassen) for everyone.
     val uiState by viewModel.uiState.collectAsState()
     val selectedClassId = uiState.selectedClassId
     val stats = uiState.stats
     val isLoading = uiState.isLoading
+    var isRefreshing by remember { mutableStateOf(false) }
     val errorMessage = uiState.errorMessage
     val searchQuery = uiState.searchQuery
     val pupilFilter = uiState.pupilFilter
 
+    suspend fun triggerRefresh() {
+        isRefreshing = true
+        try {
+            viewModel.loadStatistics()
+        } finally {
+            isRefreshing = false
+        }
+    }
+
+    var lastHandledRefresh by remember { mutableIntStateOf(refreshTrigger) }
+
     LaunchedEffect(viewModel, selectedClassId) { viewModel.ensureLoaded() }
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger != lastHandledRefresh) {
+            lastHandledRefresh = refreshTrigger
+            triggerRefresh()
+        }
+    }
 
     val filteredPupils = (stats?.pupilCardStats ?: emptyList()).filter { p ->
         val matchesSearch = searchQuery.isEmpty() ||
@@ -162,41 +188,60 @@ fun StatisticsScreen(viewModel: StatisticsViewModel) {
             )
         }
 
-        errorMessage?.let {
-            Text(it, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
-        }
-
-        if (isLoading && stats == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator()
-                    Text("Statistik wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 20.dp))
+        errorMessage?.let { error ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { scope.launch { viewModel.loadStatistics() } }) {
+                    Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
-        } else {
-            val totals = stats?.cardsSummary?.totals
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                if (totals != null) {
-                    item { KpiGrid(totals) }
-                    item { DistributionCard(totals) }
-                    stats?.cardsSummary?.let { summary ->
-                        item { TemporalSection(summary) }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { scope.launch { triggerRefresh() } },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            if (isLoading && stats == null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("Statistik wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 20.dp))
                     }
                 }
-                val classes = stats?.classBreakdown
-                if (!classes.isNullOrEmpty()) {
-                    item { ClassBreakdownSection(classes) }
-                }
-                item {
-                    PupilStatsSection(
-                        filteredPupils = filteredPupils,
-                        pupilFilter = pupilFilter,
-                        onFilterChange = { viewModel.selectPupilFilter(it) },
-                    )
+            } else {
+                val totals = stats?.cardsSummary?.totals
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    if (totals != null) {
+                        item { KpiGrid(totals) }
+                        item { DistributionCard(totals) }
+                        stats?.cardsSummary?.let { summary ->
+                            item { TemporalSection(summary) }
+                        }
+                    }
+                    val classes = stats?.classBreakdown
+                    if (!classes.isNullOrEmpty()) {
+                        item { ClassBreakdownSection(classes) }
+                    }
+                    item {
+                        PupilStatsSection(
+                            filteredPupils = filteredPupils,
+                            pupilFilter = pupilFilter,
+                            onFilterChange = { viewModel.selectPupilFilter(it) },
+                        )
+                    }
                 }
             }
         }

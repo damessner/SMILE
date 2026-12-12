@@ -47,11 +47,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -133,9 +135,11 @@ fun SchulalltagScreen(
     api: ApiClient,
     user: User,
     viewModel: SchulalltagViewModel,
+    refreshTrigger: Int = 0,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val isReadOnly = user.viewAs == true
     val uiState by viewModel.uiState.collectAsState()
 
     val classes = uiState.classes
@@ -147,6 +151,7 @@ fun SchulalltagScreen(
     val searchQuery = uiState.searchQuery
     val selectedRankFilter = uiState.selectedRankFilter
     val isLoading = uiState.isLoading
+    var isRefreshing by remember { mutableStateOf(false) }
     val errorMessage = uiState.errorMessage
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
@@ -162,7 +167,28 @@ fun SchulalltagScreen(
         matchesSearch && matchesRank
     }
 
+    suspend fun triggerRefresh() {
+        isRefreshing = true
+        try {
+            if (selectedClassId == null) {
+                viewModel.loadInitialData()
+            } else {
+                viewModel.refreshFromServer()
+            }
+        } finally {
+            isRefreshing = false
+        }
+    }
+
+    var lastHandledRefresh by remember { mutableIntStateOf(refreshTrigger) }
+
     LaunchedEffect(viewModel) { viewModel.ensureInitialLoaded() }
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger != lastHandledRefresh) {
+            lastHandledRefresh = refreshTrigger
+            triggerRefresh()
+        }
+    }
     LaunchedEffect(viewModel) {
         while (isActive) {
             delay(30_000)
@@ -298,70 +324,86 @@ fun SchulalltagScreen(
             }
         }
 
-        if (isLoading && pupils.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator()
-                    Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                }
-            }
-        } else if (filteredPupils.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
-                    Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
-                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { scope.launch { triggerRefresh() } },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            if (isLoading && pupils.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                     }
                 }
-                items(filteredPupils, key = { it.id }) { pupil ->
-                    PupilRow(
-                        pupil = pupil,
-                        subjectCode = displayedSubjectCode,
-                        cards = classCards,
-                        timeouts = classTimeouts,
-                        onOpenHistory = { historyPupil = pupil },
-                        onAction = { kind -> pendingAction = PendingPupilAction(pupil, kind) },
-                    )
+            } else if (filteredPupils.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
+                        Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
+                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                        }
+                    }
+                    items(filteredPupils, key = { it.id }) { pupil ->
+                        PupilRow(
+                            pupil = pupil,
+                            subjectCode = displayedSubjectCode,
+                            cards = classCards,
+                            timeouts = classTimeouts,
+                            isReadOnly = isReadOnly,
+                            onOpenHistory = { historyPupil = pupil },
+                            onAction = { kind ->
+                                if (!isReadOnly) {
+                                    pendingAction = PendingPupilAction(pupil, kind)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 
     // Action confirmation sheet
-    pendingAction?.let { action ->
-        val classId = selectedClassId
-        if (classId != null) {
-            ModalBottomSheet(
-                onDismissRequest = { pendingAction = null },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = SmileSurfaceCard,
-            ) {
-                ActionConfirmContent(
-                    api = api,
-                    action = action,
-                    classId = classId,
-                    onSuccess = {
-                        pendingAction = null
-                        scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
-                    },
-                    onDismiss = { pendingAction = null },
-                )
+    if (!isReadOnly) {
+        pendingAction?.let { action ->
+            val classId = selectedClassId
+            if (classId != null) {
+                ModalBottomSheet(
+                    onDismissRequest = { pendingAction = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = SmileSurfaceCard,
+                ) {
+                    ActionConfirmContent(
+                        api = api,
+                        action = action,
+                        classId = classId,
+                        onSuccess = {
+                            pendingAction = null
+                            scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                        },
+                        onDismiss = { pendingAction = null },
+                    )
+                }
             }
         }
     }
@@ -378,14 +420,18 @@ fun SchulalltagScreen(
                 pupil = pupil,
                 cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
                 timeouts = classTimeouts.filter { it.pupilId == pupil.id },
+                isReadOnly = isReadOnly,
                 onRevokeCard = { cardId ->
-                    scope.launch {
-                        try {
-                            api.revokeCard(cardId)
-                            Haptics.run { view.notify(true) }
-                            historyPupil = null
-                            selectedClassId?.let { viewModel.loadClassDetails(it) }
-                        } catch (_: Exception) { }
+                    if (!isReadOnly) {
+                        scope.launch {
+                            try {
+                                api.revokeCard(cardId)
+                                Haptics.run { view.notify(true) }
+                                historyPupil = null
+                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                            } catch (_: Exception) { }
+                        }
+                    }
                     }
                 },
                 onDismiss = { historyPupil = null },
@@ -428,6 +474,7 @@ private fun PupilRow(
     subjectCode: String?,
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
+    isReadOnly: Boolean,
     onOpenHistory: () -> Unit,
     onAction: (PendingPupilAction.ActionKind) -> Unit,
 ) {
@@ -481,7 +528,10 @@ private fun PupilRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            ActionButtonsBlock(activeIncident != null) { kind ->
+            ActionButtonsBlock(
+                isReadOnly = isReadOnly,
+                timeoutDisabled = activeIncident != null,
+            ) { kind ->
                 when (kind) {
                     PendingPupilAction.ActionKind.GreenCard -> { Haptics.run { view.impact() }; onAction(kind) }
                     PendingPupilAction.ActionKind.YellowCard -> { Haptics.run { view.impact() }; onAction(kind) }
@@ -529,13 +579,17 @@ private fun CounterPill(count: Int, color: Color, icon: androidx.compose.ui.grap
 }
 
 @Composable
-private fun ActionButtonsBlock(disabled: Boolean, onAction: (PendingPupilAction.ActionKind) -> Unit) {
+private fun ActionButtonsBlock(
+    isReadOnly: Boolean,
+    timeoutDisabled: Boolean,
+    onAction: (PendingPupilAction.ActionKind) -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ActionButton("Grün", Green, Icons.Default.ThumbUp, enabled = true) { onAction(PendingPupilAction.ActionKind.GreenCard) }
-        ActionButton("Gelb", Yellow, Icons.Default.Warning, enabled = true) { onAction(PendingPupilAction.ActionKind.YellowCard) }
-        ActionButton("Rot", Red, Icons.Default.Circle, enabled = true) { onAction(PendingPupilAction.ActionKind.RedCard) }
-        ActionButton("Time-Out", Orange, Icons.Default.Schedule, enabled = !disabled) { onAction(PendingPupilAction.ActionKind.Timeout) }
-        ActionButton("Cool-Down", Cyan, Icons.Default.AcUnit, enabled = !disabled) { onAction(PendingPupilAction.ActionKind.Cooldown) }
+        ActionButton("Grün", Green, Icons.Default.ThumbUp, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.GreenCard) }
+        ActionButton("Gelb", Yellow, Icons.Default.Warning, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.YellowCard) }
+        ActionButton("Rot", Red, Icons.Default.Circle, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.RedCard) }
+        ActionButton("Time-Out", Orange, Icons.Default.Schedule, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Timeout) }
+        ActionButton("Cool-Down", Cyan, Icons.Default.AcUnit, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Cooldown) }
     }
 }
 
@@ -727,10 +781,12 @@ private fun PupilHistoryContent(
     pupil: PupilWithData,
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
+    isReadOnly: Boolean,
     onRevokeCard: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
+    var cardToRevoke by remember { mutableStateOf<ClassCardItem?>(null) }
     LaunchedEffect(pupil.id) {
         behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
     }
@@ -815,8 +871,10 @@ private fun PupilHistoryContent(
                             }
                             Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                         }
-                        TextButton(onClick = { onRevokeCard(card.id) }) {
-                            Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (!isReadOnly) {
+                            TextButton(onClick = { cardToRevoke = card }) {
+                                Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -858,5 +916,37 @@ private fun PupilHistoryContent(
                 }
             }
         }
+    }
+
+    cardToRevoke?.let { card ->
+        AlertDialog(
+            onDismissRequest = { cardToRevoke = null },
+            containerColor = SmileSurfaceCard,
+            title = { Text("Karte widerrufen?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Möchten Sie die ${cardLabel(card.cardType)} für ${pupil.fullName} wirklich widerrufen? Diese Aktion kann nicht rückgängig gemacht werden.",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = card.id
+                        cardToRevoke = null
+                        onRevokeCard(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Color.White),
+                ) {
+                    Text("Widerrufen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cardToRevoke = null }) {
+                    Text("Abbrechen")
+                }
+            },
+        )
     }
 }
