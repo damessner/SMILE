@@ -27,6 +27,10 @@ data class StatisticsUiState(
     val searchQuery: String = "",
     val pupilFilter: PupilFilter = PupilFilter.All,
     val loadedClassId: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val loadedStartDate: String? = null,
+    val loadedEndDate: String? = null,
 )
 
 class StatisticsViewModel(
@@ -38,19 +42,36 @@ class StatisticsViewModel(
 
     suspend fun ensureLoaded() {
         val current = _uiState.value
-        if (current.loadedClassId == current.selectedClassId && current.stats != null) return
-        loadStatistics(current.selectedClassId)
+        if (
+            current.loadedClassId == current.selectedClassId &&
+            current.loadedStartDate == current.startDate &&
+            current.loadedEndDate == current.endDate &&
+            current.stats != null
+        ) {
+            return
+        }
+        loadStatistics(current.selectedClassId, current.startDate, current.endDate)
     }
 
-    suspend fun loadStatistics(classId: String = _uiState.value.selectedClassId) {
+    suspend fun loadStatistics(
+        classId: String = _uiState.value.selectedClassId,
+        startDate: String? = _uiState.value.startDate,
+        endDate: String? = _uiState.value.endDate,
+    ) {
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
-            val loaded = api.getStatistics(classId)
+            val loaded = api.getStatistics(classId, startDate, endDate)
             _uiState.update { state ->
-                if (state.selectedClassId == classId) {
+                if (
+                    state.selectedClassId == classId &&
+                    state.startDate == startDate &&
+                    state.endDate == endDate
+                ) {
                     state.copy(
                         stats = loaded,
                         loadedClassId = classId,
+                        loadedStartDate = startDate,
+                        loadedEndDate = endDate,
                     )
                 } else {
                     state
@@ -67,6 +88,10 @@ class StatisticsViewModel(
 
     fun selectClass(classId: String) {
         _uiState.update { it.copy(selectedClassId = classId) }
+    }
+
+    fun setDateRange(startDate: String?, endDate: String?) {
+        _uiState.update { it.copy(startDate = startDate, endDate = endDate) }
     }
 
     fun updateSearchQuery(query: String) {

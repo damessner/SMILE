@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
@@ -45,6 +47,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -197,6 +200,7 @@ fun SchulalltagScreen(
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+    val outboxSnapshot by api.outbox.snapshot.collectAsState()
 
     // Multi-select & bulk card state
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -274,6 +278,11 @@ fun SchulalltagScreen(
             triggerRefresh()
         }
     }
+    LaunchedEffect(outboxSnapshot.lastFlushedAt) {
+        if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
+            viewModel.loadClassDetails(selectedClassId)
+        }
+    }
     LaunchedEffect(viewModel) {
         while (isActive) {
             delay(30_000)
@@ -320,6 +329,7 @@ fun SchulalltagScreen(
                             ) {
                                 Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
                         }
                     }
                 }
@@ -651,6 +661,7 @@ fun SchulalltagScreen(
                 cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
                 timeouts = classTimeouts.filter { it.pupilId == pupil.id },
                 isReadOnly = isReadOnly,
+                allBehaviorTags = behaviorTags,
                 onRevokeCard = { cardId ->
                     if (!isReadOnly) {
                         scope.launch {
@@ -660,6 +671,23 @@ fun SchulalltagScreen(
                                 historyPupil = null
                                 selectedClassId?.let { viewModel.loadClassDetails(it) }
                             } catch (_: Exception) { }
+                        }
+                    }
+                },
+                onCardUpdated = {
+                    scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                },
+                onDeleteTimeout = { timeoutId ->
+                    if (!isReadOnly) {
+                        scope.launch {
+                            try {
+                                api.deleteTimeout(timeoutId)
+                                Haptics.run { view.notify(true) }
+                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                            } catch (e: Exception) {
+                                Haptics.run { view.notify(false) }
+                                bulkErrorMessage = e.localizedMessage
+                            }
                         }
                     }
                 },
@@ -759,7 +787,7 @@ private fun PupilRow(
                     if (isSelected) {
                         Icon(
                             Icons.Default.Check,
-                            contentDescription = null,
+                            contentDescription = "Ausgewählt",
                             tint = Color(0xFF001A42),
                             modifier = Modifier.size(14.dp),
                         )
@@ -817,6 +845,8 @@ private fun PupilRow(
         }
     }
 }
+
+
 
 @Composable
 private fun BulkActionBar(
@@ -1117,7 +1147,7 @@ private fun BehaviorTagChip(label: String, color: Color) {
 
 // MARK: - Action confirmation sheet
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ActionConfirmContent(
     api: ApiClient,
@@ -1139,6 +1169,16 @@ private fun ActionConfirmContent(
     var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(action.kind) {
+        if (tags.isEmpty()) {
+            tags = try {
+                api.getBehaviorTags(action.kind.tagTargetType)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
 
     val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
     val isRedCard = action.kind == PendingPupilAction.ActionKind.RedCard
@@ -1173,8 +1213,8 @@ private fun ActionConfirmContent(
                         val periodVal = if (isRetroactive) retroactivePeriod else null
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
-                            tagId = selectedTagId,
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                            tagId = selectedTagId,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
@@ -1414,6 +1454,7 @@ private fun BulkCardConfirmContent(
 
 // MARK: - Pupil history sheet
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PupilHistoryContent(
     api: ApiClient,
@@ -1421,11 +1462,22 @@ private fun PupilHistoryContent(
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
     isReadOnly: Boolean,
+    allBehaviorTags: List<BehaviorTag>,
     onRevokeCard: (String) -> Unit,
+    onCardUpdated: () -> Unit,
+    onDeleteTimeout: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
     var cardToRevoke by remember { mutableStateOf<ClassCardItem?>(null) }
+    var editingCardId by remember { mutableStateOf<String?>(null) }
+    var editNote by remember { mutableStateOf("") }
+    var editTagId by remember { mutableStateOf<String?>(null) }
+    var isSavingNote by remember { mutableStateOf(false) }
+    var noteError by remember { mutableStateOf<String?>(null) }
+    var timeoutToDelete by remember { mutableStateOf<TimeoutIncident?>(null) }
     LaunchedEffect(pupil.id) {
         behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
     }
@@ -1492,30 +1544,131 @@ private fun PupilHistoryContent(
                 Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
                 cards.forEach { card ->
-                    Row(
+                    val isEditing = editingCardId == card.id
+                    val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (!card.tagLabel.isNullOrBlank()) {
+                                    Text(
+                                        card.tagLabel,
+                                        color = cardColor(card.cardType),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .background(cardColor(card.cardType).copy(alpha = 0.16f), CircleShape)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                                if (!card.note.isNullOrEmpty()) {
+                                    Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                }
+                                Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                             }
-                            if (!card.tagLabel.isNullOrEmpty()) {
-                                BehaviorTagChip(label = card.tagLabel, color = cardColor(card.cardType))
+                            if (!isReadOnly) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            if (isEditing) {
+                                                editingCardId = null
+                                                noteError = null
+                                            } else {
+                                                editingCardId = card.id
+                                                editNote = card.note ?: ""
+                                                editTagId = card.tagId
+                                                noteError = null
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+                                    }
+                                    TextButton(onClick = { cardToRevoke = card }) {
+                                        Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
-                            if (!card.note.isNullOrEmpty()) {
-                                Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                            }
-                            Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                         }
-                        if (!isReadOnly) {
-                            TextButton(onClick = { cardToRevoke = card }) {
-                                Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+                        if (isEditing && !isReadOnly) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (cardTags.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        cardTags.forEach { tag ->
+                                            val tagSelected = editTagId == tag.id
+                                            Text(
+                                                tag.label,
+                                                color = if (tagSelected) cardColor(card.cardType) else Color.White.copy(alpha = 0.75f),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .background(
+                                                        if (tagSelected) cardColor(card.cardType).copy(alpha = 0.2f) else SmileSurfaceCard,
+                                                        CircleShape,
+                                                    )
+                                                    .clickable { editTagId = if (tagSelected) null else tag.id }
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = editNote,
+                                    onValueChange = { editNote = it },
+                                    placeholder = { Text("Notiz bearbeiten…", fontSize = 12.sp) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    maxLines = 4,
+                                )
+                                noteError?.let { Text(it, color = Color(0xFFF87171), fontSize = 11.sp) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    TextButton(onClick = { editingCardId = null; noteError = null }) {
+                                        Text("Abbrechen", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        enabled = !isSavingNote,
+                                        onClick = {
+                                            isSavingNote = true
+                                            noteError = null
+                                            scope.launch {
+                                                try {
+                                                    api.updateCardNote(
+                                                        cardId = card.id,
+                                                        note = editNote,
+                                                        tagId = editTagId,
+                                                        includeTagId = true,
+                                                    )
+                                                    Haptics.run { view.notify(true) }
+                                                    editingCardId = null
+                                                    onCardUpdated()
+                                                } catch (e: Exception) {
+                                                    Haptics.run { view.notify(false) }
+                                                    noteError = e.localizedMessage
+                                                } finally {
+                                                    isSavingNote = false
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text("Speichern", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1537,18 +1690,38 @@ private fun PupilHistoryContent(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
                                 color = if (item.isCooldown) Cyan else Orange,
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp,
                             )
-                            Text(
-                                if (item.status == "active") "Aktiv" else "Erledigt",
-                                color = if (item.status == "active") Orange else Green,
-                                fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    if (item.status == "active") "Aktiv" else "Erledigt",
+                                    color = if (item.status == "active") Orange else Green,
+                                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                IconButton(
+                                    onClick = { timeoutToDelete = item },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Eintrag löschen",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                         if (!item.tagLabel.isNullOrEmpty()) {
                             BehaviorTagChip(label = item.tagLabel, color = if (item.isCooldown) Cyan else Orange)
@@ -1589,6 +1762,30 @@ private fun PupilHistoryContent(
             },
             dismissButton = {
                 TextButton(onClick = { cardToRevoke = null }) {
+                    Text("Abbrechen")
+                }
+            },
+        )
+    }
+
+    timeoutToDelete?.let { pendingDelete ->
+        AlertDialog(
+            onDismissRequest = { timeoutToDelete = null },
+            title = { Text(if (pendingDelete.isCooldown) "Cool-Down löschen?" else "Time-Out löschen?") },
+            text = { Text("Möchten Sie diesen Eintrag wirklich dauerhaft löschen?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = pendingDelete.id
+                        timeoutToDelete = null
+                        onDeleteTimeout(id)
+                    },
+                ) {
+                    Text("Löschen", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { timeoutToDelete = null }) {
                     Text("Abbrechen")
                 }
             },

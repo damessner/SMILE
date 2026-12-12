@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -62,6 +63,8 @@ interface SmileApi {
     suspend fun getActiveTimeouts(): List<TimeoutIncident>
     suspend fun getTimeoutHistory(): List<TimeoutIncident>
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse
+    suspend fun getStatistics(classId: String, startDate: String?, endDate: String?): StatisticsResponse =
+        getStatistics(classId)
 }
 
 /**
@@ -255,6 +258,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
+    val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
 
     init {
         if (initialServerResolution.rejectedURL != null) {
@@ -273,6 +277,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
             .callTimeout(120, TimeUnit.SECONDS)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             .build()
+
+        outbox.setExecutor { entry -> replayOutboxEntry(entry) }
     }
 
     // MARK: - TLS
@@ -325,6 +331,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
             currentUser.value = null
             isAuthenticated.value = false
             isDemoMode.value = false
+            outbox.clear()
             clearCookies()
         }
     }
@@ -377,6 +384,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         if (response.code == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD") {
             currentUser.value = null
             isAuthenticated.value = false
+            outbox.clear()
             throw ApiException.Unauthorized(message)
         }
 
@@ -497,6 +505,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
             perform("/auth/logout", method = "POST")
         } catch (_: Exception) { /* best effort */ }
         clearCookies()
+        outbox.clear()
         currentUser.value = null
         isAuthenticated.value = false
     }
@@ -540,15 +549,13 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return request("/classes/$classId/pupils")
     }
 
-    // MARK: - School-Wide Behavior Tags
+    // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
 
-    suspend fun getBehaviorTags(): List<BehaviorTag> {
-        if (isDemoMode.value) return demoService.getBehaviorTags()
-        val response: BehaviorTagsResponse = request("/behavior-tags")
-        return response.tags
+    suspend fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
+        if (isDemoMode.value) return demoService.getBehaviorTags(targetType)
+        val suffix = targetType?.takeIf { it.isNotBlank() }?.let { "?targetType=$it" } ?: ""
+        return request<BehaviorTagsResponse>("/behavior-tags$suffix").tags
     }
-
-    // MARK: - Cards (Grün, Gelb, Rot)
 
     override suspend fun getClassCards(classId: Int): List<ClassCardItem> {
         if (isDemoMode.value) return demoService.getClassCards(classId)
@@ -566,6 +573,32 @@ class ApiClient(private val appContext: Context) : SmileApi {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
             return
         }
+        try {
+            sendIssueCardRequest(pupilId, classId, cardType, note, tagId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Card,
+                label = "Karte ($cardType) für Schüler #$pupilId",
+                path = "/cards",
+                classId = classId,
+                payload = OutboxPayload.IssueCard(
+                    pupilId = pupilId,
+                    classId = classId,
+                    cardType = cardType,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    tagId = tagId?.takeIf { it.isNotBlank() },
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendIssueCardRequest(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ) {
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
@@ -579,12 +612,47 @@ class ApiClient(private val appContext: Context) : SmileApi {
     suspend fun issueBulkCards(
         items: List<BulkCardTarget>,
         cardType: String,
-        note: String?,
+    suspend fun issueBulkCards(
+        items: List<BulkCardTarget>,
+        cardType: String,
+        note: String? = null,
         tagId: String? = null,
     ): BulkCardsResponse {
+        if (cardType != "green" && cardType != "yellow") {
+            throw ApiException.ServerError(
+                400,
+                "Für Sammelvergaben sind nur Grüne oder Gelbe Karten zulässig.",
+                "INVALID_BULK_CARD_TYPE",
+            )
+        }
         if (isDemoMode.value) {
             return demoService.issueBulkCards(items, cardType, note, tagId)
         }
+        try {
+            return sendIssueBulkCardsRequest(items, cardType, note, tagId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Card,
+                label = "Sammelvergabe (${items.size} Schüler*innen)",
+                path = "/cards/bulk",
+                classId = items.firstOrNull()?.classId,
+                payload = OutboxPayload.IssueBulkCards(
+                    items = items,
+                    cardType = cardType,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+            return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
+        }
+    }
+
+    private suspend fun sendIssueBulkCardsRequest(
+        items: List<BulkCardTarget>,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ): BulkCardsResponse {
         val body = jsonBody {
             putJsonArray("items") {
                 items.forEach { target ->
@@ -612,6 +680,50 @@ class ApiClient(private val appContext: Context) : SmileApi {
             }
         }
         performNoContent("/cards/bulk-revoke", method = "POST", bodyJson = body)
+    }
+
+    suspend fun updateCardNote(
+        cardId: String,
+        note: String?,
+        tagId: String? = null,
+        includeTagId: Boolean = false,
+    ) {
+        if (isDemoMode.value) {
+            demoService.updateCardNote(cardId, note, tagId, includeTagId)
+            return
+        }
+        try {
+            sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Note,
+                label = "Kartennotiz aktualisieren",
+                path = "/cards/$cardId/note",
+                payload = OutboxPayload.UpdateCardNote(
+                    cardId = cardId,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    tagId = tagId?.takeIf { it.isNotBlank() },
+                    includeTagId = includeTagId,
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendUpdateCardNoteRequest(
+        cardId: String,
+        note: String?,
+        tagId: String?,
+        includeTagId: Boolean,
+    ) {
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val body = jsonBody {
+            if (cleanNote != null) put("note", cleanNote) else put("note", JsonNull)
+            if (includeTagId) {
+                val cleanTag = tagId?.takeIf { it.isNotBlank() }
+                if (cleanTag != null) put("tagId", cleanTag) else put("tagId", JsonNull)
+            }
+        }
+        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body)
     }
 
     suspend fun revokeCard(cardId: String) {
@@ -646,6 +758,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        tagId: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
@@ -701,11 +814,32 @@ class ApiClient(private val appContext: Context) : SmileApi {
         performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body)
     }
 
+    suspend fun deleteTimeout(id: String) {
+        if (isDemoMode.value) {
+            demoService.deleteTimeout(id)
+            return
+        }
+        performNoContent("/timeouts/$id", method = "DELETE")
+    }
+
     // MARK: - Schulstatistik
 
-    override suspend fun getStatistics(classId: String): StatisticsResponse {
-        if (isDemoMode.value) return demoService.getStatistics(classId)
-        return request("/statistics/overview?classId=$classId&includeEvaluations=false")
+    override suspend fun getStatistics(classId: String): StatisticsResponse =
+        getStatistics(classId, null, null)
+
+    override suspend fun getStatistics(
+        classId: String,
+        startDate: String?,
+        endDate: String?,
+    ): StatisticsResponse {
+        if (isDemoMode.value) return demoService.getStatistics(classId, startDate, endDate)
+        val params = buildList {
+            add("classId=$classId")
+            add("includeEvaluations=false")
+            startDate?.takeIf { it.isNotBlank() }?.let { add("startDate=$it") }
+            endDate?.takeIf { it.isNotBlank() }?.let { add("endDate=$it") }
+        }.joinToString("&")
+        return request("/statistics/overview?$params")
     }
 
     // MARK: - School-wide Behaviour ("Alle Klassen")
@@ -720,6 +854,63 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return request("/pupils/$pupilId/behavior-profile")
     }
 
+    private suspend fun sendSaveProposedRankRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+        performNoContent(
+            "/evaluations/status",
+            bodyJson = jsonBody {
+                put("pupilId", pupilId)
+                put("classId", classId)
+                put("subjectCode", subjectCode)
+                put("proposedStatus", rank)
+            },
+        )
+    }
+
+    private suspend fun sendSubmitEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+        performNoContent(
+            "/evaluations/submit",
+            bodyJson = jsonBody {
+                put("pupilId", pupilId)
+                put("classId", classId)
+                put("subjectCode", subjectCode)
+                put("proposedStatus", rank)
+            },
+        )
+    }
+
+    private suspend fun sendReopenEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String) {
+        performNoContent(
+            "/evaluations/reopen",
+            bodyJson = jsonBody {
+                put("pupilId", pupilId)
+                put("classId", classId)
+                put("subjectCode", subjectCode)
+            },
+        )
+    }
+
+    private suspend fun replayOutboxEntry(entry: OutboxEntry) {
+        when (val payload = entry.payload) {
+            is OutboxPayload.IssueCard -> sendIssueCardRequest(
+                payload.pupilId, payload.classId, payload.cardType, payload.note, payload.tagId,
+            )
+            is OutboxPayload.IssueBulkCards -> sendIssueBulkCardsRequest(
+                payload.items, payload.cardType, payload.note, payload.tagId,
+            )
+            is OutboxPayload.UpdateCardNote -> sendUpdateCardNoteRequest(
+                payload.cardId, payload.note, payload.tagId, payload.includeTagId,
+            )
+            is OutboxPayload.SaveProposedRank -> sendSaveProposedRankRequest(
+                payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+            )
+            is OutboxPayload.SubmitEvaluation -> sendSubmitEvaluationRequest(
+                payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+            )
+            is OutboxPayload.ReopenEvaluation -> sendReopenEvaluationRequest(
+                payload.pupilId, payload.classId, payload.subjectCode,
+            )
+        }
+    }
     // MARK: - Health (server pre-check from the login form)
 
     suspend fun checkHealth(): Boolean {

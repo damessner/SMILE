@@ -58,6 +58,21 @@ class DemoReviewService {
         DemoPupilSeed(id = 202, classId = 2, fullName = "Test Jonas", baseRank = "Geselle"),
     )
 
+    private val behaviorTags = listOf(
+        BehaviorTag(id = "demo-tag-g1", targetType = "green", label = "Gute Mitarbeit", sortOrder = 1),
+        BehaviorTag(id = "demo-tag-g2", targetType = "green", label = "Hilfsbereit", sortOrder = 2),
+        BehaviorTag(id = "demo-tag-g3", targetType = "green", label = "Teamarbeit", sortOrder = 3),
+        BehaviorTag(id = "demo-tag-y1", targetType = "yellow", label = "Material vergessen", sortOrder = 1),
+        BehaviorTag(id = "demo-tag-y2", targetType = "yellow", label = "Unterrichtsstörung", sortOrder = 2),
+        BehaviorTag(id = "demo-tag-y3", targetType = "yellow", label = "Hausübung fehlt", sortOrder = 3),
+        BehaviorTag(id = "demo-tag-r1", targetType = "red", label = "Grobe Regelverletzung", sortOrder = 1),
+        BehaviorTag(id = "demo-tag-r2", targetType = "red", label = "Respektloses Verhalten", sortOrder = 2),
+        BehaviorTag(id = "demo-tag-t1", targetType = "timeout", label = "Wiederholte Störung", sortOrder = 1),
+        BehaviorTag(id = "demo-tag-t2", targetType = "timeout", label = "Arbeitsverweigerung", sortOrder = 2),
+        BehaviorTag(id = "demo-tag-c1", targetType = "cooldown", label = "Kurze Auszeit", sortOrder = 1),
+        BehaviorTag(id = "demo-tag-c2", targetType = "cooldown", label = "Beruhigungsphase", sortOrder = 2),
+    )
+
     private val cards = mutableListOf<ClassCardItem>()
     private val timeouts = mutableListOf<TimeoutIncident>()
     private val evaluations = mutableListOf<Evaluation>()
@@ -180,10 +195,17 @@ class DemoReviewService {
 
     fun getTimeoutHistory(): List<TimeoutIncident> = timeouts.filter { it.status == "resolved" }
 
-    fun getStatistics(classId: String): StatisticsResponse {
+    fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
+        if (targetType.isNullOrBlank()) return behaviorTags.filter { it.isActive }
+        return behaviorTags.filter { it.isActive && it.targetType == targetType }
+    }
+
+    fun getStatistics(classId: String, startDate: String? = null, endDate: String? = null): StatisticsResponse {
         val filterClassId = classId.toIntOrNull()
-        val scopedCards = if (filterClassId == null) cards else cards.filter { it.classId == filterClassId }
-        val scopedTimeouts = if (filterClassId == null) timeouts else timeouts.filter { it.classId == filterClassId }
+        val dateFilteredCards = cards.filter { isWithinDateRange(it.createdAt, startDate, endDate) }
+        val dateFilteredTimeouts = timeouts.filter { isWithinDateRange(it.sentAt, startDate, endDate) }
+        val scopedCards = if (filterClassId == null) dateFilteredCards else dateFilteredCards.filter { it.classId == filterClassId }
+        val scopedTimeouts = if (filterClassId == null) dateFilteredTimeouts else dateFilteredTimeouts.filter { it.classId == filterClassId }
 
         val green = scopedCards.count { it.cardType == "green" }
         val yellow = scopedCards.count { it.cardType == "yellow" }
@@ -211,8 +233,8 @@ class DemoReviewService {
         )
 
         val breakdown = classes.map { cls ->
-            val cCards = cards.filter { it.classId == cls.id }
-            val cTos = timeouts.filter { it.classId == cls.id }
+            val cCards = dateFilteredCards.filter { it.classId == cls.id }
+            val cTos = dateFilteredTimeouts.filter { it.classId == cls.id }
             val g = cCards.count { it.cardType == "green" }
             val y = cCards.count { it.cardType == "yellow" }
             val r = cCards.count { it.cardType == "red" }
@@ -229,8 +251,8 @@ class DemoReviewService {
         val pupilStats = pupilSeeds
             .filter { filterClassId == null || it.classId == filterClassId }
             .map { seed ->
-                val pCards = cards.filter { it.pupilId == seed.id }
-                val pTos = timeouts.filter { it.pupilId == seed.id }
+                val pCards = dateFilteredCards.filter { it.pupilId == seed.id }
+                val pTos = dateFilteredTimeouts.filter { it.pupilId == seed.id }
                 val cls = classes.firstOrNull { it.id == seed.classId }
                 val g = pCards.count { it.cardType == "green" }
                 val y = pCards.count { it.cardType == "yellow" }
@@ -321,13 +343,14 @@ class DemoReviewService {
     fun issueCard(pupilId: Int, classId: Int, cardType: String, note: String?, tagId: String? = null) {
         nextIdCounter += 1
         val resolvedTag = tagId?.let { id -> behaviorTags.firstOrNull { it.id == id } }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
         cards.add(
             0,
             ClassCardItem(
                 id = "demo-c-$nextIdCounter", pupilId = pupilId, classId = classId,
                 teacherId = 1, teacherShort = "MES", teacherName = "Demo Lehrperson",
                 cardType = cardType, tagId = resolvedTag?.id, tagLabel = resolvedTag?.label,
-                note = note?.trim()?.takeIf { it.isNotEmpty() }, createdAt = isoString(Instant.now()),
+                note = cleanNote, createdAt = isoString(Instant.now()),
             )
         )
     }
@@ -338,6 +361,9 @@ class DemoReviewService {
         note: String?,
         tagId: String? = null,
     ): BulkCardsResponse {
+        require(cardType == "green" || cardType == "yellow") {
+            "Für Sammelvergaben sind nur Grüne oder Gelbe Karten zulässig."
+        }
         val resolvedTag = tagId?.let { id -> behaviorTags.firstOrNull { it.id == id } }
         val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val now = isoString(Instant.now())
@@ -374,6 +400,20 @@ class DemoReviewService {
         cards.removeAll { it.id in idSet }
     }
 
+    fun updateCardNote(cardId: String, note: String?, tagId: String? = null, includeTagId: Boolean = false) {
+        val idx = cards.indexOfFirst { it.id == cardId }
+        if (idx < 0) return
+        val old = cards[idx]
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val nextTagId = if (includeTagId) tagId?.takeIf { it.isNotBlank() } else old.tagId
+        val nextTagLabel = if (includeTagId) {
+            nextTagId?.let { id -> behaviorTags.firstOrNull { it.id == id }?.label }
+        } else {
+            old.tagLabel
+        }
+        cards[idx] = old.copy(note = cleanNote, tagId = nextTagId, tagLabel = nextTagLabel)
+    }
+
     fun revokeCard(cardId: String) {
         cards.removeAll { it.id == cardId }
     }
@@ -397,6 +437,10 @@ class DemoReviewService {
                 sentByShort = "MES", sentByName = "Demo Lehrperson", resolvedAt = null, resolutionNote = null,
             )
         )
+    }
+
+    fun deleteTimeout(id: String) {
+        timeouts.removeAll { it.id == id }
     }
 
     fun resolveTimeout(id: String, resolutionNote: String?) {
@@ -446,6 +490,15 @@ class DemoReviewService {
             behaviorGrade = grade,
             stats = BehaviorStageStats(green, yellow, red, timeout),
         )
+    }
+
+    private fun isWithinDateRange(isoTimestamp: String, startDate: String?, endDate: String?): Boolean {
+        if (startDate.isNullOrBlank() && endDate.isNullOrBlank()) return true
+        val dayKey = isoTimestamp.take(10)
+        if (dayKey.length < 10) return true
+        if (!startDate.isNullOrBlank() && dayKey < startDate) return false
+        if (!endDate.isNullOrBlank() && dayKey > endDate) return false
+        return true
     }
 
     private fun isoString(instant: Instant): String {

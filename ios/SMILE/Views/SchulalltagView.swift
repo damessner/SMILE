@@ -117,6 +117,16 @@ struct SchulalltagView: View {
                 case .cooldown: return .cyan
                 }
             }
+
+            var tagTargetType: String {
+                switch self {
+                case .green: return "green"
+                case .yellow: return "yellow"
+                case .red: return "red"
+                case .timeout: return "timeout"
+                case .cooldown: return "cooldown"
+                }
+            }
         }
     }
 
@@ -142,6 +152,10 @@ struct SchulalltagView: View {
             return matchesSearch && matchesRank
         }
     }
+
+        return AnyView(
+            EmptyView()
+        )
 
     var body: some View {
         VStack(spacing: 0) {
@@ -232,7 +246,7 @@ struct SchulalltagView: View {
         .searchable(text: $searchQuery, prompt: "Schüler*in suchen…")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                if user.viewAs != true && !pupils.isEmpty {
+                if !isReadOnly && !pupils.isEmpty {
                     Button {
                         Haptics.impact(.light)
                         if isSelectionMode {
@@ -308,6 +322,7 @@ struct SchulalltagView: View {
                 cards: classCards.filter { $0.pupil_id == pupil.id && $0.card_type != "cooldown" },
                 timeouts: classTimeouts.filter { $0.pupil_id == pupil.id },
                 isReadOnly: isReadOnly,
+                behaviorTags: behaviorTags,
                 onRevokeCard: { cardId in
                     guard !isReadOnly else { return }
                     Task {
@@ -317,9 +332,49 @@ struct SchulalltagView: View {
                             await loadClassDetails(classId: cid)
                         }
                     }
+                },
+                onUpdateCardNote: { cardId, note, tagId in
+                    guard !isReadOnly else { return }
+                    Task {
+                        do {
+                            try await api.updateCardNote(
+                                cardId: cardId,
+                                note: note,
+                                tagId: tagId,
+                                updateTag: true
+                            )
+                            Haptics.notify(.success)
+                            if let cid = selectedClassId {
+                                await loadClassDetails(classId: cid)
+                            }
+                        } catch {
+                            Haptics.notify(.error)
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                },
+                onDeleteTimeout: { timeoutId in
+                    guard !isReadOnly else { return }
+                    Task {
+                        do {
+                            try await api.deleteTimeout(id: timeoutId)
+                            Haptics.notify(.success)
+                            if let cid = selectedClassId {
+                                await loadClassDetails(classId: cid)
+                            }
+                        } catch {
+                            Haptics.notify(.error)
+                            errorMessage = error.localizedDescription
+                        }
+                    }
                 }
             )
             .environmentObject(api)
+        }
+        .onReceive(api.outbox.$lastFlushedAt.dropFirst()) { _ in
+            if let cid = selectedClassId {
+                Task { await loadClassDetails(classId: cid) }
+            }
         }
         .task {
             await loadInitialData()
@@ -697,40 +752,45 @@ struct SchulalltagView: View {
         .padding(.bottom, 8)
     }
 
-    private func pupilNameTile(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
-        Button {
-            selectedPupilHistory = pupil
-        } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(rank.color)
-                    .frame(width: 5, height: 36)
+    private func pupilNameContent(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(rank.color)
+                .frame(width: 5, height: 36)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pupil.fullName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pupil.fullName)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        Text(rank.rawValue)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(rank.color)
+                HStack(spacing: 6) {
+                    Text(rank.rawValue)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(rank.color)
 
-                        if let active = activeIncident {
-                            Text(active.isCooldown ? "❄️ Im Cool-Down" : "⏱️ Im Time-Out")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background((active.isCooldown ? Color.cyan : Color.orange).opacity(0.2), in: Capsule())
-                                .foregroundStyle(active.isCooldown ? .cyan : .orange)
-                        }
+                    if let active = activeIncident {
+                        Text(active.isCooldown ? "❄️ Im Cool-Down" : "⏱️ Im Time-Out")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background((active.isCooldown ? Color.cyan : Color.orange).opacity(0.2), in: Capsule())
+                            .foregroundStyle(active.isCooldown ? .cyan : .orange)
                     }
                 }
             }
         }
+    }
+
+    private func pupilNameTile(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+        Button {
+            selectedPupilHistory = pupil
+        } label: {
+            pupilNameContent(pupil: pupil, rank: rank, activeIncident: activeIncident)
+        }
         .buttonStyle(.plain)
     }
+
 
     /// Compact 5-counter block directly left of the 5 action buttons (🟢 🟡 🔴 ⏱️ ❄️)
     private func countersBlock(green: Int, yellow: Int, red: Int, timeout: Int, cooldown: Int) -> some View {
@@ -1046,6 +1106,7 @@ struct ActionConfirmSheet: View {
 
     @State private var selectedTagId: String? = nil
     @State private var note = ""
+    @State private var selectedTagId: String? = nil
     @State private var isRetroactive = false
     @State private var retroactiveDate = Date()
     @State private var retroactivePeriod = 1
@@ -1184,7 +1245,8 @@ struct ActionConfirmSheet: View {
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
                     tagId: selectedTagId,
                     retroactiveDate: dateKey,
-                    retroactivePeriod: periodVal
+                    retroactivePeriod: periodVal,
+                    tagId: selectedTagId
                 )
             case .cooldown:
                 try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
@@ -1312,10 +1374,17 @@ struct PupilHistorySheet: View {
     let cards: [ClassCardItem]
     let timeouts: [TimeoutIncident]
     var isReadOnly: Bool = false
+    let behaviorTags: [BehaviorTag]
     let onRevokeCard: (String) -> Void
+    let onUpdateCardNote: (String, String?, String?) -> Void
+    let onDeleteTimeout: (String) -> Void
 
     @State private var behaviorProfile: PupilBehaviorProfile?
     @State private var cardToRevoke: ClassCardItem?
+    @State private var editingCardId: String? = nil
+    @State private var editingNote: String = ""
+    @State private var editingTagId: String? = nil
+    @State private var timeoutPendingDelete: TimeoutIncident? = nil
 
     var body: some View {
         NavigationStack {
@@ -1374,32 +1443,110 @@ struct PupilHistorySheet: View {
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(cards) { card in
-                            HStack(alignment: .top, spacing: 10) {
-                                Circle()
-                                    .fill(cardColor(card.card_type))
-                                    .frame(width: 10, height: 10)
-                                    .padding(.top, 5)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Circle()
+                                        .fill(cardColor(card.card_type))
+                                        .frame(width: 10, height: 10)
+                                        .padding(.top, 5)
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(cardLabel(card.card_type))
-                                            .font(.subheadline.weight(.bold))
-                                        Spacer()
-                                        Text(card.teacher_short ?? "")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(cardLabel(card.card_type))
+                                                .font(.subheadline.weight(.bold))
+                                            if let tagLabel = card.tagLabel, !tagLabel.isEmpty {
+                                                Text(tagLabel)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(cardColor(card.card_type).opacity(0.18), in: Capsule())
+                                                    .foregroundStyle(cardColor(card.card_type))
+                                            }
+                                            Spacer()
+                                            Text(card.teacher_short ?? "")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                            if !isReadOnly {
+                                                Button {
+                                                    if editingCardId == card.id {
+                                                        editingCardId = nil
+                                                    } else {
+                                                        editingCardId = card.id
+                                                        editingNote = card.note ?? ""
+                                                        editingTagId = card.tag_id
+                                                    }
+                                                } label: {
+                                                    Image(systemName: editingCardId == card.id ? "xmark.circle.fill" : "pencil")
+                                                        .font(.caption)
+                                                        .foregroundStyle(.blue)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .accessibilityLabel("Notiz bearbeiten")
+                                            }
+                                        }
+                                        if let note = card.note, !note.isEmpty {
+                                            Text(note)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Text(formatISO(card.created_at))
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
                                     }
-                                    if let tagLabel = card.tag_label, !tagLabel.isEmpty {
-                                        BehaviorTagChip(label: tagLabel, color: cardColor(card.card_type))
+                                }
+
+                                if editingCardId == card.id && !isReadOnly {
+                                    let matchingTags = behaviorTags.filter {
+                                        $0.targetType == card.card_type || $0.targetType == "all"
                                     }
-                                    if let note = card.note, !note.isEmpty {
-                                        Text(note)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        if !matchingTags.isEmpty {
+                                            ScrollView(.horizontal, showsIndicators: false) {
+                                                HStack(spacing: 6) {
+                                                    ForEach(matchingTags) { tag in
+                                                        let selected = editingTagId == tag.id
+                                                        Button {
+                                                            editingTagId = selected ? nil : tag.id
+                                                        } label: {
+                                                            Text(tag.label)
+                                                                .font(.caption2.weight(.semibold))
+                                                                .padding(.horizontal, 8)
+                                                                .padding(.vertical, 4)
+                                                                .background(
+                                                                    selected ? cardColor(card.card_type).opacity(0.25) : Color.white.opacity(0.08),
+                                                                    in: Capsule()
+                                                                )
+                                                                .foregroundStyle(selected ? cardColor(card.card_type) : .secondary)
+                                                        }
+                                                        .buttonStyle(.plain)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        TextField("Notiz bearbeiten…", text: $editingNote, axis: .vertical)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2...4)
+                                            .padding(8)
+                                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+
+                                        HStack {
+                                            Spacer()
+                                            Button("Abbrechen") {
+                                                editingCardId = nil
+                                            }
+                                            .font(.caption)
+                                            .buttonStyle(.bordered)
+
+                                            Button("Speichern") {
+                                                onUpdateCardNote(card.id, editingNote, editingTagId)
+                                                editingCardId = nil
+                                            }
+                                            .font(.caption.weight(.bold))
+                                            .buttonStyle(.borderedProminent)
+                                        }
                                     }
-                                    Text(formatISO(card.created_at))
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                    .padding(.top, 4)
                                 }
 
                                 if !isReadOnly {
@@ -1445,6 +1592,17 @@ struct PupilHistorySheet: View {
                                             (item.status == "active" ? Color.orange : Color.green).opacity(0.2),
                                             in: Capsule()
                                         )
+                                    if !isReadOnly {
+                                        Button(role: .destructive) {
+                                            timeoutPendingDelete = item
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.caption)
+                                                .foregroundStyle(.red)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Eintrag löschen")
+                                    }
                                 }
                                 if let tagLabel = item.tag_label, !tagLabel.isEmpty {
                                     BehaviorTagChip(label: tagLabel, color: item.isCooldown ? .cyan : .orange)
@@ -1457,6 +1615,15 @@ struct PupilHistorySheet: View {
                                 Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                if !isReadOnly {
+                                    Button(role: .destructive) {
+                                        timeoutPendingDelete = item
+                                    } label: {
+                                        Label("Löschen", systemImage: "trash")
+                                    }
+                                }
                             }
                         }
                     }
@@ -1491,6 +1658,24 @@ struct PupilHistorySheet: View {
                 }
             } message: { card in
                 Text("Möchten Sie die \(cardLabel(card.card_type)) für \(pupil.fullName) wirklich widerrufen? Diese Aktion kann nicht rückgängig gemacht werden.")
+            }
+            .alert(
+                "Lernwerkstatt-Eintrag löschen?",
+                isPresented: Binding(
+                    get: { timeoutPendingDelete != nil },
+                    set: { if !$0 { timeoutPendingDelete = nil } }
+                ),
+                presenting: timeoutPendingDelete
+            ) { item in
+                Button("Abbrechen", role: .cancel) {
+                    timeoutPendingDelete = nil
+                }
+                Button("Löschen", role: .destructive) {
+                    onDeleteTimeout(item.id)
+                    timeoutPendingDelete = nil
+                }
+            } message: { item in
+                Text("Möchten Sie den \(item.isCooldown ? "Cool-Down" : "Time-Out")-Eintrag wirklich unwiderruflich löschen?")
             }
         }
     }

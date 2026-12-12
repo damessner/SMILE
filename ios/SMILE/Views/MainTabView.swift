@@ -88,13 +88,19 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                Task { await refreshActiveBadge() }
+                Task {
+                    await api.flushOutbox()
+                    await refreshActiveBadge()
+                }
             }
         }
     }
 
     @ToolbarContentBuilder
     private var accountToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            OutboxStatusPill(outbox: api.outbox)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 showAccountSheet = true
@@ -200,6 +206,42 @@ struct AccountSheetView: View {
         case "head_teacher": return "Schulleitung"
         case "teacher": return "Lehrperson"
         default: return role
+        }
+    }
+}
+
+private struct OutboxStatusPill: View {
+    @ObservedObject var outbox: OfflineOutboxStore
+
+    var body: some View {
+        if outbox.pendingCount > 0 || outbox.isFlushing {
+            Button {
+                Task { await outbox.flush() }
+            } label: {
+                HStack(spacing: 5) {
+                    if outbox.isFlushing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.orange)
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption2.weight(.bold))
+                    }
+                    Text(outbox.isFlushing ? "Synchronisiere…" : "\(outbox.pendingCount) ausstehend")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.orange.opacity(0.18), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(outbox.isFlushing)
+            .accessibilityLabel("Ausstehende Offline-Änderungen synchronisieren")
         }
     }
 }

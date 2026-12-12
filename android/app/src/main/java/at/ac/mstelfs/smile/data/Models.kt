@@ -266,6 +266,49 @@ data class BehaviorOverview(
     val pupils: List<BehaviorOverviewPupil>,
 )
 
+// MARK: - Behavior Tags & Bulk Cards
+
+@Serializable
+data class BehaviorTag(
+    val id: String,
+    val targetType: String, // "green" | "yellow" | "red" | "timeout" | "cooldown"
+    val label: String,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class BehaviorTagsResponse(
+    val tags: List<BehaviorTag>,
+)
+
+@Serializable
+data class BulkCardTarget(
+    val pupilId: Int,
+    val classId: Int,
+)
+
+@Serializable
+data class BulkIssuedCardItem(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val teacherId: Int? = null,
+    val cardType: String, // "green" | "yellow"
+    val note: String? = null,
+    val createdAt: String,
+    val revokedAt: String? = null,
+)
+
+@Serializable
+data class BulkIssueCardsResponse(
+    val cards: List<BulkIssuedCardItem>,
+    val alertTriggered: Boolean = false,
+    val alertPupilIds: List<Int>? = null,
+)
+
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 @Serializable
