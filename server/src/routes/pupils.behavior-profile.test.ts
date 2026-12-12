@@ -532,7 +532,6 @@ describe('PUPIL_ROSTER_CHANGED broadcasts on pupil mutations', () => {
     });
   });
 
-<<<<<<< HEAD
   it('refuses DELETE /api/pupils/:id/behavior-actions/:actionId for a pupil-role account with matching teacherId', async () => {
     const actionId = '11111111-1111-1111-1111-111111111111';
     state.behaviorActions = [

@@ -21,6 +21,32 @@ vi.mock('../../components/OnboardingTour', () => {
   };
 });
 
+vi.mock('../../components/CardDrawer', () => ({
+  CardDrawer: () => {
+    if (shouldFailCardDrawer) {
+      throw new Error('Failed to fetch dynamically imported module: CardDrawer.js');
+    }
+    return <div role="dialog">CardDrawer Loaded</div>;
+  },
+}));
+
+vi.mock('../../components/NotificationSettingsModal', () => {
+  let pendingPromise: Promise<void> | null = null;
+  let resolved = false;
+  return {
+    NotificationSettingsModal: () => {
+      if (!resolved && releaseNotificationSettings === null) {
+        pendingPromise = new Promise<void>((resolve) => {
+          releaseNotificationSettings = () => {
+            resolved = true;
+            resolve();
+          };
+        });
+        throw pendingPromise;
+      }
+      if (!resolved && pendingPromise) {
+        throw pendingPromise;
+      }
       return <div role="dialog">NotificationSettings Loaded</div>;
     },
   };
