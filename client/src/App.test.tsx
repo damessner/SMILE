@@ -31,6 +31,7 @@ vi.mock('./services/api', () => ({
   getActiveTimeouts: vi.fn().mockResolvedValue([]),
   getTimeoutHistory: vi.fn().mockResolvedValue([]),
   getAllTimeouts: vi.fn().mockResolvedValue([]),
+  getBehaviorOverview: vi.fn().mockResolvedValue({ schoolWide: true, classes: [], pupils: [] }),
   logout: vi.fn(),
   exportBackup: vi.fn(),
   getStatistics: vi.fn(),
@@ -406,16 +407,32 @@ describe('App session and alert recovery', () => {
     expect(screen.getByRole('button', { name: 'Einstufung' })).toHaveAttribute('aria-current', 'true');
   });
 
-  it('keeps Statistik active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
+  it('uses ClassNavBar as the single switcher on Statistik, keeps Statistik active on Alle Klassen, and preserves class context back to Schulalltag', async () => {
     const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
     const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
     vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
-    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [
+        {
+          id: 101,
+          classId: 1,
+          fullName: 'Anna 1A',
+          isArchived: false,
+          evaluations: [],
+          cards: [],
+          greenCardCount: 0,
+          yellowCardCount: 0,
+          redCardCount: 0,
+        },
+      ],
+      submissionDeadline: null,
+    } as any);
     vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
     vi.mocked(api.getStatistics).mockResolvedValue({
       classes: [
         { id: 1, name: '1A', grade: 1 },
         { id: 2, name: '2B', grade: 2 },
+        { id: 99, name: '4C', grade: 4 },
       ],
       cardsSummary: {
         totals: { green: 1, yellow: 0, red: 0, cooldown: 0, timeout: 0, total: 1 },
@@ -428,34 +445,107 @@ describe('App session and alert recovery', () => {
 
     renderApp();
 
-    // Switch to Statistik tab
+    // Switch to Statistik tab (note: user does NOT have schoolWideBehaviour)
     const statsTabBtn = await screen.findByRole('button', { name: 'Statistik' });
     fireEvent.click(statsTabBtn);
     await screen.findByText('Schulstatistik');
     expect(statsTabBtn).toHaveAttribute('aria-current', 'true');
 
+    // Only one Klassenauswahl exists (the sticky ClassNavBar), never a second group inside SchoolStatistics
+    const classNav = screen.getByRole('navigation', { name: 'Klassenauswahl' });
+    expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
+
+    // Alle Klassen is visible and highlighted by default; single-class pills and pupil count are cleared
+    const allPill = within(classNav).getByRole('button', { name: /Alle Klassen/i });
+    expect(allPill).toHaveAttribute('aria-current', 'true');
+    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute('aria-current');
+    expect(within(classNav).queryByText(/Schüler\*innen/)).toBeNull();
+
+    // Extra leadership class returned by getStatistics() is merged into ClassNavBar
+    const extraClassPill = await within(classNav).findByRole('button', { name: /^4C/ });
+    fireEvent.click(extraClassPill);
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('99');
+    });
+    expect(extraClassPill).toHaveAttribute('aria-current', 'true');
+    expect(allPill).not.toHaveAttribute('aria-current');
+
     // Click 2B pill in ClassNavBar -> stays on Statistik and syncs to class 2
-    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
+    const pill2B = within(classNav).getByRole('button', { name: /^2B/ });
+    fireEvent.click(pill2B);
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('2');
     });
     expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+    expect(pill2B).toHaveAttribute('aria-current', 'true');
+    expect(allPill).not.toHaveAttribute('aria-current');
 
-    // Switch SchoolStatistics back to 'all', then click already-selected 2B pill again
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' }));
+    // Click Alle Klassen in ClassNavBar -> stays on Statistik and returns to school-wide stats
+    fireEvent.click(allPill);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Alle Klassen (Schulweit)' })).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Klasse 2B' })).toHaveAttribute('aria-current', 'true');
+      expect(api.getStatistics).toHaveBeenLastCalledWith('all');
     });
     expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+    expect(allPill).toHaveAttribute('aria-current', 'true');
+    expect(pill2B).not.toHaveAttribute('aria-current');
+
+    // Click 2B again, then return to Schulalltag -> Schulalltag opens on 2B with 2B highlighted
+    fireEvent.click(pill2B);
+    await waitFor(() => {
+      expect(pill2B).toHaveAttribute('aria-current', 'true');
+    });
+    const mainNav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
+    fireEvent.click(mainNav.getByRole('button', { name: 'Schulalltag' }));
+    await waitFor(() => {
+      expect(mainNav.getByRole('button', { name: 'Schulalltag' })).toHaveAttribute('aria-current', 'true');
+      expect(within(classNav).getByRole('button', { name: /^2B/ })).toHaveAttribute('aria-current', 'true');
+    });
+  });
+
+  it('switches between AllClassesBehaviorPanel, class view, and Lernwerkstatt via ClassNavBar on Schulalltag', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getMe).mockResolvedValue({ ...user, schoolWideBehaviour: true } as any);
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [
+        { id: 1, name: '1A', grade: 1 },
+        { id: 2, name: '2B', grade: 2 },
+      ],
+      pupils: [],
+    } as any);
+    window.history.replaceState(null, '', '/?tab=schulalltag');
+
+    renderApp();
+
+    const classNav = await screen.findByRole('navigation', { name: 'Klassenauswahl' });
+    const allPill = within(classNav).getByRole('button', { name: /Alle Klassen/i });
+
+    // Open AllClassesBehaviorPanel via ClassNavBar
+    fireEvent.click(allPill);
+    await screen.findByRole('textbox', { name: 'Schüler suchen' });
+    expect(allPill).toHaveAttribute('aria-current', 'true');
+    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByRole('group', { name: 'Klasse auswählen' })).toBeNull();
+
+    // Clicking a class pill returns to single-class Schulalltag view
+    const pill2B = within(classNav).getByRole('button', { name: /^2B/ });
+    fireEvent.click(pill2B);
+    await waitFor(() => {
+      expect(pill2B).toHaveAttribute('aria-current', 'true');
+      expect(allPill).not.toHaveAttribute('aria-current');
+    });
+
+    // Switching to Lernwerkstatt clears single-class highlight (isViewingClass = false)
+    const mainNav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
+    fireEvent.click(mainNav.getByRole('button', { name: /Lernwerkstatt/i }));
+    await waitFor(() => {
+      expect(pill2B).not.toHaveAttribute('aria-current');
+      expect(allPill).not.toHaveAttribute('aria-current');
+    });
   });
 
   it('keeps WebUntis active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {

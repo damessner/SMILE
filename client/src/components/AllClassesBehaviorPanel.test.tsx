@@ -44,50 +44,32 @@ function renderPanel(data: BehaviorOverview | null = overview) {
   );
 }
 
-describe('school-wide class selection', () => {
-  it('replaces the old heading with one button per class', () => {
+describe('school-wide behaviour overview', () => {
+  it('omits any duplicate class switcher and keeps the school-wide summary, search, and grouped pupils', () => {
     renderPanel();
 
     expect(screen.queryByText('Schulweiter Überblick')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Klasse auswählen' })).toBeInTheDocument();
-
-    const classB = screen.getByRole('button', { name: 'Klasse 4b auswählen' });
-    expect(classB).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'Klasse 3a auswählen' })).toBeInTheDocument();
-    // The class picker must be buttons, not the old dropdown.
+    expect(screen.queryByRole('group', { name: 'Klasse auswählen' })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Schüler suchen' })).toBeInTheDocument();
+    expect(screen.getByText(/2 von 2 Schüler\*innen · 2 Klassen/)).toBeInTheDocument();
+    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
   });
 
-  it('filters rows and totals to the selected class and back to everyone', async () => {
+  it('filters visible pupil rows by search query and shows an empty state when nothing matches', async () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Klasse 4b auswählen' }));
+    const searchInput = screen.getByRole('textbox', { name: 'Schüler suchen' });
+    await user.type(searchInput, 'Bert');
 
     expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
     expect(screen.queryByText('Anna Muster')).toBeNull();
-    expect(screen.getByText(/Klasse 4b · 1 von 1 Schüler/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Klasse 4b auswählen' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByText(/1 von 2 Schüler\*innen · 2 Klassen/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /^Alle/ }));
-
-    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
-    expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Klasse 4b auswählen' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-  });
-
-  it('shows an empty state when the selected class has no pupils after a search', async () => {
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Klasse 4b auswählen' }));
-    await user.type(screen.getByRole('textbox', { name: 'Schüler suchen' }), 'Anna');
+    await user.clear(searchInput);
+    await user.type(searchInput, 'Unbekannt');
 
     expect(screen.getByText('Keine Schüler*innen gefunden.')).toBeInTheDocument();
   });

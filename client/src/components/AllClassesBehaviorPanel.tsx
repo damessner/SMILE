@@ -122,7 +122,6 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   selectionResetKey = 0,
 }) => {
   const [query, setQuery] = useState('');
-  const [classFilter, setClassFilter] = useState<'all' | number>('all');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
@@ -140,11 +139,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
     }
   }, [selectionResetKey]);
 
-  // Totals follow the selected class; the search box only narrows the visible rows.
+  // School-wide totals across all pupils; the search box only narrows the visible rows.
   const summary = useMemo<SummaryTile[]>(() => {
-    const pupils = (data?.pupils ?? []).filter(
-      (pupil) => classFilter === 'all' || pupil.classId === classFilter,
-    );
+    const pupils = data?.pupils ?? [];
     const totals = { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0 };
     let activeTimeouts = 0;
     let activeCooldowns = 0;
@@ -167,25 +164,22 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       { key: 'timeout', label: 'Time-Outs', value: totals.timeout, hint: activeTimeouts > 0 ? `${activeTimeouts} aktiv` : undefined, tone: 'orange' },
       { key: 'cooldown', label: 'Cool-Downs', value: totals.cooldown, hint: activeCooldowns > 0 ? `${activeCooldowns} aktiv` : undefined, tone: 'sky' },
     ];
-  }, [data, classFilter]);
+  }, [data]);
 
-  // Pupils per class for the selection buttons; independent of the current search.
-  const classCounts = useMemo(() => {
-    const counts = new Map<number, number>();
+  const classCount = useMemo(() => {
+    const ids = new Set<number>();
     for (const pupil of data?.pupils ?? []) {
-      counts.set(pupil.classId, (counts.get(pupil.classId) ?? 0) + 1);
+      ids.add(pupil.classId);
     }
-    return counts;
+    return ids.size;
   }, [data]);
 
   const grouped = useMemo(() => {
     if (!data) return [];
     const normalized = query.trim().toLowerCase();
-    const filtered = data.pupils.filter((pupil) => {
-      const matchesClass = classFilter === 'all' || pupil.classId === classFilter;
-      const matchesName = normalized === '' || pupil.fullName.toLowerCase().includes(normalized);
-      return matchesClass && matchesName;
-    });
+    const filtered = data.pupils.filter(
+      (pupil) => normalized === '' || pupil.fullName.toLowerCase().includes(normalized),
+    );
 
     const byClass = new Map<number, { id: number; name: string; grade: number; pupils: BehaviorOverviewPupil[] }>();
     for (const pupil of filtered) {
@@ -201,23 +195,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
     return Array.from(byClass.values()).sort(
       (a, b) => a.grade - b.grade || a.name.localeCompare(b.name, 'de'),
     );
-  }, [data, query, classFilter]);
+  }, [data, query]);
 
-  const scopedPupils = useMemo(
-    () =>
-      classFilter === 'all'
-        ? data?.pupils ?? []
-        : (data?.pupils ?? []).filter((pupil) => pupil.classId === classFilter),
-    [data, classFilter],
-  );
-  const selectedClass = useMemo(
-    () =>
-      classFilter === 'all'
-        ? null
-        : (data?.classes ?? []).find((cls) => cls.id === classFilter) ?? null,
-    [data, classFilter],
-  );
-  const total = scopedPupils.length;
+  const total = data?.pupils.length ?? 0;
   const visible = useMemo(
     () => grouped.reduce((sum, group) => sum + group.pupils.length, 0),
     [grouped],
@@ -233,9 +213,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   const statusText =
     loading && !data
       ? 'Lade Schülerstatus…'
-      : classFilter === 'all'
-        ? `${visible} von ${total} Schüler*innen · ${classCounts.size} ${classCounts.size === 1 ? 'Klasse' : 'Klassen'}`
-        : `Klasse ${selectedClass?.name ?? classFilter} · ${visible} von ${total} Schüler*innen`;
+      : `${visible} von ${total} Schüler*innen · ${classCount} ${classCount === 1 ? 'Klasse' : 'Klassen'}`;
 
   const selectedPupils = useMemo(() => {
     if (!data || selectedPupilIds.size === 0) return [];
@@ -283,59 +261,14 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
   return (
     <div className={`space-y-3 ${selectedPupils.length > 0 ? 'pb-36 md:pb-24' : ''}`}>
-      {/* Status board: class buttons first, then search/filter. */}
+      {/* Status board: compact summary status + search & bulk controls (class switching lives in ClassNavBar). */}
       <section className="surface-1 rounded-2xl overflow-hidden shadow-lg">
         <div className="flex flex-col gap-3 p-4 border-b border-hairline">
           <h1 className="sr-only">Schülerstatus der Klassen</h1>
-          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 mb-2 text-on-surface-muted">
-                <Users className="w-4 h-4" aria-hidden="true" />
-                <span className="text-2xs font-bold uppercase tracking-wider">Klasse auswählen</span>
-              </div>
-              <div
-                role="group"
-                aria-label="Klasse auswählen"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                <Button
-                  variant={classFilter === 'all' ? 'info' : 'secondary'}
-                  size="sm"
-                  onClick={() => setClassFilter('all')}
-                  aria-pressed={classFilter === 'all'}
-                  className="min-h-[40px] rounded-xl px-3 gap-1.5"
-                >
-                  <span>Alle</span>
-                  <span
-                    className={`text-2xs tabular ${classFilter === 'all' ? 'opacity-85' : 'text-on-surface-muted'}`}
-                  >
-                    {data?.pupils.length ?? 0}
-                  </span>
-                </Button>
-                {(data?.classes ?? []).map((cls) => {
-                  const active = classFilter === cls.id;
-                  return (
-                    <Button
-                      key={cls.id}
-                      variant={active ? 'info' : 'secondary'}
-                      size="sm"
-                      onClick={() => setClassFilter(cls.id)}
-                      aria-pressed={active}
-                      aria-label={`Klasse ${cls.name} auswählen`}
-                      title={`Klasse ${cls.name}: ${classCounts.get(cls.id) ?? 0} Schüler*innen`}
-                      className="min-h-[40px] rounded-xl px-3 gap-1.5"
-                    >
-                      <span>{cls.name}</span>
-                      <span
-                        className={`text-2xs tabular ${active ? 'opacity-85' : 'text-on-surface-muted'}`}
-                      >
-                        {classCounts.get(cls.id) ?? 0}
-                      </span>
-                    </Button>
-                  );
-                })}
-              </div>
-              <p className="mt-2 text-2xs text-on-surface-muted truncate">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Users className="w-4 h-4 text-info shrink-0" aria-hidden="true" />
+              <p className="text-2xs text-on-surface-muted truncate">
                 {statusText}
                 {updatedAt && !loading && (
                   <span className="text-on-surface-muted">
@@ -351,7 +284,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
               <div className="relative w-full sm:w-56">
                 <Search className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
@@ -466,7 +399,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
         <EmptyState
           icon={<Users className="h-6 w-6" aria-hidden="true" />}
           title="Keine Schüler*innen gefunden."
-          description="Klassenauswahl oder Suche anpassen."
+          description="Suche anpassen."
         />
       )}
 

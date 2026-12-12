@@ -55,6 +55,9 @@ export interface MainContentProps {
   schulalltagView?: 'class' | 'lw' | 'all';
   onSchulalltagViewChange?: (view: 'class' | 'lw' | 'all') => void;
   onLwActiveCountChange?: (count: number) => void;
+  statisticsScope?: 'all' | number;
+  onStatisticsScopeChange?: (scope: 'all' | number) => void;
+  onStatisticsClassesLoaded?: (classes: Array<{ id: number; name: string; grade: number }>) => void;
   grid: GridLiveProps;
   modals: AppModals;
   onSelectClass: (classId: number) => void;
@@ -92,6 +95,9 @@ export function MainContent({
   schulalltagView,
   onSchulalltagViewChange,
   onLwActiveCountChange,
+  statisticsScope,
+  onStatisticsScopeChange,
+  onStatisticsClassesLoaded,
   grid,
   modals,
   onSelectClass,
@@ -122,6 +128,9 @@ export function MainContent({
           <SchoolStatistics
             currentUser={currentUser}
             classes={classes}
+            scope={statisticsScope}
+            onScopeChange={onStatisticsScopeChange}
+            onAvailableClassesChange={onStatisticsClassesLoaded}
             selectedClassId={selectedClassId}
             classSelectVersion={classSelectVersion}
             onSelectClass={onSelectClass}
