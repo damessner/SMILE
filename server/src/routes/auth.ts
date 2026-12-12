@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import bcrypt from 'bcryptjs';
 import { and, eq, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { auditLogs, passwordResets, teachers, users } from '../db/schema.js';
 import { badRequest, forbid, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { hashPassword, verifyPassword } from '../lib/password-hash.js';
 import {
   assertPasswordCurrent,
   clearSessionCookie,
@@ -254,7 +254,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // Always run a bcrypt comparison so a missing account, a locked name and a wrong
       // password take a comparable amount of time.
       const hash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
-      const validPassword = await bcrypt.compare(password, hash);
+      const validPassword = await verifyPassword(password, hash);
 
       // The lock refuses only further *wrong* passwords; a correct credential always gets
       // in. Otherwise anyone could lock a known account (admin included) out of the app by
@@ -357,7 +357,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       if (!currentPassword) {
         return badRequest(reply, 'Bitte geben Sie Ihr bisheriges Passwort an.');
       }
-      if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      if (!(await verifyPassword(currentPassword, user.passwordHash))) {
         return reply.status(401).send({
           error: 'Das bisherige Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
@@ -366,23 +366,25 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // The one-time credential must actually be replaced: whoever issued it (the
       // administrator, or anyone who learned the shared bootstrap password) would
       // otherwise keep knowing an active password after the "change".
-      if (await bcrypt.compare(newPassword, user.passwordHash)) {
+      if (await verifyPassword(newPassword, user.passwordHash)) {
         return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
       }
     } else {
       if (!currentPassword) {
         return badRequest(reply, 'Bitte geben Sie Ihr aktuelles Passwort an.');
       }
-      if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      if (!(await verifyPassword(currentPassword, user.passwordHash))) {
         return reply.status(401).send({
           error: 'Das aktuelle Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
         });
       }
-      if (await bcrypt.compare(newPassword, user.passwordHash)) {
+      if (await verifyPassword(newPassword, user.passwordHash)) {
         return badRequest(reply, 'Das neue Passwort muss sich vom bisherigen unterscheiden.');
       }
     }
+
+    const nextPasswordHash = await hashPassword(newPassword, BCRYPT_ROUNDS);
 
     let newSessionVersion = user.sessionVersion;
     let passwordChangeApplied = false;
@@ -390,7 +392,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const [updatedUser] = await tx
         .update(users)
         .set({
-          passwordHash: await bcrypt.hash(newPassword, BCRYPT_ROUNDS),
+          passwordHash: nextPasswordHash,
           mustChangePassword: false,
           passwordIssuedAt: new Date(),
           sessionVersion: sql`${users.sessionVersion} + 1`,
@@ -536,12 +538,13 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const temporaryPassword = generateTemporaryPassword();
+      const temporaryPasswordHash = await hashPassword(temporaryPassword, BCRYPT_ROUNDS);
 
       await db.transaction(async (tx) => {
         await tx
           .update(users)
           .set({
-            passwordHash: await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS),
+            passwordHash: temporaryPasswordHash,
             mustChangePassword: true,
             passwordIssuedAt: new Date(),
             sessionVersion: sql`${users.sessionVersion} + 1`,

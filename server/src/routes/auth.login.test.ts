@@ -1,7 +1,9 @@
 import { readFileSync } from 'fs';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
+import * as passwordHashModule from '../lib/password-hash.js';
 
 const { state } = vi.hoisted(() => ({
   state: {
@@ -103,11 +105,13 @@ beforeAll(async () => {
     return this;
   });
   await app.register(authRoutes, { prefix: '/api/auth' });
+  app.get('/health', async () => ({ status: 'ok' }));
   await app.ready();
 }, 30_000);
 
 afterAll(async () => {
   await app?.close();
+  await passwordHashModule.shutdownPasswordHashPool();
   process.env = savedEnvironment;
 });
 
@@ -357,7 +361,7 @@ describe('login source contract', () => {
     const loginRoute = /fastify\.post\(\s*['"]\/login['"][\s\S]*?\n  \);/.exec(source);
     expect(loginRoute).toBeTruthy();
     const block = loginRoute![0];
-    const compareAt = block.indexOf('bcrypt.compare(password, hash)');
+    const compareAt = block.indexOf('verifyPassword(password, hash)');
     const expiryAt = block.indexOf('startPasswordExpired(user, now)');
     expect(compareAt).toBeGreaterThan(-1);
     expect(expiryAt).toBeGreaterThan(compareAt);
@@ -378,7 +382,7 @@ describe('unknown-username timing parity', () => {
 
   it('compares an unknown username against the dummy hash, not a fast error path', async () => {
     const { DUMMY_PASSWORD_HASH } = await import('./auth.js');
-    const compareSpy = vi.spyOn(bcrypt, 'compare');
+    const compareSpy = vi.spyOn(passwordHashModule, 'verifyPassword');
     try {
       const res = await login('does-not-exist', WRONG);
 
@@ -388,5 +392,37 @@ describe('unknown-username timing parity', () => {
     } finally {
       compareSpy.mockRestore();
     }
+  });
+});
+
+describe('concurrent login event-loop responsiveness', () => {
+  it('keeps main-thread event-loop lag below 20 ms p99 during concurrent cost-12 logins', async () => {
+    // Warm up the worker pool so thread startup is not conflated with bcrypt CPU work.
+    await passwordHashModule.verifyPassword(WRONG, (await import('./auth.js')).DUMMY_PASSWORD_HASH);
+
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
+    let healthResponses = 0;
+    const probeTimer = setInterval(() => {
+      void app.inject({ method: 'GET', url: '/health' }).then((res) => {
+        if (res.statusCode === 200) healthResponses += 1;
+      });
+    }, 15);
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) => login(`concurrent-ghost-${i}`, WRONG)),
+      );
+      for (const res of results) {
+        expect(res.statusCode).toBe(401);
+      }
+    } finally {
+      clearInterval(probeTimer);
+      delay.disable();
+    }
+
+    const p99Ms = delay.percentile(99) / 1e6;
+    expect(healthResponses).toBeGreaterThan(0);
+    expect(p99Ms).toBeLessThan(20);
   });
 });
