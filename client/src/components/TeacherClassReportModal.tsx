@@ -120,7 +120,7 @@ export const TeacherClassReportModal: React.FC<TeacherClassReportModalProps> = (
           <div className="flex items-start justify-between border-b-2 border-hairline pb-2 mb-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-lg tracking-tight text-on-accent">SMILE</span>
+                <span className="font-bold text-lg tracking-tight text-accent">SMILE</span>
                 <span className="text-sm px-2 py-0.5 rounded bg-surface-1 border border-hairline-strong font-bold text-on-surface-variant">
                   MS Weissenbach
                 </span>

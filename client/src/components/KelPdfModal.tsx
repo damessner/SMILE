@@ -41,11 +41,11 @@ export const KelPdfModal: React.FC<KelPdfModalProps> = ({
 
     let rankBadgeStyle = 'bg-surface-3 text-on-surface-variant font-bold';
     if (scored.rank === 'Meister') {
-      rankBadgeStyle = 'bg-amber-400 text-on-accent font-bold';
+      rankBadgeStyle = 'bg-amber-100 text-amber-950 border border-amber-300 font-bold';
     } else if (scored.rank === 'Geselle') {
-      rankBadgeStyle = 'bg-blue-500 text-on-surface font-bold';
+      rankBadgeStyle = 'bg-blue-100 text-blue-900 border border-blue-300 font-bold';
     } else if (scored.rank === 'Lehrling') {
-      rankBadgeStyle = 'bg-rose-500 text-on-surface font-bold';
+      rankBadgeStyle = 'bg-rose-100 text-rose-900 border border-rose-300 font-bold';
     } else if (proposed) {
       rankBadgeStyle = 'bg-surface-highest text-on-surface font-bold';
     }

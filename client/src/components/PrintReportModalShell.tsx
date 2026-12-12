@@ -39,6 +39,7 @@ export const PrintReportModalShell: React.FC<PrintReportModalShellProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy={titleId}
+      printIsolated
       backdropClassName="p-2 sm:p-4 backdrop-blur-md print:static print:inset-auto print:block print:p-0 print:bg-white"
       panelClassName={`w-full ${maxWidthClass} max-h-[92vh] flex flex-col bg-surface-1 border border-hairline rounded-3xl shadow-lg overflow-hidden print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible`}
     >

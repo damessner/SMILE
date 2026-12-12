@@ -246,6 +246,14 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
     expect(screen.queryByText(/03\.11\.2026/)).toBeNull();
     expect(screen.queryByText(/30\.10\.2026/)).toBeNull();
 
+    // Mounted in top-level print portal root with high-contrast SMILE brand heading
+    const portalRoot = baseElement.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    const brandHeading = screen.getByText('SMILE');
+    expect(brandHeading.className).toContain('text-accent');
+    expect(brandHeading.className).not.toContain('text-on-accent');
+
     // Shared print shell classes
     expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
     expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();

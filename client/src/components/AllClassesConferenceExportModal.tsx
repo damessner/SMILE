@@ -202,6 +202,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     <Dialog
       onClose={onClose}
       labelledBy="all-classes-export-title"
+      printIsolated
       backdropId="all-classes-export-modal-backdrop"
       backdropClassName="p-0 sm:p-4 backdrop-blur-md overflow-y-auto print:static print:inset-auto print:p-0 print:m-0 print:bg-white print:overflow-visible print:block"
       panelId="all-classes-export-card"
@@ -222,16 +223,6 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             color: #000000 !important;
             print-color-adjust: exact !important;
             -webkit-print-color-adjust: exact !important;
-          }
-          div#root > div > *:not(#all-classes-export-modal-backdrop) {
-            display: none !important;
-          }
-          div#root > div {
-            display: block !important;
-            min-height: 0 !important;
-            height: auto !important;
-            overflow: visible !important;
-            background: #ffffff !important;
           }
           #all-classes-export-modal-backdrop {
             position: static !important;
