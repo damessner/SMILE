@@ -73,11 +73,11 @@ export PATH="$SANDBOX/bin:$PATH"
 run_case() { # run_case <settings...> -- resets env and exports test settings
   CASE="$SANDBOX/case-$RANDOM"
   mkdir -p "$CASE/backups" "$CASE/bin"
-  cp "$REPO/scripts/backup_m365.py" "$CASE/bin/"
+  cp "$REPO/scripts/backup_m365.py" "$REPO/scripts/backup_common.py" "$CASE/bin/"
   unset DATABASE_URL M365_USER M365_PASSWORD BACKUP_ENCRYPTION_PASSPHRASE
   export BACKUP_DIR="$CASE/backups"
   for kv in "$@"; do
-    export "$kv"
+    export "${kv%%=*}"="${kv#*=}"
   done
   SCRIPT="$CASE/bin/backup_m365.py"
 }
@@ -97,7 +97,7 @@ out="$(python3 "$SCRIPT" 2>&1)"; rc=$?
 check "fails when no encryption passphrase is set" "1" "$rc"
 check "refuses a fallback key" "1" "$(echo "$out" | grep -c 'never the M365 password')"
 check "does not dump without a key" "0" "$(echo "$out" | grep -c 'Starting local database dump')"
-check "produces no dump file" "0" "$(ls -1 "$BACKUP_DIR" | wc -l | tr -d ' ')"
+check "produces no dump file" "0" "$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 
 # --- 2. --check validates the same contract ---------------------------------
 run_case \

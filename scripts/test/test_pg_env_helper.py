@@ -17,7 +17,7 @@ import unittest
 SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, SCRIPTS_DIR)
 
-from pg_env_helper import pg_env_prelude  # noqa: E402
+from pg_env_helper import pg_env_prelude
 
 CANARY_SECRET = "CANARY_DB_SECRET_9f8a7b"
 CANARY_DB_URL = "postgres://" + f"smile_user:{CANARY_SECRET}@127.0.0.1:5432/smile_db"
@@ -54,6 +54,7 @@ class TestPgEnvHelper(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 env=env,
+                check=False,
             )
 
     def test_splits_standard_database_url(self):
@@ -197,12 +198,13 @@ fi
             capture_output=True,
             text=True,
             env=env,
+            check=False,
         )
 
     def _assert_clean_invocation(self, paths: dict, expected_tool: str, min_calls: int = 1):
-        with open(paths["argv_log"], "r", encoding="utf-8") as fh:
+        with open(paths["argv_log"], encoding="utf-8") as fh:
             argv_text = fh.read()
-        with open(paths["pw_log"], "r", encoding="utf-8") as fh:
+        with open(paths["pw_log"], encoding="utf-8") as fh:
             pw_text = fh.read()
 
         calls = [line for line in argv_text.splitlines() if line.startswith(f"{expected_tool}:")]
@@ -277,7 +279,7 @@ fi
             "run-preflight.py",
         )
         for name in targets:
-            with open(os.path.join(SCRIPTS_DIR, name), "r", encoding="utf-8") as fh:
+            with open(os.path.join(SCRIPTS_DIR, name), encoding="utf-8") as fh:
                 content = fh.read()
             self.assertNotIn('psql "$DATABASE_URL"', content, name)
             self.assertNotIn('pg_dump "$DATABASE_URL"', content, name)

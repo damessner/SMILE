@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-export const APP_TITLE = 'SMILE';
+const APP_TITLE = 'SMILE';
 export const DEFAULT_DOCUMENT_TITLE = 'SMILE — Bewertung & Konferenz';
 
 /**

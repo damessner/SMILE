@@ -53,7 +53,7 @@ export interface CurrentPeriod {
  * container left on UTC silently shifts every period and every duty lookup by the UTC
  * offset. `bellScheduleTimezoneWarning()` turns that silent shift into a boot warning.
  */
-export const SCHOOL_TIME_ZONE = 'Europe/Vienna';
+const SCHOOL_TIME_ZONE = 'Europe/Vienna';
 
 /**
  * Non-null when the host timezone disagrees with the bell schedule.

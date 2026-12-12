@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   RotateCcw,
   AlertTriangle,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { listBackups, restoreBackup, type BackupFileItem } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog, FormField, IconButton, StatusBanner } from './ui';
+import { Button, Dialog, FormField, IconButton, StatusBanner } from './ui';
 
 interface Props {
   onClose: () => void;
@@ -50,6 +50,10 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
     message: string;
     preRestoreBackup?: string;
   } | null>(null);
+  const heroRestoreButtonRef = useRef<HTMLButtonElement>(null);
+  const backupButtonRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const lastTriggerKeyRef = useRef<string | null>(null);
+  const shouldRestoreListFocusRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,7 +74,8 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
     void load();
   }, [load]);
 
-  const handleStartRestore = (backup: BackupFileItem) => {
+  const handleStartRestore = (backup: BackupFileItem, triggerKey: string) => {
+    lastTriggerKeyRef.current = triggerKey;
     setSelectedBackup(backup);
     setConfirmInput('');
     setRestoreError(null);
@@ -78,10 +83,24 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
   const handleCancelConfirmation = () => {
     if (restoring) return;
+    shouldRestoreListFocusRef.current = true;
     setSelectedBackup(null);
     setConfirmInput('');
     setRestoreError(null);
   };
+
+  useLayoutEffect(() => {
+    if (selectedBackup !== null || !shouldRestoreListFocusRef.current) return;
+    shouldRestoreListFocusRef.current = false;
+    const triggerKey = lastTriggerKeyRef.current;
+    const target =
+      triggerKey === 'hero'
+        ? heroRestoreButtonRef.current
+        : triggerKey
+          ? backupButtonRefs.current.get(triggerKey) ?? heroRestoreButtonRef.current
+          : heroRestoreButtonRef.current;
+    target?.focus();
+  }, [selectedBackup]);
 
   const handleExecuteRestore = async () => {
     if (!selectedBackup || confirmInput !== 'WIEDERHERSTELLEN') return;
@@ -112,16 +131,25 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
   const latestBackup = backups.length > 0 ? backups[0] : null;
 
+  const handleDialogClose = () => {
+    if (restoring) return;
+    if (selectedBackup && !restoreSuccess) {
+      handleCancelConfirmation();
+      return;
+    }
+    onClose();
+  };
+
   return (
     <Dialog
-      onClose={restoring ? () => {} : onClose}
+      onClose={handleDialogClose}
       labelledBy="restore-modal-title"
       panelClassName="relative w-full max-w-4xl bg-surface-1 border border-hairline rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-hairline bg-surface-1/50">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
+            <div className="p-2.5 rounded-xl bg-rose-500/10 text-critical border border-rose-500/20">
               <RotateCcw className="w-5 h-5" />
             </div>
             <div>
@@ -162,10 +190,10 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
               tone="success"
               className="p-6 bg-emerald-500/10 border-emerald-500/30 rounded-2xl text-center space-y-4"
             >
-              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 text-positive flex items-center justify-center">
                 <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
               </div>
-              <h3 className="text-lg font-bold text-emerald-300">
+              <h3 className="text-lg font-bold text-positive">
                 Wiederherstellung erfolgreich abgeschlossen!
               </h3>
               <p className="text-sm text-on-surface-variant max-w-xl mx-auto">
@@ -174,43 +202,43 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
               {restoreSuccess.preRestoreBackup && (
                 <p className="text-sm text-on-surface-muted font-mono bg-surface-0/60 p-2.5 rounded-lg border border-hairline">
                   Automatisches Sicherheits-Backup:{' '}
-                  <span className="text-amber-400 font-bold">{restoreSuccess.preRestoreBackup}</span>
+                  <span className="text-caution font-bold">{restoreSuccess.preRestoreBackup}</span>
                 </p>
               )}
               <div className="pt-2 flex flex-col items-center gap-3">
                 <p className="text-sm text-on-surface-muted animate-pulse">
                   Die Anwendung lädt in wenigen Sekunden automatisch neu...
                 </p>
-                <button
-                  type="button"
+                <Button
+                  variant="success"
                   onClick={() => window.location.reload()}
-                  className="focus-ring px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/40 transition"
+                  className="px-5 py-2.5"
                 >
                   Jetzt neu laden
-                </button>
+                </Button>
               </div>
             </StatusBanner>
           ) : selectedBackup ? (
             /* Confirmation Step Dialog */
             <div className="p-6 bg-rose-500/10 border border-rose-500/30 rounded-2xl space-y-5 animate-fade-in">
               <div className="flex items-start gap-4">
-                <div className="p-3 rounded-xl bg-rose-500/20 text-rose-400 shrink-0">
+                <div className="p-3 rounded-xl bg-rose-500/20 text-critical shrink-0">
                   <ShieldAlert className="w-7 h-7" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-base font-bold text-rose-300">
+                  <h3 className="text-base font-bold text-critical">
                     Sicherheitsüberprüfung: Datenbank wiederherstellen
                   </h3>
                   <p className="text-sm text-on-surface-variant leading-relaxed">
                     Sie sind im Begriff, die gesamte SMILE-Datenbank auf den Stand von{' '}
-                    <span className="font-mono font-bold text-rose-300">{selectedBackup.filename}</span>{' '}
+                    <span className="font-mono font-bold text-critical">{selectedBackup.filename}</span>{' '}
                     (vom {formatTimestamp(selectedBackup.timestamp)}) zurückzusetzen.
                   </p>
                 </div>
               </div>
 
               <div className="p-4 bg-surface-0/70 border border-rose-900/40 rounded-xl space-y-2 text-sm text-on-surface-variant">
-                <div className="flex items-center gap-2 font-semibold text-amber-300">
+                <div className="flex items-center gap-2 font-semibold text-caution">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>Wichtige Hinweise vor dem Ausführen:</span>
                 </div>
@@ -230,7 +258,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
               {restoreError && (
                 <StatusBanner
                   tone="error"
-                  className="p-3 bg-red-950/80 border-red-500/40 text-red-200"
+                  className="p-3"
                 >
                   {restoreError}
                 </StatusBanner>
@@ -240,7 +268,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                 label={
                   <>
                     Tippen Sie zur Freigabe{' '}
-                    <span className="text-rose-400 font-mono font-bold">WIEDERHERSTELLEN</span> in das Feld ein:
+                    <span className="text-critical font-mono font-bold">WIEDERHERSTELLEN</span> in das Feld ein:
                   </>
                 }
                 labelClassName="block text-sm font-semibold text-on-surface-variant"
@@ -252,7 +280,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                   onChange={(e) => setConfirmInput(e.target.value)}
                   disabled={restoring}
                   placeholder="WIEDERHERSTELLEN"
-                  className="w-full px-4 py-2.5 rounded-xl bg-surface-0 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted font-mono text-sm focus:border-rose-500 focus-ring transition"
+                  className="field w-full px-4 py-2.5 rounded-xl bg-surface-0 font-mono text-sm focus:border-rose-500 focus-ring transition"
                   autoFocus
                 />
               </FormField>
@@ -266,11 +294,11 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                 >
                   Abbrechen
                 </button>
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
                   onClick={handleExecuteRestore}
                   disabled={confirmInput !== 'WIEDERHERSTELLEN' || restoring}
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-surface-2 disabled:text-on-surface-muted text-white font-bold text-sm transition flex items-center gap-2 shadow-lg shadow-rose-900/40"
+                  className="px-5 py-2.5"
                 >
                   {restoring ? (
                     <>
@@ -283,7 +311,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                       <span>Jetzt wiederherstellen</span>
                     </>
                   )}
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
@@ -305,10 +333,10 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
 
               {/* Quick Hero Button for the Most Recent Backup */}
               {latestBackup && (
-                <div className="p-4 bg-gradient-to-r from-rose-950/40 to-surface-1 border border-rose-500/30 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="p-4 bg-linear-to-r from-rose-950/40 to-surface-1 border border-rose-500/30 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold text-2xs uppercase tracking-wider">
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-critical font-bold text-2xs uppercase tracking-wider">
                         Empfohlen bei Ausfall
                       </span>
                       <span className="text-sm text-on-surface-muted">
@@ -316,18 +344,20 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-on-surface flex items-center gap-2">
-                      <HardDrive className="w-4 h-4 text-rose-400" />
+                      <HardDrive className="w-4 h-4 text-critical" />
                       {latestBackup.filename}
                       <span className="text-sm text-on-surface-muted font-normal">({latestBackup.sizeFormatted})</span>
                     </p>
                   </div>
-                  <button
-                    onClick={() => handleStartRestore(latestBackup)}
-                    className="pressable px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-rose-900/40 transition shrink-0"
+                  <Button
+                    ref={heroRestoreButtonRef}
+                    variant="danger"
+                    onClick={() => handleStartRestore(latestBackup, 'hero')}
+                    className="px-4 py-2.5 shrink-0"
                   >
                     <Zap className="w-4 h-4" />
                     <span>Neuestes Backup wiederherstellen</span>
-                  </button>
+                  </Button>
                 </div>
               )}
 
@@ -347,7 +377,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                 ) : loadError ? (
                   <StatusBanner
                     tone="error"
-                    className="p-4 bg-red-950/50 border-red-800/60 text-red-300"
+                    className="p-4 bg-red-950/50 border-red-800/60 text-critical"
                   >
                     {loadError}
                   </StatusBanner>
@@ -369,12 +399,12 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                                 {b.filename}
                               </span>
                               {b.isSafetySnapshot && (
-                                <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-amber-500/20 text-caution border border-amber-500/30">
                                   Sicherheitskopie
                                 </span>
                               )}
                               {b.isEncrypted && (
-                                <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                                <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-blue-500/20 text-info border border-blue-500/30">
                                   Verschlüsselt
                                 </span>
                               )}
@@ -389,8 +419,15 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                           </div>
 
                           <button
-                            onClick={() => handleStartRestore(b)}
-                            className="pressable px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-300 hover:bg-rose-500/20 text-sm font-semibold transition shrink-0 flex items-center gap-1.5"
+                            ref={(el) => {
+                              if (el) {
+                                backupButtonRefs.current.set(b.id, el);
+                              } else {
+                                backupButtonRefs.current.delete(b.id);
+                              }
+                            }}
+                            onClick={() => handleStartRestore(b, b.id)}
+                            className="pressable px-3 py-1.5 rounded-lg border border-rose-500/40 text-critical hover:bg-rose-500/20 text-sm font-semibold transition shrink-0 flex items-center gap-1.5"
                             title={`Backup ${b.filename} einspielen`}
                           >
                             <RotateCcw className="w-3 h-3" />

@@ -1,7 +1,8 @@
-import unittest
-import unittest.mock
 import os
 import sys
+import unittest
+import unittest.mock
+
 import paramiko
 
 # Add parent directory (scripts) to sys.path

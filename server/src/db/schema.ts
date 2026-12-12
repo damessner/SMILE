@@ -64,6 +64,7 @@ export const teachingAssignments = pgTable('teaching_assignments', {
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   username: text('username').notNull().unique(),
+  email: text('email'),
   passwordHash: text('password_hash').notNull(),
   role: text('role', { enum: ['admin', 'head_teacher', 'teacher', 'pupil'] }).default('teacher').notNull(),
   teacherId: integer('teacher_id').references(() => teachers.id),
@@ -86,8 +87,8 @@ export const users = pgTable('users', {
 });
 
 /**
- * Password-reset requests. A user locks themselves out, the administrator records a
- * pending reset, and the account is only reactivated once a new password is set.
+ * Password-reset requests. Covers both administrator-recorded forced resets and
+ * self-service e-mail reset tokens (stored as SHA-256 hashes with a short expiry).
  */
 export const passwordResets = pgTable('password_resets', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -96,7 +97,11 @@ export const passwordResets = pgTable('password_resets', {
   requestedAt: timestamp('requested_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
   note: text('note'),
-});
+  tokenHash: text('token_hash'),
+  expiresAt: timestamp('expires_at'),
+}, (t) => [
+  index('password_resets_token_hash_idx').on(t.tokenHash),
+]);
 
 // 6. Assessment Rubrics & Criteria (Generic engine)
 export const assessmentRubrics = pgTable('assessment_rubrics', {
@@ -216,6 +221,10 @@ export const behaviorCards = pgTable('behavior_cards', {
   // Accelerates date-range filtered statistics queries per class.
   index('behavior_cards_class_created_idx').on(t.classId, t.createdAt),
   index('behavior_cards_tag_idx').on(t.tagId),
+  // Accelerates school-wide active yellow-card alert queries.
+  index('behavior_cards_active_type_created_idx')
+    .on(t.cardType, t.createdAt)
+    .where(sql`revoked_at IS NULL`),
 ]);
 
 // 11. Final Confirmed Ranks & Overrides
@@ -316,6 +325,8 @@ export const timetableLessons = pgTable('timetable_lessons', {
 }, (t) => [
   // The "which class am I teaching right now" lookup runs on every page load.
   index('timetable_lessons_teacher_day_idx').on(t.teacherId, t.dayOfWeek),
+  // Serves exact LW duty slot lookups and class-scoped timetable aggregations.
+  index('timetable_lessons_class_day_period_idx').on(t.classId, t.dayOfWeek, t.period),
 ]);
 
 // 14. Timeout Incidents (Lernwerkstatt Time-Out)
@@ -336,7 +347,9 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   tagId: uuid('tag_id').references(() => behaviorTags.id),
   /** 'timeout' is the disciplinary red-card path; 'cooldown' has no consequence. */
   kind: text('kind', { enum: ['timeout', 'cooldown'] }).default('timeout').notNull(),
-  status: text('status', { enum: ['active', 'resolved'] }).default('active').notNull(),
+  status: text('status', { enum: ['active', 'resolved', 'no_show'] }).default('active').notNull(),
+  arrivedAt: timestamp('arrived_at'),
+  checkedInBy: integer('checked_in_by').references(() => teachers.id),
   resolvedAt: timestamp('resolved_at'),
   resolvedBy: integer('resolved_by').references(() => teachers.id),
   resolutionNote: text('resolution_note'),
@@ -349,6 +362,9 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   index('timeout_incidents_status_sent_idx').on(t.status, t.sentAt),
   // Accelerates date-range filtered statistics queries per class.
   index('timeout_incidents_class_sent_idx').on(t.classId, t.sentAt),
+  // Accelerates school-wide 48-hour timeout history queries ordered by recorded_at/sent_at.
+  index('timeout_incidents_recorded_sent_idx').on(t.recordedAt.desc(), t.sentAt.desc()),
+  index('timeout_incidents_sent_at_idx').on(t.sentAt),
   index('timeout_incidents_tag_idx').on(t.tagId),
   index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
@@ -358,7 +374,7 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
     .where(sql`retroactive = true`),
 ]);
 
-// 15. Timeout Escalations (Handled by SLC at 3, 6, 9... timeouts)
+// 15. Timeout Escalations (Handled by school leadership at 3, 6, 9... timeouts)
 export const timeoutEscalations = pgTable('timeout_escalations', {
   id: uuid('id').defaultRandom().primaryKey(),
   pupilId: integer('pupil_id').references(() => pupils.id).notNull(),
@@ -366,11 +382,24 @@ export const timeoutEscalations = pgTable('timeout_escalations', {
   handledBy: integer('handled_by').references(() => teachers.id).notNull(),
   handledAt: timestamp('handled_at').defaultNow().notNull(),
   notes: text('notes'),
+  status: text('status', { enum: ['open', 'contact_pending', 'scheduled', 'completed'] })
+    .default('completed')
+    .notNull(),
+  parentContactedAt: timestamp('parent_contacted_at'),
+  contactChannel: text('contact_channel', { enum: ['phone', 'email', 'in_person', 'other'] }),
+  contactAttempts: integer('contact_attempts').default(0).notNull(),
+  scheduledFor: timestamp('scheduled_for'),
+  completedAt: timestamp('completed_at'),
+  reopenedAt: timestamp('reopened_at'),
+  reopenedBy: integer('reopened_by').references(() => teachers.id),
+  reopenReason: text('reopen_reason'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
   // Makes "has milestone N already been handled?" a single indexed lookup
   // instead of a full scan of the escalation table.
   uniqueIndex('timeout_escalations_pupil_milestone_uidx')
     .on(t.pupilId, t.milestoneCount),
+  index('timeout_escalations_status_idx').on(t.status),
 ]);
 
 // 16. Pupil Behavior Stage Actions (Documented actions taken by teachers/staff)
@@ -487,4 +516,28 @@ export const webuntisSyncOutbox = pgTable('webuntis_sync_outbox', {
   index('webuntis_sync_outbox_pending_idx').on(t.status, t.nextAttemptAt),
   index('webuntis_sync_outbox_status_updated_idx').on(t.status, t.updatedAt),
   index('webuntis_sync_outbox_user_idx').on(t.userId),
+]);
+
+/**
+ * 21. HTTP Idempotency Keys
+ *
+ * Stores 24-hour cached responses for `(user_id, idempotency_key)` so offline
+ * outbox replays and flaky reconnect retries return the original response
+ * without inserting duplicate behaviour cards or Time-Outs.
+ */
+export const idempotencyKeys = pgTable('idempotency_keys', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  statusCode: integer('status_code').notNull(),
+  responseBody: jsonb('response_body').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+}, (t) => [
+  uniqueIndex('idempotency_keys_user_key_uidx').on(t.userId, t.idempotencyKey),
+  index('idempotency_keys_expires_at_idx').on(t.expiresAt),
 ]);
