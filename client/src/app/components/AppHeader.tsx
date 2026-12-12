@@ -247,6 +247,8 @@ export function AppHeader({
             ? 'Live Sync aktiv – tippen zum Prüfen'
             : 'Verbinde… – tippen zum erneuten Verbinden';
 
+          const ariaLabel = title.startsWith(label) ? title : `${label}: ${title}`;
+
           return (
             <button
               type="button"
@@ -261,7 +263,7 @@ export function AppHeader({
                   : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
               }`}
               title={title}
-              aria-label={title}
+              aria-label={ariaLabel}
             >
               {isFault || hasQueued ? (
                 <RefreshCw
@@ -270,6 +272,7 @@ export function AppHeader({
                 />
               ) : (
                 <span
+                  aria-hidden="true"
                   className={`w-2 h-2 rounded-full shrink-0 ${
                     isConnected ? 'bg-positive animate-pulse-soft' : 'bg-accent animate-pulse-soft'
                   }`}
@@ -296,8 +299,8 @@ export function AppHeader({
             className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-accent hover:brightness-105 text-on-accent font-bold text-sm items-center gap-1.5 shadow-sm transition"
             title="Klassenkonferenz & Notenbeschluss im Vollbildmodus (Schulleitung & Administrator)"
           >
-            <Scale className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline whitespace-nowrap">Konferenz</span>
+            <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="sr-only xl:not-sr-only whitespace-nowrap">Konferenz</span>
           </button>
         )}
 
@@ -309,8 +312,8 @@ export function AppHeader({
             className="hidden sm:inline-flex pressable focus-ring min-h-[44px] min-w-[44px] justify-center px-2.5 py-1.5 rounded-xl bg-critical/20 hover:bg-critical/30 text-critical-soft border border-critical/30 font-bold text-sm items-center gap-1.5 transition"
             title="Time-Out Mahnstufen & Elternvereinbarungen (Mahnstufen 3, 6, 9...)"
           >
-            <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline whitespace-nowrap">Mahnungen</span>
+            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="sr-only xl:not-sr-only whitespace-nowrap">Mahnungen</span>
             {pendingTimeoutCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-critical text-surface-lowest text-2xs font-bold leading-none animate-pulse">
                 {pendingTimeoutCount}

@@ -374,4 +374,89 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     trigger = screen.getByRole('button', { name: 'Konto und Werkzeuge' });
     expect(trigger.querySelector('span.bg-critical')).toBeNull();
   });
+
+  it('exposes accessible names for Konferenz and Mahnungen below xl and removes contradictory aria-pressed on ThemeToggle', () => {
+    renderMobileHeader({ pendingTimeoutCount: 3 });
+
+    const confBtn = screen.getByRole('button', { name: 'Konferenz' });
+    const confLabel = confBtn.querySelector('span');
+    expect(confLabel?.className).toContain('sr-only');
+    expect(confLabel?.className).toContain('xl:not-sr-only');
+    expect(confLabel?.className).not.toContain('hidden');
+
+    const mahnungenBtn = screen.getByRole('button', { name: /Mahnungen/ });
+    const mahnungenLabel = mahnungenBtn.querySelector('span');
+    expect(mahnungenLabel?.className).toContain('sr-only');
+    expect(mahnungenLabel?.className).toContain('xl:not-sr-only');
+    expect(mahnungenLabel?.className).not.toContain('hidden');
+
+    const themeBtn = screen.getByRole('button', { name: 'Helles Design aktivieren' });
+    expect(themeBtn).toHaveAttribute('type', 'button');
+    expect(themeBtn).not.toHaveAttribute('aria-pressed');
+
+    fireEvent.click(themeBtn);
+    const darkThemeBtn = screen.getByRole('button', { name: 'Dunkles Design aktivieren' });
+    expect(darkThemeBtn).not.toHaveAttribute('aria-pressed');
+  });
+
+  it('starts the live-sync button aria-label with its visible label in Live, Sync, and Störung states', () => {
+    const { rerender } = renderMobileHeader({ isOnline: true, isConnected: true, connectionError: null, queuedCount: 0 });
+    const liveBtn = screen.getByRole('button', { name: /^Live/ });
+    expect(liveBtn).toHaveTextContent('Live');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={leadershipUser}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isOnline={true}
+          isConnected={false}
+          connectionError={null}
+          queuedCount={0}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          modals={mockModals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const syncBtn = screen.getByRole('button', { name: /^Sync/ });
+    expect(syncBtn).toHaveTextContent('Sync');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={leadershipUser}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isOnline={false}
+          isConnected={false}
+          connectionError={null}
+          queuedCount={2}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          modals={mockModals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+    const faultBtn = screen.getByRole('button', { name: /^Störung · 2 offen/ });
+    expect(faultBtn).toHaveTextContent('Störung · 2 offen');
+  });
 });

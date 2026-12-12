@@ -778,4 +778,32 @@ describe('ConferenceVotingModal hardening regressions', () => {
       screen.getByRole('heading', { level: 2, name: /Konferenz-Modus/i }),
     ).toHaveAttribute('id', 'conference-mode-title');
   });
+
+  it('exposes role="group" with accessible names and aria-pressed states on class, view-mode, and rank toggles', async () => {
+    renderModal({ initialViewMode: 'walkthrough' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const classGroup = screen.getByRole('group', { name: 'Klassenauswahl' });
+    expect(within(classGroup).getByRole('button', { name: '1A' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(classGroup).getByRole('button', { name: '1B' })).toHaveAttribute('aria-pressed', 'false');
+
+    const viewGroup = screen.getByRole('group', { name: 'Ansichtsmodus' });
+    expect(within(viewGroup).getByRole('button', { name: 'Präsentation' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(viewGroup).getByRole('button', { name: 'Bearbeiten' })).toHaveAttribute('aria-pressed', 'false');
+
+    const rankGroup = screen.getByRole('group', { name: 'Rang für Anna Muster' });
+    const meisterBtn = within(rankGroup).getByRole('button', { name: 'Meister' });
+    const geselleBtn = within(rankGroup).getByRole('button', { name: 'Geselle' });
+    const lehrlingBtn = within(rankGroup).getByRole('button', { name: 'Lehrling' });
+    expect(meisterBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(geselleBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(lehrlingBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(geselleBtn);
+    expect(meisterBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(geselleBtn).toHaveAttribute('aria-pressed', 'true');
+  });
 });

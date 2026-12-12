@@ -27,7 +27,7 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { Button, IconButton, Meter, StatusBanner, useDialogA11y } from './ui';
+import { Button, IconButton, Meter, StatusBanner, ToggleGroup, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { getRankVisuals } from '../lib/conferenceEvidence';
 import type { AssessmentRank } from '../lib/pupilItems';
@@ -447,32 +447,34 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
               <ChevronLeft className="w-4 h-4" />
             </IconButton>
 
-            <div className="flex items-center gap-1 overflow-x-auto max-w-md px-1">
-              {classes.map((cls) => {
+            <ToggleGroup<string>
+              aria-label="Klassenauswahl"
+              value={String(selectedClassId)}
+              onChange={(classId) => setSelectedClassId(Number(classId))}
+              className="flex items-center gap-1 overflow-x-auto max-w-md px-1"
+              itemClassName="px-3 py-1 rounded-xl font-bold text-sm transition flex items-center gap-1"
+              activeItemClassName="bg-amber-500 text-on-accent shadow-md shadow-sm"
+              inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
+              items={classes.map((cls) => {
                 const isThisClassKv = Boolean(
                   teacherShort &&
                     ((cls.headTeacher1 && cls.headTeacher1.toUpperCase().includes(teacherShort)) ||
                       (cls.headTeacher2 && cls.headTeacher2.toUpperCase().includes(teacherShort)))
                 );
 
-                return (
-                  <button
-                    key={cls.id}
-                    onClick={() => setSelectedClassId(cls.id)}
-                    className={`px-3 py-1 rounded-xl font-bold text-sm transition flex items-center gap-1 ${
-                      selectedClassId === cls.id
-                        ? 'bg-accent text-on-accent shadow-md shadow-sm'
-                        : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-                    }`}
-                  >
-                    <span>{cls.name}</span>
-                    {isThisClassKv && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-sky-400" title="Klassenvorstand" />
-                    )}
-                  </button>
-                );
+                return {
+                  value: String(cls.id),
+                  label: cls.name,
+                  badge: isThisClassKv ? (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-sky-400"
+                      title="Klassenvorstand"
+                      aria-hidden="true"
+                    />
+                  ) : undefined,
+                };
               })}
-            </div>
+            />
 
             <IconButton
               label="Nächste Klasse"
@@ -504,32 +506,29 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           </div>
 
           {/* View Mode Toggle: Walk-Through Presentation vs Overview Table */}
-          <div className="flex items-center bg-surface-0 p-0.5 rounded-xl border border-hairline">
-            <button
-              onClick={() => setViewMode('walkthrough')}
-              className={`px-2.5 py-1 rounded-lg text-sm font-bold transition flex items-center gap-1 ${
-                viewMode === 'walkthrough'
-                  ? 'bg-surface-2 text-on-surface shadow-sm'
-                  : 'text-on-surface-muted hover:text-on-surface'
-              }`}
-              title="Präsentationsansicht (Schüler für Schüler)"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Präsentation</span>
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-2.5 py-1 rounded-lg text-sm font-bold transition flex items-center gap-1 ${
-                viewMode === 'table'
-                  ? 'bg-surface-2 text-on-surface shadow-sm'
-                  : 'text-on-surface-muted hover:text-on-surface'
-              }`}
-              title="Liste zum Bearbeiten: Vorschläge vorausgewählt"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Bearbeiten</span>
-            </button>
-          </div>
+          <ToggleGroup<'walkthrough' | 'table'>
+            aria-label="Ansichtsmodus"
+            value={viewMode}
+            onChange={setViewMode}
+            className="flex items-center bg-surface-0 p-0.5 rounded-xl border border-hairline"
+            itemClassName="px-2.5 py-1 rounded-lg text-sm font-bold transition flex items-center gap-1"
+            activeItemClassName="bg-surface-2 text-on-surface shadow-sm"
+            inactiveItemClassName="text-on-surface-muted hover:text-on-surface"
+            items={[
+              {
+                value: 'walkthrough',
+                title: 'Präsentationsansicht (Schüler für Schüler)',
+                icon: <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                label: <span className="sr-only sm:not-sr-only">Präsentation</span>,
+              },
+              {
+                value: 'table',
+                title: 'Liste zum Bearbeiten: Vorschläge vorausgewählt',
+                icon: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />,
+                label: <span className="sr-only sm:not-sr-only">Bearbeiten</span>,
+              },
+            ]}
+          />
 
           {/* All Classes PDF Export */}
           {onOpenAllClassesExport && (
@@ -954,44 +953,37 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         )}
                       </div>
                       {isAuthorized ? (
-                        <div className="inline-flex items-center p-1 bg-surface-0 border border-hairline rounded-2xl gap-1 shadow-sm">
-                          <button
-                            type="button"
-                            onClick={() => handleRankChange(p.id, 'Meister')}
-                            className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
-                              cur.rank === 'Meister'
-                                ? 'bg-amber-400 text-on-accent shadow-md ring-1 ring-amber-300'
-                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
-                            }`}
-                          >
-                            <span>👑</span>
-                            <span>Meister</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRankChange(p.id, 'Geselle')}
-                            className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
-                              cur.rank === 'Geselle'
-                                ? 'bg-blue-500 text-on-surface shadow-md ring-1 ring-blue-400'
-                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
-                            }`}
-                          >
-                            <span>🔵</span>
-                            <span>Geselle</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRankChange(p.id, 'Lehrling')}
-                            className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 ${
-                              cur.rank === 'Lehrling'
-                                ? 'bg-rose-500 text-on-surface shadow-md ring-1 ring-rose-400'
-                                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-1'
-                            }`}
-                          >
-                            <span>🔴</span>
-                            <span>Lehrling</span>
-                          </button>
-                        </div>
+                        <ToggleGroup<'Meister' | 'Geselle' | 'Lehrling'>
+                          aria-label={`Rang für ${p.fullName}`}
+                          value={(cur.rank as 'Meister' | 'Geselle' | 'Lehrling' | null) ?? null}
+                          onChange={(rank) => handleRankChange(p.id, rank)}
+                          className="inline-flex items-center p-1 bg-surface-0 border border-hairline rounded-2xl gap-1 shadow-sm"
+                          itemClassName="px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95"
+                          inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-1"
+                          items={[
+                            {
+                              value: 'Meister',
+                              label: 'Meister',
+                              icon: <span aria-hidden="true">👑</span>,
+                              activeClassName:
+                                'bg-amber-400 text-on-accent shadow-md ring-1 ring-amber-300',
+                            },
+                            {
+                              value: 'Geselle',
+                              label: 'Geselle',
+                              icon: <span aria-hidden="true">🔵</span>,
+                              activeClassName:
+                                'bg-blue-500 text-on-surface shadow-md ring-1 ring-blue-400',
+                            },
+                            {
+                              value: 'Lehrling',
+                              label: 'Lehrling',
+                              icon: <span aria-hidden="true">🔴</span>,
+                              activeClassName:
+                                'bg-rose-500 text-on-surface shadow-md ring-1 ring-rose-400',
+                            },
+                          ]}
+                        />
                       ) : (
                         <span className={`px-3 py-1.5 rounded-xl text-sm font-bold border inline-flex items-center gap-1.5 ${badgeBg}`}>
                           <span className={`w-2 h-2 rounded-full ${rankVisuals.barColor}`} aria-hidden="true" />

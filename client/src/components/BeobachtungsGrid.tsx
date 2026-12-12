@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { FileText, ClipboardList, ChevronUp, ChevronDown } from 'lucide-react';
 import { PupilWithData, RubricCriterion } from '../types';
 import { evaluationForSubject, hasSubmittedForSubject, isSubjectMatch, itemVersionForSubject, scoreSubject } from '../lib/pupilItems';
@@ -99,6 +99,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   // has nothing to write into and must not fall back to one.
   const canWrite = canRate && mySubjects.length > 0;
 
+  const detailedRasterPanelId = useId();
   const [showDetailedRaster, setShowDetailedRaster] = useState<boolean>(() => {
     if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
       return true;
@@ -663,20 +664,22 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           <div className="pt-0.5">
             <button
               type="button"
+              aria-expanded={showDetailedRaster}
+              aria-controls={detailedRasterPanelId}
               onClick={() => setShowDetailedRaster((prev) => !prev)}
-              className="w-full py-2.5 px-4 rounded-2xl bg-surface-0/80 hover:bg-surface-1 border border-hairline text-on-surface-variant hover:text-on-surface text-sm font-bold flex items-center justify-between transition shadow-xs group"
+              className="focus-ring w-full py-2.5 px-4 rounded-2xl bg-surface-0/80 hover:bg-surface-1 border border-hairline text-on-surface-variant hover:text-on-surface text-sm font-bold flex items-center justify-between transition shadow-xs group"
             >
               <div className="flex items-center gap-2">
-                <ClipboardList className="w-4 h-4 text-caution group-hover:scale-110 transition" />
+                <ClipboardList className="w-4 h-4 text-caution group-hover:scale-110 transition" aria-hidden="true" />
                 <span>Beobachtungsbogen (18 Kriterien & Merkmale)</span>
                 <span className="text-2xs text-on-surface-muted font-normal">
                   · {showDetailedRaster ? 'Einklappen' : 'Auf Klick öffnen für Feinanpassung'}
                 </span>
               </div>
               {showDetailedRaster ? (
-                <ChevronUp className="w-4 h-4 text-on-surface-muted" />
+                <ChevronUp className="w-4 h-4 text-on-surface-muted" aria-hidden="true" />
               ) : (
-                <ChevronDown className="w-4 h-4 text-on-surface-muted" />
+                <ChevronDown className="w-4 h-4 text-on-surface-muted" aria-hidden="true" />
               )}
             </button>
           </div>
@@ -684,6 +687,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           {/* Detailed 18-Criteria Grid: Accordion body */}
           {showDetailedRaster && (
             <CriterionRaster
+              id={detailedRasterPanelId}
               criteria={criteria}
               pupil={selectedPupil}
               subjectCodes={targetSubjectCodes}

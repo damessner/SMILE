@@ -595,7 +595,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                           onClick={() => onAction(pupil, style.action)}
                           disabled={!pupil.canRecord}
                           title={pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'}
-                          aria-label={`${style.title} für ${pupil.fullName}`}
+                          aria-label={`${style.label} für ${pupil.fullName} – ${style.title}`}
                           className={`pressable focus-ring min-h-[48px] min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${style.className}`}
                         >
                           {style.icon}

@@ -132,7 +132,7 @@ describe('PupilProfileModal error recovery', () => {
     );
 
     await userEvent.click(
-      await screen.findByRole('button', { name: /Karten- & Vorfallshistorie/i }),
+      await screen.findByRole('tab', { name: /Karten- & Vorfallshistorie/i }),
     );
     expect(await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.')).toBeInTheDocument();
     expect(screen.getByText(/Rückmeldung · von MUE:/)).toBeInTheDocument();
@@ -300,5 +300,48 @@ describe('PupilProfileModal Tab 3 history filters', () => {
     await screen.findByText(/Verweigerung in Mathematik/);
     expect(screen.queryByText(/Tolle Mitarbeit im Labor/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Mathematik Arbeitsblatt S\. 12/)).not.toBeInTheDocument();
+  });
+
+  it('exposes ARIA tablist, roving tabIndex, arrow-key navigation, and linked tabpanels', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(MOCK_PROFILE as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={vi.fn()} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Lukas Berger');
+
+    const tablist = screen.getByRole('tablist', { name: 'Profilbereiche' });
+    expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[0]).toHaveAttribute('tabindex', '0');
+    expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+
+    const initialPanel = screen.getByRole('tabpanel');
+    expect(initialPanel).toHaveAttribute('id', tabs[0]!.getAttribute('aria-controls'));
+    expect(initialPanel).toHaveAttribute('aria-labelledby', tabs[0]!.id);
+
+    tabs[0]!.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[1]).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(tabs[1]);
+
+    const actionsPanel = screen.getByRole('tabpanel');
+    expect(actionsPanel).toHaveAttribute('id', tabs[1]!.getAttribute('aria-controls'));
+    expect(actionsPanel).toHaveAttribute('aria-labelledby', tabs[1]!.id);
+
+    await userEvent.keyboard('{End}');
+    expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(tabs[2]);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[2]!.id);
   });
 });

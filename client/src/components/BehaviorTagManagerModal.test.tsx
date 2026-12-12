@@ -83,13 +83,38 @@ describe('BehaviorTagManagerModal', () => {
     });
   });
 
-  it('switches between targetType tabs', async () => {
+  it('switches between targetType tabs with ARIA tabpanel wiring and keyboard navigation', async () => {
     renderModal();
     expect(await screen.findByText('Vorbildliches Engagement')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Rot/i }));
+    const tablist = screen.getByRole('tablist', { name: 'Tag-Kategorien' });
+    expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+
+    const greenTab = screen.getByRole('tab', { name: /Grün/i });
+    const yellowTab = screen.getByRole('tab', { name: /Gelb/i });
+    const redTab = screen.getByRole('tab', { name: /Rot/i });
+    expect(greenTab).toHaveAttribute('aria-selected', 'true');
+    expect(greenTab).toHaveAttribute('tabindex', '0');
+    expect(yellowTab).toHaveAttribute('tabindex', '-1');
+
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', greenTab.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('aria-labelledby', greenTab.id);
+
+    // ArrowRight moves selection and focus to Gelb
+    greenTab.focus();
+    fireEvent.keyDown(greenTab, { key: 'ArrowRight' });
+    expect(yellowTab).toHaveAttribute('aria-selected', 'true');
+    expect(yellowTab).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(yellowTab);
+
+    // Clicking Rot updates tabpanel linkage and content
+    fireEvent.click(redTab);
     expect(screen.getByText('Körperliche Gewalt')).toBeInTheDocument();
     expect(screen.queryByText('Vorbildliches Engagement')).not.toBeInTheDocument();
+    const redPanel = screen.getByRole('tabpanel');
+    expect(redPanel).toHaveAttribute('id', redTab.getAttribute('aria-controls'));
+    expect(redPanel).toHaveAttribute('aria-labelledby', redTab.id);
   });
 
   it('cancels only inline rename on Escape, restores focus to the rename button, and closes modal on a second Escape', async () => {

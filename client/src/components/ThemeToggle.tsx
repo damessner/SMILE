@@ -112,10 +112,10 @@ export const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }
 
   return (
     <button
+      type="button"
       onClick={() => withViewTransition(toggle)}
       title={nextLabel}
       aria-label={nextLabel}
-      aria-pressed={theme === 'light'}
       className={`icon-button pressable focus-ring min-h-[44px] min-w-[44px] ${className}`}
     >
       {theme === 'dark' ? (
