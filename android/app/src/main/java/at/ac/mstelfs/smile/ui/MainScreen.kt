@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
@@ -75,6 +76,7 @@ fun MainScreen(api: ApiClient, user: User) {
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    val outboxSnapshot by api.outbox.snapshot.collectAsState()
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
 
@@ -107,8 +109,34 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { scope.launch { refreshActiveBadge() } }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                    if (outboxSnapshot.pendingCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .background(Color(0xFFCA8100).copy(alpha = 0.22f), CircleShape)
+                                .clickable { scope.launch { api.outbox.flush() } }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.CloudSync,
+                                contentDescription = "Ausstehende Synchronisation",
+                                tint = Color(0xFFFFB95F),
+                                modifier = Modifier.padding(0.dp),
+                            )
+                            Text(
+                                if (outboxSnapshot.isFlushing) "Synchronisiere…"
+                                else "${outboxSnapshot.pendingCount} ausstehend",
+                                color = Color(0xFFFFB95F),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { scope.launch { refreshActiveBadge() } }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                        }
                     }
                 },
                 actions = {

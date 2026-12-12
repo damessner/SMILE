@@ -37,12 +37,15 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -67,6 +71,33 @@ import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+
+private enum class StatsDatePreset(val label: String) {
+    All("Gesamt"),
+    Week("Diese Woche"),
+    Last30("Letzte 30 Tage"),
+    SchoolYear("Schuljahr"),
+    Custom("Benutzerdefiniert"),
+}
+
+private val isoDateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+private val displayDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+private fun computePresetBounds(preset: StatsDatePreset, today: LocalDate = LocalDate.now()): Pair<LocalDate?, LocalDate?> =
+    when (preset) {
+        StatsDatePreset.All -> null to null
+        StatsDatePreset.Week -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to today
+        StatsDatePreset.Last30 -> today.minusDays(29) to today
+        StatsDatePreset.SchoolYear -> {
+            val startYear = if (today.monthValue >= 9) today.year else today.year - 1
+            LocalDate.of(startYear, 9, 1) to today
+        }
+        StatsDatePreset.Custom -> today.minusDays(29) to today
+    }
 
 private enum class PupilFilter(val label: String) {
     All("Alle"),
@@ -79,19 +110,34 @@ private enum class PupilFilter(val label: String) {
 
 @Composable
 fun StatisticsScreen(api: ApiClient, user: User) {
+    val context = LocalContext.current
     // Default when opening "Schulstatistik" is ALWAYS "all" (Alle Klassen) for everyone.
     var selectedClassId by remember { mutableStateOf("all") }
+    var datePreset by remember { mutableStateOf(StatsDatePreset.All) }
+    var customStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
+    var customEndDate by remember { mutableStateOf(LocalDate.now()) }
     var stats by remember { mutableStateOf<StatisticsResponse?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var pupilFilter by remember { mutableStateOf(PupilFilter.All) }
 
+    val activeStartDate: String? = when (datePreset) {
+        StatsDatePreset.All -> null
+        StatsDatePreset.Custom -> customStartDate.format(isoDateFormatter)
+        else -> computePresetBounds(datePreset).first?.format(isoDateFormatter)
+    }
+    val activeEndDate: String? = when (datePreset) {
+        StatsDatePreset.All -> null
+        StatsDatePreset.Custom -> customEndDate.format(isoDateFormatter)
+        else -> computePresetBounds(datePreset).second?.format(isoDateFormatter)
+    }
+
     suspend fun loadStatistics() {
         isLoading = true
         errorMessage = null
         try {
-            stats = api.getStatistics(selectedClassId)
+            stats = api.getStatistics(selectedClassId, activeStartDate, activeEndDate)
         } catch (e: Exception) {
             errorMessage = e.localizedMessage
         } finally {
@@ -99,7 +145,7 @@ fun StatisticsScreen(api: ApiClient, user: User) {
         }
     }
 
-    LaunchedEffect(selectedClassId) { loadStatistics() }
+    LaunchedEffect(selectedClassId, activeStartDate, activeEndDate) { loadStatistics() }
 
     val filteredPupils = (stats?.pupilCardStats ?: emptyList()).filter { p ->
         val matchesSearch = searchQuery.isEmpty() ||
@@ -170,6 +216,84 @@ fun StatisticsScreen(api: ApiClient, user: User) {
                     }
                 }
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatsDatePreset.entries.forEach { preset ->
+                    val isSelected = datePreset == preset
+                    Text(
+                        preset.label,
+                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier
+                            .background(
+                                if (isSelected) Color(0xFF3B82F6).copy(alpha = 0.28f) else SmileSurfaceRow,
+                                CircleShape,
+                            )
+                            .clickable { datePreset = preset }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            if (datePreset == StatsDatePreset.Custom) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            android.app.DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val picked = LocalDate.of(y, m + 1, d)
+                                    customStartDate = picked
+                                    if (picked.isAfter(customEndDate)) {
+                                        customEndDate = picked
+                                    }
+                                },
+                                customStartDate.year, customStartDate.monthValue - 1, customStartDate.dayOfMonth,
+                            ).show()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Von: ${customStartDate.format(displayDateFormatter)}", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            android.app.DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val picked = LocalDate.of(y, m + 1, d)
+                                    customEndDate = picked
+                                    if (picked.isBefore(customStartDate)) {
+                                        customStartDate = picked
+                                    }
+                                },
+                                customEndDate.year, customEndDate.monthValue - 1, customEndDate.dayOfMonth,
+                            ).show()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Bis: ${customEndDate.format(displayDateFormatter)}", fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { datePreset = StatsDatePreset.All }) {
+                        Text("Zurücksetzen", fontSize = 12.sp, color = Color(0xFF60A5FA))
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },

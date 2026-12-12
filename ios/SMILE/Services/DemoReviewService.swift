@@ -71,6 +71,18 @@ final class DemoReviewService {
         DemoPupilSeed(id: 202, classId: 2, fullName: "Test Jonas", baseRank: "Geselle")
     ]
 
+    private let behaviorTags: [BehaviorTag] = [
+        BehaviorTag(id: "tag-g-1", label: "Gute Mitarbeit", targetType: "green", sortOrder: 1, isActive: true),
+        BehaviorTag(id: "tag-g-2", label: "Hilfsbereit", targetType: "green", sortOrder: 2, isActive: true),
+        BehaviorTag(id: "tag-g-3", label: "Teamarbeit", targetType: "green", sortOrder: 3, isActive: true),
+        BehaviorTag(id: "tag-y-1", label: "Unterrichtsstörung", targetType: "yellow", sortOrder: 4, isActive: true),
+        BehaviorTag(id: "tag-y-2", label: "Material vergessen", targetType: "yellow", sortOrder: 5, isActive: true),
+        BehaviorTag(id: "tag-r-1", label: "Regelverstoß", targetType: "red", sortOrder: 6, isActive: true),
+        BehaviorTag(id: "tag-t-1", label: "Wiederholte Störung", targetType: "timeout", sortOrder: 7, isActive: true),
+        BehaviorTag(id: "tag-c-1", label: "Kurze Auszeit", targetType: "cooldown", sortOrder: 8, isActive: true),
+        BehaviorTag(id: "tag-a-1", label: "Sonstiges", targetType: "all", sortOrder: 9, isActive: true)
+    ]
+
     private var cards: [ClassCardItem] = []
     private var timeouts: [TimeoutIncident] = []
     private var evaluations: [Evaluation] = []
@@ -95,7 +107,9 @@ final class DemoReviewService {
                 teacher_name: "Demo Lehrperson",
                 card_type: "green",
                 note: "Sehr hilfsbereit in der Gruppenarbeit",
-                created_at: yesterday
+                created_at: yesterday,
+                tagId: "tag-g-2",
+                tagLabel: "Hilfsbereit"
             ),
             ClassCardItem(
                 id: "demo-c-2",
@@ -106,7 +120,9 @@ final class DemoReviewService {
                 teacher_name: "Demo Lehrperson",
                 card_type: "green",
                 note: "Vorbildliche Mitarbeit im Unterricht",
-                created_at: earlier
+                created_at: earlier,
+                tagId: "tag-g-1",
+                tagLabel: "Gute Mitarbeit"
             ),
             ClassCardItem(
                 id: "demo-c-3",
@@ -117,7 +133,9 @@ final class DemoReviewService {
                 teacher_name: "Demo Lehrperson",
                 card_type: "yellow",
                 note: "Arbeitsmaterial vergessen",
-                created_at: yesterday
+                created_at: yesterday,
+                tagId: "tag-y-2",
+                tagLabel: "Material vergessen"
             ),
             ClassCardItem(
                 id: "demo-c-4",
@@ -231,6 +249,13 @@ final class DemoReviewService {
         )
     }
 
+    func getBehaviorTags(targetType: String? = nil) -> [BehaviorTag] {
+        guard let targetType = targetType, !targetType.isEmpty else {
+            return behaviorTags
+        }
+        return behaviorTags.filter { $0.targetType == targetType || $0.targetType == "all" }
+    }
+
     func getClassCards(classId: Int) -> [ClassCardItem] {
         cards.filter { $0.class_id == classId }
     }
@@ -247,10 +272,13 @@ final class DemoReviewService {
         timeouts.filter { $0.status == "resolved" }
     }
 
-    func getStatistics(classId: String) -> StatisticsResponse {
+    func getStatistics(classId: String, startDate: String? = nil, endDate: String? = nil) -> StatisticsResponse {
         let filterClassId = Int(classId)
-        let scopedCards = filterClassId == nil ? cards : cards.filter { $0.class_id == filterClassId }
-        let scopedTimeouts = filterClassId == nil ? timeouts : timeouts.filter { $0.class_id == filterClassId }
+        let dateCards = cards.filter { isInDateRange($0.created_at, startDate: startDate, endDate: endDate) }
+        let dateTimeouts = timeouts.filter { isInDateRange($0.sent_at, startDate: startDate, endDate: endDate) }
+
+        let scopedCards = filterClassId == nil ? dateCards : dateCards.filter { $0.class_id == filterClassId }
+        let scopedTimeouts = filterClassId == nil ? dateTimeouts : dateTimeouts.filter { $0.class_id == filterClassId }
 
         let green = scopedCards.filter { $0.card_type == "green" }.count
         let yellow = scopedCards.filter { $0.card_type == "yellow" }.count
@@ -268,22 +296,22 @@ final class DemoReviewService {
                 total: green + yellow + red + cooldown + timeout
             ),
             incidentsByDayOfWeek: [
-                IncidentByDayOfWeek(day: 1, dayName: "Mo", count: max(1, yellow)),
-                IncidentByDayOfWeek(day: 2, dayName: "Di", count: max(1, timeout)),
-                IncidentByDayOfWeek(day: 3, dayName: "Mi", count: max(1, green / 2)),
-                IncidentByDayOfWeek(day: 4, dayName: "Do", count: 1),
-                IncidentByDayOfWeek(day: 5, dayName: "Fr", count: 1)
+                IncidentByDayOfWeek(day: 1, dayName: "Mo", count: max(0, yellow)),
+                IncidentByDayOfWeek(day: 2, dayName: "Di", count: max(0, timeout)),
+                IncidentByDayOfWeek(day: 3, dayName: "Mi", count: max(0, green / 2)),
+                IncidentByDayOfWeek(day: 4, dayName: "Do", count: scopedCards.isEmpty ? 0 : 1),
+                IncidentByDayOfWeek(day: 5, dayName: "Fr", count: scopedCards.isEmpty ? 0 : 1)
             ],
             incidentsByPeriod: [
-                IncidentByPeriod(period: 1, label: "1. Std", time: "07:50", count: 1),
-                IncidentByPeriod(period: 2, label: "2. Std", time: "08:45", count: 2),
-                IncidentByPeriod(period: 3, label: "3. Std", time: "09:50", count: max(1, timeout))
+                IncidentByPeriod(period: 1, label: "1. Std", time: "07:50", count: scopedCards.isEmpty ? 0 : 1),
+                IncidentByPeriod(period: 2, label: "2. Std", time: "08:45", count: scopedCards.isEmpty ? 0 : 2),
+                IncidentByPeriod(period: 3, label: "3. Std", time: "09:50", count: max(0, timeout))
             ]
         )
 
         let breakdown: [ClassBreakdownItem] = classes.map { cls in
-            let cCards = cards.filter { $0.class_id == cls.id }
-            let cTos = timeouts.filter { $0.class_id == cls.id }
+            let cCards = dateCards.filter { $0.class_id == cls.id }
+            let cTos = dateTimeouts.filter { $0.class_id == cls.id }
             let g = cCards.filter { $0.card_type == "green" }.count
             let y = cCards.filter { $0.card_type == "yellow" }.count
             let r = cCards.filter { $0.card_type == "red" }.count
@@ -307,8 +335,8 @@ final class DemoReviewService {
         let pupilStats: [PupilCardStat] = pupilSeeds
             .filter { filterClassId == nil || $0.classId == filterClassId }
             .map { seed in
-                let pCards = cards.filter { $0.pupil_id == seed.id }
-                let pTos = timeouts.filter { $0.pupil_id == seed.id }
+                let pCards = dateCards.filter { $0.pupil_id == seed.id }
+                let pTos = dateTimeouts.filter { $0.pupil_id == seed.id }
                 let cls = classes.first(where: { $0.id == seed.classId })
                 let g = pCards.filter { $0.card_type == "green" }.count
                 let y = pCards.filter { $0.card_type == "yellow" }.count
@@ -430,8 +458,9 @@ final class DemoReviewService {
 
     // MARK: - Mutations
 
-    func issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+    func issueCard(pupilId: Int, classId: Int, cardType: String, note: String?, tagId: String? = nil) {
         nextIdCounter += 1
+        let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
         cards.insert(
             ClassCardItem(
                 id: "demo-c-\(nextIdCounter)",
@@ -441,21 +470,102 @@ final class DemoReviewService {
                 teacher_short: "MES",
                 teacher_name: "Demo Lehrperson",
                 card_type: cardType,
-                note: note,
-                created_at: isoString(Date())
+                note: note?.isEmpty == true ? nil : note,
+                created_at: isoString(Date()),
+                tagId: resolvedTag?.id,
+                tagLabel: resolvedTag?.label
             ),
             at: 0
         )
+    }
+
+    func issueBulkCards(items: [BulkCardTarget], cardType: String, note: String?) -> BulkIssueCardsResponse {
+        guard cardType == "green" || cardType == "yellow" else {
+            return BulkIssueCardsResponse(count: 0, cards: [])
+        }
+        let cleanedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalNote = (cleanedNote?.isEmpty == false) ? cleanedNote : nil
+        var created: [BulkIssuedCardItem] = []
+        for target in items {
+            nextIdCounter += 1
+            let id = "demo-c-\(nextIdCounter)"
+            cards.insert(
+                ClassCardItem(
+                    id: id,
+                    pupil_id: target.pupilId,
+                    class_id: target.classId,
+                    teacher_id: 1,
+                    teacher_short: "MES",
+                    teacher_name: "Demo Lehrperson",
+                    card_type: cardType,
+                    note: finalNote,
+                    created_at: isoString(Date()),
+                    tagId: nil,
+                    tagLabel: nil
+                ),
+                at: 0
+            )
+            created.append(
+                BulkIssuedCardItem(
+                    id: id,
+                    pupilId: target.pupilId,
+                    classId: target.classId,
+                    cardType: cardType,
+                    note: finalNote
+                )
+            )
+        }
+        return BulkIssueCardsResponse(count: created.count, cards: created)
+    }
+
+    @discardableResult
+    func updateCardNote(cardId: String, note: String?, tagId: String? = nil, updateTag: Bool = false) -> ClassCardItem? {
+        guard let idx = cards.firstIndex(where: { $0.id == cardId }) else { return nil }
+        let old = cards[idx]
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalNote = (trimmed?.isEmpty == false) ? trimmed : nil
+        let nextTagId: String?
+        let nextTagLabel: String?
+        if updateTag {
+            let resolved = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
+            nextTagId = resolved?.id
+            nextTagLabel = resolved?.label
+        } else {
+            nextTagId = old.tagId
+            nextTagLabel = old.tagLabel
+        }
+        let updated = ClassCardItem(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            teacher_id: old.teacher_id,
+            teacher_short: old.teacher_short,
+            teacher_name: old.teacher_name,
+            card_type: old.card_type,
+            note: finalNote,
+            created_at: old.created_at,
+            tagId: nextTagId,
+            tagLabel: nextTagLabel
+        )
+        cards[idx] = updated
+        return updated
     }
 
     func revokeCard(cardId: String) {
         cards.removeAll { $0.id == cardId }
     }
 
-    func sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String) {
+    func sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String, tagId: String? = nil) {
         nextIdCounter += 1
         let seed = pupilSeeds.first(where: { $0.id == pupilId })
         let cls = classes.first(where: { $0.id == classId })
+        let tagLabel = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id })?.label }
+        let combinedTask: String
+        if let tagLabel, !taskAssignment.localizedCaseInsensitiveContains(tagLabel) {
+            combinedTask = taskAssignment.isEmpty ? tagLabel : "[\(tagLabel)] \(taskAssignment)"
+        } else {
+            combinedTask = taskAssignment
+        }
         timeouts.insert(
             TimeoutIncident(
                 id: "demo-to-\(nextIdCounter)",
@@ -465,7 +575,7 @@ final class DemoReviewService {
                 sent_at: isoString(Date()),
                 recorded_at: nil,
                 retroactive: false,
-                task_assignment: taskAssignment,
+                task_assignment: combinedTask,
                 kind: kind,
                 status: "active",
                 pupil_name: seed?.fullName ?? "Schüler*in",
@@ -477,6 +587,10 @@ final class DemoReviewService {
             ),
             at: 0
         )
+    }
+
+    func deleteTimeout(id: String) {
+        timeouts.removeAll { $0.id == id }
     }
 
     func resolveTimeout(id: String, resolutionNote: String?) {
@@ -611,6 +725,17 @@ final class DemoReviewService {
                 timeoutCount: timeout
             )
         )
+    }
+
+    private func isInDateRange(_ isoTimestamp: String, startDate: String?, endDate: String?) -> Bool {
+        let dayKey = String(isoTimestamp.prefix(10))
+        if let start = startDate, !start.isEmpty, dayKey < start {
+            return false
+        }
+        if let end = endDate, !end.isEmpty, dayKey > end {
+            return false
+        }
+        return true
     }
 
     private func isoString(_ date: Date) -> String {

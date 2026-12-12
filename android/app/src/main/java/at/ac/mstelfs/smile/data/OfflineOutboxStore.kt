@@ -1,0 +1,435 @@
+package at.ac.mstelfs.smile.data
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+
+@Serializable
+enum class OutboxMutationKind {
+    @SerialName("card") Card,
+    @SerialName("note") Note,
+    @SerialName("rating") Rating,
+}
+
+@Serializable
+sealed class OutboxPayload {
+    @Serializable
+    @SerialName("issueCard")
+    data class IssueCard(
+        val pupilId: Int,
+        val classId: Int,
+        val cardType: String,
+        val note: String? = null,
+        val tagId: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("issueBulkCards")
+    data class IssueBulkCards(
+        val items: List<BulkCardTarget>,
+        val cardType: String,
+        val note: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("updateCardNote")
+    data class UpdateCardNote(
+        val cardId: String,
+        val note: String? = null,
+        val tagId: String? = null,
+        val includeTagId: Boolean = false,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("saveProposedRank")
+    data class SaveProposedRank(
+        val pupilId: Int,
+        val classId: Int,
+        val subjectCode: String,
+        val rank: String,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("submitEvaluation")
+    data class SubmitEvaluation(
+        val pupilId: Int,
+        val classId: Int,
+        val subjectCode: String,
+        val rank: String,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("reopenEvaluation")
+    data class ReopenEvaluation(
+        val pupilId: Int,
+        val classId: Int,
+        val subjectCode: String,
+    ) : OutboxPayload()
+}
+
+@Serializable
+data class OutboxEntry(
+    val id: String,
+    val kind: OutboxMutationKind,
+    val label: String,
+    val classId: Int? = null,
+    val path: String,
+    val createdAt: Long,
+    val payload: OutboxPayload,
+)
+
+data class OutboxSnapshot(
+    val entries: List<OutboxEntry> = emptyList(),
+    val pendingCount: Int = 0,
+    val isFlushing: Boolean = false,
+    val isOnline: Boolean = true,
+    val lastFlushedAt: Long = 0L,
+)
+
+data class OutboxFlushResult(
+    val sentCount: Int,
+    val remainingCount: Int,
+    val lockedClassIds: List<Int>,
+    val failedEntries: List<Pair<OutboxEntry, Throwable>>,
+)
+
+/**
+ * Persistent FIFO offline outbox for `card`, `note`, and `rating` mutations.
+ * Mirrors `client/src/services/offlineOutbox.ts`:
+ * - Rejects auth (`/auth/login`, `/auth/logout`, `/auth/password`) and restore (`/backup/restore`) paths.
+ * - Persists queued mutations to disk so they survive app restarts.
+ * - Replays sequentially on connectivity restore via `ConnectivityManager`.
+ * - Clears on session expiry (`401`), logout, or server switch.
+ * - Drops queued `rating` mutations for classes locked by conference (`423` / `CLASS_CONFERENCE_LOCKED`).
+ */
+class OfflineOutboxStore(
+    private val storageFile: File,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onlineProvider: () -> Boolean = { true },
+) {
+    companion object {
+        const val DEFAULT_FILE_NAME = "smile_offline_outbox.json"
+
+        private val DISALLOWED_PATH_PREFIXES = listOf(
+            "/auth/login",
+            "/auth/logout",
+            "/auth/password",
+            "/backup/restore",
+        )
+
+        fun isDisallowedPath(path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            val normalized = path.trim().removePrefix("/api")
+            return DISALLOWED_PATH_PREFIXES.any { prefix ->
+                normalized == prefix || normalized.startsWith("$prefix/")
+            }
+        }
+
+        fun isConferenceLockedError(error: Throwable): Boolean {
+            return error is ApiException.ServerError &&
+                (error.status == 423 || error.code == "CLASS_CONFERENCE_LOCKED")
+        }
+
+        fun isOfflineOrNetworkError(error: Throwable): Boolean {
+            return error is ApiException.NetworkError
+        }
+
+        fun create(context: Context): OfflineOutboxStore {
+            val connectivityManager =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val store = OfflineOutboxStore(
+                storageFile = File(context.filesDir, DEFAULT_FILE_NAME),
+                onlineProvider = { checkNetworkConnected(connectivityManager) },
+            )
+            store.registerConnectivityCallback(connectivityManager)
+            return store
+        }
+
+        private fun checkNetworkConnected(cm: ConnectivityManager?): Boolean {
+            if (cm == null) return true
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+    }
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+    private val flushMutex = Mutex()
+    private val entries = mutableListOf<OutboxEntry>()
+    private var isFlushing = false
+    private var isOnline = onlineProvider()
+    private var lastFlushedAt = 0L
+
+    @Volatile
+    private var executor: (suspend (OutboxEntry) -> Unit)? = null
+
+    private val _snapshot = MutableStateFlow(OutboxSnapshot(isOnline = isOnline))
+    val snapshot: StateFlow<OutboxSnapshot> = _snapshot.asStateFlow()
+
+    init {
+        loadFromDisk()
+        emitLocked()
+    }
+
+    fun setExecutor(fn: suspend (OutboxEntry) -> Unit) {
+        executor = fn
+    }
+
+    private fun registerConnectivityCallback(cm: ConnectivityManager?) {
+        if (cm == null) return
+        try {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val wasOffline: Boolean
+                    synchronized(lock) {
+                        wasOffline = !isOnline
+                        isOnline = true
+                        emitLocked()
+                    }
+                    if (wasOffline || getPendingCount() > 0) {
+                        scope.launch { flush() }
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    synchronized(lock) {
+                        isOnline = checkNetworkConnected(cm)
+                        emitLocked()
+                    }
+                }
+            })
+        } catch (_: Exception) {
+            // SecurityException or OEM quirk: fall back to manual flush / onlineProvider.
+        }
+    }
+
+    fun getEntries(): List<OutboxEntry> = synchronized(lock) { entries.toList() }
+
+    fun getPendingCount(): Int = synchronized(lock) { entries.size }
+
+    fun enqueue(
+        kind: OutboxMutationKind,
+        label: String,
+        path: String,
+        payload: OutboxPayload,
+        classId: Int? = null,
+    ): OutboxEntry {
+        if (isDisallowedPath(path)) {
+            throw IllegalArgumentException(
+                "Diese Aktion darf nicht in die Offline-Warteschlange aufgenommen werden."
+            )
+        }
+        val entry = OutboxEntry(
+            id = "outbox-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}",
+            kind = kind,
+            label = label,
+            classId = classId,
+            path = path,
+            createdAt = System.currentTimeMillis(),
+            payload = payload,
+        )
+        synchronized(lock) {
+            entries.add(entry)
+            persistLocked()
+            emitLocked()
+        }
+        return entry
+    }
+
+    fun remove(id: String): Boolean = synchronized(lock) {
+        val removed = entries.removeAll { it.id == id }
+        if (removed) {
+            persistLocked()
+            emitLocked()
+        }
+        removed
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            if (entries.isEmpty() && !isFlushing) return
+            entries.clear()
+            persistLocked()
+            emitLocked()
+        }
+    }
+
+    suspend fun flush(
+        isClassLocked: ((Int) -> Boolean)? = null,
+        customExecutor: (suspend (OutboxEntry) -> Unit)? = null,
+    ): OutboxFlushResult {
+        val runEntry = customExecutor ?: executor
+            ?: return OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
+
+        return flushMutex.withLock {
+            if (getPendingCount() == 0 || !onlineProvider()) {
+                return@withLock OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
+            }
+
+            synchronized(lock) {
+                isFlushing = true
+                emitLocked()
+            }
+
+            var sentCount = 0
+            val lockedClassIds = mutableSetOf<Int>()
+            val failed = mutableListOf<Pair<OutboxEntry, Throwable>>()
+
+            try {
+                while (true) {
+                    if (!onlineProvider()) break
+
+                    val current = synchronized(lock) { entries.firstOrNull() } ?: break
+
+                    if (
+                        current.kind == OutboxMutationKind.Rating &&
+                        current.classId != null &&
+                        (lockedClassIds.contains(current.classId) || isClassLocked?.invoke(current.classId) == true)
+                    ) {
+                        dropLockedClassRatings(current.classId, lockedClassIds)
+                        continue
+                    }
+
+                    try {
+                        runEntry(current)
+                        val stillHead = synchronized(lock) {
+                            if (entries.firstOrNull()?.id != current.id) {
+                                false
+                            } else {
+                                entries.removeAt(0)
+                                persistLocked()
+                                emitLocked()
+                                true
+                            }
+                        }
+                        if (!stillHead) break
+                        sentCount += 1
+                    } catch (error: Throwable) {
+                        val stillHead = synchronized(lock) { entries.firstOrNull()?.id == current.id }
+                        if (!stillHead) break
+
+                        if (error is ApiException.Unauthorized) {
+                            // Session expired: clear entire queue to prevent cross-session leakage.
+                            clear()
+                            break
+                        }
+
+                        if (current.kind == OutboxMutationKind.Rating && isConferenceLockedError(error)) {
+                            if (current.classId != null) {
+                                dropLockedClassRatings(current.classId, lockedClassIds)
+                            } else {
+                                synchronized(lock) {
+                                    if (entries.firstOrNull()?.id == current.id) {
+                                        entries.removeAt(0)
+                                        persistLocked()
+                                        emitLocked()
+                                    }
+                                }
+                            }
+                            continue
+                        }
+
+                        if (isOfflineOrNetworkError(error)) {
+                            // Preserve FIFO order: stop flushing and keep head item.
+                            break
+                        }
+
+                        // Non-recoverable server/business error: drop this item so it does not block the queue.
+                        synchronized(lock) {
+                            if (entries.firstOrNull()?.id == current.id) {
+                                entries.removeAt(0)
+                                persistLocked()
+                                emitLocked()
+                            }
+                        }
+                        failed.add(current to error)
+                    }
+                }
+            } finally {
+                synchronized(lock) {
+                    isFlushing = false
+                    if (sentCount > 0) {
+                        lastFlushedAt = System.currentTimeMillis()
+                    }
+                    emitLocked()
+                }
+            }
+
+            OutboxFlushResult(
+                sentCount = sentCount,
+                remainingCount = getPendingCount(),
+                lockedClassIds = lockedClassIds.toList(),
+                failedEntries = failed,
+            )
+        }
+    }
+
+    private fun dropLockedClassRatings(classId: Int, lockedClassIds: MutableSet<Int>) {
+        lockedClassIds.add(classId)
+        synchronized(lock) {
+            entries.removeAll { it.kind == OutboxMutationKind.Rating && it.classId == classId }
+            persistLocked()
+            emitLocked()
+        }
+    }
+
+    private fun loadFromDisk() {
+        if (!storageFile.exists()) return
+        try {
+            val raw = storageFile.readText()
+            if (raw.isBlank()) return
+            val decoded = json.decodeFromString<List<OutboxEntry>>(raw)
+            entries.clear()
+            entries.addAll(decoded.filterNot { isDisallowedPath(it.path) })
+        } catch (_: Exception) {
+            entries.clear()
+        }
+    }
+
+    private fun persistLocked() {
+        try {
+            storageFile.parentFile?.mkdirs()
+            val encoded = json.encodeToString(entries.toList())
+            val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
+            tmp.writeText(encoded)
+            if (!tmp.renameTo(storageFile)) {
+                storageFile.writeText(encoded)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+            // Best-effort persistence; in-memory queue still intact.
+        }
+    }
+
+    private fun emitLocked() {
+        _snapshot.value = OutboxSnapshot(
+            entries = entries.toList(),
+            pendingCount = entries.size,
+            isFlushing = isFlushing,
+            isOnline = isOnline,
+            lastFlushedAt = lastFlushedAt,
+        )
+    }
+}

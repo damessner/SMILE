@@ -1,6 +1,7 @@
 package at.ac.mstelfs.smile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
@@ -42,6 +45,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorTag
+import at.ac.mstelfs.smile.data.BulkCardTarget
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
@@ -115,12 +122,17 @@ fun cardLabel(type: String): String = when (type) {
 // MARK: - Pending action model
 
 data class PendingPupilAction(val pupil: PupilWithData, val kind: ActionKind) {
-    enum class ActionKind(val title: String, val subtitle: String, val accent: Color) {
-        GreenCard("Grüne Karte vergeben", "Positive Anerkennung für besonderes Engagement oder Verhalten.", Green),
-        YellowCard("Gelbe Karte vergeben", "Verwarnung im Unterricht (3 aktive Gelbe Karten = Rangabstufung).", Yellow),
-        RedCard("Rote Karte vergeben", "Disziplinarkarte mit direkter Rangabstufung.", Red),
-        Timeout("Time-Out (Lernwerkstatt)", "Schüler*in mit Arbeitsauftrag in die Lernwerkstatt schicken.", Orange),
-        Cooldown("Cool-Down (Beruhigungsphase)", "Kurze Auszeit ohne Rangverlust oder Disziplinarfolge.", Cyan),
+    enum class ActionKind(
+        val title: String,
+        val subtitle: String,
+        val accent: Color,
+        val tagTargetType: String,
+    ) {
+        GreenCard("Grüne Karte vergeben", "Positive Anerkennung für besonderes Engagement oder Verhalten.", Green, "green"),
+        YellowCard("Gelbe Karte vergeben", "Verwarnung im Unterricht (3 aktive Gelbe Karten = Rangabstufung).", Yellow, "yellow"),
+        RedCard("Rote Karte vergeben", "Disziplinarkarte mit direkter Rangabstufung.", Red, "red"),
+        Timeout("Time-Out (Lernwerkstatt)", "Schüler*in mit Arbeitsauftrag in die Lernwerkstatt schicken.", Orange, "timeout"),
+        Cooldown("Cool-Down (Beruhigungsphase)", "Kurze Auszeit ohne Rangverlust oder Disziplinarfolge.", Cyan, "cooldown"),
     }
 }
 
@@ -141,6 +153,7 @@ fun SchulalltagScreen(
     var pupils by remember { mutableStateOf<List<PupilWithData>>(emptyList()) }
     var classCards by remember { mutableStateOf<List<ClassCardItem>>(emptyList()) }
     var classTimeouts by remember { mutableStateOf<List<TimeoutIncident>>(emptyList()) }
+    var behaviorTags by remember { mutableStateOf<List<BehaviorTag>>(emptyList()) }
     var timetable by remember { mutableStateOf<TimetableResponse?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -148,8 +161,16 @@ fun SchulalltagScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedPupilIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var selectedBulkTagId by remember { mutableStateOf<String?>(null) }
+    var isSubmittingBulk by remember { mutableStateOf(false) }
+
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+    val outboxSnapshot by api.outbox.snapshot.collectAsState()
+
+    val bulkTags = behaviorTags.filter { it.isActive && (it.targetType == "green" || it.targetType == "yellow") }
 
     val currentClass = classes.firstOrNull { it.id == selectedClassId }
     val displayedSubjectCode: String? =
@@ -183,9 +204,11 @@ fun SchulalltagScreen(
             val loadedClasses = api.getClasses()
             val loadedTimetable = try { api.getCurrentTimetable() } catch (_: Exception) { null }
             val activeTimeouts = try { api.getActiveTimeouts() } catch (_: Exception) { null }
+            val loadedTags = try { api.getBehaviorTags() } catch (_: Exception) { emptyList() }
 
             classes = loadedClasses.filter { it.id != 999 }
             timetable = loadedTimetable
+            behaviorTags = loadedTags
             activeTimeouts?.let { onActiveCountChanged(it.size) }
 
             // Default to the teacher's current lesson class if available
@@ -218,8 +241,14 @@ fun SchulalltagScreen(
 
     LaunchedEffect(Unit) { loadInitialData(); initialLoaded = true }
     LaunchedEffect(selectedClassId) {
+        selectedPupilIds = emptySet()
         // loadInitialData already loads the first selection; this covers later changes.
         if (initialLoaded && selectedClassId != null) loadClassDetails(selectedClassId!!)
+    }
+    LaunchedEffect(outboxSnapshot.lastFlushedAt) {
+        if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
+            loadClassDetails(selectedClassId!!)
+        }
     }
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -229,7 +258,32 @@ fun SchulalltagScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+    fun submitBulkCards(cardType: String) {
+        val cid = selectedClassId ?: return
+        if (selectedPupilIds.isEmpty() || isSubmittingBulk) return
+        val targets = selectedPupilIds.map { BulkCardTarget(pupilId = it, classId = cid) }
+        val tagNote = bulkTags.firstOrNull { it.id == selectedBulkTagId }?.label
+        isSubmittingBulk = true
+        errorMessage = null
+        scope.launch {
+            try {
+                api.issueBulkCards(targets, cardType, tagNote)
+                Haptics.run { view.notify(true) }
+                selectedPupilIds = emptySet()
+                selectedBulkTagId = null
+                isMultiSelectMode = false
+                loadClassDetails(cid)
+            } catch (e: Exception) {
+                Haptics.run { view.notify(false) }
+                errorMessage = e.localizedMessage
+            } finally {
+                isSubmittingBulk = false
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+    Column(modifier = Modifier.fillMaxSize()) {
         // Header: lesson banner + class picker + rank filters + search
         Column(
             modifier = Modifier
@@ -374,17 +428,41 @@ fun SchulalltagScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 12.dp,
+                    bottom = if (isMultiSelectMode) 190.dp else 12.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
-                    Row(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
                             color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.weight(1f))
-                        Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                        Text(
+                            if (isMultiSelectMode) "Fertig" else "Auswählen",
+                            color = Color(0xFF4D8EFF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    Haptics.run { view.impact() }
+                                    isMultiSelectMode = !isMultiSelectMode
+                                    if (!isMultiSelectMode) {
+                                        selectedPupilIds = emptySet()
+                                        selectedBulkTagId = null
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 items(filteredPupils, key = { it.id }) { pupil ->
@@ -393,12 +471,43 @@ fun SchulalltagScreen(
                         subjectCode = displayedSubjectCode,
                         cards = classCards,
                         timeouts = classTimeouts,
+                        isMultiSelectMode = isMultiSelectMode,
+                        isSelected = selectedPupilIds.contains(pupil.id),
+                        onToggleSelect = {
+                            Haptics.run { view.impact() }
+                            selectedPupilIds = if (selectedPupilIds.contains(pupil.id)) {
+                                selectedPupilIds - pupil.id
+                            } else {
+                                selectedPupilIds + pupil.id
+                            }
+                        },
                         onOpenHistory = { historyPupil = pupil },
                         onAction = { kind -> pendingAction = PendingPupilAction(pupil, kind) },
                     )
                 }
             }
         }
+    }
+
+    if (isMultiSelectMode) {
+        BulkActionDock(
+            selectedCount = selectedPupilIds.size,
+            tags = bulkTags,
+            selectedTagId = selectedBulkTagId,
+            isSubmitting = isSubmittingBulk,
+            onSelectTag = { tagId ->
+                Haptics.run { view.impact() }
+                selectedBulkTagId = if (selectedBulkTagId == tagId) null else tagId
+            },
+            onClearSelection = {
+                Haptics.run { view.impact() }
+                selectedPupilIds = emptySet()
+            },
+            onIssueGreen = { submitBulkCards("green") },
+            onIssueYellow = { submitBulkCards("yellow") },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
     }
 
     // Action confirmation sheet
@@ -414,6 +523,7 @@ fun SchulalltagScreen(
                     api = api,
                     action = action,
                     classId = classId,
+                    initialTags = behaviorTags.filter { it.isActive && it.targetType == action.kind.tagTargetType },
                     onSuccess = {
                         pendingAction = null
                         scope.launch { selectedClassId?.let { loadClassDetails(it) } }
@@ -436,6 +546,7 @@ fun SchulalltagScreen(
                 pupil = pupil,
                 cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
                 timeouts = classTimeouts.filter { it.pupilId == pupil.id },
+                allBehaviorTags = behaviorTags,
                 onRevokeCard = { cardId ->
                     scope.launch {
                         try {
@@ -444,6 +555,21 @@ fun SchulalltagScreen(
                             historyPupil = null
                             selectedClassId?.let { loadClassDetails(it) }
                         } catch (_: Exception) { }
+                    }
+                },
+                onCardUpdated = {
+                    scope.launch { selectedClassId?.let { loadClassDetails(it) } }
+                },
+                onDeleteTimeout = { timeoutId ->
+                    scope.launch {
+                        try {
+                            api.deleteTimeout(timeoutId)
+                            Haptics.run { view.notify(true) }
+                            selectedClassId?.let { loadClassDetails(it) }
+                        } catch (e: Exception) {
+                            Haptics.run { view.notify(false) }
+                            errorMessage = e.localizedMessage
+                        }
                     }
                 },
                 onDismiss = { historyPupil = null },
@@ -489,6 +615,9 @@ private fun PupilRow(
     subjectCode: String?,
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
+    isMultiSelectMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     onOpenHistory: () -> Unit,
     onAction: (PendingPupilAction.ActionKind) -> Unit,
 ) {
@@ -501,23 +630,56 @@ private fun PupilRow(
     val cooldownCount = timeouts.count { it.pupilId == pupil.id && it.isCooldown }
     val activeIncident = timeouts.firstOrNull { it.pupilId == pupil.id && it.status == "active" }
 
+    val rowShape = RoundedCornerShape(14.dp)
+    val borderColor = if (isMultiSelectMode && isSelected) Color(0xFF4D8EFF).copy(alpha = 0.65f) else Color.Transparent
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+            .background(SmileSurfaceRow, rowShape)
+            .border(1.dp, borderColor, rowShape)
+            .let { mod -> if (isMultiSelectMode) mod.clickable(onClick = onToggleSelect) else mod }
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Name tile (tap opens history)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isMultiSelectMode) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .background(
+                            if (isSelected) Color(0xFF4D8EFF) else Color.Transparent,
+                            CircleShape,
+                        )
+                        .border(
+                            1.5.dp,
+                            if (isSelected) Color(0xFF4D8EFF) else Color(0xFF8C909F),
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Ausgewählt",
+                            tint = Color(0xFF001A42),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            // Name tile (tap opens history when not in multi-select mode)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onOpenHistory),
+                    .let { mod -> if (isMultiSelectMode) mod else mod.clickable(onClick = onOpenHistory) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
+                if (!isMultiSelectMode) {
+                    Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
+                }
                 Column {
                     Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -538,18 +700,141 @@ private fun PupilRow(
             }
             CountersBlock(greenCount, yellowCount, redCount, timeoutCount, cooldownCount)
         }
+        if (!isMultiSelectMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                ActionButtonsBlock(activeIncident != null) { kind ->
+                    when (kind) {
+                        PendingPupilAction.ActionKind.GreenCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.YellowCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.RedCard -> { Haptics.run { view.impact(heavy = true) }; onAction(kind) }
+                        PendingPupilAction.ActionKind.Timeout -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.Cooldown -> { Haptics.run { view.impact() }; onAction(kind) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BulkActionDock(
+    selectedCount: Int,
+    tags: List<BehaviorTag>,
+    selectedTagId: String?,
+    isSubmitting: Boolean,
+    onSelectTag: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onIssueGreen: () -> Unit,
+    onIssueYellow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                SmileSurfaceCard.copy(alpha = 0.97f),
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            )
+            .border(
+                1.dp,
+                Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ActionButtonsBlock(activeIncident != null) { kind ->
-                when (kind) {
-                    PendingPupilAction.ActionKind.GreenCard -> { Haptics.run { view.impact() }; onAction(kind) }
-                    PendingPupilAction.ActionKind.YellowCard -> { Haptics.run { view.impact() }; onAction(kind) }
-                    PendingPupilAction.ActionKind.RedCard -> { Haptics.run { view.impact(heavy = true) }; onAction(kind) }
-                    PendingPupilAction.ActionKind.Timeout -> { Haptics.run { view.impact() }; onAction(kind) }
-                    PendingPupilAction.ActionKind.Cooldown -> { Haptics.run { view.impact() }; onAction(kind) }
+            Text(
+                "$selectedCount ausgewählt",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Leeren",
+                color = Color(0xFF4D8EFF),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = selectedCount > 0 && !isSubmitting, onClick = onClearSelection)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+
+        if (tags.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tags.forEach { tag ->
+                    val isSelected = selectedTagId == tag.id
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                if (isSelected) Green.copy(alpha = 0.2f) else SmileSurfaceRow,
+                                CircleShape,
+                            )
+                            .clickable { onSelectTag(tag.id) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Green,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            tag.label,
+                            color = if (isSelected) Green else Color.White.copy(alpha = 0.78f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(
+                onClick = onIssueGreen,
+                enabled = selectedCount > 0 && !isSubmitting,
+                modifier = Modifier.weight(1f).height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF00B954),
+                    contentColor = Color(0xFF002109),
+                ),
+            ) {
+                Text("Grüne Karte ($selectedCount)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+            Button(
+                onClick = onIssueYellow,
+                enabled = selectedCount > 0 && !isSubmitting,
+                modifier = Modifier.weight(1f).height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFFB95F),
+                    contentColor = Color(0xFF2A1700),
+                ),
+            ) {
+                Text("Gelbe Karte ($selectedCount)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
         }
     }
@@ -624,12 +909,13 @@ private fun ActionButton(
 
 // MARK: - Action confirmation sheet
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ActionConfirmContent(
     api: ApiClient,
     action: PendingPupilAction,
     classId: Int,
+    initialTags: List<BehaviorTag>,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -637,6 +923,8 @@ private fun ActionConfirmContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var tags by remember { mutableStateOf(initialTags) }
+    var selectedTagId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var isRetroactive by remember { mutableStateOf(false) }
     var retroactiveDate by remember { mutableStateOf(LocalDate.now()) }
@@ -644,6 +932,16 @@ private fun ActionConfirmContent(
     var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(action.kind) {
+        if (tags.isEmpty()) {
+            tags = try {
+                api.getBehaviorTags(action.kind.tagTargetType)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
 
     val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
     val canSave = !isSubmitting && (!isTimeout || note.trim().isNotEmpty())
@@ -655,11 +953,11 @@ private fun ActionConfirmContent(
             try {
                 when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note)
+                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId)
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId)
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note)
+                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId)
                     PendingPupilAction.ActionKind.Timeout -> {
                         val dateKey = if (isRetroactive) {
                             retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
@@ -668,10 +966,11 @@ private fun ActionConfirmContent(
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                            tagId = selectedTagId,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
-                        api.sendToCooldown(action.pupil.id, classId, note)
+                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId)
                 }
                 Haptics.run { view.notify(true) }
                 onSuccess()
@@ -686,6 +985,7 @@ private fun ActionConfirmContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -707,6 +1007,49 @@ private fun ActionConfirmContent(
         }
 
         errorMessage?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+
+        if (tags.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Verhaltenstag (optional)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tags.forEach { tag ->
+                        val isSelected = selectedTagId == tag.id
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    if (isSelected) action.kind.accent.copy(alpha = 0.22f) else SmileSurfaceRow,
+                                    CircleShape,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) action.kind.accent else Color.White.copy(alpha = 0.1f),
+                                    CircleShape,
+                                )
+                                .clickable {
+                                    Haptics.run { view.impact() }
+                                    selectedTagId = if (isSelected) null else tag.id
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = action.kind.accent, modifier = Modifier.size(14.dp))
+                            }
+                            Text(
+                                tag.label,
+                                color = if (isSelected) action.kind.accent else Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = note,
@@ -782,16 +1125,29 @@ private fun ActionConfirmContent(
 
 // MARK: - Pupil history sheet
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PupilHistoryContent(
     api: ApiClient,
     pupil: PupilWithData,
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
+    allBehaviorTags: List<BehaviorTag>,
     onRevokeCard: (String) -> Unit,
+    onCardUpdated: () -> Unit,
+    onDeleteTimeout: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
+    var editingCardId by remember { mutableStateOf<String?>(null) }
+    var editNote by remember { mutableStateOf("") }
+    var editTagId by remember { mutableStateOf<String?>(null) }
+    var isSavingNote by remember { mutableStateOf(false) }
+    var noteError by remember { mutableStateOf<String?>(null) }
+    var timeoutToDelete by remember { mutableStateOf<TimeoutIncident?>(null) }
+
     LaunchedEffect(pupil.id) {
         behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
     }
@@ -858,26 +1214,130 @@ private fun PupilHistoryContent(
                 Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
                 cards.forEach { card ->
-                    Row(
+                    val isEditing = editingCardId == card.id
+                    val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (!card.tagLabel.isNullOrBlank()) {
+                                    Text(
+                                        card.tagLabel,
+                                        color = cardColor(card.cardType),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .background(cardColor(card.cardType).copy(alpha = 0.16f), CircleShape)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                                if (!card.note.isNullOrEmpty()) {
+                                    Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                }
+                                Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                             }
-                            if (!card.note.isNullOrEmpty()) {
-                                Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        if (isEditing) {
+                                            editingCardId = null
+                                            noteError = null
+                                        } else {
+                                            editingCardId = card.id
+                                            editNote = card.note ?: ""
+                                            editTagId = card.tagId
+                                            noteError = null
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+                                }
+                                TextButton(onClick = { onRevokeCard(card.id) }) {
+                                    Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
-                            Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                         }
-                        TextButton(onClick = { onRevokeCard(card.id) }) {
-                            Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+                        if (isEditing) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (cardTags.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        cardTags.forEach { tag ->
+                                            val tagSelected = editTagId == tag.id
+                                            Text(
+                                                tag.label,
+                                                color = if (tagSelected) cardColor(card.cardType) else Color.White.copy(alpha = 0.75f),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .background(
+                                                        if (tagSelected) cardColor(card.cardType).copy(alpha = 0.2f) else SmileSurfaceCard,
+                                                        CircleShape,
+                                                    )
+                                                    .clickable { editTagId = if (tagSelected) null else tag.id }
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = editNote,
+                                    onValueChange = { editNote = it },
+                                    placeholder = { Text("Notiz bearbeiten…", fontSize = 12.sp) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    maxLines = 4,
+                                )
+                                noteError?.let { Text(it, color = Color(0xFFF87171), fontSize = 11.sp) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    TextButton(onClick = { editingCardId = null; noteError = null }) {
+                                        Text("Abbrechen", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        enabled = !isSavingNote,
+                                        onClick = {
+                                            isSavingNote = true
+                                            noteError = null
+                                            scope.launch {
+                                                try {
+                                                    api.updateCardNote(
+                                                        cardId = card.id,
+                                                        note = editNote,
+                                                        tagId = editTagId,
+                                                        includeTagId = true,
+                                                    )
+                                                    Haptics.run { view.notify(true) }
+                                                    editingCardId = null
+                                                    onCardUpdated()
+                                                } catch (e: Exception) {
+                                                    Haptics.run { view.notify(false) }
+                                                    noteError = e.localizedMessage
+                                                } finally {
+                                                    isSavingNote = false
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text("Speichern", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -898,18 +1358,38 @@ private fun PupilHistoryContent(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
                                 color = if (item.isCooldown) Cyan else Orange,
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp,
                             )
-                            Text(
-                                if (item.status == "active") "Aktiv" else "Erledigt",
-                                color = if (item.status == "active") Orange else Green,
-                                fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    if (item.status == "active") "Aktiv" else "Erledigt",
+                                    color = if (item.status == "active") Orange else Green,
+                                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                IconButton(
+                                    onClick = { timeoutToDelete = item },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Eintrag löschen",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                         if (item.taskAssignment.isNotEmpty()) {
                             Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
@@ -919,5 +1399,29 @@ private fun PupilHistoryContent(
                 }
             }
         }
+    }
+
+    timeoutToDelete?.let { pendingDelete ->
+        AlertDialog(
+            onDismissRequest = { timeoutToDelete = null },
+            title = { Text(if (pendingDelete.isCooldown) "Cool-Down löschen?" else "Time-Out löschen?") },
+            text = { Text("Möchten Sie diesen Eintrag wirklich dauerhaft löschen?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = pendingDelete.id
+                        timeoutToDelete = null
+                        onDeleteTimeout(id)
+                    },
+                ) {
+                    Text("Löschen", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { timeoutToDelete = null }) {
+                    Text("Abbrechen")
+                }
+            },
+        )
     }
 }

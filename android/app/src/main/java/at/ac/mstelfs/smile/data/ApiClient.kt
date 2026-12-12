@@ -8,9 +8,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.CacheControl
 import okhttp3.Cookie
@@ -228,6 +231,7 @@ class ApiClient(private val appContext: Context) {
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
+    val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
 
     init {
         if (initialServerResolution.rejectedURL != null) {
@@ -246,6 +250,8 @@ class ApiClient(private val appContext: Context) {
             .callTimeout(120, TimeUnit.SECONDS)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             .build()
+
+        outbox.setExecutor { entry -> replayOutboxEntry(entry) }
     }
 
     // MARK: - TLS
@@ -298,6 +304,7 @@ class ApiClient(private val appContext: Context) {
             currentUser.value = null
             isAuthenticated.value = false
             isDemoMode.value = false
+            outbox.clear()
             clearCookies()
         }
     }
@@ -350,6 +357,7 @@ class ApiClient(private val appContext: Context) {
         if (response.code == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD") {
             currentUser.value = null
             isAuthenticated.value = false
+            outbox.clear()
             throw ApiException.Unauthorized(message)
         }
 
@@ -470,6 +478,7 @@ class ApiClient(private val appContext: Context) {
             perform("/auth/logout", method = "POST")
         } catch (_: Exception) { /* best effort */ }
         clearCookies()
+        outbox.clear()
         currentUser.value = null
         isAuthenticated.value = false
     }
@@ -513,25 +522,161 @@ class ApiClient(private val appContext: Context) {
         return request("/classes/$classId/pupils")
     }
 
-    // MARK: - Cards (Grün, Gelb, Rot)
+    // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
+
+    suspend fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
+        if (isDemoMode.value) return demoService.getBehaviorTags(targetType)
+        val suffix = targetType?.takeIf { it.isNotBlank() }?.let { "?targetType=$it" } ?: ""
+        return request<BehaviorTagsResponse>("/behavior-tags$suffix").tags
+    }
 
     suspend fun getClassCards(classId: Int): List<ClassCardItem> {
         if (isDemoMode.value) return demoService.getClassCards(classId)
         return request("/cards/class/$classId")
     }
 
-    suspend fun issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+    suspend fun issueCard(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ) {
         if (isDemoMode.value) {
-            demoService.issueCard(pupilId, classId, cardType, note?.trim())
+            demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
             return
         }
+        try {
+            sendIssueCardRequest(pupilId, classId, cardType, note, tagId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Card,
+                label = "Karte ($cardType) für Schüler #$pupilId",
+                path = "/cards",
+                classId = classId,
+                payload = OutboxPayload.IssueCard(
+                    pupilId = pupilId,
+                    classId = classId,
+                    cardType = cardType,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    tagId = tagId?.takeIf { it.isNotBlank() },
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendIssueCardRequest(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        tagId: String? = null,
+    ) {
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
             put("cardType", cardType)
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+            tagId?.takeIf { it.isNotBlank() }?.let { put("tagId", it) }
         }
         performNoContent("/cards", method = "POST", bodyJson = body)
+    }
+
+    suspend fun issueBulkCards(
+        items: List<BulkCardTarget>,
+        cardType: String,
+        note: String? = null,
+    ): BulkIssueCardsResponse {
+        if (cardType != "green" && cardType != "yellow") {
+            throw ApiException.ServerError(
+                400,
+                "Für Sammelvergaben sind nur Grüne oder Gelbe Karten zulässig.",
+                "INVALID_BULK_CARD_TYPE",
+            )
+        }
+        if (isDemoMode.value) {
+            return demoService.issueBulkCards(items, cardType, note)
+        }
+        return try {
+            sendIssueBulkCardsRequest(items, cardType, note)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Card,
+                label = "Sammelvergabe (${items.size} Schüler*innen)",
+                path = "/cards/bulk",
+                classId = items.firstOrNull()?.classId,
+                payload = OutboxPayload.IssueBulkCards(
+                    items = items,
+                    cardType = cardType,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+            BulkIssueCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = null)
+        }
+    }
+
+    private suspend fun sendIssueBulkCardsRequest(
+        items: List<BulkCardTarget>,
+        cardType: String,
+        note: String?,
+    ): BulkIssueCardsResponse {
+        val body = jsonBody {
+            putJsonArray("items") {
+                items.forEach { target ->
+                    addJsonObject {
+                        put("pupilId", target.pupilId)
+                        put("classId", target.classId)
+                    }
+                }
+            }
+            put("cardType", cardType)
+            note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+        }
+        return request("/cards/bulk", method = "POST", bodyJson = body)
+    }
+
+    suspend fun updateCardNote(
+        cardId: String,
+        note: String?,
+        tagId: String? = null,
+        includeTagId: Boolean = false,
+    ) {
+        if (isDemoMode.value) {
+            demoService.updateCardNote(cardId, note, tagId, includeTagId)
+            return
+        }
+        try {
+            sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Note,
+                label = "Kartennotiz aktualisieren",
+                path = "/cards/$cardId/note",
+                payload = OutboxPayload.UpdateCardNote(
+                    cardId = cardId,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    tagId = tagId?.takeIf { it.isNotBlank() },
+                    includeTagId = includeTagId,
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendUpdateCardNoteRequest(
+        cardId: String,
+        note: String?,
+        tagId: String?,
+        includeTagId: Boolean,
+    ) {
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val body = jsonBody {
+            if (cleanNote != null) put("note", cleanNote) else put("note", JsonNull)
+            if (includeTagId) {
+                val cleanTag = tagId?.takeIf { it.isNotBlank() }
+                if (cleanTag != null) put("tagId", cleanTag) else put("tagId", JsonNull)
+            }
+        }
+        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body)
     }
 
     suspend fun revokeCard(cardId: String) {
@@ -565,9 +710,10 @@ class ApiClient(private val appContext: Context) {
         taskAssignment: String,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        tagId: String? = null,
     ) {
         if (isDemoMode.value) {
-            demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment)
+            demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
             return
         }
         val body = jsonBody {
@@ -575,6 +721,7 @@ class ApiClient(private val appContext: Context) {
             put("classId", classId)
             put("kind", "timeout")
             put("taskAssignment", taskAssignment)
+            tagId?.takeIf { it.isNotBlank() }?.let { put("tagId", it) }
             if (retroactiveDate != null && retroactivePeriod != null) {
                 put("retroactive", true)
                 put("retroactiveDate", retroactiveDate)
@@ -584,11 +731,17 @@ class ApiClient(private val appContext: Context) {
         performNoContent("/timeouts", method = "POST", bodyJson = body)
     }
 
-    suspend fun sendToCooldown(pupilId: Int, classId: Int, note: String?) {
+    suspend fun sendToCooldown(
+        pupilId: Int,
+        classId: Int,
+        note: String?,
+        tagId: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
                 pupilId, classId, "cooldown",
-                note?.trim()?.takeIf { it.isNotEmpty() } ?: "Cool-Down"
+                note?.trim()?.takeIf { it.isNotEmpty() } ?: "Cool-Down",
+                tagId,
             )
             return
         }
@@ -597,6 +750,7 @@ class ApiClient(private val appContext: Context) {
             put("classId", classId)
             put("kind", "cooldown")
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
+            tagId?.takeIf { it.isNotBlank() }?.let { put("tagId", it) }
         }
         performNoContent("/timeouts", method = "POST", bodyJson = body)
     }
@@ -612,11 +766,28 @@ class ApiClient(private val appContext: Context) {
         performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body)
     }
 
+    suspend fun deleteTimeout(id: String) {
+        if (isDemoMode.value) {
+            demoService.deleteTimeout(id)
+            return
+        }
+        performNoContent("/timeouts/$id", method = "DELETE")
+    }
+
     // MARK: - Schulstatistik
 
-    suspend fun getStatistics(classId: String = "all"): StatisticsResponse {
-        if (isDemoMode.value) return demoService.getStatistics(classId)
-        return request("/statistics/overview?classId=$classId")
+    suspend fun getStatistics(
+        classId: String = "all",
+        startDate: String? = null,
+        endDate: String? = null,
+    ): StatisticsResponse {
+        if (isDemoMode.value) return demoService.getStatistics(classId, startDate, endDate)
+        val params = buildList {
+            add("classId=$classId")
+            startDate?.takeIf { it.isNotBlank() }?.let { add("startDate=$it") }
+            endDate?.takeIf { it.isNotBlank() }?.let { add("endDate=$it") }
+        }.joinToString("&")
+        return request("/statistics/overview?$params")
     }
 
     // MARK: - School-wide Behaviour ("Alle Klassen")
@@ -639,6 +810,20 @@ class ApiClient(private val appContext: Context) {
             demoService.saveEvaluation(pupilId, classId, subjectCode, rank, submit = false)
             return
         }
+        try {
+            sendSaveProposedRankRequest(pupilId, classId, subjectCode, rank)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Rating,
+                label = "Einstufung ($subjectCode: $rank)",
+                path = "/evaluations/status",
+                classId = classId,
+                payload = OutboxPayload.SaveProposedRank(pupilId, classId, subjectCode, rank),
+            )
+        }
+    }
+
+    private suspend fun sendSaveProposedRankRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
         performNoContent(
             "/evaluations/status",
             bodyJson = jsonBody {
@@ -656,6 +841,20 @@ class ApiClient(private val appContext: Context) {
             demoService.saveEvaluation(pupilId, classId, subjectCode, rank, submit = true)
             return
         }
+        try {
+            sendSubmitEvaluationRequest(pupilId, classId, subjectCode, rank)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Rating,
+                label = "Einstufung abgeben ($subjectCode: $rank)",
+                path = "/evaluations/submit",
+                classId = classId,
+                payload = OutboxPayload.SubmitEvaluation(pupilId, classId, subjectCode, rank),
+            )
+        }
+    }
+
+    private suspend fun sendSubmitEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
         performNoContent(
             "/evaluations/submit",
             bodyJson = jsonBody {
@@ -673,6 +872,20 @@ class ApiClient(private val appContext: Context) {
             demoService.reopenEvaluation(pupilId, subjectCode)
             return
         }
+        try {
+            sendReopenEvaluationRequest(pupilId, classId, subjectCode)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.Rating,
+                label = "Einstufung wieder öffnen ($subjectCode)",
+                path = "/evaluations/reopen",
+                classId = classId,
+                payload = OutboxPayload.ReopenEvaluation(pupilId, classId, subjectCode),
+            )
+        }
+    }
+
+    private suspend fun sendReopenEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String) {
         performNoContent(
             "/evaluations/reopen",
             bodyJson = jsonBody {
@@ -681,6 +894,29 @@ class ApiClient(private val appContext: Context) {
                 put("subjectCode", subjectCode)
             },
         )
+    }
+
+    private suspend fun replayOutboxEntry(entry: OutboxEntry) {
+        when (val payload = entry.payload) {
+            is OutboxPayload.IssueCard -> sendIssueCardRequest(
+                payload.pupilId, payload.classId, payload.cardType, payload.note, payload.tagId,
+            )
+            is OutboxPayload.IssueBulkCards -> sendIssueBulkCardsRequest(
+                payload.items, payload.cardType, payload.note,
+            )
+            is OutboxPayload.UpdateCardNote -> sendUpdateCardNoteRequest(
+                payload.cardId, payload.note, payload.tagId, payload.includeTagId,
+            )
+            is OutboxPayload.SaveProposedRank -> sendSaveProposedRankRequest(
+                payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+            )
+            is OutboxPayload.SubmitEvaluation -> sendSubmitEvaluationRequest(
+                payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+            )
+            is OutboxPayload.ReopenEvaluation -> sendReopenEvaluationRequest(
+                payload.pupilId, payload.classId, payload.subjectCode,
+            )
+        }
     }
 
     // MARK: - Health (server pre-check from the login form)

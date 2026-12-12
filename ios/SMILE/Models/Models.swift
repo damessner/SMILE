@@ -297,6 +297,38 @@ extension PupilWithData {
     }
 }
 
+// MARK: - Behavior Tags & Bulk Cards
+
+struct BehaviorTag: Codable, Identifiable, Equatable, Hashable {
+    let id: String
+    let label: String
+    let targetType: String // "green" | "yellow" | "red" | "timeout" | "cooldown" | "all"
+    let sortOrder: Int?
+    let isActive: Bool?
+}
+
+struct BehaviorTagsResponse: Codable {
+    let tags: [BehaviorTag]
+}
+
+struct BulkCardTarget: Codable, Equatable, Hashable {
+    let pupilId: Int
+    let classId: Int
+}
+
+struct BulkIssuedCardItem: Codable, Identifiable, Equatable {
+    let id: String
+    let pupilId: Int
+    let classId: Int
+    let cardType: String
+    let note: String?
+}
+
+struct BulkIssueCardsResponse: Codable, Equatable {
+    let count: Int
+    let cards: [BulkIssuedCardItem]
+}
+
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 struct ClassCardItem: Codable, Identifiable, Equatable {
@@ -309,6 +341,48 @@ struct ClassCardItem: Codable, Identifiable, Equatable {
     let card_type: String // "green" | "yellow" | "red" | "cooldown"
     let note: String?
     let created_at: String
+    let tagId: String?
+    let tagLabel: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case pupil_id
+        case class_id
+        case teacher_id
+        case teacher_short
+        case teacher_name
+        case card_type
+        case note
+        case created_at
+        case tagId = "tag_id"
+        case tagLabel = "tag_label"
+    }
+
+    init(
+        id: String,
+        pupil_id: Int,
+        class_id: Int,
+        teacher_id: Int?,
+        teacher_short: String?,
+        teacher_name: String?,
+        card_type: String,
+        note: String?,
+        created_at: String,
+        tagId: String? = nil,
+        tagLabel: String? = nil
+    ) {
+        self.id = id
+        self.pupil_id = pupil_id
+        self.class_id = class_id
+        self.teacher_id = teacher_id
+        self.teacher_short = teacher_short
+        self.teacher_name = teacher_name
+        self.card_type = card_type
+        self.note = note
+        self.created_at = created_at
+        self.tagId = tagId
+        self.tagLabel = tagLabel
+    }
 }
 
 struct TimeoutIncident: Codable, Identifiable, Equatable {
