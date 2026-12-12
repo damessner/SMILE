@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -53,5 +54,30 @@ describe('IconButton', () => {
 
     await user.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards object and callback refs to the underlying button element', () => {
+    const objectRef = createRef<HTMLButtonElement>();
+    const { unmount } = render(
+      <IconButton ref={objectRef} label="Ref-Test">
+        <X className="w-4 h-4" />
+      </IconButton>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Ref-Test' });
+    expect(objectRef.current).toBe(button);
+    expect(objectRef.current).toBeInstanceOf(HTMLButtonElement);
+    unmount();
+
+    const callbackRef = vi.fn();
+    render(
+      <IconButton ref={callbackRef} label="Callback-Ref-Test">
+        <X className="w-4 h-4" />
+      </IconButton>,
+    );
+
+    expect(callbackRef).toHaveBeenCalledWith(
+      screen.getByRole('button', { name: 'Callback-Ref-Test' }),
+    );
   });
 });

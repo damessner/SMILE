@@ -54,10 +54,10 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo(() => confirm, [confirm]);
 
   return (
-    <ConfirmContext.Provider value={api}>
+    <ConfirmContext value={api}>
       {children}
       {request && <ConfirmDialog {...request} onSettle={settle} />}
-    </ConfirmContext.Provider>
+    </ConfirmContext>
   );
 }
 
