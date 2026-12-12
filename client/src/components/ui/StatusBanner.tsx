@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
+import { IconButton } from './IconButton';
 
 export type StatusBannerTone = 'error' | 'warning' | 'success' | 'info';
 export type StatusBannerDensity = 'banner' | 'inline';
@@ -124,14 +125,15 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
         <span>{children}</span>
         {action && <span className="inline-flex shrink-0 items-center">{action}</span>}
         {onDismiss && (
-          <button
-            type="button"
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={dismissLabel}
             onClick={onDismiss}
-            aria-label={dismissLabel}
-            className="focus-ring rounded p-0.5 text-current opacity-80 transition hover:opacity-100"
+            className="text-current opacity-80 hover:opacity-100"
           >
-            <X className="h-3 w-3" aria-hidden="true" />
-          </button>
+            <X className="h-3 w-3" />
+          </IconButton>
         )}
       </Tag>
     );

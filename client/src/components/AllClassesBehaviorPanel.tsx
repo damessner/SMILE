@@ -528,7 +528,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             e.stopPropagation();
                             togglePupilSelection(pupil);
                           }}
-                          className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                          className={`focus-ring w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                             isSelected
                               ? 'bg-emerald-400 border-emerald-400 text-on-accent'
                               : 'bg-surface-0 border-hairline-strong text-transparent hover:border-hairline-strong'

@@ -658,7 +658,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           <div className="flex items-center justify-between gap-3 px-5 py-3 bg-surface-1 border-t border-hairline rounded-b-2xl">
             {/* Progress Dots */}
             <div
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-0.5"
               aria-label={`Fortschritt: Schritt ${safeStepIndex + 1} von ${steps.length}`}
             >
               {steps.map((s, i) => (
@@ -667,12 +667,17 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   type="button"
                   onClick={() => setCurrentStep(i)}
                   aria-label={`Gehe zu Schritt ${i + 1}`}
-                  className={`focus-ring h-1.5 rounded-full transition-all ${
-                    i === safeStepIndex
-                      ? 'w-6 bg-accent-dim'
-                      : 'w-1.5 bg-hairline-strong hover:bg-on-surface-variant'
-                  }`}
-                />
+                  className="group focus-ring min-w-6 min-h-6 inline-flex items-center justify-center rounded-full"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === safeStepIndex
+                        ? 'w-6 bg-accent-dim'
+                        : 'w-1.5 bg-hairline-strong group-hover:bg-on-surface-variant'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
 
