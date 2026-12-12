@@ -263,7 +263,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             maxLength={80}
             placeholder="Neuen Tag anlegen (z.B. Konstruktive Gruppenarbeit)..."
             aria-label="Neuen Verhaltenstag anlegen"
-            className="focus-ring flex-1 rounded-xl border border-hairline-strong bg-surface-0 px-3.5 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+            className="field focus-ring flex-1 rounded-xl bg-surface-0 px-3.5 py-2 text-sm focus:border-amber-400"
           />
           <button
             type="submit"
@@ -314,7 +314,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                               setEditingId(null);
                             }
                           }}
-                          className="focus-ring flex-1 rounded-lg border border-amber-500/40 bg-surface-1 px-2.5 py-1 text-sm text-on-surface"
+                          className="field focus-ring flex-1 rounded-lg bg-surface-1 px-2.5 py-1 text-sm"
                         />
                         <button
                           type="button"

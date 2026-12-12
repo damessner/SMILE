@@ -373,7 +373,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             onChange={(e) => setActionNotes(e.target.value)}
                             placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
                             rows={2}
-                            className="w-full px-3 py-2 rounded-xl bg-surface-1 border border-hairline-strong text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+                            className="field w-full px-3 py-2 rounded-xl bg-surface-1 text-sm focus:border-amber-400"
                           />
                         </FormField>
                         <button

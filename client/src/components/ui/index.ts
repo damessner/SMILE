@@ -1,4 +1,5 @@
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
+export { Checkbox, type CheckboxProps } from './Checkbox';
 export {
   FormField,
   type FormFieldControlProps,

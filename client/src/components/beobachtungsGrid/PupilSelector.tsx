@@ -157,7 +157,7 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Schüler*in filtern..."
             aria-label="Schüler*in filtern"
-            className="w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+            className="field w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 text-sm focus:border-amber-400"
           />
           {searchQuery && (
             <button

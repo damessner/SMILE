@@ -426,6 +426,41 @@ function auditCssTokenContrast() {
     }
   }
 
+  // Verify .segmented track border resolves to >= 3.0:1 across surface-lowest..surface-3 in all themes
+  const segmentedTrackRule = blocks.find((b) =>
+    b.selector.split(',').some((s) => s.trim() === '.segmented'),
+  );
+  if (!segmentedTrackRule) {
+    violations.push('index.css  missing .segmented rule');
+  } else {
+    const decls = parseDeclarations(segmentedTrackRule.body);
+    const borderExpr = decls['border-color'] ?? decls.border?.match(/var\([^)]+\)|#[0-9a-fA-F]{3,6}\b/)?.[0] ?? null;
+    const surfaces = [
+      '--color-surface-lowest',
+      '--color-surface-0',
+      '--color-surface-1',
+      '--color-surface-2',
+      '--color-surface-3',
+    ];
+    for (const [themeName, tokens] of Object.entries(themes)) {
+      const borderRgb = resolveColor(borderExpr, tokens);
+      if (!borderRgb) {
+        violations.push(`index.css [${themeName}]  .segmented border: unable to resolve border (${borderExpr})`);
+        continue;
+      }
+      for (const surface of surfaces) {
+        const bgRgb = resolveColor(`var(${surface})`, tokens);
+        if (!bgRgb) continue;
+        const ratio = contrastRatio(borderRgb, bgRgb);
+        if (ratio < 3.0) {
+          violations.push(
+            `index.css [${themeName}]  .segmented border on ${surface.slice(8)}: ${rgbToHex(borderRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 3.00:1)`,
+          );
+        }
+      }
+    }
+  }
+
   const SHARED_PAIRS = [
     // Buttons (WCAG 1.4.3 — 4.5:1)
     { fg: '--btn-primary-fg', bg: '--btn-primary-bg', min: 4.5, label: 'button primary' },
@@ -454,10 +489,19 @@ function auditCssTokenContrast() {
     { fg: '--color-on-surface-variant', bg: '--color-surface-0', min: 4.5, label: 'on-surface-variant on surface-0' },
     { fg: '--color-on-surface-variant', bg: '--color-surface-1', min: 4.5, label: 'on-surface-variant on surface-1' },
     { fg: '--color-on-surface-variant', bg: '--color-surface-2', min: 4.5, label: 'on-surface-variant on surface-2' },
-    // Form field boundaries & focus (WCAG 1.4.11 — 3.0:1)
+    // Form field & secondary control boundaries & focus (WCAG 1.4.11 — 3.0:1)
     { fg: '--field-border', bg: '--field-bg', min: 3.0, label: 'field border on field-bg' },
+    { fg: '--field-border', bg: '--color-surface-lowest', min: 3.0, label: 'field border on surface-lowest' },
     { fg: '--field-border', bg: '--color-surface-0', min: 3.0, label: 'field border on surface-0' },
     { fg: '--field-border', bg: '--color-surface-1', min: 3.0, label: 'field border on surface-1' },
+    { fg: '--field-border', bg: '--color-surface-2', min: 3.0, label: 'field border on surface-2' },
+    { fg: '--field-border', bg: '--color-surface-3', min: 3.0, label: 'field border on surface-3' },
+    { fg: '--btn-secondary-border', bg: '--btn-secondary-bg', min: 3.0, label: 'secondary button border on btn-secondary-bg' },
+    { fg: '--btn-secondary-border', bg: '--color-surface-lowest', min: 3.0, label: 'secondary button border on surface-lowest' },
+    { fg: '--btn-secondary-border', bg: '--color-surface-0', min: 3.0, label: 'secondary button border on surface-0' },
+    { fg: '--btn-secondary-border', bg: '--color-surface-1', min: 3.0, label: 'secondary button border on surface-1' },
+    { fg: '--btn-secondary-border', bg: '--color-surface-2', min: 3.0, label: 'secondary button border on surface-2' },
+    { fg: '--btn-secondary-border', bg: '--color-surface-3', min: 3.0, label: 'secondary button border on surface-3' },
     { fg: '--field-border-focus', bg: '--field-bg', min: 3.0, label: 'field focus border on field-bg' },
     { fg: '--field-border-focus', bg: '--color-surface-0', min: 3.0, label: 'field focus border on surface-0' },
     { fg: '--field-border-focus', bg: '--color-surface-1', min: 3.0, label: 'field focus border on surface-1' },

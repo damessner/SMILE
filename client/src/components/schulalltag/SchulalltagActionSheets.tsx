@@ -228,7 +228,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   ? 'z.B. Vorbildliches Engagement, herausragende Mitarbeit...'
                   : 'z.B. Wiederholte Störung, Hausübung unvollständig...'
               }
-              className="w-full p-3 rounded-2xl bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-amber-400"
+              className="field w-full p-3 rounded-2xl bg-surface-0 text-sm focus:border-amber-400"
             />
           </FormField>
 
@@ -386,7 +386,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   value={redCardNote}
                   onChange={(e) => onRedCardNoteChange(e.target.value)}
                   placeholder="Beschreiben Sie präzise und sachlich den Vorfall..."
-                  className="w-full p-3.5 rounded-2xl bg-surface-0 border border-rose-500/40 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-rose-400 focus-ring"
+                  className="field w-full p-3.5 rounded-2xl bg-surface-0 border-critical text-sm focus:border-rose-400 focus-ring"
                 />
               </FormField>
 
@@ -497,7 +497,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                             min={earliestRetroactiveDateKey()}
                             max={localDateKey()}
                             onChange={(event) => onTimeoutRetroDateChange(event.target.value)}
-                            className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
+                            className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
                           />
                         </FormField>
                         <FormField
@@ -508,7 +508,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                           <select
                             value={timeoutRetroPeriod}
                             onChange={(event) => onTimeoutRetroPeriodChange(Number(event.target.value))}
-                            className="min-h-[42px] w-full rounded-xl border border-hairline-strong bg-surface-0 px-2 text-sm text-on-surface focus:border-amber-400"
+                            className="field min-h-[42px] w-full rounded-xl bg-surface-0 px-2 text-sm focus:border-amber-400"
                           >
                             {Array.from({ length: 10 }, (_, index) => index + 1).map((period) => (
                               <option key={period} value={period}>
@@ -565,7 +565,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                       ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
                       : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
                   }
-                  className={`w-full p-3.5 rounded-2xl bg-surface-0 border ${isCooldown ? 'border-sky-500/40 focus:border-sky-400 ' : 'border-amber-500/40 focus:border-amber-400 '} text-sm text-on-surface placeholder:text-on-surface-muted focus-ring`}
+                  className={`field w-full p-3.5 rounded-2xl bg-surface-0 ${isCooldown ? 'border-info focus:border-sky-400' : 'border-accent focus:border-amber-400'} text-sm focus-ring`}
                 />
               </FormField>
 

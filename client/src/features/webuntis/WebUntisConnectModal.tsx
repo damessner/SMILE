@@ -245,7 +245,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={server}
                   onChange={(e) => setServer(e.target.value)}
                   placeholder="ms-telfs.webuntis.com"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -259,7 +259,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={school}
                   onChange={(e) => setSchool(e.target.value)}
                   placeholder="ms-telfs"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -278,7 +278,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -293,7 +293,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>

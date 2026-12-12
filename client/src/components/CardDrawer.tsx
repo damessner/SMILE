@@ -229,7 +229,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="z.B. Vorbildliche Hilfsbereitschaft / Störung"
-            className="w-full px-4 py-3 rounded-xl bg-surface-2 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 text-sm"
+            className="field w-full px-4 py-3 rounded-xl focus:border-amber-400 text-sm"
           />
         </FormField>
 

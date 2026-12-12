@@ -817,7 +817,7 @@ export function WebUntisView({
                   onSelectClass?.(nextValue);
                 }
               }}
-              className="px-3 py-1.5 rounded-lg bg-surface-2 border border-hairline-strong text-sm font-bold text-on-surface focus:border-sky-500"
+              className="field px-3 py-1.5 rounded-lg text-sm font-bold focus:border-sky-500"
             >
               <option value="all">Alle meine Klassen & Stunden</option>
               {classes.map((c) => (
@@ -1409,7 +1409,7 @@ export function WebUntisView({
                                           setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
                                         }
                                         placeholder="Thema / Lehrstoff..."
-                                        className="w-full px-2.5 py-1.5 rounded-lg bg-surface-1 border border-hairline text-2xs text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                                        className="field w-full px-2.5 py-1.5 rounded-lg bg-surface-1 text-2xs focus:border-sky-500"
                                       />
                                     </FormField>
                                     <IconButton
@@ -1566,7 +1566,7 @@ export function WebUntisView({
                                 setLessonEdits((prev) => ({ ...prev, [lesson.id]: e.target.value }))
                               }
                               placeholder="z.B. Grammatik Seite 42, Leseverständnis..."
-                              className="flex-1 px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                              className="field flex-1 px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
                             />
                             <button
                               onClick={() => handleSaveTeachingContent(lesson)}
@@ -1648,7 +1648,7 @@ export function WebUntisView({
                     value={absenceSearch}
                     onChange={(e) => setAbsenceSearch(e.target.value)}
                     placeholder="Schüler / Klasse suchen..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                    className="field w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 text-sm focus:border-sky-500"
                   />
                 </div>
               )}
@@ -1777,7 +1777,7 @@ export function WebUntisView({
                       value={eventSearch}
                       onChange={(e) => setEventSearch(e.target.value)}
                       placeholder="Eintrag suchen..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                      className="field w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-1 text-sm focus:border-sky-500"
                     />
                   </div>
                 )}
@@ -1988,7 +1988,7 @@ export function WebUntisView({
                   value={modalPupilId}
                   onChange={(e) => setModalPupilId(Number(e.target.value))}
                   disabled={loadingModalPupils}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface focus:border-sky-500 disabled:opacity-60"
+                  className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500 disabled:opacity-60"
                 >
                   <option value={0}>
                     {loadingModalPupils ? '-- Schüler*innen werden geladen... --' : '-- Schüler*in auswählen --'}
@@ -2010,7 +2010,7 @@ export function WebUntisView({
                 <select
                   value={modalCategoryId}
                   onChange={(e) => setModalCategoryId(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
                 >
                   <option value={2}>Verhalten (Disziplinar)</option>
                   <option value={3}>Sonstiges</option>
@@ -2028,7 +2028,7 @@ export function WebUntisView({
                   value={modalText}
                   onChange={(e) => setModalText(e.target.value)}
                   placeholder="Beschreibung des Vorfalls im Unterricht..."
-                  className="w-full px-3 py-2 rounded-lg bg-surface-0 border border-hairline text-sm text-on-surface placeholder:text-on-surface-muted focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg bg-surface-0 text-sm focus:border-sky-500"
                 />
               </FormField>
 

@@ -46,7 +46,7 @@ import { isBrowserOffline, isRecoverableMutationError } from '../services/networ
 import { offlineOutbox } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { FormField } from './ui';
+import { Checkbox, FormField } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
@@ -2010,7 +2010,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl bg-surface-2 border border-hairline text-on-surface placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
+                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
@@ -2071,7 +2071,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   id="pupil-sort"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as PupilSortMode)}
-                  className="h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-medium cursor-pointer transition max-w-[175px]"
+                  className="field h-11 min-h-[44px] pl-8 pr-2.5 rounded-xl hover:bg-surface-3 text-sm font-medium cursor-pointer transition max-w-[175px]"
                 >
                   {PUPIL_SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -2532,23 +2532,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       {/* Identity: optional checkbox + avatar + rank badge + name + status pills */}
                       <div className="lg:col-span-5 flex items-center gap-3 min-w-0">
                         {multiSelectMode && (
-                          <button
-                            type="button"
-                            role="checkbox"
-                            aria-checked={isSelected}
+                          <Checkbox
+                            checked={isSelected}
                             aria-label={`${pupil.fullName} auswählen`}
                             onClick={(e) => {
                               e.stopPropagation();
                               togglePupilSelection(pupil.id);
                             }}
-                            className={`focus-ring w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                              isSelected
-                                ? 'bg-emerald-400 border-emerald-400 text-on-accent'
-                                : 'bg-surface-lowest border-hairline-strong text-transparent hover:border-on-surface-variant'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                          </button>
+                          />
                         )}
                         <button
                           type="button"
@@ -3063,7 +3054,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleSaveInlineNote(pupil.id);
                               }}
-                              className="w-full h-9 px-3 rounded-xl bg-surface-2 border border-hairline/60 text-on-surface placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
+                              className="field w-full h-9 px-3 rounded-xl placeholder:text-on-surface-variant/60 text-sm focus:border-accent selectable"
                             />
                           </FormField>
                           <button
