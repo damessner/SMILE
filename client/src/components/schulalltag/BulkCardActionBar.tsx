@@ -25,7 +25,7 @@ export const BulkCardActionBar: React.FC<BulkCardActionBarProps> = ({
       role="region"
       aria-label="Sammelaktionen für ausgewählte Schüler*innen"
       data-testid="bulk-card-action-bar"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)] bg-surface-2/90 backdrop-blur-md border border-hairline-strong rounded-2xl px-4 sm:px-5 py-3 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-center gap-3 sm:gap-5 no-print"
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)] bg-surface-2/90 backdrop-blur-md border border-hairline-strong rounded-2xl px-4 sm:px-5 py-3 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-center gap-3 sm:gap-5 no-print"
     >
       <span className="text-sm font-semibold text-on-surface whitespace-nowrap tabular">
         {selectedCount === 1

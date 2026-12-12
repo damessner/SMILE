@@ -2158,5 +2158,37 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
     });
+
+    it('uses 44px touch targets for toolbar buttons, clears data-keyboard-target when shortcuts are off, and adds mobile clearance padding on bulk selection', async () => {
+      const user = userEvent.setup();
+      const { container } = renderSchulalltag([
+        pupil(1, 'Anna Gruber'),
+        pupil(2, 'Lukas Bauer'),
+      ]);
+
+      await screen.findByText('Anna Gruber');
+
+      const shortcutBtn = screen.getByRole('button', { name: 'Tastenkürzel' });
+      const multiSelectBtn = screen.getByRole('button', { name: /Mehrfachauswahl/i });
+      const wholeClassBtn = screen.getByRole('button', { name: 'Ganze Klasse' });
+
+      expect(shortcutBtn).toHaveClass('h-11', 'min-h-[44px]');
+      expect(multiSelectBtn).toHaveClass('h-11', 'min-h-[44px]');
+      expect(wholeClassBtn).toHaveClass('h-11', 'min-h-[44px]');
+
+      // With shortcuts enabled by default, the first pupil row has the keyboard target marker.
+      expect(container.querySelector('[data-keyboard-target="true"]')).not.toBeNull();
+
+      // Turning shortcuts off removes the keyboard target marker.
+      await user.click(shortcutBtn);
+      expect(shortcutBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(container.querySelector('[data-keyboard-target="true"]')).toBeNull();
+
+      // Selecting pupils applies mobile bottom padding for the elevated bulk action bar.
+      const root = container.firstElementChild as HTMLElement;
+      expect(root).not.toHaveClass('pb-36');
+      await user.click(wholeClassBtn);
+      expect(root).toHaveClass('pb-36', 'md:pb-24');
+    });
   });
 });

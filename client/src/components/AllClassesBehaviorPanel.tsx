@@ -62,7 +62,7 @@ const ACTION_STYLES: Array<{
   },
   {
     action: 'timeout',
-    label: 'Timeout',
+    label: 'Time-Out',
     title: 'Ins Time-Out (Lernwerkstatt) schicken',
     className: 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-amber-200 border-amber-500/40',
     icon: <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />,
@@ -266,7 +266,7 @@ export const AllClassesBehaviorPanel: React.FC<AllClassesBehaviorPanelProps> = (
   );
 
   return (
-    <div className={`space-y-3 ${selectedPupils.length > 0 ? 'pb-24' : ''}`}>
+    <div className={`space-y-3 ${selectedPupils.length > 0 ? 'pb-36 md:pb-24' : ''}`}>
       {/* Status board: class buttons first, then search/filter. */}
       <section className="surface-1 rounded-2xl overflow-hidden shadow-lg">
         <div className="flex flex-col gap-3 p-4 border-b border-hairline">
