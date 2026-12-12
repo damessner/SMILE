@@ -844,21 +844,79 @@ export async function getClassTimeouts(classId: number): Promise<any[]> {
   return unwrap(res);
 }
 
-export async function getTimeoutEscalations() {
+export interface TimeoutHistoryItem {
+  id: string;
+  pupilId?: number;
+  sentAt: string;
+  taskAssignment: string;
+  status: string;
+  resolvedAt?: string | null;
+  sentByShort: string | null;
+}
+
+export interface PendingEscalation {
+  pupilId: number;
+  pupilName: string;
+  classId: number;
+  className: string;
+  milestoneCount: number;
+  totalTimeouts: number;
+  timeoutsHistory: TimeoutHistoryItem[];
+  handledEscalations?: Array<{
+    pupilId: number;
+    milestoneCount: number;
+    handledAt: string;
+    handledByShort: string | null;
+    handledByName: string | null;
+    notes?: string | null;
+  }>;
+}
+
+export interface HandledEscalation {
+  pupilId: number;
+  pupilName: string;
+  className: string;
+  milestoneCount: number;
+  handledAt: string;
+  handledByShort: string | null;
+  handledByName: string | null;
+  notes?: string | null;
+  totalTimeouts: number;
+}
+
+export interface TimeoutEscalationsResponse {
+  pendingEscalations: PendingEscalation[];
+  handledEscalations: HandledEscalation[];
+  totalPendingCount: number;
+}
+
+export interface AcknowledgeTimeoutEscalationResponse {
+  success: boolean;
+  escalation: {
+    id: string;
+    pupilId: number;
+    milestoneCount: number;
+    handledBy: number;
+    handledAt: string;
+    notes: string | null;
+  };
+}
+
+export async function getTimeoutEscalations(): Promise<TimeoutEscalationsResponse> {
   const res = await apiFetch('/timeouts/escalations');
-  return unwrap(res);
+  return unwrap<TimeoutEscalationsResponse>(res);
 }
 
 export async function acknowledgeTimeoutEscalation(
   pupilId: number,
   milestoneCount: number,
   notes?: string
-) {
+): Promise<AcknowledgeTimeoutEscalationResponse> {
   const res = await apiFetch('/timeouts/escalations/acknowledge', {
     method: 'POST',
     body: JSON.stringify({ pupilId, milestoneCount, notes }),
   });
-  return unwrap(res);
+  return unwrap<AcknowledgeTimeoutEscalationResponse>(res);
 }
 
 // --- Backup -----------------------------------------------------------------
