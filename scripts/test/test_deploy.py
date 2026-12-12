@@ -3,7 +3,6 @@
 import hashlib
 import io
 import os
-import re
 import subprocess
 import sys
 import tarfile
@@ -53,7 +52,7 @@ class TestDeployHardening(unittest.TestCase):
         rendered = deploy.render(deploy.NPM_SH, STAMP='20261209-120000')
         self.assertIn('npm ci --omit=dev --ignore-scripts --no-fund --no-audit', rendered)
         self.assertNotIn('npm install', rendered)
-        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_extract_sh_verifies_sha256_before_tar(self):
@@ -64,7 +63,7 @@ class TestDeployHardening(unittest.TestCase):
         sha_idx = rendered.index('sha256sum -c')
         tar_idx = rendered.index('tar -xzf "$TARBALL"')
         self.assertLess(sha_idx, tar_idx, 'sha256sum check must run before tar -xzf')
-        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True)
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_extract_sh_rejects_tampered_tarball_and_cleans_up(self):
@@ -90,9 +89,9 @@ class TestDeployHardening(unittest.TestCase):
             script = deploy.render(deploy.EXTRACT_SH, STAMP=stamp, SHA256=expected_sha)
             script = script.replace('/opt/smile-releases', releases_dir)
             script = script.replace('/opt/smile-shared', shared_dir)
-            script = script.replace(f'/tmp/smile_update-$STAMP.tar.gz', tarball)
+            script = script.replace('/tmp/smile_update-$STAMP.tar.gz', tarball)
 
-            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True)
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertNotEqual(proc.returncode, 0)
             self.assertFalse(os.path.exists(tarball), 'corrupted tarball must be removed')
             self.assertFalse(
@@ -128,9 +127,8 @@ class TestDeployHardening(unittest.TestCase):
         mock_remote.host.side_effect = fake_host
         mock_remote.ex.side_effect = fake_ex
 
-        with patch.object(deploy, 'Remote', return_value=mock_remote):
-            with self.assertRaises(deploy.DeployError) as cm:
-                deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
+        with patch.object(deploy, 'Remote', return_value=mock_remote), self.assertRaises(deploy.DeployError) as cm:
+            deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         self.assertIn('verify bundle sha256 on Proxmox host', str(cm.exception))
         mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', f'/tmp/smile_update-{stamp}.tar.gz')

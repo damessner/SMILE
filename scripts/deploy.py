@@ -135,7 +135,7 @@ def forbidden_reason(name):
 
 def git(*args):
     proc = subprocess.run(['git', '-C', BASE, *args], capture_output=True,
-                          text=True, encoding='utf-8', errors='replace')
+                          text=True, encoding='utf-8', errors='replace', check=False)
     if proc.returncode != 0:
         raise DeployError(f'git {args[0]} failed: {proc.stderr.strip()}')
     return proc.stdout
@@ -177,7 +177,7 @@ def collect_bundle():
 
 
 def version_text(sha, branch, stamp, dirty):
-    built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    built = dt.datetime.now(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     flag = 'true' if dirty else 'false'
     return f'sha={sha}\nbranch={branch}\nbuilt_utc={built}\nstamp={stamp}\ndirty={flag}\n'
 
@@ -464,6 +464,14 @@ def render(template, **values):
 
 # --- remote transport ---------------------------------------------------------
 
+def _ssh_exceptions():
+    try:
+        import paramiko
+        return (OSError, paramiko.SSHException)
+    except ImportError:
+        return (OSError,)
+
+
 class Remote:
     def __init__(self):
         self.ssh = None
@@ -512,7 +520,7 @@ class Remote:
         self._ensure()
         try:
             return exec_ssh_command(self.ssh, cmd, timeout=timeout)
-        except Exception:
+        except _ssh_exceptions():
             self._ensure()
             return exec_ssh_command(self.ssh, cmd, timeout=timeout)
 
@@ -627,7 +635,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             print('\n=== 5. health check (/health) ===')
             if not wait_healthy(remote):
                 raise DeployError('smile.service did not pass /health')
-        except Exception as exc:
+        except (DeployError, *_ssh_exceptions()) as exc:
             # Includes DeployError and transport failures (dropped SSH session, socket
             # timeout) raised while switching or health-checking.
             print(f'\n!! {exc} - rolling back to {prev}')
@@ -678,13 +686,13 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
                         build_pct_command('exec', CID, '--', 'rm', '-rf', f'{RELEASES}/.incoming-{stamp}')):
                 try:
                     remote.host(cmd, check=False)
-                except Exception:
-                    pass
+                except (DeployError, *_ssh_exceptions()) as exc:
+                    print(f'!! cleanup warning ({cmd}): {exc}')
             if lock_held:
                 try:
                     remote.host(f'rmdir {lock}', check=False)
-                except Exception:
-                    pass
+                except (DeployError, *_ssh_exceptions()) as exc:
+                    print(f'!! cleanup warning (rmdir {lock}): {exc}')
             remote.close()
 
 
@@ -705,7 +713,7 @@ def main(argv):
         print(f'REFUSING: LXC_CONTAINER_ID={CID!r} must be ASCII digits only - it is interpolated into '
               'remote pct commands unquoted (ABBRUCH: LXC_CONTAINER_ID darf nur ASCII-Ziffern enthalten).')
         return 1
-    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')
+    stamp = dt.datetime.now(dt.UTC).strftime('%Y%m%d-%H%M%S')
 
     print('--- SMILE deploy ---')
     print(f'target : Proxmox {HOST} / LXC {CID} / {LIVE} (releases: {RELEASES})')

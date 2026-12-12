@@ -2,11 +2,11 @@
 """
 Unit tests for scripts/export-live-excel.py formula prefix sanitization and workbook generation.
 """
-from datetime import datetime
 import importlib.util
 import os
 import tempfile
 import unittest
+from datetime import datetime
 
 try:
     import openpyxl

@@ -127,7 +127,7 @@ check "case 1: directory never passed to pct pull" "0" "$(grep -c '1932' "$PCT_P
 check "case 1: flag file never passed to pct pull" "0" "$(grep -c -- '-flag' "$PCT_PULL_LOG")"
 check "case 1: valid archive synced to host_dest" "valid-backup-data" "$(cat "$RUN_DIR/host_dest/smile_db_2026-12-09_1930.independent.enc" 2>/dev/null || true)"
 check "case 1: synced archive has mode 600" "600" "$(stat -c '%a' "$RUN_DIR/host_dest/smile_db_2026-12-09_1930.independent.enc")"
-check "case 1: only one file exists in host_dest" "1" "$(ls -1 "$RUN_DIR/host_dest" | wc -l | tr -d ' ')"
+check "case 1: only one file exists in host_dest" "1" "$(find "$RUN_DIR/host_dest" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 check "case 1: warns on unexpected filename" "1" "$(echo "$out" | grep -c 'Skipping unexpected backup filename: smile_db_canary \* end\.independent\.enc')"
 
 # --- Case 2: idempotency (second run does not re-pull existing archive) ------

@@ -9,10 +9,9 @@ Key Isolation Architecture:
     (readable by smile:smile).
   - Storage: /var/backups/smile-independent/ on Proxmox host receives synced off-host encrypted archives.
 """
+import base64
 import os
 import sys
-import tempfile
-import base64
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.stdout.reconfigure(encoding='utf-8')

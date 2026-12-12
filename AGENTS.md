@@ -23,6 +23,10 @@ npm run test:scripts
 npm run build
 npm run build:demo --workspace=client
 python3 scripts/deploy.py --dry-run
+find scripts -name '*.sh' -exec bash -n {} +
+find scripts -name '*.sh' -exec shellcheck {} +
+find scripts -name '*.py' -exec python3 -m py_compile {} +
+ruff check scripts/
 ```
 
 Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` forwards to `npm run lint:design --workspace=client` to match CI.
