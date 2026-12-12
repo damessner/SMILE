@@ -218,6 +218,34 @@
 
 @layer base {
 
+  /*
+    Layout chrome offsets for WCAG 2.2 SC 2.4.11 (Focus Not Obscured) and
+    SC 1.4.10 (Reflow). AppHeader is 64px (h-16), ClassNavBar is 48px
+    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and
+    BulkCardActionBar publishes its live height + bottom gap into
+    --bulk-bar-offset while mounted.
+  */
+  :root {
+    --chrome-top-offset: calc(64px + 48px + env(safe-area-inset-top, 0px) + 16px);
+    --chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));
+    --bulk-bar-offset: 0px;
+  }
+
+  :root[data-has-class-nav='false'] {
+    --chrome-top-offset: calc(64px + env(safe-area-inset-top, 0px) + 16px);
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --chrome-bottom-offset: 0px;
+    }
+  }
+
+  html {
+    scroll-padding-top: var(--chrome-top-offset);
+    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + var(--bulk-bar-offset) + 16px);
+  }
+
   html, body {
 
     overscroll-behavior-y: none;
@@ -554,6 +582,19 @@
   @supports not (backdrop-filter: blur(1px)) {
 
     .material-bottom-bar { background-color: var(--color-surface-1); }
+  }
+
+  /*
+    Floating bulk-action bar: sits 1.25rem above MobileBottomNav on < md
+    viewports (via --chrome-bottom-offset) and 1.25rem above the viewport edge
+    on md+ viewports where --chrome-bottom-offset is 0px.
+  */
+  .bulk-action-bar {
+    position: fixed;
+    bottom: calc(var(--chrome-bottom-offset) + 1.25rem);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
   }
 
   /* --- Form field -------------------------------------------------------
@@ -963,6 +1004,40 @@ summary:focus-visible,
 /* Used by the horizontally scrollable chip rows; hides the scrollbar affordance. */
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/*
+  WCAG 2.2 SC 1.4.10 (Reflow): at short viewports (e.g. 400% zoom on a
+  1280x1024 display -> 320x256 CSS px), sticky headers and fixed bottom bars
+  would permanently consume most of the vertical viewport. Return all chrome
+  bars to normal document flow and zero out scroll-padding offsets.
+*/
+@media (max-height: 480px) {
+  :root,
+  :root[data-has-class-nav='false'] {
+    --chrome-top-offset: 0px;
+    --chrome-bottom-offset: 0px;
+    --bulk-bar-offset: 0px;
+  }
+
+  html {
+    scroll-padding-top: 0px;
+    scroll-padding-bottom: 0px;
+  }
+
+  .app-header-chrome,
+  .mobile-bottom-nav {
+    position: static;
+  }
+
+  .bulk-action-bar {
+    position: static;
+    transform: none;
+    margin-top: 1rem;
+    margin-inline: auto;
+    width: 100%;
+    max-width: 100%;
+  }
+}
 
 @media print {
 
