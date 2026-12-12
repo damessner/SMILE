@@ -11,9 +11,11 @@ struct SMILEApp: App {
                     if user.mustChangePassword == true {
                         ForcePasswordChangeView(user: user)
                             .environmentObject(api)
+                            .environmentObject(api.outbox)
                     } else {
                         MainTabView(user: user)
                             .environmentObject(api)
+                            .environmentObject(api.outbox)
                     }
                 } else {
                     LoginView()

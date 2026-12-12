@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainTabView: View {
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var outbox: OfflineOutboxService
     @Environment(\.scenePhase) private var scenePhase
     let user: User
 
@@ -9,6 +10,7 @@ struct MainTabView: View {
     @State private var activeTimeoutCount: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
+    @State private var showOutboxSheet = false
 
     enum AppTab: Hashable {
         case schulalltag
@@ -53,17 +55,23 @@ struct MainTabView: View {
 
         }
         .safeAreaInset(edge: .top) {
-            if user.viewAs == true {
-                HStack(spacing: 8) {
-                    Image(systemName: "eye.fill")
-                    Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
-                        .font(.caption.weight(.semibold))
-                    Spacer()
+            VStack(spacing: 0) {
+                if user.viewAs == true {
+                    HStack(spacing: 8) {
+                        Image(systemName: "eye.fill")
+                        Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.30))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.orange.opacity(0.30))
+
+                if shouldShowOutboxBanner {
+                    offlineSyncBanner
+                }
             }
         }
         .sheet(isPresented: $showAccountSheet) {
@@ -72,6 +80,10 @@ struct MainTabView: View {
         }
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewSheet()
+        }
+        .sheet(isPresented: $showOutboxSheet) {
+            OfflineOutboxSheet()
+                .environmentObject(outbox)
         }
         .task {
             if user.viewAs != true, !ReleaseNotesStore.hasSeen(username: user.username) {
@@ -87,9 +99,108 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
+                Task {
+                    _ = await outbox.flush()
+                    await refreshActiveBadge()
+                }
+            }
+        }
+        .onChange(of: outbox.syncRevision) { _, newRevision in
+            if newRevision > 0 {
                 Task { await refreshActiveBadge() }
             }
         }
+    }
+
+    private var shouldShowOutboxBanner: Bool {
+        !api.isDemoMode && user.viewAs != true && (!outbox.isOnline || outbox.pendingCount > 0 || outbox.failedCount > 0)
+    }
+
+    private var outboxBannerText: String {
+        let pending = outbox.pendingCount
+        let failed = outbox.failedCount
+        let pendingWord = pending == 1 ? "ausstehende Aktion" : "ausstehende Aktionen"
+        let failedWord = failed == 1 ? "fehlgeschlagene Aktion" : "fehlgeschlagene Aktionen"
+
+        if !outbox.isOnline {
+            if pending > 0 {
+                return "Offline · \(pending) \(pendingWord)"
+            }
+            if failed > 0 {
+                return "Offline · \(failed) \(failedWord)"
+            }
+            return "Offline · Änderungen werden lokal gespeichert"
+        }
+        if outbox.isFlushing {
+            return "Wird gesendet… (\(pending))"
+        }
+        if pending > 0 {
+            return "\(pending) \(pendingWord)"
+        }
+        return "\(failed) \(failedWord)"
+    }
+
+    private var offlineSyncBanner: some View {
+        let amber = Color(red: 0.97, green: 0.75, blue: 0.11)
+        let isErrorOnly = outbox.isOnline && outbox.pendingCount == 0 && outbox.failedCount > 0
+        let accent = isErrorOnly ? Color.red : amber
+
+        return HStack(spacing: 10) {
+            Button {
+                showOutboxSheet = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: !outbox.isOnline ? "icloud.slash" : (isErrorOnly ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(accent)
+                    Text(outboxBannerText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if outbox.pendingCount > 0 {
+                Button {
+                    Task { _ = await outbox.flush() }
+                } label: {
+                    if outbox.isFlushing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.black)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    } else {
+                        Text("Jetzt senden")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(red: 0.25, green: 0.18, blue: 0.0))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                }
+                .background(amber, in: Capsule())
+                .disabled(outbox.isFlushing)
+            } else {
+                Button("Details") {
+                    showOutboxSheet = true
+                }
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(accent)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(accent.opacity(0.40), lineWidth: 1)
+        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Color(red: 0.05, green: 0.07, blue: 0.12))
     }
 
     @ToolbarContentBuilder
@@ -194,5 +305,127 @@ struct AccountSheetView: View {
         case "teacher": return "Lehrperson"
         default: return role
         }
+    }
+}
+
+struct OfflineOutboxSheet: View {
+    @EnvironmentObject var outbox: OfflineOutboxService
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Verbindungsstatus") {
+                    HStack {
+                        Image(systemName: outbox.isOnline ? "wifi" : "icloud.slash")
+                            .foregroundStyle(outbox.isOnline ? .green : .yellow)
+                        Text(outbox.isOnline ? "Online" : "Offline")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        if outbox.pendingCount > 0 {
+                            Button {
+                                Task { _ = await outbox.flush() }
+                            } label: {
+                                if outbox.isFlushing {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text("Jetzt senden")
+                                        .font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.yellow)
+                            .foregroundStyle(.black)
+                            .controlSize(.small)
+                            .disabled(outbox.isFlushing || !outbox.isOnline)
+                        }
+                    }
+                }
+
+                Section("Ausstehende Aktionen (\(outbox.pendingCount))") {
+                    if outbox.pendingEntries.isEmpty {
+                        Text("Keine ausstehenden Aktionen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(outbox.pendingEntries) { entry in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(entry.label)
+                                        .font(.subheadline.weight(.semibold))
+                                    if let note = entry.note, !note.isEmpty {
+                                        Text(note)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text("Wird bei Verbindung gesendet · \(formatEpochMs(entry.createdAtEpochMs))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.yellow)
+                                }
+                                Spacer()
+                                Button("Verwerfen", role: .destructive) {
+                                    outbox.removePending(id: entry.id)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                if !outbox.failedEntries.isEmpty {
+                    Section {
+                        ForEach(outbox.failedEntries) { failed in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(failed.entry.label)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(failed.errorMessage)
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                    Text(formatEpochMs(failed.failedAtEpochMs))
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Spacer()
+                                Button("Verwerfen", role: .destructive) {
+                                    outbox.discardFailed(id: failed.entry.id)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        if outbox.failedEntries.count > 1 {
+                            Button("Alle fehlgeschlagenen verwerfen", role: .destructive) {
+                                outbox.clearFailed()
+                            }
+                        }
+                    } header: {
+                        Text("Fehlgeschlagene Aktionen (\(outbox.failedCount))")
+                    }
+                }
+            }
+            .navigationTitle("Offline-Warteschlange")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func formatEpochMs(_ epochMs: Int64) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(epochMs) / 1000.0)
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "de_AT")
+        out.dateStyle = .short
+        out.timeStyle = .short
+        return out.string(from: date)
     }
 }

@@ -1,6 +1,7 @@
 package at.ac.mstelfs.smile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,7 +52,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,12 +71,15 @@ import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.AssessmentRank
 import at.ac.mstelfs.smile.data.ClassCardItem
+import at.ac.mstelfs.smile.data.OutboxEntry
+import at.ac.mstelfs.smile.data.OutboxMutationKind
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
+import at.ac.mstelfs.smile.data.WriteOutcome
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
@@ -150,6 +157,7 @@ fun SchulalltagScreen(
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+    val outboxState by api.outbox.state.collectAsState()
 
     val currentClass = classes.firstOrNull { it.id == selectedClassId }
     val displayedSubjectCode: String? =
@@ -220,6 +228,11 @@ fun SchulalltagScreen(
     LaunchedEffect(selectedClassId) {
         // loadInitialData already loads the first selection; this covers later changes.
         if (initialLoaded && selectedClassId != null) loadClassDetails(selectedClassId!!)
+    }
+    LaunchedEffect(outboxState.syncRevision) {
+        if (outboxState.syncRevision > 0) {
+            selectedClassId?.let { loadClassDetails(it) }
+        }
     }
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -339,7 +352,7 @@ fun SchulalltagScreen(
             )
         }
 
-        errorMessage?.let { error ->
+        if (errorMessage != null && pupils.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -349,7 +362,7 @@ fun SchulalltagScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
-                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(errorMessage!!, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { loadInitialData() } }) {
                     Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -361,6 +374,21 @@ fun SchulalltagScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator()
                     Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                }
+            }
+        } else if (pupils.isEmpty() && errorMessage != null) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(40.dp))
+                    Text("Daten konnten nicht geladen werden", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        errorMessage!!,
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                    )
+                    Button(onClick = { scope.launch { loadInitialData() } }) {
+                        Text("Erneut versuchen", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         } else if (filteredPupils.isEmpty()) {
@@ -414,9 +442,11 @@ fun SchulalltagScreen(
                     api = api,
                     action = action,
                     classId = classId,
-                    onSuccess = {
+                    onSuccess = { outcome ->
                         pendingAction = null
-                        scope.launch { selectedClassId?.let { loadClassDetails(it) } }
+                        if (outcome == WriteOutcome.Sent) {
+                            scope.launch { selectedClassId?.let { loadClassDetails(it) } }
+                        }
                     },
                     onDismiss = { pendingAction = null },
                 )
@@ -436,15 +466,17 @@ fun SchulalltagScreen(
                 pupil = pupil,
                 cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
                 timeouts = classTimeouts.filter { it.pupilId == pupil.id },
+                pendingOutboxEntries = outboxState.pendingEntries,
                 onRevokeCard = { cardId ->
-                    scope.launch {
-                        try {
-                            api.revokeCard(cardId)
-                            Haptics.run { view.notify(true) }
-                            historyPupil = null
-                            selectedClassId?.let { loadClassDetails(it) }
-                        } catch (_: Exception) { }
+                    val outcome = api.revokeCard(
+                        cardId = cardId,
+                        pupilId = pupil.id,
+                        pupilName = pupil.fullName,
+                    )
+                    if (outcome == WriteOutcome.Sent) {
+                        selectedClassId?.let { loadClassDetails(it) }
                     }
+                    outcome
                 },
                 onDismiss = { historyPupil = null },
             )
@@ -630,7 +662,7 @@ private fun ActionConfirmContent(
     api: ApiClient,
     action: PendingPupilAction,
     classId: Int,
-    onSuccess: () -> Unit,
+    onSuccess: (WriteOutcome) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
@@ -653,13 +685,13 @@ private fun ActionConfirmContent(
         errorMessage = null
         scope.launch {
             try {
-                when (action.kind) {
+                val outcome = when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note)
+                        api.issueCard(action.pupil.id, classId, "green", note, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note)
+                        api.issueCard(action.pupil.id, classId, "red", note, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.Timeout -> {
                         val dateKey = if (isRetroactive) {
                             retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
@@ -668,13 +700,14 @@ private fun ActionConfirmContent(
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                            pupilName = action.pupil.fullName,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
-                        api.sendToCooldown(action.pupil.id, classId, note)
+                        api.sendToCooldown(action.pupil.id, classId, note, pupilName = action.pupil.fullName)
                 }
                 Haptics.run { view.notify(true) }
-                onSuccess()
+                onSuccess(outcome)
             } catch (e: Exception) {
                 Haptics.run { view.notify(false) }
                 errorMessage = e.localizedMessage
@@ -782,18 +815,47 @@ private fun ActionConfirmContent(
 
 // MARK: - Pupil history sheet
 
+private sealed interface BehaviorProfileLoadState {
+    data object Loading : BehaviorProfileLoadState
+    data class Loaded(val profile: PupilBehaviorProfile) : BehaviorProfileLoadState
+    data class Failed(val message: String) : BehaviorProfileLoadState
+}
+
 @Composable
 private fun PupilHistoryContent(
     api: ApiClient,
     pupil: PupilWithData,
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
-    onRevokeCard: (String) -> Unit,
+    pendingOutboxEntries: List<OutboxEntry>,
+    onRevokeCard: suspend (String) -> WriteOutcome,
     onDismiss: () -> Unit,
 ) {
-    var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
-    LaunchedEffect(pupil.id) {
-        behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var profileState by remember { mutableStateOf<BehaviorProfileLoadState>(BehaviorProfileLoadState.Loading) }
+    var profileReloadTrigger by remember { mutableIntStateOf(0) }
+    var revokingCardId by remember { mutableStateOf<String?>(null) }
+    var revokeError by remember { mutableStateOf<String?>(null) }
+
+    val queuedIssueCards = pendingOutboxEntries.filter {
+        it.kind == OutboxMutationKind.IssueCard && it.pupilId == pupil.id
+    }
+    val queuedRevokeCardIds = pendingOutboxEntries
+        .filter { it.kind == OutboxMutationKind.RevokeCard && it.cardId != null }
+        .mapNotNull { it.cardId }
+        .toSet()
+
+    LaunchedEffect(pupil.id, profileReloadTrigger) {
+        profileState = BehaviorProfileLoadState.Loading
+        profileState = try {
+            BehaviorProfileLoadState.Loaded(api.getPupilBehaviorProfile(pupil.id))
+        } catch (e: Exception) {
+            BehaviorProfileLoadState.Failed(
+                e.localizedMessage ?: "Verhaltensprofil konnte nicht geladen werden."
+            )
+        }
     }
 
     Column(
@@ -808,42 +870,107 @@ private fun PupilHistoryContent(
             TextButton(onClick = onDismiss) { Text("Fertig", fontWeight = FontWeight.Bold) }
         }
 
-        behaviorProfile?.let { profile ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "Stufe ${profile.calculation.currentStage}: ${profile.calculation.stageInfo.title}",
-                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        profile.pupil.currentRank,
-                        color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+        // Behavior profile section (3-state loader: loading / loaded / failed)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            when (val state = profileState) {
+                BehaviorProfileLoadState.Loading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            "Verhaltensprofil wird geladen…",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
-                Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                val actions = profile.actions.orEmpty()
-                if (actions.isEmpty()) {
-                    Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                } else {
-                    actions.forEach { a ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text(a.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                is BehaviorProfileLoadState.Failed -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF93000A).copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFFF87171).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFF87171),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Verhaltensprofil konnte nicht geladen werden.",
+                                color = Color(0xFFF87171),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (state.message != "Verhaltensprofil konnte nicht geladen werden.") {
+                                Text(
+                                    state.message,
+                                    color = Color(0xFFF87171).copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                )
                             }
-                            if (!a.notes.isNullOrEmpty()) {
-                                Text(a.notes, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                            }
-                            (a.actionDate ?: a.createdAt)?.let {
-                                Text(formatIso(it), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { profileReloadTrigger += 1 },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("Erneut laden", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                }
+                is BehaviorProfileLoadState.Loaded -> {
+                    val profile = state.profile
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "Stufe ${profile.calculation.currentStage}: ${profile.calculation.stageInfo.title}",
+                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                profile.pupil.currentRank,
+                                color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        val actions = profile.actions.orEmpty()
+                        if (actions.isEmpty()) {
+                            Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        } else {
+                            actions.forEach { a ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(a.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                                    }
+                                    if (!a.notes.isNullOrEmpty()) {
+                                        Text(a.notes, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                    }
+                                    (a.actionDate ?: a.createdAt)?.let {
+                                        Text(formatIso(it), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -851,33 +978,111 @@ private fun PupilHistoryContent(
             }
         }
 
+        // Inline card revocation error banner
+        revokeError?.let { err ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF93000A).copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0xFFF87171).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+                Text(err, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+        }
+
         // Cards
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-            if (cards.isEmpty()) {
+            val totalCardCount = cards.size + queuedIssueCards.size
+            Text("Karten ($totalCardCount)", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            if (cards.isEmpty() && queuedIssueCards.isEmpty()) {
                 Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
-                cards.forEach { card ->
-                    Row(
+                queuedIssueCards.forEach { queued ->
+                    val cType = queued.cardType ?: "yellow"
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(cType), CircleShape))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(cardLabel(cType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                if (!queued.note.isNullOrEmpty()) {
+                                    Text(queued.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                }
                             }
-                            if (!card.note.isNullOrEmpty()) {
-                                Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                            }
-                            Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                         }
-                        TextButton(onClick = { onRevokeCard(card.id) }) {
-                            Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        QueuedSyncChip()
+                    }
+                }
+                cards.forEach { card ->
+                    val isRevoking = revokingCardId == card.id
+                    val isRevokeQueued = queuedRevokeCardIds.contains(card.id)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (!card.note.isNullOrEmpty()) {
+                                    Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                }
+                                Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (revokingCardId != null) return@OutlinedButton
+                                    revokingCardId = card.id
+                                    revokeError = null
+                                    scope.launch {
+                                        try {
+                                            val outcome = onRevokeCard(card.id)
+                                            Haptics.run { view.notify(true) }
+                                            if (outcome == WriteOutcome.Sent) {
+                                                onDismiss()
+                                            }
+                                        } catch (e: Exception) {
+                                            Haptics.run { view.notify(false) }
+                                            revokeError = e.localizedMessage ?: "Karte konnte nicht widerrufen werden."
+                                        } finally {
+                                            revokingCardId = null
+                                        }
+                                    }
+                                },
+                                enabled = revokingCardId == null && !isRevokeQueued,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                if (isRevoking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFFF87171),
+                                    )
+                                } else {
+                                    Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        if (isRevokeQueued) {
+                            QueuedSyncChip()
                         }
                     }
                 }
@@ -919,5 +1124,31 @@ private fun PupilHistoryContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QueuedSyncChip() {
+    Row(
+        modifier = Modifier
+            .padding(start = 20.dp)
+            .background(Color(0xFFF7BE1D).copy(alpha = 0.15f), CircleShape)
+            .border(1.dp, Color(0xFFF7BE1D).copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.Schedule,
+            contentDescription = null,
+            tint = Color(0xFFF7BE1D),
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            "Wird bei Verbindung gesendet",
+            color = Color(0xFFF7BE1D),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }

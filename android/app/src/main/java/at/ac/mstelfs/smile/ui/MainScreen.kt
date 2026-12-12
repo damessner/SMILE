@@ -1,25 +1,39 @@
 package at.ac.mstelfs.smile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,11 +41,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,17 +63,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.CredentialsStore
+import at.ac.mstelfs.smile.data.OutboxState
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
@@ -75,6 +101,11 @@ fun MainScreen(api: ApiClient, user: User) {
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    var showOutboxSheet by remember { mutableStateOf(false) }
+
+    val outboxState by api.outbox.state.collectAsState()
+    val isDemoMode by api.isDemoMode.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
 
@@ -82,6 +113,25 @@ fun MainScreen(api: ApiClient, user: User) {
         try {
             activeTimeoutCount = api.getActiveTimeouts().size
         } catch (_: Exception) { /* keep old badge on transient errors */ }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    api.outbox.flush()
+                    refreshActiveBadge()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(outboxState.syncRevision) {
+        if (outboxState.syncRevision > 0) {
+            refreshActiveBadge()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -189,6 +239,15 @@ fun MainScreen(api: ApiClient, user: User) {
                     )
                 }
             }
+            val showOutboxBanner = !isDemoMode && user.viewAs != true &&
+                (!outboxState.isOnline || outboxState.pendingCount > 0 || outboxState.failedCount > 0)
+            if (showOutboxBanner) {
+                OfflineSyncBanner(
+                    state = outboxState,
+                    onOpenDetails = { showOutboxSheet = true },
+                    onFlushNow = { scope.launch { api.outbox.flush() } },
+                )
+            }
             when (selectedTab) {
                 AppTab.Schulalltag -> SchulalltagScreen(api, user, onActiveCountChanged)
                 AppTab.Lernwerkstatt -> LernwerkstattScreen(api, onActiveCountChanged)
@@ -224,6 +283,281 @@ fun MainScreen(api: ApiClient, user: User) {
             containerColor = SmileBackground,
         ) {
             WhatsNewContent(onDismiss = { showWhatsNew = false })
+        }
+    }
+
+    if (showOutboxSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showOutboxSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileSurfaceCard,
+        ) {
+            OfflineOutboxSheetContent(
+                state = outboxState,
+                onFlushNow = { scope.launch { api.outbox.flush() } },
+                onDiscardPending = { id -> api.outbox.removePending(id) },
+                onDiscardFailed = { id -> api.outbox.discardFailed(id) },
+                onClearFailed = { api.outbox.clearFailed() },
+                onDismiss = { showOutboxSheet = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineSyncBanner(
+    state: OutboxState,
+    onOpenDetails: () -> Unit,
+    onFlushNow: () -> Unit,
+) {
+    val amber = Color(0xFFF7BE1D)
+    val isErrorOnly = state.isOnline && state.pendingCount == 0 && state.failedCount > 0
+    val accent = if (isErrorOnly) Color(0xFFF87171) else amber
+
+    val pendingWord = if (state.pendingCount == 1) "ausstehende Aktion" else "ausstehende Aktionen"
+    val failedWord = if (state.failedCount == 1) "fehlgeschlagene Aktion" else "fehlgeschlagene Aktionen"
+    val label = when {
+        !state.isOnline && state.pendingCount > 0 -> "Offline · ${state.pendingCount} $pendingWord"
+        !state.isOnline && state.failedCount > 0 -> "Offline · ${state.failedCount} $failedWord"
+        !state.isOnline -> "Offline · Änderungen werden lokal gespeichert"
+        state.isFlushing -> "Wird gesendet… (${state.pendingCount})"
+        state.pendingCount > 0 -> "${state.pendingCount} $pendingWord"
+        else -> "${state.failedCount} $failedWord"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SmileSurfaceCard)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accent.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenDetails)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = when {
+                    !state.isOnline -> Icons.Default.CloudOff
+                    isErrorOnly -> Icons.Default.Warning
+                    else -> Icons.Default.Sync
+                },
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.pendingCount > 0) {
+                Button(
+                    onClick = onFlushNow,
+                    enabled = !state.isFlushing,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = amber,
+                        contentColor = Color(0xFF3F2E00),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    if (state.isFlushing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF3F2E00),
+                        )
+                    } else {
+                        Text("Jetzt senden", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                TextButton(
+                    onClick = onOpenDetails,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Details", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineOutboxSheetContent(
+    state: OutboxState,
+    onFlushNow: () -> Unit,
+    onDiscardPending: (String) -> Unit,
+    onDiscardFailed: (String) -> Unit,
+    onClearFailed: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val amber = Color(0xFFF7BE1D)
+    val timeFmt = remember { DateTimeFormatter.ofPattern("dd.MM., HH:mm") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Offline-Warteschlange", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            TextButton(onClick = onDismiss) { Text("Fertig", fontWeight = FontWeight.Bold) }
+        }
+
+        // Connection status row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                if (state.isOnline) Icons.Default.Wifi else Icons.Default.CloudOff,
+                contentDescription = null,
+                tint = if (state.isOnline) Green else amber,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                if (state.isOnline) "Online" else "Offline",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.pendingCount > 0) {
+                Button(
+                    onClick = onFlushNow,
+                    enabled = state.isOnline && !state.isFlushing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = amber,
+                        contentColor = Color(0xFF3F2E00),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    if (state.isFlushing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF3F2E00),
+                        )
+                    } else {
+                        Text("Jetzt senden", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Pending entries
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Ausstehende Aktionen (${state.pendingCount})",
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                fontSize = 14.sp,
+            )
+            if (state.pendingEntries.isEmpty()) {
+                Text("Keine ausstehenden Aktionen.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            } else {
+                state.pendingEntries.forEach { entry ->
+                    val ts = Instant.ofEpochMilli(entry.createdAtEpochMs)
+                        .atZone(ZoneId.systemDefault())
+                        .format(timeFmt)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(entry.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            if (!entry.note.isNullOrEmpty()) {
+                                Text(entry.note, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                            }
+                            Text(
+                                "Wird bei Verbindung gesendet · $ts",
+                                color = amber,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onDiscardPending(entry.id) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("Verwerfen", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Failed entries
+        if (state.failedEntries.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Fehlgeschlagene Aktionen (${state.failedCount})",
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF87171),
+                        fontSize = 14.sp,
+                    )
+                    if (state.failedEntries.size > 1) {
+                        TextButton(onClick = onClearFailed) {
+                            Text("Alle verwerfen", color = Color(0xFFF87171), fontSize = 12.sp)
+                        }
+                    }
+                }
+                state.failedEntries.forEach { failed ->
+                    val ts = Instant.ofEpochMilli(failed.failedAtEpochMs)
+                        .atZone(ZoneId.systemDefault())
+                        .format(timeFmt)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF93000A).copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFFF87171).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(failed.entry.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(failed.errorMessage, color = Color(0xFFF87171), fontSize = 12.sp)
+                            Text(ts, color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onDiscardFailed(failed.entry.id) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("Verwerfen", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var outbox: OfflineOutboxService
     var onActiveCountChanged: (Int) -> Void
 
     @State private var activeItems: [TimeoutIncident] = []
@@ -13,6 +14,7 @@ struct LernwerkstattView: View {
     @State private var resolvingItem: TimeoutIncident?
     @State private var resolutionNote = ""
     @State private var resolveError: String?
+    @State private var isResolving = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,19 +26,30 @@ struct LernwerkstattView: View {
             .padding()
             .background(Color(red: 0.05, green: 0.07, blue: 0.12))
 
-            if let error = errorMessage {
+            let items = showHistory ? historyItems : activeItems
+
+            if let error = errorMessage, !items.isEmpty {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .padding(8)
             }
 
-            let items = showHistory ? historyItems : activeItems
-
             if isLoading && items.isEmpty {
                 Spacer()
                 ProgressView("Lernwerkstatt wird geladen…")
                 Spacer()
+            } else if items.isEmpty, let error = errorMessage {
+                ContentUnavailableView {
+                    Label("Lernwerkstatt konnte nicht geladen werden", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Erneut versuchen") {
+                        Task { await loadData() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             } else if items.isEmpty {
                 ContentUnavailableView(
                     showHistory ? "Noch keine abgeschlossenen Einträge" : "Lernwerkstatt ist aktuell frei",
@@ -77,6 +90,7 @@ struct LernwerkstattView: View {
                     Section("Rückmeldung aus der Lernwerkstatt (optional)") {
                         TextField("z. B. Arbeitsauftrag ruhig erledigt…", text: $resolutionNote, axis: .vertical)
                             .lineLimit(3...5)
+                            .disabled(isResolving)
                     }
 
                     if let resolveError {
@@ -92,18 +106,32 @@ struct LernwerkstattView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Abbrechen") { resolvingItem = nil }
+                            .disabled(isResolving)
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Abschließen") {
+                        Button {
                             Task {
                                 await completeResolve(item)
                             }
+                        } label: {
+                            if isResolving {
+                                ProgressView()
+                            } else {
+                                Text("Abschließen")
+                                    .fontWeight(.bold)
+                            }
                         }
-                        .fontWeight(.bold)
+                        .disabled(isResolving)
                     }
                 }
             }
+            .interactiveDismissDisabled(isResolving)
             .presentationDetents([.medium])
+        }
+        .onChange(of: outbox.syncRevision) { _, newRevision in
+            if newRevision > 0 {
+                Task { await loadData() }
+            }
         }
         .task {
             await loadData()
@@ -214,12 +242,22 @@ struct LernwerkstattView: View {
     }
 
     private func completeResolve(_ item: TimeoutIncident) async {
+        guard !isResolving else { return }
+        isResolving = true
         resolveError = nil
+        defer { isResolving = false }
+
         do {
-            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote)
+            let outcome = try await api.resolveTimeout(
+                id: item.id,
+                resolutionNote: resolutionNote,
+                pupilName: item.pupil_name
+            )
             Haptics.notify(.success)
             resolvingItem = nil
-            await loadData()
+            if outcome == .sent {
+                await loadData()
+            }
         } catch {
             Haptics.notify(.error)
             // Keep the sheet open and show the reason inside it; the banner behind

@@ -42,7 +42,7 @@ sealed class ApiException(message: String) : Exception(message) {
     class Unauthorized(message: String) : ApiException(message)
     data object PasswordChangeRequired : ApiException("Bitte ändern Sie zuerst Ihr Start-Passwort.")
     class ServerError(val status: Int, message: String, val code: String?) : ApiException(message)
-    class NetworkError(message: String) : ApiException(message)
+    class NetworkError(message: String, val isOfflineOrTransient: Boolean = true) : ApiException(message)
     class DecodingError(detail: String) : ApiException("Antwort des Servers konnte nicht verarbeitet werden ($detail).")
 }
 
@@ -229,6 +229,18 @@ class ApiClient(private val appContext: Context) {
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
 
+    val outbox: OfflineOutboxService = OfflineOutboxService(
+        storageDir = java.io.File(appContext.filesDir, "outbox"),
+        connectivityMonitor = AndroidConnectivityMonitor(appContext),
+        executor = { entry ->
+            perform(entry.path, method = entry.method, bodyJson = entry.bodyJson)
+        },
+        onSessionExpired = {
+            currentUser.value = null
+            isAuthenticated.value = false
+        },
+    )
+
     init {
         if (initialServerResolution.rejectedURL != null) {
             prefs.edit().putString(KEY_SERVER_URL, initialServerResolution.url).apply()
@@ -295,6 +307,7 @@ class ApiClient(private val appContext: Context) {
         baseURL = normalized
         migratedInsecureServerURL.value = null
         if (changed) {
+            outbox.configureScope(null, null)
             currentUser.value = null
             isAuthenticated.value = false
             isDemoMode.value = false
@@ -348,6 +361,8 @@ class ApiClient(private val appContext: Context) {
         val code = errPayload?.code
 
         if (response.code == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD") {
+            outbox.clearAll()
+            outbox.configureScope(null, null)
             currentUser.value = null
             isAuthenticated.value = false
             throw ApiException.Unauthorized(message)
@@ -363,20 +378,26 @@ class ApiClient(private val appContext: Context) {
     private fun mapNetworkError(e: Exception): ApiException.NetworkError {
         return when (e) {
             is SSLException -> ApiException.NetworkError(
-                "TLS-Zertifikat des SMILE-Servers nicht vertrauenswürdig. Bitte Server-Adresse prüfen oder Admin kontaktieren."
+                "TLS-Zertifikat des SMILE-Servers nicht vertrauenswürdig. Bitte Server-Adresse prüfen oder Admin kontaktieren.",
+                isOfflineOrTransient = false,
             )
             is SocketTimeoutException, is UnknownHostException, is ConnectException ->
                 ApiException.NetworkError(
-                    "SMILE-Server nicht erreichbar. Bitte Schul-WLAN und Netzwerkverbindung prüfen."
+                    "SMILE-Server nicht erreichbar. Bitte Schul-WLAN und Netzwerkverbindung prüfen.",
+                    isOfflineOrTransient = true,
                 )
             else -> {
                 val msg = e.message ?: ""
                 if (msg.contains("CLEARTEXT", ignoreCase = true) || e.javaClass.simpleName.contains("CleartextNotPermitted")) {
                     ApiException.NetworkError(
-                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden."
+                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden.",
+                        isOfflineOrTransient = false,
                     )
                 } else {
-                    ApiException.NetworkError("Netzwerkfehler: ${e.localizedMessage ?: msg}")
+                    ApiException.NetworkError(
+                        "Netzwerkfehler: ${e.localizedMessage ?: msg}",
+                        isOfflineOrTransient = true,
+                    )
                 }
             }
         }
@@ -402,11 +423,37 @@ class ApiClient(private val appContext: Context) {
         perform(path, method, bodyJson)
     }
 
+    private fun canQueueClassroomWrite(path: String): Boolean {
+        val user = currentUser.value ?: return false
+        if (isDemoMode.value || user.viewAs == true) return false
+        return !OfflineOutboxService.isDisallowedPath(path)
+    }
+
+    private suspend fun performClassroomWrite(entry: OutboxEntry): WriteOutcome {
+        val canQueue = canQueueClassroomWrite(entry.path)
+        if (canQueue && !outbox.isOnline) {
+            outbox.enqueue(entry)
+            return WriteOutcome.Queued
+        }
+        return try {
+            performNoContent(entry.path, method = entry.method, bodyJson = entry.bodyJson)
+            WriteOutcome.Sent
+        } catch (e: ApiException.NetworkError) {
+            if (canQueue && e.isOfflineOrTransient) {
+                outbox.enqueue(entry)
+                WriteOutcome.Queued
+            } else {
+                throw e
+            }
+        }
+    }
+
     // MARK: - Auth
 
     suspend fun login(username: String, password: String): User {
         if (DemoReviewService.matchesCredentials(username, password)) {
             demoService.reset()
+            outbox.configureScope(null, null)
             isDemoMode.value = true
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
@@ -423,6 +470,11 @@ class ApiClient(private val appContext: Context) {
         )
         currentUser.value = res.user
         isAuthenticated.value = true
+        if (res.user.viewAs == true) {
+            outbox.configureScope(null, null)
+        } else {
+            outbox.configureScope(res.user.username, baseURL)
+        }
         return res.user
     }
 
@@ -431,6 +483,7 @@ class ApiClient(private val appContext: Context) {
             return
         }
         if (isDemoMode.value) {
+            outbox.configureScope(null, null)
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
             return
@@ -446,11 +499,18 @@ class ApiClient(private val appContext: Context) {
             }
             currentUser.value = user
             isAuthenticated.value = true
+            if (user.viewAs == true) {
+                outbox.configureScope(null, null)
+            } else {
+                outbox.configureScope(user.username, baseURL)
+            }
         } catch (error: ApiException) {
             // Only an explicit 401 ends the session. A network or decoding failure
             // (server unreachable, captive portal, …) must NOT sign the teacher out:
             // the session cookie may still be perfectly valid.
             if (error is ApiException.Unauthorized) {
+                outbox.clearAll()
+                outbox.configureScope(null, null)
                 currentUser.value = null
                 isAuthenticated.value = false
             }
@@ -460,6 +520,8 @@ class ApiClient(private val appContext: Context) {
     }
 
     suspend fun logout() {
+        outbox.clearAll()
+        outbox.configureScope(null, null)
         if (isDemoMode.value) {
             isDemoMode.value = false
             currentUser.value = null
@@ -520,26 +582,66 @@ class ApiClient(private val appContext: Context) {
         return request("/cards/class/$classId")
     }
 
-    suspend fun issueCard(pupilId: Int, classId: Int, cardType: String, note: String?) {
+    suspend fun issueCard(
+        pupilId: Int,
+        classId: Int,
+        cardType: String,
+        note: String?,
+        pupilName: String? = null,
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim())
-            return
+            return WriteOutcome.Sent
         }
+        val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
             put("cardType", cardType)
-            note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+            trimmedNote?.let { put("note", it) }
         }
-        performNoContent("/cards", method = "POST", bodyJson = body)
+        val cardTitle = when (cardType) {
+            "green" -> "Grüne Karte"
+            "yellow" -> "Gelbe Karte"
+            "red" -> "Rote Karte"
+            else -> "Karte"
+        }
+        val label = if (!pupilName.isNullOrBlank()) "$cardTitle für $pupilName" else cardTitle
+        return performClassroomWrite(
+            OutboxEntry(
+                kind = OutboxMutationKind.IssueCard,
+                label = label,
+                path = "/cards",
+                method = "POST",
+                bodyJson = body,
+                pupilId = pupilId,
+                cardType = cardType,
+                note = trimmedNote,
+            )
+        )
     }
 
-    suspend fun revokeCard(cardId: String) {
+    suspend fun revokeCard(
+        cardId: String,
+        pupilId: Int? = null,
+        pupilName: String? = null,
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.revokeCard(cardId)
-            return
+            return WriteOutcome.Sent
         }
-        performNoContent("/cards/$cardId/revoke", method = "POST")
+        val label = if (!pupilName.isNullOrBlank()) "Karte widerrufen ($pupilName)" else "Karte widerrufen"
+        return performClassroomWrite(
+            OutboxEntry(
+                kind = OutboxMutationKind.RevokeCard,
+                label = label,
+                path = "/cards/$cardId/revoke",
+                method = "POST",
+                bodyJson = null,
+                pupilId = pupilId,
+                cardId = cardId,
+            )
+        )
     }
 
     // MARK: - Time-Out & Cool-Down (Lernwerkstatt)
@@ -565,10 +667,11 @@ class ApiClient(private val appContext: Context) {
         taskAssignment: String,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
-    ) {
+        pupilName: String? = null,
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment)
-            return
+            return WriteOutcome.Sent
         }
         val body = jsonBody {
             put("pupilId", pupilId)
@@ -581,35 +684,78 @@ class ApiClient(private val appContext: Context) {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        performNoContent("/timeouts", method = "POST", bodyJson = body)
+        val label = if (!pupilName.isNullOrBlank()) "Time-Out für $pupilName" else "Time-Out senden"
+        return performClassroomWrite(
+            OutboxEntry(
+                kind = OutboxMutationKind.SendToTimeout,
+                label = label,
+                path = "/timeouts",
+                method = "POST",
+                bodyJson = body,
+                pupilId = pupilId,
+                note = taskAssignment,
+            )
+        )
     }
 
-    suspend fun sendToCooldown(pupilId: Int, classId: Int, note: String?) {
+    suspend fun sendToCooldown(
+        pupilId: Int,
+        classId: Int,
+        note: String?,
+        pupilName: String? = null,
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
                 pupilId, classId, "cooldown",
                 note?.trim()?.takeIf { it.isNotEmpty() } ?: "Cool-Down"
             )
-            return
+            return WriteOutcome.Sent
         }
+        val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
             put("kind", "cooldown")
-            note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
+            trimmedNote?.let { put("taskAssignment", it) }
         }
-        performNoContent("/timeouts", method = "POST", bodyJson = body)
+        val label = if (!pupilName.isNullOrBlank()) "Cool-Down für $pupilName" else "Cool-Down senden"
+        return performClassroomWrite(
+            OutboxEntry(
+                kind = OutboxMutationKind.SendToCooldown,
+                label = label,
+                path = "/timeouts",
+                method = "POST",
+                bodyJson = body,
+                pupilId = pupilId,
+                note = trimmedNote,
+            )
+        )
     }
 
-    suspend fun resolveTimeout(id: String, resolutionNote: String?) {
+    suspend fun resolveTimeout(
+        id: String,
+        resolutionNote: String?,
+        pupilName: String? = null,
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.resolveTimeout(id, resolutionNote?.trim())
-            return
+            return WriteOutcome.Sent
         }
+        val trimmedNote = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
         val body = jsonBody {
-            resolutionNote?.trim()?.takeIf { it.isNotEmpty() }?.let { put("resolutionNote", it) }
+            trimmedNote?.let { put("resolutionNote", it) }
         }
-        performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body)
+        val label = if (!pupilName.isNullOrBlank()) "Lernwerkstatt abschließen ($pupilName)" else "Lernwerkstatt abschließen"
+        return performClassroomWrite(
+            OutboxEntry(
+                kind = OutboxMutationKind.ResolveTimeout,
+                label = label,
+                path = "/timeouts/$id/resolve",
+                method = "POST",
+                bodyJson = body,
+                note = trimmedNote,
+            )
+        )
     }
 
     // MARK: - Schulstatistik

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.TimeoutIncident
+import at.ac.mstelfs.smile.data.WriteOutcome
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
@@ -70,6 +73,8 @@ fun LernwerkstattScreen(
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
     var resolveError by remember { mutableStateOf<String?>(null) }
+    var isResolving by remember { mutableStateOf(false) }
+    val outboxState by api.outbox.state.collectAsState()
 
     suspend fun loadData() {
         isLoading = true
@@ -88,6 +93,9 @@ fun LernwerkstattScreen(
     }
 
     LaunchedEffect(Unit) { loadData() }
+    LaunchedEffect(outboxState.syncRevision) {
+        if (outboxState.syncRevision > 0) loadData()
+    }
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(30_000)
@@ -119,8 +127,8 @@ fun LernwerkstattScreen(
             ) { showHistory = true }
         }
 
-        errorMessage?.let {
-            Text(it, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+        if (errorMessage != null && items.isNotEmpty()) {
+            Text(errorMessage!!, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
         }
 
         if (isLoading && items.isEmpty()) {
@@ -128,6 +136,21 @@ fun LernwerkstattScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator()
                     Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                }
+            }
+        } else if (items.isEmpty() && errorMessage != null) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(40.dp))
+                    Text("Lernwerkstatt konnte nicht geladen werden", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        errorMessage!!,
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                    )
+                    Button(onClick = { scope.launch { loadData() } }) {
+                        Text("Erneut versuchen", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         } else if (items.isEmpty()) {
@@ -173,7 +196,7 @@ fun LernwerkstattScreen(
     // Resolve dialog
     resolvingItem?.let { item ->
         AlertDialog(
-            onDismissRequest = { resolvingItem = null },
+            onDismissRequest = { if (!isResolving) resolvingItem = null },
             containerColor = SmileSurfaceCard,
             title = { Text("Zurück in die Klasse", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
@@ -184,6 +207,7 @@ fun LernwerkstattScreen(
                     OutlinedTextField(
                         value = resolutionNote,
                         onValueChange = { resolutionNote = it },
+                        enabled = !isResolving,
                         label = { Text("Rückmeldung aus der Lernwerkstatt (optional)") },
                         placeholder = { Text("z. B. Arbeitsauftrag ruhig erledigt…") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -196,27 +220,49 @@ fun LernwerkstattScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !isResolving,
                     onClick = {
+                        if (isResolving) return@Button
+                        isResolving = true
+                        resolveError = null
                         scope.launch {
-                            resolveError = null
                             try {
-                                api.resolveTimeout(item.id, resolutionNote)
+                                val outcome = api.resolveTimeout(
+                                    id = item.id,
+                                    resolutionNote = resolutionNote,
+                                    pupilName = item.pupilName,
+                                )
                                 Haptics.run { view.notify(true) }
                                 resolvingItem = null
-                                loadData()
+                                if (outcome == WriteOutcome.Sent) {
+                                    loadData()
+                                }
                             } catch (e: Exception) {
                                 Haptics.run { view.notify(false) }
                                 // Keep the dialog open and show the reason inside it.
                                 resolveError = e.localizedMessage
+                            } finally {
+                                isResolving = false
                             }
                         }
                     },
                 ) {
+                    if (isResolving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text("Abschließen", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { resolvingItem = null }) { Text("Abbrechen") }
+                TextButton(
+                    enabled = !isResolving,
+                    onClick = { resolvingItem = null },
+                ) { Text("Abbrechen") }
             },
         )
     }

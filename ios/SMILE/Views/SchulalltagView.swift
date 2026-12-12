@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var outbox: OfflineOutboxService
     let user: User
     var onActiveCountChanged: (Int) -> Void
 
@@ -88,7 +89,7 @@ struct SchulalltagView: View {
             // Top Timetable & Class Controls
             headerBar
 
-            if let error = errorMessage {
+            if let error = errorMessage, !pupils.isEmpty {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
@@ -110,6 +111,17 @@ struct SchulalltagView: View {
                 Spacer()
                 ProgressView("Schülerliste wird geladen…")
                 Spacer()
+            } else if pupils.isEmpty, let error = errorMessage {
+                ContentUnavailableView {
+                    Label("Daten konnten nicht geladen werden", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Erneut versuchen") {
+                        Task { await loadInitialData() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             } else if filteredPupils.isEmpty {
                 ContentUnavailableView(
                     "Keine Schüler*innen gefunden",
@@ -154,11 +166,14 @@ struct SchulalltagView: View {
                 ActionConfirmSheet(
                     action: action,
                     classId: cid,
-                    onSuccess: {
-                        Task { await loadClassDetails(classId: cid) }
+                    onSuccess: { outcome in
+                        if outcome == .sent {
+                            Task { await loadClassDetails(classId: cid) }
+                        }
                     }
                 )
                 .environmentObject(api)
+                .environmentObject(outbox)
             }
         }
         .sheet(item: $selectedPupilHistory) { pupil in
@@ -167,16 +182,19 @@ struct SchulalltagView: View {
                 cards: classCards.filter { $0.pupil_id == pupil.id && $0.card_type != "cooldown" },
                 timeouts: classTimeouts.filter { $0.pupil_id == pupil.id },
                 onRevokeCard: { cardId in
-                    Task {
-                        try? await api.revokeCard(cardId: cardId)
-                        Haptics.notify(.success)
-                        if let cid = selectedClassId {
-                            await loadClassDetails(classId: cid)
-                        }
+                    let outcome = try await api.revokeCard(
+                        cardId: cardId,
+                        pupilId: pupil.id,
+                        pupilName: pupil.fullName
+                    )
+                    if outcome == .sent, let cid = selectedClassId {
+                        await loadClassDetails(classId: cid)
                     }
+                    return outcome
                 }
             )
             .environmentObject(api)
+            .environmentObject(outbox)
         }
         .task {
             await loadInitialData()
@@ -192,6 +210,11 @@ struct SchulalltagView: View {
         }
         .onChange(of: selectedClassId) { _, newId in
             if let cid = newId {
+                Task { await loadClassDetails(classId: cid) }
+            }
+        }
+        .onChange(of: outbox.syncRevision) { _, newRevision in
+            if newRevision > 0, let cid = selectedClassId {
                 Task { await loadClassDetails(classId: cid) }
             }
         }
@@ -564,7 +587,7 @@ struct ActionConfirmSheet: View {
 
     let action: SchulalltagView.PendingPupilAction
     let classId: Int
-    let onSuccess: () -> Void
+    let onSuccess: (WriteOutcome) -> Void
 
     @State private var note = ""
     @State private var isRetroactive = false
@@ -657,30 +680,55 @@ struct ActionConfirmSheet: View {
         defer { isSubmitting = false }
 
         do {
+            let outcome: WriteOutcome
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note)
+                outcome = try await api.issueCard(
+                    pupilId: action.pupil.id,
+                    classId: classId,
+                    cardType: "green",
+                    note: note,
+                    pupilName: action.pupil.fullName
+                )
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note)
+                outcome = try await api.issueCard(
+                    pupilId: action.pupil.id,
+                    classId: classId,
+                    cardType: "yellow",
+                    note: note,
+                    pupilName: action.pupil.fullName
+                )
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note)
+                outcome = try await api.issueCard(
+                    pupilId: action.pupil.id,
+                    classId: classId,
+                    cardType: "red",
+                    note: note,
+                    pupilName: action.pupil.fullName
+                )
             case .timeout:
                 let formatter = DateFormatter()
                 formatter.dateFormat = "yyyy-MM-dd"
                 let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
                 let periodVal = isRetroactive ? retroactivePeriod : nil
-                try await api.sendToTimeout(
+                outcome = try await api.sendToTimeout(
                     pupilId: action.pupil.id,
                     classId: classId,
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
                     retroactiveDate: dateKey,
-                    retroactivePeriod: periodVal
+                    retroactivePeriod: periodVal,
+                    pupilName: action.pupil.fullName
                 )
             case .cooldown:
-                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note)
+                outcome = try await api.sendToCooldown(
+                    pupilId: action.pupil.id,
+                    classId: classId,
+                    note: note,
+                    pupilName: action.pupil.fullName
+                )
             }
             Haptics.notify(.success)
-            onSuccess()
+            onSuccess(outcome)
             dismiss()
         } catch {
             Haptics.notify(.error)
@@ -694,18 +742,69 @@ struct ActionConfirmSheet: View {
 struct PupilHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var outbox: OfflineOutboxService
     let pupil: PupilWithData
     let cards: [ClassCardItem]
     let timeouts: [TimeoutIncident]
-    let onRevokeCard: (String) -> Void
+    let onRevokeCard: (String) async throws -> WriteOutcome
 
-    @State private var behaviorProfile: PupilBehaviorProfile?
+    private enum ProfileLoadState {
+        case loading
+        case loaded(PupilBehaviorProfile)
+        case failed(String)
+    }
+
+    @State private var profileState: ProfileLoadState = .loading
+    @State private var revokingCardId: String?
+    @State private var revokeError: String?
+
+    private var queuedIssueCards: [OutboxEntry] {
+        outbox.pendingEntries.filter { $0.kind == .issueCard && $0.pupilId == pupil.id }
+    }
+
+    private var queuedRevokeCardIds: Set<String> {
+        Set(outbox.pendingEntries.compactMap { $0.kind == .revokeCard ? $0.cardId : nil })
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if let profile = behaviorProfile {
-                    Section("Verhaltensstufe & Maßnahmen") {
+                Section("Verhaltensstufe & Maßnahmen") {
+                    switch profileState {
+                    case .loading:
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Verhaltensprofil wird geladen…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+
+                    case .failed(let message):
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Verhaltensprofil konnte nicht geladen werden.")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                if message != "Verhaltensprofil konnte nicht geladen werden." {
+                                    Text(message)
+                                        .font(.caption2)
+                                        .foregroundStyle(.red.opacity(0.85))
+                                }
+                            }
+                            Spacer()
+                            Button("Erneut laden") {
+                                Task { await loadBehaviorProfile() }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 4)
+
+                    case .loaded(let profile):
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("Stufe \(profile.calculation.currentStage): \(profile.calculation.stageInfo.title)")
@@ -752,43 +851,108 @@ struct PupilHistorySheet: View {
                     }
                 }
 
-                Section("Karten (\(cards.count))") {
-                    if cards.isEmpty {
+                if let revokeError {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            Text(revokeError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                Section("Karten (\(cards.count + queuedIssueCards.count))") {
+                    if cards.isEmpty && queuedIssueCards.isEmpty {
                         Text("Noch keine Karten vergeben.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(cards) { card in
-                            HStack(alignment: .top, spacing: 10) {
-                                Circle()
-                                    .fill(cardColor(card.card_type))
-                                    .frame(width: 10, height: 10)
-                                    .padding(.top, 5)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(cardLabel(card.card_type))
+                        ForEach(queuedIssueCards) { queued in
+                            let cType = queued.cardType ?? "yellow"
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Circle()
+                                        .fill(cardColor(cType))
+                                        .frame(width: 10, height: 10)
+                                        .padding(.top, 5)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(cardLabel(cType))
                                             .font(.subheadline.weight(.bold))
-                                        Spacer()
-                                        Text(card.teacher_short ?? "")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
+                                        if let note = queued.note, !note.isEmpty {
+                                            Text(note)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
-                                    if let note = card.note, !note.isEmpty {
-                                        Text(note)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                }
+                                queuedSyncChip
+                            }
+                        }
+
+                        ForEach(cards) { card in
+                            let isRevoking = revokingCardId == card.id
+                            let isRevokeQueued = queuedRevokeCardIds.contains(card.id)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Circle()
+                                        .fill(cardColor(card.card_type))
+                                        .frame(width: 10, height: 10)
+                                        .padding(.top, 5)
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(cardLabel(card.card_type))
+                                                .font(.subheadline.weight(.bold))
+                                            if let short = card.teacher_short, !short.isEmpty {
+                                                Text(short)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.white.opacity(0.08), in: Capsule())
+                                            }
+                                        }
+                                        if let note = card.note, !note.isEmpty {
+                                            Text(note)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Text(formatISO(card.created_at))
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
                                     }
-                                    Text(formatISO(card.created_at))
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+
+                                    Spacer()
+
+                                    Button(role: .destructive) {
+                                        Task { await performRevoke(cardId: card.id) }
+                                    } label: {
+                                        if isRevoking {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                        } else {
+                                            Text("Widerrufen")
+                                                .font(.caption.weight(.semibold))
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
+                                    .controlSize(.small)
+                                    .disabled(revokingCardId != nil || isRevokeQueued)
+                                }
+
+                                if isRevokeQueued {
+                                    queuedSyncChip
                                 }
                             }
                             .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    onRevokeCard(card.id)
-                                    dismiss()
-                                } label: {
-                                    Label("Widerrufen", systemImage: "arrow.uturn.backward")
+                                if revokingCardId == nil && !isRevokeQueued {
+                                    Button(role: .destructive) {
+                                        Task { await performRevoke(cardId: card.id) }
+                                    } label: {
+                                        Label("Widerrufen", systemImage: "arrow.uturn.backward")
+                                    }
                                 }
                             }
                         }
@@ -837,8 +1001,54 @@ struct PupilHistorySheet: View {
                 }
             }
             .task(id: pupil.id) {
-                behaviorProfile = try? await api.getPupilBehaviorProfile(pupilId: pupil.id)
+                await loadBehaviorProfile()
             }
+        }
+    }
+
+    private var queuedSyncChip: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "clock")
+                .font(.caption2)
+            Text("Wird bei Verbindung gesendet")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(.yellow)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Color.yellow.opacity(0.15), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.yellow.opacity(0.35), lineWidth: 1)
+        )
+        .padding(.leading, 20)
+    }
+
+    private func loadBehaviorProfile() async {
+        profileState = .loading
+        do {
+            let profile = try await api.getPupilBehaviorProfile(pupilId: pupil.id)
+            profileState = .loaded(profile)
+        } catch {
+            profileState = .failed(error.localizedDescription)
+        }
+    }
+
+    private func performRevoke(cardId: String) async {
+        guard revokingCardId == nil else { return }
+        revokingCardId = cardId
+        revokeError = nil
+        defer { revokingCardId = nil }
+
+        do {
+            let outcome = try await onRevokeCard(cardId)
+            Haptics.notify(.success)
+            if outcome == .sent {
+                dismiss()
+            }
+        } catch {
+            Haptics.notify(.error)
+            revokeError = error.localizedDescription
         }
     }
 
