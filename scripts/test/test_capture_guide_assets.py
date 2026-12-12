@@ -8,6 +8,7 @@ without touching any remote Proxmox host or live database.
 import base64
 import hashlib
 import hmac
+import importlib.util
 import io
 import json
 import os
@@ -25,7 +26,7 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 # Allow importing capture_guide_assets even when paramiko is not installed locally.
-if 'paramiko' not in sys.modules:
+if 'paramiko' not in sys.modules and importlib.util.find_spec('paramiko') is None:
     fake_paramiko = types.ModuleType('paramiko')
     fake_paramiko.SSHClient = MagicMock
     fake_paramiko.RejectPolicy = MagicMock
