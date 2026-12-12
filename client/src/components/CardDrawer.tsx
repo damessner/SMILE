@@ -41,29 +41,41 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (undoTimerRef.current) clearInterval(undoTimerRef.current);
   }, []);
 
-  const submitCard = async (type: 'green' | 'yellow', noteSnapshot: string) => {
+  const submitCard = async (
+    type: 'green' | 'yellow',
+    noteSnapshot: string,
+    tagIdSnapshot?: string | null,
+  ) => {
     const colour = type === 'green' ? 'Grüne' : 'Gelbe';
+    const effectiveTagId =
+      tagIdSnapshot !== undefined
+        ? tagIdSnapshot
+        : (behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type)?.id ?? null);
+
     if (isBrowserOffline()) {
       offlineOutbox.enqueue({
         kind: 'card',
         label: `${colour} Karte für ${pupilName}`,
         classId,
         path: '/cards',
-        execute: () => issueCard(pupilId, classId, type, noteSnapshot),
+        execute: () =>
+          effectiveTagId
+            ? issueCard(pupilId, classId, type, noteSnapshot, effectiveTagId)
+            : issueCard(pupilId, classId, type, noteSnapshot),
         onSuccess: () => {
           onCardUpdated();
         },
       });
       setNote('');
+      setSelectedTagId(null);
       toast.info(`${colour} Karte für ${pupilName} in Warteschlange gespeichert.`);
       return;
     }
 
     setLoading(true);
     try {
-      const matchedTag = behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type);
-      const res = matchedTag?.id
-        ? await issueCard(pupilId, classId, type, noteSnapshot, matchedTag.id)
+      const res = effectiveTagId
+        ? await issueCard(pupilId, classId, type, noteSnapshot, effectiveTagId)
         : await issueCard(pupilId, classId, type, noteSnapshot);
       onCardUpdated();
       setNote('');
@@ -95,7 +107,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitCard(type, noteSnapshot),
+            onClick: () => submitCard(type, noteSnapshot, effectiveTagId),
           },
         });
       } else {

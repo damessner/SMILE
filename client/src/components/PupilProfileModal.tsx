@@ -50,7 +50,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [actionNotes, setActionNotes] = useState('');
   const [actionTagId, setActionTagId] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
-  const { tags: stageActionTags } = useBehaviorTags('stage_action');
+  const { tags: behaviorTags } = useBehaviorTags();
 
   const loadProfile = async () => {
     try {
@@ -358,7 +358,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       <div className="pt-3 border-t border-hairline space-y-2.5">
                         <BehaviorTagPicker
                           targetType="stage_action"
-                          tags={stageActionTags}
+                          tags={behaviorTags}
                           selectedTagId={actionTagId}
                           onSelectTag={setActionTagId}
                           compact
@@ -569,6 +569,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             cardId={c.id}
                             cardType={c.card_type}
                             note={c.note}
+                            tagId={c.tag_id}
+                            behaviorTags={behaviorTags}
                             hasTag={Boolean(c.tag_id || c.tag_label)}
                             canEdit={canEditCardNote(c, currentUser, isKv)}
                             isEditing={editingCardId === c.id}

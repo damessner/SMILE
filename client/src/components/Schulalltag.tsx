@@ -601,11 +601,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           classId: affectedClassIds[0] ?? currentClass.id,
           path: '/cards/bulk',
           execute: () =>
-            issueBulkCards(
-              target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-              target.cardType,
-              note,
-            ),
+            tagId
+              ? issueBulkCards(
+                  target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+                  target.cardType,
+                  note,
+                  tagId,
+                )
+              : issueBulkCards(
+                  target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
+                  target.cardType,
+                  note,
+                ),
           onSuccess: async () => {
             await refreshAfterBehaviourAction(affectedClassIds, {
               domain: 'card',
@@ -689,11 +696,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           },
         });
       } else {
-        const res = await issueBulkCards(
-          target.targets.map((item) => ({ pupilId: item.pupilId, classId: item.classId })),
-          target.cardType,
-          note,
-        );
+        const bulkTargets = target.targets.map((item) => ({
+          pupilId: item.pupilId,
+          classId: item.classId,
+        }));
+        const res = tagId
+          ? await issueBulkCards(bulkTargets, target.cardType, note, tagId)
+          : await issueBulkCards(bulkTargets, target.cardType, note);
         const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
         await refreshAfterBehaviourAction(affectedClassIds, {
           domain: 'card',
@@ -741,7 +750,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitStandardCard(target, note),
+            onClick: () => submitStandardCard(target, note, tagId),
           },
         });
       } else {
@@ -2964,15 +2973,33 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         cardId={c.id}
                                         cardType={c.card_type}
                                         note={c.note}
+                                        tagId={c.tag_id}
+                                        behaviorTags={behaviorTags}
                                         hasTag={Boolean(c.tag_id || c.tag_label)}
                                         canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
                                         isEditing={editingCardId === c.id}
                                         onStartEdit={() => setEditingCardId(c.id)}
                                         onCancelEdit={() => setEditingCardId(null)}
-                                        onSaved={async (updatedNote) => {
+                                        onSaved={async (updatedNote, updatedTagId) => {
+                                          const resolvedTagLabel =
+                                            updatedTagId !== undefined
+                                              ? (updatedTagId
+                                                  ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
+                                                    c.tag_label ??
+                                                    null)
+                                                  : null)
+                                              : c.tag_label;
                                           setCards((prev) =>
                                             prev.map((item) =>
-                                              item.id === c.id ? { ...item, note: updatedNote } : item,
+                                              item.id === c.id
+                                                ? {
+                                                    ...item,
+                                                    note: updatedNote,
+                                                    ...(updatedTagId !== undefined
+                                                      ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
+                                                      : {}),
+                                                  }
+                                                : item,
                                             ),
                                           );
                                           setEditingCardId(null);
@@ -3153,11 +3180,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         variant="modal"
         onClose={() => {
           setActiveCardModal(null);
-          setCardTagId(null);
           setRedCardTarget(null);
-          setRedCardTagId(null);
           setTimeoutTarget(null);
-          setTimeoutTagId(null);
           setActiveProfilePupilId(null);
         }}
         resetKeys={[
@@ -3172,11 +3196,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             <ModalLoadingFallback
               onCancel={() => {
                 setActiveCardModal(null);
-                setCardTagId(null);
                 setRedCardTarget(null);
-                setRedCardTagId(null);
                 setTimeoutTarget(null);
-                setTimeoutTagId(null);
                 setActiveProfilePupilId(null);
               }}
             />
