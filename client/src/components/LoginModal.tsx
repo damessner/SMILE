@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { LogIn } from 'lucide-react';
 import { login } from '../services/api';
 import { User } from '../types';
 import { SCHOOL_NAME } from '../lib/school';
+import { FormField } from './ui';
 
 interface LoginModalProps {
   onSuccess: (user: User) => void;
@@ -13,6 +14,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const errorId = useId();
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -33,7 +35,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4">
+    <main className="fixed inset-0 z-50 flex items-center justify-center scrim backdrop-blur-md p-4">
       <div className="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg relative overflow-hidden">
         <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -50,6 +52,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
 
         {error && (
           <div
+            id={errorId}
             role="alert"
             className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center"
           >
@@ -58,53 +61,60 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label
-              htmlFor="username"
-              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-            >
-              Benutzername / Lehrerkürzel
-            </label>
+          <FormField
+            id="username"
+            label="Benutzername / Lehrerkürzel"
+            labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+            className=""
+          >
             <input
-              id="username"
               type="text"
               required
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="z.B. ofj, zia, brt oder admin"
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? errorId : undefined}
               className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-            >
-              Passwort
-            </label>
+          <FormField
+            id="password"
+            label="Passwort"
+            labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+            className=""
+          >
             <input
-              id="password"
               type="password"
               required
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? errorId : undefined}
               className="w-full px-4 py-3.5 rounded-xl bg-surface-2/80 border border-hairline-strong text-on-surface placeholder:text-on-surface-muted focus:border-amber-400 focus-ring transition"
             />
-          </div>
+          </FormField>
 
           <button
             type="submit"
             disabled={loading}
+            aria-busy={loading || undefined}
             className="w-full py-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 active:scale-[0.99] text-on-accent font-bold flex items-center justify-center gap-2 shadow-lg shadow-sm transition disabled:opacity-50"
           >
             {loading ? (
-              <span className="inline-block w-5 h-5 border-2 border-hairline border-t-transparent rounded-full animate-spin" />
+              <>
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-5 h-5 border-2 border-hairline border-t-transparent rounded-full animate-spin"
+                />
+                <span className="sr-only">Anmeldung läuft</span>
+              </>
             ) : (
               <>
-                <LogIn className="w-5 h-5" />
+                <LogIn className="w-5 h-5" aria-hidden="true" />
                 <span>Anmelden</span>
               </>
             )}
@@ -126,6 +136,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
           </p>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

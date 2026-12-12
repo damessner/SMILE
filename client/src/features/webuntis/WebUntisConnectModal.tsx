@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   X,
   KeyRound,
@@ -50,8 +50,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [secretError, setSecretError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
+  const errorBannerId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,6 +63,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
     setUsername(currentUsername);
     setSecret('');
     setError(null);
+    setUsernameError(null);
+    setSecretError(null);
     setSuccessInfo(null);
   }, [isOpen, currentServer, currentSchool, currentUsername]);
 
@@ -74,12 +79,25 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       setSchool(PLAYGROUND_SCHOOL);
     }
     setError(null);
+    setUsernameError(null);
+    setSecretError(null);
   };
 
   const handleConnect = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!username.trim() || !secret.trim()) {
-      setError('Bitte geben Sie Ihren WebUntis-Benutzernamen und das Passwort ein.');
+    setError(null);
+    setUsernameError(null);
+    setSecretError(null);
+
+    const missingUsername = !username.trim();
+    const missingSecret = !secret.trim();
+    if (missingUsername || missingSecret) {
+      if (missingUsername) {
+        setUsernameError('Bitte geben Sie Ihren WebUntis-Benutzernamen ein.');
+      }
+      if (missingSecret) {
+        setSecretError('Bitte geben Sie Ihr WebUntis-Passwort ein.');
+      }
       return;
     }
 
@@ -270,14 +288,22 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               <FormField
                 label="WebUntis Benutzername"
                 labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                error={usernameError ?? undefined}
+                errorClassName="mt-1 text-2xs text-critical"
                 className=""
               >
                 <input
                   ref={usernameInputRef}
                   type="text"
+                  autoComplete="username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (usernameError) setUsernameError(null);
+                  }}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
+                  aria-invalid={Boolean(usernameError || error) || undefined}
+                  aria-describedby={error ? errorBannerId : undefined}
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
                 />
@@ -286,13 +312,21 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               <FormField
                 label="WebUntis Passwort"
                 labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                error={secretError ?? undefined}
+                errorClassName="mt-1 text-2xs text-critical"
                 className=""
               >
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
+                  onChange={(e) => {
+                    setSecret(e.target.value);
+                    if (secretError) setSecretError(null);
+                  }}
                   placeholder="••••••••••••"
+                  aria-invalid={Boolean(secretError || error) || undefined}
+                  aria-describedby={error ? errorBannerId : undefined}
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
                   required
                 />
@@ -302,6 +336,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             {/* Error & Success Feedback */}
             {error && (
               <StatusBanner
+                id={errorBannerId}
                 tone="error"
                 icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
                 className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-300"

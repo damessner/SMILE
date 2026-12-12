@@ -1023,4 +1023,36 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(5);
   });
+
+  it('links customRangeError to both Von and Bis date inputs via aria-invalid and aria-describedby', async () => {
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Schulstatistik')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Benutzerdefiniert' }));
+
+    const fromInput = screen.getByLabelText('Von');
+    const toInput = screen.getByLabelText('Bis');
+
+    expect(fromInput).toBeValid();
+    expect(toInput).toBeValid();
+
+    fireEvent.change(fromInput, { target: { value: '2026-05-10' } });
+    fireEvent.change(toInput, { target: { value: '2026-05-01' } });
+
+    expect(fromInput).toBeInvalid();
+    expect(toInput).toBeInvalid();
+    expect(fromInput).toHaveAccessibleDescription(
+      'Das Startdatum darf nicht nach dem Enddatum liegen.',
+    );
+    expect(toInput).toHaveAccessibleDescription(
+      'Das Startdatum darf nicht nach dem Enddatum liegen.',
+    );
+
+    fireEvent.change(toInput, { target: { value: '2026-05-20' } });
+    expect(fromInput).toBeValid();
+    expect(toInput).toBeValid();
+  });
 });

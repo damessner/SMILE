@@ -39,17 +39,21 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
+        <main className="min-h-screen bg-surface-0 text-on-surface flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md bg-surface-1 border border-hairline rounded-3xl p-8 shadow-lg space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto border border-rose-500/30">
-              <AlertTriangle className="w-7 h-7" />
+              <AlertTriangle className="w-7 h-7" aria-hidden="true" />
             </div>
             <h1 className="text-xl font-bold text-on-surface">Anwendungsfehler aufgetreten</h1>
             <p className="text-sm text-on-surface-muted">
               Es ist ein unerwarteter Rendering-Fehler aufgetreten.
             </p>
             {this.state.error && (
-              <pre className="text-2xs bg-surface-0 p-3 rounded-xl text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline">
+              <pre
+                tabIndex={0}
+                aria-label="Fehlerdetails"
+                className="text-2xs bg-surface-0 p-3 rounded-xl text-rose-300 font-mono text-left overflow-auto max-h-36 border border-hairline focus-ring"
+              >
                 {this.state.error.message || String(this.state.error)}
               </pre>
             )}
@@ -58,7 +62,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 onClick={() => window.location.reload()}
                 className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-sm transition flex items-center justify-center gap-2"
               >
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 <span>Seite neu laden</span>
               </button>
               <button
@@ -69,7 +73,7 @@ export class ErrorBoundary extends Component<Props, State> {
               </button>
             </div>
           </div>
-        </div>
+        </main>
       );
     }
 

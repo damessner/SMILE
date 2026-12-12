@@ -263,9 +263,12 @@ export function App() {
 
   if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
-        <RefreshCw className="w-8 h-8 animate-spin text-amber-400" />
-      </div>
+      <main className="min-h-screen flex items-center justify-center bg-surface-0 text-on-surface">
+        <div role="status" className="flex items-center justify-center">
+          <RefreshCw className="w-8 h-8 animate-spin text-amber-400" aria-hidden="true" />
+          <span className="sr-only">Anmeldestatus wird geladen</span>
+        </div>
+      </main>
     );
   }
 
