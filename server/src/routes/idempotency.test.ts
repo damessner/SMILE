@@ -67,29 +67,41 @@ vi.mock('../lib/idempotency.js', async (importOriginal) => {
 
 vi.mock('../lib/guards.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/guards.js')>();
+  const makeClassAccess = (classId: number) => ({
+    classId,
+    exists: true,
+    canRecord: state.canRecord,
+    canRead: true,
+    canRate: true,
+    canManagePupils: false,
+    canRunConference: false,
+    isAdmin: false,
+    isHeadmaster: false,
+    isKv: false,
+    teaches: state.canRecord,
+    isCoreTeacher: state.canRecord,
+    subjects: [],
+  });
   return {
     ...actual,
-    getClassAccess: vi.fn(async (_user: unknown, classId: number) => ({
-      classId,
-      exists: true,
-      canRecord: state.canRecord,
-      canRead: true,
-      canRate: true,
-      canManagePupils: false,
-      canRunConference: false,
-      isAdmin: false,
-      isHeadmaster: false,
-      isKv: false,
-      teaches: state.canRecord,
-      isCoreTeacher: state.canRecord,
-      subjects: [],
-    })),
+    getClassAccess: vi.fn(async (_user: unknown, classId: number) => makeClassAccess(classId)),
+    getClassAccessMap: vi.fn(async (_user: unknown, classIds: number[]) =>
+      new Map(classIds.map((classId) => [classId, makeClassAccess(classId)])),
+    ),
     findPupilInClass: vi.fn(async (pupilId: number, classId: number) => ({
       id: pupilId,
       classId,
       fullName: `Pupil ${pupilId}`,
       isArchived: false,
     })),
+    findPupilsInClasses: vi.fn(async (items: Array<{ pupilId: number; classId: number }>) =>
+      new Map(
+        items.map(({ pupilId, classId }) => [
+          pupilId,
+          { id: pupilId, classId, fullName: `Pupil ${pupilId}`, isArchived: false },
+        ]),
+      ),
+    ),
     isSchoolLeader: vi.fn(async () => state.isSchoolLeader),
   };
 });
@@ -105,16 +117,21 @@ vi.mock('../ws/live-sync.js', () => ({
 
 vi.mock('../lib/notification-events.js', () => ({
   queueClassEventNotification: vi.fn(),
+  queueClassEventNotifications: vi.fn(),
   queueTimeoutEscalationNotification: vi.fn(),
 }));
 
 vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: vi.fn(),
+  queueWebUntisClassregEvents: vi.fn(),
   queueWebUntisClassregCorrection: vi.fn(),
+  queueWebUntisClassregCorrections: vi.fn(),
+  reconcileWebUntisClassregDeletion: vi.fn(),
 }));
 
 vi.mock('../lib/teams.js', () => ({
   queueRedCardRankChange: vi.fn(),
+  queueRedCardRankChanges: vi.fn(),
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {

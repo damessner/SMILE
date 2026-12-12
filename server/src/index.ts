@@ -5,15 +5,16 @@ import fastifyJwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath, pathToFileURL } from 'url';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { assertServerConfig, config, ConfigError, deadlineWarnings, insecureConfigWarnings, jwtSecret, productionCookieError, webuntisConfigWarnings } from './config.js';
 import { buildAuthenticate, buildRequireAccountAdministrator, buildRequireRole, buildSessionGuard, getTeacher } from './lib/guards.js';
 import type { PersistedUserSessionState } from './lib/session.js';
 import { rateLimitKey } from './lib/rate-limit.js';
 import { safeErrorLogFields } from './lib/log-safety.js';
+import { shutdownPasswordHashPool } from './lib/password-hash.js';
 import { securityPlugin } from './plugins/security.js';
 import { runMigrations, closePool } from './db/index.js';
 
@@ -50,8 +51,13 @@ const __dirname = path.dirname(__filename);
 
 export { safeErrorLogFields } from './lib/log-safety.js';
 
+export interface BuildServerOptions {
+  clientDistPath?: string;
+}
+
 export async function buildServer(
   sessionStateReader?: (userId: string) => Promise<PersistedUserSessionState | null>,
+  options?: BuildServerOptions,
 ) {
   // Fail fast on a misconfigured or compromised environment rather than silently
   // falling back to the hardcoded secrets that used to live in this file.
@@ -70,6 +76,7 @@ export async function buildServer(
           'req.body.password',
           'req.body.currentPassword',
           'req.body.newPassword',
+          'req.body.token',
         ],
         remove: true,
       },
@@ -266,8 +273,12 @@ export async function buildServer(
   await fastify.register(webuntisRoutes, { prefix: '/api/webuntis' });
 
   // --- Static client ------------------------------------------------------
-  const clientDistPath = path.resolve(__dirname, '../../client/dist');
-  if (!fs.existsSync(path.join(clientDistPath, 'index.html'))) {
+  const clientDistPath = path.resolve(
+    options?.clientDistPath ?? path.resolve(__dirname, '../../client/dist'),
+  );
+  const clientAssetsPath = path.join(clientDistPath, 'assets');
+  const clientIndexHtmlPath = path.join(clientDistPath, 'index.html');
+  if (!fs.existsSync(clientIndexHtmlPath)) {
     fastify.log.error(
       `Client bundle not found at ${clientDistPath}. Run "npm run build" in client/ before starting the server.`,
     );
@@ -278,7 +289,26 @@ export async function buildServer(
       index: ['index.html'],
       // @fastify/static <=10.1.1 had path-traversal / route-guard bypass issues.
       serve: true,
-      cacheControl: false,
+      cacheControl: true,
+      etag: true,
+      lastModified: true,
+      setHeaders: (reply, filePath) => {
+        const resolvedFilePath = path.resolve(filePath);
+        if (resolvedFilePath === clientIndexHtmlPath) {
+          reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+          return;
+        }
+        const relativeToAssets = path.relative(clientAssetsPath, resolvedFilePath);
+        const isHashedAsset =
+          relativeToAssets !== '' &&
+          !relativeToAssets.startsWith('..') &&
+          !path.isAbsolute(relativeToAssets);
+        if (isHashedAsset) {
+          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          reply.header('Cache-Control', 'public, max-age=0, must-revalidate');
+        }
+      },
     });
 
     fastify.setNotFoundHandler((request, reply) => {
@@ -389,6 +419,7 @@ export async function start() {
     closeAllWebSockets();
     try {
       await fastify.close();
+      await shutdownPasswordHashPool();
       await closePool();
     } finally {
       process.exit(0);

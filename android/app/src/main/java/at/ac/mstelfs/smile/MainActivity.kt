@@ -26,6 +26,11 @@ class MainActivity : FragmentActivity() {
                     val isAuthenticated by api.isAuthenticated.collectAsState()
                     val user by api.currentUser.collectAsState()
                     LaunchedEffect(Unit) { api.checkSession() }
+                    LaunchedEffect(isAuthenticated) {
+                        if (!isAuthenticated) {
+                            viewModelStore.clear()
+                        }
+                    }
                     when {
                         isAuthenticated && user != null && user!!.mustChangePassword == true ->
                             ForcePasswordChangeScreen(api, user!!)

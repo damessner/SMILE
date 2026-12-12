@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   X,
   KeyRound,
@@ -15,7 +15,7 @@ import {
   disconnectWebUntisAccount,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Dialog, FormField, StatusBanner } from '../../components/ui';
+import { Button, Dialog, FormField, StatusBanner } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -50,8 +50,11 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [secretError, setSecretError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
+  const errorBannerId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,6 +63,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
     setUsername(currentUsername);
     setSecret('');
     setError(null);
+    setUsernameError(null);
+    setSecretError(null);
     setSuccessInfo(null);
   }, [isOpen, currentServer, currentSchool, currentUsername]);
 
@@ -74,12 +79,25 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       setSchool(PLAYGROUND_SCHOOL);
     }
     setError(null);
+    setUsernameError(null);
+    setSecretError(null);
   };
 
   const handleConnect = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!username.trim() || !secret.trim()) {
-      setError('Bitte geben Sie Ihren WebUntis-Benutzernamen und das Passwort ein.');
+    setError(null);
+    setUsernameError(null);
+    setSecretError(null);
+
+    const missingUsername = !username.trim();
+    const missingSecret = !secret.trim();
+    if (missingUsername || missingSecret) {
+      if (missingUsername) {
+        setUsernameError('Bitte geben Sie Ihren WebUntis-Benutzernamen ein.');
+      }
+      if (missingSecret) {
+        setSecretError('Bitte geben Sie Ihr WebUntis-Passwort ein.');
+      }
       return;
     }
 
@@ -136,7 +154,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       {/* Header */}
         <div className="px-6 py-4 border-b border-hairline/80 flex items-center justify-between bg-surface-1/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-info flex items-center justify-center">
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
@@ -163,12 +181,12 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
           {accountStatus?.connected && (
             <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-sm">
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-5 h-5 text-positive shrink-0" />
                 <div>
-                  <p className="font-bold text-emerald-300">
+                  <p className="font-bold text-positive">
                     Aktuell verbunden als Lehrkraft: {currentTeacherShort || currentUsername}
                   </p>
-                  <p className="text-emerald-400/80 mt-0.5 text-2xs">
+                  <p className="text-positive mt-0.5 text-2xs">
                     Benutzer: <span className="font-mono">{currentUsername}</span> ({currentSchool})
                   </p>
                 </div>
@@ -177,7 +195,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                 type="button"
                 onClick={handleDisconnect}
                 disabled={disconnecting}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold transition shrink-0 flex items-center gap-1.5"
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/40 font-semibold transition shrink-0 flex items-center gap-1.5"
               >
                 {disconnecting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <LogOut className="w-3 h-3" />}
                 <span>Konto trennen</span>
@@ -211,7 +229,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   onClick={() => handleSelectPreset('telfs')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
                     school === TELFS_SCHOOL
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                      ? 'bg-sky-500/20 text-info border-sky-500/40'
                       : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
                   }`}
                 >
@@ -223,7 +241,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   onClick={() => handleSelectPreset('playground')}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
                     school === PLAYGROUND_SCHOOL
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      ? 'bg-amber-500/20 text-caution border-amber-500/40'
                       : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
                   }`}
                 >
@@ -245,7 +263,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={server}
                   onChange={(e) => setServer(e.target.value)}
                   placeholder="ms-telfs.webuntis.com"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -259,7 +277,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   value={school}
                   onChange={(e) => setSchool(e.target.value)}
                   placeholder="ms-telfs"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -270,15 +288,23 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               <FormField
                 label="WebUntis Benutzername"
                 labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                error={usernameError ?? undefined}
+                errorClassName="mt-1 text-2xs text-critical"
                 className=""
               >
                 <input
                   ref={usernameInputRef}
                   type="text"
+                  autoComplete="username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (usernameError) setUsernameError(null);
+                  }}
                   placeholder="z. B. dames oder Lehrkraft-Kürzel"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  aria-invalid={Boolean(usernameError || error) || undefined}
+                  aria-describedby={error ? errorBannerId : undefined}
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -286,14 +312,22 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               <FormField
                 label="WebUntis Passwort"
                 labelClassName="block text-sm font-semibold text-on-surface-variant mb-1"
+                error={secretError ?? undefined}
+                errorClassName="mt-1 text-2xs text-critical"
                 className=""
               >
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
+                  onChange={(e) => {
+                    setSecret(e.target.value);
+                    if (secretError) setSecretError(null);
+                  }}
                   placeholder="••••••••••••"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-hairline-strong text-sm text-on-surface focus:border-sky-500"
+                  aria-invalid={Boolean(secretError || error) || undefined}
+                  aria-describedby={error ? errorBannerId : undefined}
+                  className="field w-full px-3 py-2 rounded-lg text-sm focus:border-sky-500"
                   required
                 />
               </FormField>
@@ -302,9 +336,10 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             {/* Error & Success Feedback */}
             {error && (
               <StatusBanner
+                id={errorBannerId}
                 tone="error"
-                icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
-                className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-300"
+                icon={<AlertCircle className="w-4 h-4 text-critical" />}
+                className="p-3 bg-rose-500/10 border-rose-500/30 text-critical"
               >
                 {error}
               </StatusBanner>
@@ -313,8 +348,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             {successInfo && (
               <StatusBanner
                 tone="success"
-                icon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                className="p-3 bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                icon={<CheckCircle2 className="w-4 h-4 text-positive" />}
+                className="p-3 bg-emerald-500/10 border-emerald-500/30 text-positive"
               >
                 {successInfo}
               </StatusBanner>
@@ -322,7 +357,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
             {/* Privacy Note */}
             <div className="p-3 rounded-xl bg-surface-2/40 border border-hairline text-2xs text-on-surface-muted flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <ShieldCheck className="w-4 h-4 text-info shrink-0 mt-0.5" />
               <span>
                 Ihre Anmeldedaten werden sicher verschlüsselt auf dem Server gespeichert und dienen ausschließlich der
                 Echtzeit-Synchronisierung Ihres Klassenbuchs.
@@ -338,10 +373,12 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               >
                 Abbrechen
               </button>
-              <button
+              <Button
                 type="submit"
+                variant="info"
+                size="sm"
                 disabled={loading}
-                className="px-5 py-2 rounded-xl text-sm font-bold bg-sky-500 hover:bg-sky-400 text-on-accent transition flex items-center gap-2 shadow-md shadow-sky-500/20 disabled:opacity-50"
+                className="px-5 py-2 rounded-xl"
               >
                 {loading ? (
                   <>
@@ -354,7 +391,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                     <span>Verbindung testen & verknüpfen</span>
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </form>
         </div>

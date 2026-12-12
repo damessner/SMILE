@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, behaviorTags } from '../db/schema.js';
@@ -8,7 +8,9 @@ import {
   assertPasswordCurrent,
   badRequest,
   findPupilInClass,
+  findPupilsInClasses,
   getClassAccess,
+  getClassAccessMap,
   getGlobalAccess,
   getPupil,
   hasPersistedTeacherActor,
@@ -20,9 +22,17 @@ import {
   safeTeacherId,
 } from '../lib/guards.js';
 import { broadcastToClass } from '../ws/live-sync.js';
-import { queueRedCardRankChange } from '../lib/teams.js';
-import { queueClassEventNotification } from '../lib/notification-events.js';
-import { queueWebUntisClassregCorrection, queueWebUntisClassregEvent } from '../lib/webuntis/sync.js';
+import { queueRedCardRankChange, queueRedCardRankChanges } from '../lib/teams.js';
+import {
+  queueClassEventNotification,
+  queueClassEventNotifications,
+} from '../lib/notification-events.js';
+import {
+  queueWebUntisClassregCorrection,
+  queueWebUntisClassregCorrections,
+  queueWebUntisClassregEvent,
+  queueWebUntisClassregEvents,
+} from '../lib/webuntis/sync.js';
 import {
   extractIdempotencyKey,
   lookupIdempotentResponse,
@@ -31,21 +41,41 @@ import {
 
 const CARD_TYPES = new Set(['green', 'yellow', 'red']);
 const MAX_BULK_CARD_BATCH = 60;
+const MAX_CARD_NOTE_LENGTH = 2000;
 
 type CardType = 'green' | 'yellow' | 'red';
 type BulkCardType = 'green' | 'yellow';
+type AuthUser = ReturnType<typeof requireAuth>;
+type ClassAccess = Awaited<ReturnType<typeof getClassAccess>>;
 
-class BulkRevokeConflictError extends Error {
+interface ValidatedIssuanceTarget {
+  pupilId: number;
+  classId: number;
+  pupilName: string;
+  crossClass: boolean;
+}
+
+interface RevocableCard {
+  id: string;
+  pupilId: number;
+  classId: number;
+  teacherId: number;
+  cardType: string;
+  note: string | null;
+  createdAt: Date;
+}
+
+class RevokeConflictError extends Error {
   constructor() {
-    super('Bulk revoke conflict');
-    this.name = 'BulkRevokeConflictError';
+    super('Card revoke conflict');
+    this.name = 'RevokeConflictError';
   }
 }
 
 function canModifyCard(
-  user: ReturnType<typeof requireAuth>,
+  user: AuthUser,
   card: { teacherId: number },
-  access: Awaited<ReturnType<typeof getClassAccess>>,
+  access: ClassAccess,
 ): { isIssuer: boolean; allowed: boolean } {
   // A pupil-role account linked to the issuing teacher row must not inherit
   // issuer rights (fail-closed, same rule as getClassAccess).
@@ -54,6 +84,427 @@ function canModifyCard(
     isIssuer,
     allowed: isIssuer || access.isKv || access.isHeadmaster || access.isAdmin,
   };
+}
+
+function normalizeCardNote(
+  note: string | null | undefined,
+  reply: FastifyReply,
+): { note: string | null } | null {
+  const cleanNote = note?.trim() || null;
+  if (cleanNote && cleanNote.length > MAX_CARD_NOTE_LENGTH) {
+    badRequest(reply, 'Die Begründung ist zu lang.');
+    return null;
+  }
+  return { note: cleanNote };
+}
+
+function requirePersistedTeacherActor(user: AuthUser, reply: FastifyReply): number | null {
+  // Bound to a local so the `is number` narrowing survives into transaction
+  // callbacks. `behavior_cards.teacher_id` is a NOT NULL foreign key.
+  const actorId = user.teacherId;
+  if (!hasPersistedTeacherActor(actorId)) {
+    reply.status(503).send({
+      error:
+        'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+      code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+    });
+    return null;
+  }
+  return actorId;
+}
+
+function rankChangeSource(cardType: 'yellow' | 'red'): string {
+  return cardType === 'red' ? 'Rote Karte' : `${config.yellowCardRankLossThreshold} Gelbe Karten`;
+}
+
+function groupByClass<T extends { classId: number }>(rows: T[]): Map<number, T[]> {
+  const grouped = new Map<number, T[]>();
+  for (const row of rows) {
+    const bucket = grouped.get(row.classId) ?? [];
+    bucket.push(row);
+    grouped.set(row.classId, bucket);
+  }
+  return grouped;
+}
+
+async function validateIssuanceTargets(
+  user: AuthUser,
+  items: Array<{ pupilId: number; classId: number }>,
+  reply: FastifyReply,
+  options: { bulk?: boolean } = {},
+): Promise<ValidatedIssuanceTarget[] | null> {
+  const uniqueClassIds = Array.from(new Set(items.map((item) => item.classId)));
+  const accessByClassId = options.bulk
+    ? await getClassAccessMap(user, uniqueClassIds)
+    : new Map<number, ClassAccess>(
+        await Promise.all(
+          uniqueClassIds.map(async (cid) => [cid, await getClassAccess(user, cid)] as const),
+        ),
+      );
+
+  for (const cid of uniqueClassIds) {
+    const access = accessByClassId.get(cid);
+    if (!access?.exists) {
+      reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      return null;
+    }
+    // A teacher outside the class may act under the school-wide behaviour policy
+    // (supervision, break duty, "Alle Klassen"); cross-class writes are audited below.
+    if (!access.canRecord && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
+      reply.status(403).send({
+        error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
+      });
+      return null;
+    }
+  }
+
+  const pupilsById = options.bulk ? await findPupilsInClasses(items) : null;
+  const targets: ValidatedIssuanceTarget[] = [];
+  for (const item of items) {
+    const pupil = pupilsById
+      ? pupilsById.get(item.pupilId)
+      : await findPupilInClass(item.pupilId, item.classId);
+    if (!pupil || pupil.classId !== item.classId) {
+      badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
+      return null;
+    }
+    const access = accessByClassId.get(item.classId);
+    targets.push({
+      pupilId: item.pupilId,
+      classId: item.classId,
+      pupilName: pupil.fullName,
+      crossClass: !access?.canRecord,
+    });
+  }
+  return targets;
+}
+
+async function insertIssuedCardsWithAudits(params: {
+  targets: ValidatedIssuanceTarget[];
+  cardType: CardType;
+  actorId: number;
+  userTeacherId: number | null | undefined;
+  note: string | null;
+  bulk?: boolean;
+  includeTagFields?: boolean;
+  tag?: { id: string; label: string } | null;
+}) {
+  const { targets, cardType, actorId, userTeacherId, note, bulk, includeTagFields, tag } = params;
+  const cardRows = targets.map((t) => ({
+    pupilId: t.pupilId,
+    classId: t.classId,
+    teacherId: actorId,
+    cardType,
+    ...(includeTagFields ? { tagId: tag?.id ?? null } : {}),
+    note,
+  }));
+
+  return db.transaction(async (tx) => {
+    const [firstCardRow] = cardRows;
+    const inserted =
+      cardRows.length === 1 && firstCardRow
+        ? await tx.insert(behaviorCards).values(firstCardRow).returning()
+        : await tx.insert(behaviorCards).values(cardRows).returning();
+
+    const [firstTarget] = targets;
+    if (cardType === 'red' && firstTarget) {
+      await tx.insert(auditLogs).values({
+        actorId: safeTeacherId(userTeacherId),
+        action: 'RED_CARD_ISSUED',
+        entity: 'pupil',
+        entityId: String(firstTarget.pupilId),
+        payload: {
+          classId: firstTarget.classId,
+          tagId: tag?.id ?? null,
+          tagLabel: tag?.label ?? null,
+          note,
+          reason: 'Instant rank loss',
+        },
+      });
+    }
+
+    const crossClassAudits = targets
+      .filter((t) => t.crossClass)
+      .map((t) => ({
+        actorId: safeTeacherId(userTeacherId),
+        action: 'CROSS_CLASS_BEHAVIOUR_CARD',
+        entity: 'pupil',
+        entityId: String(t.pupilId),
+        payload: {
+          classId: t.classId,
+          cardType,
+          ...(includeTagFields ? { tagId: tag?.id ?? null, tagLabel: tag?.label ?? null } : {}),
+          note,
+          ...(bulk ? { bulk: true } : {}),
+        },
+      }));
+
+    const [firstAudit] = crossClassAudits;
+    if (crossClassAudits.length === 1 && firstAudit) {
+      await tx.insert(auditLogs).values(firstAudit);
+    } else if (crossClassAudits.length > 1) {
+      await tx.insert(auditLogs).values(crossClassAudits);
+    }
+
+    return inserted;
+  });
+}
+
+async function findYellowAlertPupilIds(pupilIds: number[]): Promise<number[]> {
+  if (pupilIds.length === 0) return [];
+  const since = new Date();
+  since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
+  const counts = await db
+    .select({ pupilId: behaviorCards.pupilId, count: sql<number>`count(*)::int` })
+    .from(behaviorCards)
+    .where(
+      and(
+        inArray(behaviorCards.pupilId, pupilIds),
+        eq(behaviorCards.cardType, 'yellow'),
+        isNull(behaviorCards.revokedAt),
+        gte(behaviorCards.createdAt, since),
+      ),
+    )
+    .groupBy(behaviorCards.pupilId);
+
+  return counts
+    .filter((row) => (row.count ?? 0) >= config.yellowCardAlertThreshold)
+    .map((row) => row.pupilId);
+}
+
+function queueIssuedCardSyncs(
+  cards: Array<{ id: string; pupilId: number; classId: number }>,
+  cardType: CardType,
+  pupilNameById: Map<number, string>,
+  actorId: number,
+  teacherUserId: string,
+  note: string | null,
+  options: { bulk?: boolean } = {},
+) {
+  if (options.bulk) {
+    queueClassEventNotifications(
+      cards.map((card) => ({
+        type: cardType,
+        classId: card.classId,
+        pupilName: pupilNameById.get(card.pupilId) ?? '',
+        teacherId: actorId,
+        note,
+      })),
+    );
+    const disciplinary =
+      cardType === 'yellow' || cardType === 'red' ? cards : [];
+    if (disciplinary.length > 0 && (cardType === 'yellow' || cardType === 'red')) {
+      queueWebUntisClassregEvents(
+        disciplinary.map((card) => ({
+          pupilId: card.pupilId,
+          classId: card.classId,
+          type: cardType,
+          note,
+          teacherUserId,
+          sourceId: card.id,
+        })),
+      );
+      queueRedCardRankChanges(
+        disciplinary.map((card) => ({
+          pupilId: card.pupilId,
+          classId: card.classId,
+          actorTeacherId: actorId,
+          direction: 'issued' as const,
+          cardType,
+          cardId: card.id,
+          source: rankChangeSource(cardType),
+          note,
+        })),
+      );
+    }
+    return;
+  }
+
+  for (const card of cards) {
+    queueClassEventNotification({
+      type: cardType,
+      classId: card.classId,
+      pupilName: pupilNameById.get(card.pupilId) ?? '',
+      teacherId: actorId,
+      note,
+    });
+
+    if (cardType === 'yellow' || cardType === 'red') {
+      queueWebUntisClassregEvent({
+        pupilId: card.pupilId,
+        classId: card.classId,
+        type: cardType,
+        note,
+        teacherUserId,
+        sourceId: card.id,
+      });
+      queueRedCardRankChange({
+        pupilId: card.pupilId,
+        classId: card.classId,
+        actorTeacherId: actorId,
+        direction: 'issued',
+        cardType,
+        cardId: card.id,
+        source: rankChangeSource(cardType),
+        note,
+      });
+    }
+  }
+}
+
+async function authorizeCardRevocation(
+  user: AuthUser,
+  cards: Array<{ id: string; classId: number; teacherId: number }>,
+  forbiddenError: string,
+  reply: FastifyReply,
+  options: { bulk?: boolean } = {},
+): Promise<Map<string, boolean> | null> {
+  const uniqueClassIds = Array.from(new Set(cards.map((card) => card.classId)));
+  const accessByClassId = options.bulk
+    ? await getClassAccessMap(user, uniqueClassIds)
+    : new Map<number, ClassAccess>(
+        await Promise.all(
+          uniqueClassIds.map(async (cid) => [cid, await getClassAccess(user, cid)] as const),
+        ),
+      );
+
+  const isIssuerByCardId = new Map<string, boolean>();
+  for (const card of cards) {
+    const access = accessByClassId.get(card.classId);
+    if (!access) {
+      reply.status(403).send({ error: forbiddenError });
+      return null;
+    }
+    const { isIssuer, allowed } = canModifyCard(user, card, access);
+    if (!allowed) {
+      reply.status(403).send({ error: forbiddenError });
+      return null;
+    }
+    isIssuerByCardId.set(card.id, isIssuer);
+  }
+  return isIssuerByCardId;
+}
+
+async function revokeCardsWithAudits(
+  cardIds: string[],
+  userTeacherId: number | null | undefined,
+  isIssuerByCardId: Map<string, boolean>,
+  options: { bulk?: boolean; conflictError: string },
+  reply: FastifyReply,
+) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [singleCardId] = cardIds;
+      const idCondition =
+        cardIds.length === 1 && singleCardId
+          ? eq(behaviorCards.id, singleCardId)
+          : inArray(behaviorCards.id, cardIds);
+      const rows = await tx
+        .update(behaviorCards)
+        .set({ revokedAt: new Date(), revokedBy: safeTeacherId(userTeacherId) })
+        .where(and(idCondition, isNull(behaviorCards.revokedAt)))
+        .returning();
+
+      if (rows.length !== cardIds.length) {
+        throw new RevokeConflictError();
+      }
+
+      const auditRows = rows.map((row) => ({
+        actorId: safeTeacherId(userTeacherId),
+        action: 'CARD_REVOKED',
+        entity: 'pupil',
+        entityId: String(row.pupilId),
+        payload: {
+          cardId: row.id,
+          cardType: row.cardType,
+          wasIssuer: isIssuerByCardId.get(row.id) ?? false,
+          ...(options.bulk ? { bulk: true } : {}),
+        },
+      }));
+
+      const [firstAudit] = auditRows;
+      if (auditRows.length === 1 && firstAudit) {
+        await tx.insert(auditLogs).values(firstAudit);
+      } else if (auditRows.length > 1) {
+        await tx.insert(auditLogs).values(auditRows);
+      }
+
+      return rows;
+    });
+  } catch (err) {
+    if (err instanceof RevokeConflictError) {
+      badRequest(reply, options.conflictError);
+      return null;
+    }
+    throw err;
+  }
+}
+
+function queueRevokedCardSyncs(
+  cards: RevocableCard[],
+  user: AuthUser,
+  options: { bulk?: boolean } = {},
+) {
+  if (options.bulk) {
+    const disciplinaryRevoked = cards.filter(
+      (row): row is RevocableCard & { cardType: 'yellow' | 'red' } =>
+        row.cardType === 'yellow' || row.cardType === 'red',
+    );
+    if (disciplinaryRevoked.length > 0) {
+      queueWebUntisClassregCorrections(
+        disciplinaryRevoked.map((row) => ({
+          pupilId: row.pupilId,
+          classId: row.classId,
+          type: row.cardType,
+          note: row.note,
+          occurredAt: row.createdAt,
+          teacherUserId: user.id,
+          sourceId: row.id,
+        })),
+      );
+      queueRedCardRankChanges(
+        disciplinaryRevoked.map((row) => ({
+          pupilId: row.pupilId,
+          classId: row.classId,
+          actorTeacherId: user.teacherId ?? null,
+          direction: 'revoked' as const,
+          cardType: row.cardType,
+          cardId: row.id,
+          cardCreatedAt: row.createdAt,
+          source: rankChangeSource(row.cardType),
+          note: row.note,
+        })),
+      );
+    }
+    return;
+  }
+
+  for (const row of cards) {
+    if (row.cardType === 'yellow' || row.cardType === 'red') {
+      // WebUntis has no verified delete endpoint for class-register entries; write
+      // a compensating "[Korrektur]" entry so the withdrawal is reflected there.
+      queueWebUntisClassregCorrection({
+        pupilId: row.pupilId,
+        classId: row.classId,
+        type: row.cardType,
+        note: row.note,
+        occurredAt: row.createdAt,
+        teacherUserId: user.id,
+        sourceId: row.id,
+      });
+      queueRedCardRankChange({
+        pupilId: row.pupilId,
+        classId: row.classId,
+        actorTeacherId: user.teacherId ?? null,
+        direction: 'revoked',
+        cardType: row.cardType,
+        cardId: row.id,
+        cardCreatedAt: row.createdAt,
+        source: rankChangeSource(row.cardType),
+        note: row.note,
+      });
+    }
+  }
 }
 
 export const cardRoutes: FastifyPluginAsync = async (fastify) => {
@@ -111,10 +562,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     }
     const typedCard = cardType as CardType;
 
-    const cleanNote = note?.trim();
-    if (cleanNote && cleanNote.length > 2000) {
-      return badRequest(reply, 'Die Begründung ist zu lang.');
-    }
+    const noteResult = normalizeCardNote(note, reply);
+    if (!noteResult) return;
+    const cleanNote = noteResult.note;
 
     let selectedTag: { id: string; label: string } | null = null;
     if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
@@ -133,154 +583,40 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       );
     }
 
-    const access = await getClassAccess(user, classId);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+    const targets = await validateIssuanceTargets(user, [{ pupilId, classId }], reply);
+    if (!targets) return;
+    const [target] = targets;
+    if (!target) return;
 
-    // A teacher outside the class may still act here when the school runs the
-    // school-wide behaviour policy (supervision, break duty, "Alle Klassen"). The
-    // write stays attributable and is audited below; it does not widen any other
-    // class-scoped permission.
-    const crossClass = !access.canRecord;
-    if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
-      return reply.status(403).send({
-        error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
-      });
-    }
-
-    const pupil = await findPupilInClass(pupilId, classId);
-    if (!pupil) {
-      // Without this the card lands on a pupil/class pair that never existed, and
-      // the per-class aggregates silently mis-count.
-      return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
-    }
-
-    // Bound to a const so the `is number` narrowing survives into the transaction
-    // callback. `behavior_cards.teacher_id` is a NOT NULL foreign key; the former
-    // `?? 0` attributed the card to a phantom teacher row instead of failing.
-    const actorId = user.teacherId;
-    if (!hasPersistedTeacherActor(actorId)) {
-      return reply.status(503).send({
-        error:
-          'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-        code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-      });
-    }
+    const actorId = requirePersistedTeacherActor(user, reply);
+    if (actorId === null) return;
 
     const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
-    // A red card costs the pupil a rank, so the card and its audit row commit
-    // together; a rank loss with no RED_CARD_ISSUED row cannot be explained later.
-    const card = await db.transaction(async (tx) => {
-      const [issued] = await tx
-        .insert(behaviorCards)
-        .values({
-          pupilId,
-          classId,
-          teacherId: actorId,
-          cardType: typedCard,
-          tagId: selectedTag?.id ?? null,
-          note: cleanNote || null,
-        })
-        .returning();
-
-      if (typedCard === 'red') {
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(user.teacherId),
-          action: 'RED_CARD_ISSUED',
-          entity: 'pupil',
-          entityId: String(pupilId),
-          payload: {
-            classId,
-            tagId: selectedTag?.id ?? null,
-            tagLabel: selectedTag?.label ?? null,
-            note: cleanNote ?? null,
-            reason: 'Instant rank loss',
-          },
-        });
-      }
-
-      // Cross-class behaviour is a school-wide capability, so it gets its own audit
-      // row even for green/yellow cards that are not otherwise audited. This is how
-      // leadership can answer "who gave this card in a class they do not teach?".
-      if (crossClass) {
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(user.teacherId),
-          action: 'CROSS_CLASS_BEHAVIOUR_CARD',
-          entity: 'pupil',
-          entityId: String(pupilId),
-          payload: {
-            classId,
-            cardType: typedCard,
-            tagId: selectedTag?.id ?? null,
-            tagLabel: selectedTag?.label ?? null,
-            note: cleanNote ?? null,
-          },
-        });
-      }
-
-      return issued;
+    const [card] = await insertIssuedCardsWithAudits({
+      targets,
+      cardType: typedCard,
+      actorId,
+      userTeacherId: user.teacherId,
+      note: cleanNote,
+      includeTagFields: true,
+      tag: selectedTag,
     });
+    if (!card) return reply.status(500).send({ error: 'Karte konnte nicht erstellt werden.' });
 
-    const cardWithTag = {
-      ...card,
-      tagLabel: selectedTag?.label ?? null,
-    };
-
-    // Yellow-card escalation alert.
-    let alertTriggered = false;
-    if (typedCard === 'yellow') {
-      const since = new Date();
-      since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
-      const [row] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(behaviorCards)
-        .where(
-          and(
-            eq(behaviorCards.pupilId, pupilId),
-            eq(behaviorCards.cardType, 'yellow'),
-            isNull(behaviorCards.revokedAt),
-            gte(behaviorCards.createdAt, since),
-          ),
-        );
-      alertTriggered = (row?.count ?? 0) >= config.yellowCardAlertThreshold;
-    }
+    const cardWithTag = { ...card, tagLabel: selectedTag?.label ?? null };
+    const alertTriggered =
+      typedCard === 'yellow' ? (await findYellowAlertPupilIds([pupilId])).length > 0 : false;
 
     broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
-
-    queueClassEventNotification({
-      type: typedCard,
-      classId,
-      pupilName: pupil.fullName,
-      teacherId: actorId,
-      note: combinedNote,
-    });
-
-    if (typedCard === 'yellow' || typedCard === 'red') {
-      queueWebUntisClassregEvent({
-        pupilId,
-        classId,
-        type: typedCard,
-        note: combinedNote,
-        teacherUserId: user.id,
-        sourceId: card.id,
-      });
-    }
-
-    if (typedCard === 'red' || typedCard === 'yellow') {
-      queueRedCardRankChange({
-        pupilId,
-        classId,
-        actorTeacherId: actorId,
-        direction: 'issued',
-        cardType: typedCard,
-        cardId: card.id,
-        source:
-          typedCard === 'red'
-            ? 'Rote Karte'
-            : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-        note: combinedNote,
-      });
-    }
+    queueIssuedCardSyncs(
+      [card],
+      typedCard,
+      new Map([[target.pupilId, target.pupilName]]),
+      actorId,
+      user.id,
+      combinedNote,
+    );
 
     const responseBody = { card: cardWithTag, alertTriggered };
     if (idempotencyKey) {
@@ -331,6 +667,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             },
             cardType: { enum: ['green', 'yellow'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -347,10 +684,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      const { items, cardType, note } = (request.body ?? {}) as {
+      const { items, cardType, note, tagId } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
         cardType?: string;
         note?: string | null;
+        tagId?: string | null;
       };
 
       if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
@@ -369,129 +707,50 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         seenPupilIds.add(item.pupilId);
       }
 
-      const cleanNote = note?.trim() || null;
-      if (cleanNote && cleanNote.length > 2000) {
-        return badRequest(reply, 'Die Begründung ist zu lang.');
+      const noteResult = normalizeCardNote(note, reply);
+      if (!noteResult) return;
+      const cleanNote = noteResult.note;
+
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, typedCard);
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
       }
 
-      const actorId = user.teacherId;
-      if (!hasPersistedTeacherActor(actorId)) {
-        return reply.status(503).send({
-          error:
-            'Das Ausstellen einer Karte ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-        });
-      }
+      const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
-      // Validate class access once per unique class before writing anything.
-      const uniqueClassIds = Array.from(new Set(items.map((item) => item.classId)));
-      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
-      for (const cid of uniqueClassIds) {
-        const access = await getClassAccess(user, cid);
-        if (!access.exists) {
-          return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-        }
-        const crossClass = !access.canRecord;
-        if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
-          return reply.status(403).send({
-            error: 'Sie unterrichten diese Klasse nicht und dürfen dort keine Karten vergeben.',
-          });
-        }
-        accessByClassId.set(cid, access);
-      }
+      const actorId = requirePersistedTeacherActor(user, reply);
+      if (actorId === null) return;
 
-      // Validate every pupil belongs to its claimed class before opening the transaction.
-      const validatedTargets: Array<{
-        pupilId: number;
-        classId: number;
-        pupilName: string;
-        crossClass: boolean;
-      }> = [];
-      for (const item of items) {
-        const pupil = await findPupilInClass(item.pupilId, item.classId);
-        if (!pupil) {
-          return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
-        }
-        const access = accessByClassId.get(item.classId)!;
-        validatedTargets.push({
-          pupilId: item.pupilId,
-          classId: item.classId,
-          pupilName: pupil.fullName,
-          crossClass: !access.canRecord,
-        });
-      }
+      const validatedTargets = await validateIssuanceTargets(user, items, reply, { bulk: true });
+      if (!validatedTargets) return;
 
-      const createdCards = await db.transaction(async (tx) => {
-        const inserted = await tx
-          .insert(behaviorCards)
-          .values(
-            validatedTargets.map((target) => ({
-              pupilId: target.pupilId,
-              classId: target.classId,
-              teacherId: actorId,
-              cardType: typedCard,
-              note: cleanNote,
-            })),
-          )
-          .returning();
-
-        const crossClassTargets = validatedTargets.filter((target) => target.crossClass);
-        if (crossClassTargets.length > 0) {
-          await tx.insert(auditLogs).values(
-            crossClassTargets.map((target) => ({
-              actorId: safeTeacherId(user.teacherId),
-              action: 'CROSS_CLASS_BEHAVIOUR_CARD',
-              entity: 'pupil',
-              entityId: String(target.pupilId),
-              payload: {
-                classId: target.classId,
-                cardType: typedCard,
-                note: cleanNote,
-                bulk: true,
-              },
-            })),
-          );
-        }
-
-        return inserted;
+      const createdCards = await insertIssuedCardsWithAudits({
+        targets: validatedTargets,
+        cardType: typedCard,
+        actorId,
+        userTeacherId: user.teacherId,
+        note: cleanNote,
+        bulk: true,
+        includeTagFields: true,
+        tag: selectedTag,
       });
 
-      // Evaluate yellow-card escalation alerts across all affected pupils.
-      let alertPupilIds: number[] = [];
-      if (typedCard === 'yellow') {
-        const since = new Date();
-        since.setDate(since.getDate() - config.yellowCardAlertWindowDays);
-        const targetPupilIds = validatedTargets.map((target) => target.pupilId);
-        const counts = await db
-          .select({
-            pupilId: behaviorCards.pupilId,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(behaviorCards)
-          .where(
-            and(
-              inArray(behaviorCards.pupilId, targetPupilIds),
-              eq(behaviorCards.cardType, 'yellow'),
-              isNull(behaviorCards.revokedAt),
-              gte(behaviorCards.createdAt, since),
-            ),
-          )
-          .groupBy(behaviorCards.pupilId);
+      const createdCardsWithTag = createdCards.map((card) => ({
+        ...card,
+        tagLabel: selectedTag?.label ?? null,
+      }));
 
-        alertPupilIds = counts
-          .filter((row) => (row.count ?? 0) >= config.yellowCardAlertThreshold)
-          .map((row) => row.pupilId);
-      }
-
+      const alertPupilIds =
+        typedCard === 'yellow'
+          ? await findYellowAlertPupilIds(validatedTargets.map((target) => target.pupilId))
+          : [];
       const alertPupilSet = new Set(alertPupilIds);
-      const cardsByClass = new Map<number, typeof createdCards>();
-      for (const card of createdCards) {
-        const group = cardsByClass.get(card.classId) ?? [];
-        group.push(card);
-        cardsByClass.set(card.classId, group);
-      }
 
-      for (const [cid, classCards] of cardsByClass) {
+      for (const [cid, classCards] of groupByClass(createdCardsWithTag)) {
         const classAlertPupilIds = classCards
           .map((c) => c.pupilId)
           .filter((pid) => alertPupilSet.has(pid));
@@ -505,41 +764,18 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const pupilNameById = new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName]));
-      for (const card of createdCards) {
-        const pupilName = pupilNameById.get(card.pupilId) ?? '';
-        queueClassEventNotification({
-          type: typedCard,
-          classId: card.classId,
-          pupilName,
-          teacherId: actorId,
-          note: cleanNote,
-        });
-
-        if (typedCard === 'yellow') {
-          queueWebUntisClassregEvent({
-            pupilId: card.pupilId,
-            classId: card.classId,
-            type: 'yellow',
-            note: cleanNote,
-            teacherUserId: user.id,
-            sourceId: card.id,
-          });
-          queueRedCardRankChange({
-            pupilId: card.pupilId,
-            classId: card.classId,
-            actorTeacherId: actorId,
-            direction: 'issued',
-            cardType: 'yellow',
-            cardId: card.id,
-            source: `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-            note: cleanNote,
-          });
-        }
-      }
+      queueIssuedCardSyncs(
+        createdCards,
+        typedCard,
+        new Map(validatedTargets.map((t) => [t.pupilId, t.pupilName])),
+        actorId,
+        user.id,
+        combinedNote,
+        { bulk: true },
+      );
 
       const responseBody = {
-        cards: createdCards,
+        cards: createdCardsWithTag,
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
       };
@@ -616,70 +852,28 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
       }
 
-      const uniqueClassIds = Array.from(new Set(existingCards.map((card) => card.classId)));
-      const accessByClassId = new Map<number, Awaited<ReturnType<typeof getClassAccess>>>();
-      for (const cid of uniqueClassIds) {
-        accessByClassId.set(cid, await getClassAccess(user, cid));
-      }
+      const isIssuerByCardId = await authorizeCardRevocation(
+        user,
+        existingCards,
+        'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karten zurückziehen.',
+        reply,
+        { bulk: true },
+      );
+      if (!isIssuerByCardId) return;
 
-      const isIssuerByCardId = new Map<string, boolean>();
-      for (const card of existingCards) {
-        const access = accessByClassId.get(card.classId)!;
-        const { isIssuer, allowed } = canModifyCard(user, card, access);
-        if (!allowed) {
-          return reply.status(403).send({
-            error:
-              'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karten zurückziehen.',
-          });
-        }
-        isIssuerByCardId.set(card.id, isIssuer);
-      }
+      const revokedRows = await revokeCardsWithAudits(
+        cardIds,
+        user.teacherId,
+        isIssuerByCardId,
+        {
+          bulk: true,
+          conflictError: 'Mindestens eine Karte wurde soeben von jemand anderem zurückgezogen.',
+        },
+        reply,
+      );
+      if (!revokedRows) return;
 
-      let revokedRows: typeof existingCards;
-      try {
-        revokedRows = await db.transaction(async (tx) => {
-          const rows = await tx
-            .update(behaviorCards)
-            .set({ revokedAt: new Date(), revokedBy: safeTeacherId(user.teacherId) })
-            .where(and(inArray(behaviorCards.id, cardIds), isNull(behaviorCards.revokedAt)))
-            .returning();
-
-          if (rows.length !== cardIds.length) {
-            throw new BulkRevokeConflictError();
-          }
-
-          await tx.insert(auditLogs).values(
-            rows.map((row) => ({
-              actorId: safeTeacherId(user.teacherId),
-              action: 'CARD_REVOKED',
-              entity: 'pupil',
-              entityId: String(row.pupilId),
-              payload: {
-                cardId: row.id,
-                cardType: row.cardType,
-                wasIssuer: isIssuerByCardId.get(row.id) ?? false,
-                bulk: true,
-              },
-            })),
-          );
-
-          return rows;
-        });
-      } catch (err) {
-        if (err instanceof BulkRevokeConflictError) {
-          return badRequest(reply, 'Mindestens eine Karte wurde soeben von jemand anderem zurückgezogen.');
-        }
-        throw err;
-      }
-
-      const revokedByClass = new Map<number, typeof revokedRows>();
-      for (const row of revokedRows) {
-        const group = revokedByClass.get(row.classId) ?? [];
-        group.push(row);
-        revokedByClass.set(row.classId, group);
-      }
-
-      for (const [cid, classRows] of revokedByClass) {
+      for (const [cid, classRows] of groupByClass(revokedRows)) {
         broadcastToClass(cid, {
           type: 'CARDS_BULK_REVOKED',
           classId: cid,
@@ -688,33 +882,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      for (const row of revokedRows) {
-        if (row.cardType === 'yellow' || row.cardType === 'red') {
-          queueWebUntisClassregCorrection({
-            pupilId: row.pupilId,
-            classId: row.classId,
-            type: row.cardType,
-            note: row.note,
-            occurredAt: row.createdAt,
-            teacherUserId: user.id,
-            sourceId: row.id,
-          });
-          queueRedCardRankChange({
-            pupilId: row.pupilId,
-            classId: row.classId,
-            actorTeacherId: user.teacherId ?? null,
-            direction: 'revoked',
-            cardType: row.cardType,
-            cardId: row.id,
-            cardCreatedAt: row.createdAt,
-            source:
-              row.cardType === 'red'
-                ? 'Rote Karte'
-                : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-            note: row.note,
-          });
-        }
-      }
+      queueRevokedCardSyncs(revokedRows, user, { bulk: true });
 
       return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });
     },
@@ -791,10 +959,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         note?: string | null;
         tagId?: string | null;
       };
-      const cleanNote = note?.trim() || null;
-      if (cleanNote && cleanNote.length > 2000) {
-        return badRequest(reply, 'Die Begründung ist zu lang.');
-      }
+      const noteResult = normalizeCardNote(note, reply);
+      if (!noteResult) return;
+      const cleanNote = noteResult.note;
 
       let nextTagId: string | null = existing.tagId ?? null;
       let nextTagLabel: string | null | undefined;
@@ -894,16 +1061,16 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
 
-    const access = await getClassAccess(user, existing.classId);
-    const { isIssuer, allowed: mayRevoke } = canModifyCard(user, existing, access);
+    const isIssuerByCardId = await authorizeCardRevocation(
+      user,
+      [existing],
+      'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
+      reply,
+    );
+    if (!isIssuerByCardId) return;
 
     if (existing.revokedAt) {
       if (idempotencyKey) {
-        if (!mayRevoke) {
-          return reply.status(403).send({
-            error: 'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
-          });
-        }
         const replayBody = { success: true, card: existing, idempotentReplay: true };
         await storeIdempotentResponse({
           userId: user.id,
@@ -918,35 +1085,16 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       return badRequest(reply, 'Diese Karte wurde bereits zurückgezogen.');
     }
 
-    if (!mayRevoke) {
-      return reply.status(403).send({
-        error: 'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diese Karte zurückziehen.',
-      });
-    }
-
-    const revoked = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(behaviorCards)
-        .set({ revokedAt: new Date(), revokedBy: safeTeacherId(user.teacherId) })
-        .where(and(eq(behaviorCards.id, id), isNull(behaviorCards.revokedAt)))
-        .returning();
-
-      if (!row) return null;
-
-      await tx.insert(auditLogs).values({
-        actorId: safeTeacherId(user.teacherId),
-        action: 'CARD_REVOKED',
-        entity: 'pupil',
-        entityId: String(existing.pupilId),
-        payload: { cardId: id, cardType: existing.cardType, wasIssuer: isIssuer },
-      });
-
-      return row;
-    });
-
-    if (!revoked) {
-      return badRequest(reply, 'Diese Karte wurde soeben von jemand anderem zurückgezogen.');
-    }
+    const revokedRows = await revokeCardsWithAudits(
+      [id],
+      user.teacherId,
+      isIssuerByCardId,
+      { conflictError: 'Diese Karte wurde soeben von jemand anderem zurückgezogen.' },
+      reply,
+    );
+    if (!revokedRows) return;
+    const [revoked] = revokedRows;
+    if (!revoked) return;
 
     broadcastToClass(existing.classId, {
       type: 'CARD_REVOKED',
@@ -954,37 +1102,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       pupilId: existing.pupilId,
     });
 
-    if (existing.cardType === 'yellow' || existing.cardType === 'red') {
-      // WebUntis has no verified delete endpoint for class-register entries.
-      // Write a compensating "[Korrektur]" entry so the official record shows
-      // that the SMILE card was withdrawn instead of leaving it unopposed.
-      queueWebUntisClassregCorrection({
-        pupilId: existing.pupilId,
-        classId: existing.classId,
-        type: existing.cardType,
-        note: existing.note,
-        occurredAt: existing.createdAt,
-        teacherUserId: user.id,
-        sourceId: existing.id,
-      });
-    }
-
-    if (existing.cardType === 'red' || existing.cardType === 'yellow') {
-      queueRedCardRankChange({
-        pupilId: existing.pupilId,
-        classId: existing.classId,
-        actorTeacherId: user.teacherId ?? null,
-        direction: 'revoked',
-        cardType: existing.cardType,
-        cardId: existing.id,
-        cardCreatedAt: existing.createdAt,
-        source:
-          existing.cardType === 'red'
-            ? 'Rote Karte'
-            : `${config.yellowCardRankLossThreshold} Gelbe Karten`,
-        note: existing.note,
-      });
-    }
+    queueRevokedCardSyncs([revoked], user);
 
     const responseBody = { success: true, card: revoked };
     if (idempotencyKey) {

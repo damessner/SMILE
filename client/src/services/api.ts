@@ -28,6 +28,12 @@ export { SESSION_EXPIRED_EVENT };
 const API_TIMEOUT_MS = 30_000;
 const GET_MAX_RETRIES = 2;
 const GET_RETRY_BASE_DELAY_MS = 200;
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/password-reset-status',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]);
 
 function isIdempotentGet(options: RequestInit): boolean {
   const method = (options.method ?? 'GET').toUpperCase();
@@ -93,7 +99,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
 
   if (
     typeof window !== 'undefined' &&
-    ((response.status === 401 && path !== '/auth/login') || response.status === 403)
+    ((response.status === 401 && !PUBLIC_AUTH_PATHS.has(path)) || response.status === 403)
   ) {
     const errorBody = await response.clone().json().catch(() => null) as { code?: unknown } | null;
     const invalidPassword = response.status === 401 && errorBody?.code === 'INVALID_CURRENT_PASSWORD';
@@ -189,6 +195,32 @@ export async function requestPasswordReset(username: string, note?: string) {
   const res = await apiFetch('/auth/request-reset', {
     method: 'POST',
     body: JSON.stringify({ username, note }),
+  });
+  return unwrap(res);
+}
+
+export async function getPasswordResetStatus(): Promise<{ enabled: boolean }> {
+  const res = await apiFetch('/auth/password-reset-status');
+  return unwrap(res);
+}
+
+export async function requestSelfServicePasswordReset(
+  identifier: string,
+): Promise<{ success: boolean; notice: string }> {
+  const res = await apiFetch('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ identifier }),
+  });
+  return unwrap(res);
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+): Promise<{ success: boolean; notice: string }> {
+  const res = await apiFetch('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, newPassword }),
   });
   return unwrap(res);
 }
@@ -326,6 +358,8 @@ export interface BulkIssueCardsResponse {
     classId: number;
     teacherId: number;
     cardType: 'green' | 'yellow';
+    tagId?: string | null;
+    tagLabel?: string | null;
     note: string | null;
     createdAt: string;
     revokedAt: string | null;
@@ -338,10 +372,16 @@ export async function issueBulkCards(
   items: BulkCardTarget[],
   cardType: 'green' | 'yellow',
   note?: string,
+  tagId?: string | null,
 ): Promise<BulkIssueCardsResponse> {
   const res = await apiFetch('/cards/bulk', {
     method: 'POST',
-    body: JSON.stringify({ items, cardType, note }),
+    body: JSON.stringify({
+      items,
+      cardType,
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap<BulkIssueCardsResponse>(res);
 }
@@ -616,18 +656,80 @@ export async function applyClassDefault(classId: number, subjectCode: string, de
 export interface StatisticsDateRangeParams {
   startDate?: string | null;
   endDate?: string | null;
+  includeEvaluations?: boolean;
 }
 
 export async function getStatistics(
   classId?: string | number,
-  dateRange?: StatisticsDateRangeParams,
+  options?: StatisticsDateRangeParams,
 ) {
   const params = new URLSearchParams();
   if (classId !== undefined) params.set('classId', String(classId));
-  if (dateRange?.startDate) params.set('startDate', dateRange.startDate);
-  if (dateRange?.endDate) params.set('endDate', dateRange.endDate);
+  if (options?.startDate) params.set('startDate', options.startDate);
+  if (options?.endDate) params.set('endDate', options.endDate);
+  if (options?.includeEvaluations !== true) params.set('includeEvaluations', 'false');
   const qs = params.toString();
   const res = await apiFetch(`/statistics/overview${qs ? `?${qs}` : ''}`);
+  return unwrap(res);
+}
+
+export interface StatisticsIncidentsParams {
+  classId?: string | number;
+  startDate?: string | null;
+  endDate?: string | null;
+  cardType?: string | null;
+  tagId?: string | null;
+  weekday?: number | null;
+  period?: number | null;
+  q?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StatisticsIncidentItem {
+  id: string;
+  source: 'card' | 'timeout';
+  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+  pupilId: number;
+  pupilName: string;
+  classId: number;
+  className: string;
+  teacherShort: string | null;
+  tagId: string | null;
+  tagLabel: string | null;
+  note: string | null;
+  timestamp: string;
+  weekday: number | null;
+  period: number | null;
+  status?: string;
+}
+
+export interface StatisticsIncidentsResponse {
+  items: StatisticsIncidentItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export async function getStatisticsIncidents(
+  query: StatisticsIncidentsParams = {},
+): Promise<StatisticsIncidentsResponse> {
+  const params = new URLSearchParams();
+  if (query.classId !== undefined && query.classId !== 'all') {
+    params.set('classId', String(query.classId));
+  }
+  if (query.startDate) params.set('startDate', query.startDate);
+  if (query.endDate) params.set('endDate', query.endDate);
+  if (query.cardType) params.set('cardType', query.cardType);
+  if (query.tagId) params.set('tagId', query.tagId);
+  if (query.weekday != null) params.set('weekday', String(query.weekday));
+  if (query.period != null) params.set('period', String(query.period));
+  if (query.q?.trim()) params.set('q', query.q.trim());
+  if (query.limit != null) params.set('limit', String(query.limit));
+  if (query.offset != null) params.set('offset', String(query.offset));
+  const qs = params.toString();
+  const res = await apiFetch(`/statistics/incidents${qs ? `?${qs}` : ''}`);
   return unwrap(res);
 }
 
@@ -744,13 +846,50 @@ export async function resolveTimeout(id: string, resolutionNote?: string) {
   return unwrap(res);
 }
 
+export async function checkInTimeout(id: string) {
+  const res = await apiFetch(`/timeouts/${id}/check-in`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return unwrap(res);
+}
+
+export async function noShowTimeout(id: string, resolutionNote?: string) {
+  const res = await apiFetch(`/timeouts/${id}/no-show`, {
+    method: 'POST',
+    body: JSON.stringify({ resolutionNote }),
+  });
+  return unwrap(res);
+}
+
 export async function deleteTimeout(id: string) {
   const res = await apiFetch(`/timeouts/${id}`, { method: 'DELETE' });
   return unwrap(res);
 }
 
-export async function getTimeoutHistory() {
-  const res = await apiFetch('/timeouts/history');
+export interface TimeoutHistoryParams {
+  q?: string;
+  classId?: number;
+  kind?: 'timeout' | 'cooldown';
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+  const qs = new URLSearchParams();
+  if (params) {
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    if (params.classId !== undefined) qs.set('classId', String(params.classId));
+    if (params.kind) qs.set('kind', params.kind);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+  }
+  const suffix = qs.toString();
+  const res = await apiFetch(suffix ? `/timeouts/history?${suffix}` : '/timeouts/history');
   return unwrap(res);
 }
 
@@ -759,19 +898,122 @@ export async function getClassTimeouts(classId: number): Promise<any[]> {
   return unwrap(res);
 }
 
-export async function getTimeoutEscalations() {
+export type EscalationStatus = 'open' | 'contact_pending' | 'scheduled' | 'completed';
+export type EscalationContactChannel = 'phone' | 'email' | 'in_person' | 'other';
+
+export interface TimeoutHistoryItem {
+  id: string;
+  pupilId?: number;
+  sentAt: string;
+  taskAssignment: string;
+  status: string;
+  resolvedAt?: string | null;
+  sentByShort: string | null;
+}
+
+export interface EscalationLifecycleFields {
+  id?: string | null;
+  classId?: number;
+  status?: EscalationStatus;
+  handledAt?: string | null;
+  handledByShort?: string | null;
+  handledByName?: string | null;
+  notes?: string | null;
+  parentContactedAt?: string | null;
+  contactChannel?: EscalationContactChannel | null;
+  contactAttempts?: number;
+  scheduledFor?: string | null;
+  completedAt?: string | null;
+  reopenedAt?: string | null;
+  reopenedBy?: number | null;
+  reopenedByShort?: string | null;
+  reopenReason?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface PendingEscalation extends EscalationLifecycleFields {
+  pupilId: number;
+  pupilName: string;
+  classId: number;
+  className: string;
+  milestoneCount: number;
+  totalTimeouts: number;
+  timeoutsHistory: TimeoutHistoryItem[];
+  handledEscalations?: Array<{
+    pupilId: number;
+    milestoneCount: number;
+    handledAt: string;
+    handledByShort: string | null;
+    handledByName: string | null;
+    notes?: string | null;
+  }>;
+}
+
+export interface HandledEscalation extends EscalationLifecycleFields {
+  pupilId: number;
+  pupilName: string;
+  className: string;
+  milestoneCount: number;
+  handledAt: string | null;
+  handledByShort: string | null;
+  handledByName: string | null;
+  notes?: string | null;
+  totalTimeouts: number;
+  timeoutsHistory?: TimeoutHistoryItem[];
+}
+
+export interface TimeoutEscalationsResponse {
+  pendingEscalations: PendingEscalation[];
+  handledEscalations: HandledEscalation[];
+  totalPendingCount: number;
+}
+
+export interface AcknowledgeTimeoutEscalationResponse {
+  success: boolean;
+  escalation: {
+    id: string;
+    pupilId: number;
+    milestoneCount: number;
+    handledBy: number;
+    handledAt: string;
+    notes: string | null;
+  };
+}
+
+export interface UpdateTimeoutEscalationPayload {
+  pupilId: number;
+  milestoneCount: number;
+  status?: EscalationStatus;
+  contactChannel?: EscalationContactChannel | null;
+  parentContactedAt?: string | null;
+  logContactAttempt?: boolean;
+  contactAttempts?: number;
+  scheduledFor?: string | null;
+  notes?: string | null;
+  reopenReason?: string | null;
+}
+
+export async function getTimeoutEscalations(): Promise<TimeoutEscalationsResponse> {
   const res = await apiFetch('/timeouts/escalations');
-  return unwrap(res);
+  return unwrap<TimeoutEscalationsResponse>(res);
 }
 
 export async function acknowledgeTimeoutEscalation(
   pupilId: number,
   milestoneCount: number,
   notes?: string
-) {
+): Promise<AcknowledgeTimeoutEscalationResponse> {
   const res = await apiFetch('/timeouts/escalations/acknowledge', {
     method: 'POST',
     body: JSON.stringify({ pupilId, milestoneCount, notes }),
+  });
+  return unwrap<AcknowledgeTimeoutEscalationResponse>(res);
+}
+
+export async function updateTimeoutEscalation(payload: UpdateTimeoutEscalationPayload) {
+  const res = await apiFetch('/timeouts/escalations', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
   return unwrap(res);
 }

@@ -62,8 +62,8 @@ function getKindBadge(entry: OutboxEntry): KindBadgeStyle {
     case 'cooldown':
       return {
         label: 'Cool-Down',
-        pillClass: 'bg-sky-500/15 text-sky-300 border border-sky-400/35',
-        dotClass: 'bg-sky-400',
+        pillClass: 'bg-info/15 text-info border border-info/35',
+        dotClass: 'bg-info',
       };
     case 'timeout_resolve':
       return {
@@ -98,8 +98,8 @@ function getKindBadge(entry: OutboxEntry): KindBadgeStyle {
     case 'rating':
       return {
         label: 'Bewertung',
-        pillClass: 'bg-sky-500/15 text-sky-300 border border-sky-400/35',
-        dotClass: 'bg-sky-400',
+        pillClass: 'bg-info/15 text-info border border-info/35',
+        dotClass: 'bg-info',
       };
   }
 }
@@ -133,6 +133,7 @@ export function OfflineOutboxDrawer({
   const { dialogRef, handleKeyDown } = useDialogA11y({
     onClose,
     labelledBy: 'outbox-drawer-title',
+    open: isOpen,
   });
 
   if (!isOpen) return null;

@@ -138,8 +138,36 @@
     {
       "idx": 19,
       "version": "7",
-      "when": 1797000000000,
-      "tag": "0019_idempotency_keys",
+      "when": 1796950000000,
+      "tag": "0019_hot_path_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0020_timeout_arrival_no_show",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0021_timeout_escalation_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0022_self_service_password_reset",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0023_idempotency_keys",
       "breakpoints": true
     }
   ]

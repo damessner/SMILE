@@ -4,17 +4,6 @@
  * (max 18 items per subject) and positive counts must never be aggregated across subjects.
  */
 
-/**
- * Rubric item maximum (Invariant 5). Every label and bar is a share of this,
- * so a partially-rated subject reads `4/18 (6 bewertet)` and never `4/6`, and a
- * count above it is surfaced as a data error instead of silently clamping.
- *
- * This is the shipped default. The live denominator is whatever
- * `activeRubricItemCount()` reports once the server's `rubricConfig` arrives,
- * because the denominator is configuration and not a fact about the rubric.
- */
-export const MAX_RUBRIC_ITEMS = 18;
-
 import type { AssessmentRank } from './pupilItems';
 import { activeRubricItemCount, activeRankThresholds } from './rubricConfig';
 
