@@ -1,8 +1,20 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { PupilWithData, User } from '../../types';
 import { useLiveSync, type LiveSyncEvent } from '../../hooks/useLiveSync';
 import type { RefreshCoordinator, RunRefreshOptions } from '../refreshCoordinator';
+
+function extractEventCardType(event: LiveSyncEvent): string | undefined {
+  const raw = event as Record<string, unknown>;
+  const direct = raw.cardType ?? raw.card_type;
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  const card =
+    typeof raw.card === 'object' && raw.card !== null
+      ? (raw.card as Record<string, unknown>)
+      : undefined;
+  const nested = card?.cardType ?? card?.card_type;
+  return typeof nested === 'string' && nested.length > 0 ? nested : undefined;
+}
 
 export interface UseAppLiveSyncOptions {
   selectedClassId: number | null;
@@ -11,6 +23,8 @@ export interface UseAppLiveSyncOptions {
   refreshYellowCardAlerts: () => Promise<void>;
   setPupils: Dispatch<SetStateAction<PupilWithData[]>>;
   coordinator?: RefreshCoordinator;
+  /** True when the behavior (Schulalltag) view is mounted and listening to `smile:cards-updated`. */
+  isBehaviorViewActive?: boolean;
 }
 
 /**
@@ -24,7 +38,11 @@ export function useAppLiveSync({
   refreshYellowCardAlerts,
   setPupils,
   coordinator,
+  isBehaviorViewActive = false,
 }: UseAppLiveSyncOptions) {
+  const isBehaviorViewActiveRef = useRef(isBehaviorViewActive);
+  isBehaviorViewActiveRef.current = isBehaviorViewActive;
+
   // Live Sync Callback
   const handleRatingUpdated = useCallback((data: LiveSyncEvent) => {
     if (data.type === 'ERROR') {
@@ -60,28 +78,45 @@ export function useAppLiveSync({
         return;
       }
 
+      const cardType = extractEventCardType(data);
       const isCardAlertEvent =
         data.type === 'CARD_ISSUED' ||
         data.type === 'CARDS_BULK_ISSUED' ||
         data.type === 'CARD_REVOKED' ||
         data.type === 'CARDS_BULK_REVOKED';
+      const shouldRefreshYellowAlerts =
+        isCardAlertEvent && cardType !== 'green' && cardType !== 'red' && cardType !== 'cooldown';
 
       // If this event is the WebSocket echo of a mutation initiated by this tab,
       // the local mutation handler already refreshes class/cards/timeouts/overview.
       if (coordinator?.consumeLocalEcho(data)) {
-        if (isCardAlertEvent) {
+        if (shouldRefreshYellowAlerts) {
           void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
         }
         return;
       }
 
+      const isGreenCardBehaviorOnlyEvent =
+        isBehaviorViewActiveRef.current &&
+        cardType === 'green' &&
+        (data.type === 'CARD_ISSUED' ||
+          data.type === 'CARDS_BULK_ISSUED' ||
+          data.type === 'CARD_NOTE_UPDATED');
+
       // Only reload the visible class for its own events. Frames without a
       // classId keep the previous always-reload behaviour (timeout payloads
       // carry the class inside `incident`, not at the top level).
-      if (selectedClassId && (data.classId == null || data.classId === selectedClassId)) {
+      // For remote green-card events while the behavior view is active, skip
+      // `loadClassData` and let `smile:cards-updated` refresh class cards and
+      // sync `greenCardCount` on `pupils`.
+      if (
+        !isGreenCardBehaviorOnlyEvent &&
+        selectedClassId &&
+        (data.classId == null || data.classId === selectedClassId)
+      ) {
         void loadClassData(selectedClassId, { rerunIfInFlight: true });
       }
-      if (isCardAlertEvent) {
+      if (shouldRefreshYellowAlerts) {
         if (coordinator) {
           void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
             rerunIfInFlight: true,
