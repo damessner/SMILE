@@ -189,6 +189,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     <Dialog
       onClose={onClose}
       labelledBy="all-classes-export-title"
+      printIsolated
       backdropId="all-classes-export-modal-backdrop"
       backdropClassName="p-0 sm:p-4 backdrop-blur-md overflow-y-auto print:static print:inset-auto print:p-0 print:m-0 print:bg-white print:overflow-visible print:block"
       panelId="all-classes-export-card"
@@ -209,16 +210,6 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             color: #000000 !important;
             print-color-adjust: exact !important;
             -webkit-print-color-adjust: exact !important;
-          }
-          div#root > div > *:not(#all-classes-export-modal-backdrop) {
-            display: none !important;
-          }
-          div#root > div {
-            display: block !important;
-            min-height: 0 !important;
-            height: auto !important;
-            overflow: visible !important;
-            background: #ffffff !important;
           }
           #all-classes-export-modal-backdrop {
             position: static !important;
@@ -419,7 +410,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             return (
               <div
                 key={exportClass.classId ?? className}
-                className="print-class-page bg-white rounded-2xl p-5 mb-8 last:mb-0 shadow-lg border border-hairline text-on-surface print:shadow-none print:border-none print:rounded-none print:p-0 font-sans"
+                className="print-class-page print-paper bg-white rounded-2xl p-5 mb-8 last:mb-0 shadow-lg border border-hairline text-on-surface print:shadow-none print:border-none print:rounded-none print:p-0 font-sans"
               >
                 <div>
                   {classEntry?.error && (
@@ -435,14 +426,14 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                   <div className="flex items-start justify-between border-b-2 border-hairline pb-2 mb-2.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base tracking-tight text-on-accent">SMILE</span>
+                        <span className="font-extrabold text-base tracking-tight text-accent">SMILE</span>
                         <span className="text-2xs px-2 py-0.5 rounded bg-surface-1 border border-hairline-strong font-bold text-on-surface-variant">
                           MS Weissenbach
                         </span>
                         <span className="text-2xs text-on-surface-muted font-medium">· Schuljahr 2026/27</span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
-                        <h1 className="text-lg font-black uppercase tracking-tight text-on-accent">
+                        <h1 className="text-lg font-black uppercase tracking-tight text-accent">
                           Klasse {className}
                         </h1>
                         <span className="text-sm px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 border border-amber-300">

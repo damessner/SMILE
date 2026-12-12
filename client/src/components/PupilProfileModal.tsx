@@ -181,7 +181,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     <Dialog
       onClose={onClose}
       labelledBy="pupil-profile-modal-title"
-      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:max-h-none print:max-w-none print:border-none print:shadow-none print:text-black"
+      printIsolated
+      backdropClassName="print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
+      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:static print:inset-auto print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible print:text-black print-paper-on-print"
     >
         {/* Top Header Bar */}
         <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
@@ -286,7 +288,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         </div>
 
         {/* Tab Content Container */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6 print:overflow-visible print:p-2">
           {/* TAB 1: STUFENPYRAMIDE */}
           {activeTab === 'pyramid' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { twMerge } from 'tailwind-merge';
 import { useDialogA11y } from './useDialogA11y';
 
@@ -18,6 +19,12 @@ export interface DialogProps {
   panelClassName?: string;
   panelId?: string;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * Mount the dialog via a top-level portal under `document.body` marked with
+   * `data-print-modal-root="true"` so `@media print` hides `#root` and isolates
+   * the printable modal from background page content.
+   */
+  printIsolated?: boolean;
 }
 
 /**
@@ -37,6 +44,7 @@ export const Dialog: React.FC<DialogProps> = ({
   panelClassName = '',
   panelId,
   initialFocusRef,
+  printIsolated = false,
 }) => {
   const { dialogRef, handleKeyDown } = useDialogA11y({
     onClose,
@@ -44,7 +52,7 @@ export const Dialog: React.FC<DialogProps> = ({
     initialFocusRef,
   });
 
-  return (
+  const dialogMarkup = (
     <div
       id={backdropId}
       className={twMerge(
@@ -68,4 +76,13 @@ export const Dialog: React.FC<DialogProps> = ({
       </div>
     </div>
   );
+
+  if (printIsolated && typeof document !== 'undefined' && document.body) {
+    return createPortal(
+      <div data-print-modal-root="true">{dialogMarkup}</div>,
+      document.body,
+    );
+  }
+
+  return dialogMarkup;
 };

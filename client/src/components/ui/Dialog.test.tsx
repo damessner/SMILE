@@ -96,6 +96,60 @@ describe('Dialog', () => {
 
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
+
+  it('mounts printIsolated dialogs via portal under document.body with data-print-modal-root="true" while preserving a11y', async () => {
+    const user = userEvent.setup();
+
+    function PortalHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open print dialog
+          </button>
+          {open && (
+            <Dialog
+              onClose={() => setOpen(false)}
+              labelledBy="print-dialog-title"
+              printIsolated
+            >
+              <h2 id="print-dialog-title">Printable Report</h2>
+              <button type="button">Print</button>
+              <button type="button">Close</button>
+            </Dialog>
+          )}
+        </div>
+      );
+    }
+
+    const { container } = render(<PortalHarness />);
+    expect(document.querySelector('[data-print-modal-root="true"]')).toBeNull();
+
+    const trigger = screen.getByRole('button', { name: 'Open print dialog' });
+    await user.click(trigger);
+
+    const portalRoot = document.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    expect(container.contains(portalRoot)).toBe(false);
+
+    const dialog = screen.getByRole('dialog', { name: 'Printable Report' });
+    expect(portalRoot?.contains(dialog)).toBe(true);
+
+    const printBtn = screen.getByRole('button', { name: 'Print' });
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    expect(printBtn).toHaveFocus();
+
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printBtn).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-print-modal-root="true"]')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
 });
 
 describe('useDialogA11y', () => {

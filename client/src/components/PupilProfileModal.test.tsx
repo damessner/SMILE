@@ -92,4 +92,36 @@ describe('PupilProfileModal error recovery', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('mounts the loaded profile dialog in a top-level print portal with full-flow white-paper print classes', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(MOCK_PROFILE as any);
+
+    const { container } = render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={vi.fn()} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Lukas Berger');
+
+    const portalRoot = document.querySelector('[data-print-modal-root="true"]');
+    expect(portalRoot).not.toBeNull();
+    expect(portalRoot?.parentElement).toBe(document.body);
+    expect(container.contains(portalRoot)).toBe(false);
+
+    const dialog = screen.getByRole('dialog', { name: /Lukas Berger/i });
+    expect(portalRoot?.contains(dialog)).toBe(true);
+    expect(dialog.className).toContain('print:static');
+    expect(dialog.className).toContain('print:inset-auto');
+    expect(dialog.className).toContain('print:max-h-none');
+    expect(dialog.className).toContain('print:overflow-visible');
+    expect(dialog.className).toContain('print-paper-on-print');
+
+    const backdrop = dialog.parentElement;
+    expect(backdrop?.className).toContain('print:static');
+    expect(backdrop?.className).toContain('print:inset-auto');
+  });
 });
