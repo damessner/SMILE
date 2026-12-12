@@ -60,9 +60,11 @@ vi.mock('./email.js', async (importOriginal) => {
 import {
   buildEventEmail,
   buildTimeoutEscalationEmail,
+  buildTimeoutEscalationUpdateEmail,
   queueClassEventNotification,
   queueClassEventNotifications,
   queueTimeoutEscalationNotification,
+  queueTimeoutEscalationUpdateNotification,
 } from './notification-events.js';
 
 const base = {
@@ -461,5 +463,81 @@ describe('queueClassEventNotifications batching and bounded concurrency', () => 
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(sendMailMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('timeout escalation update notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectResults.queue = [];
+  });
+
+  it('builds localized emails for scheduled, completed, and reopened escalation updates', () => {
+    const scheduled = buildTimeoutEscalationUpdateEmail(
+      {
+        action: 'scheduled',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        contactChannel: 'phone',
+        scheduledFor: new Date('2026-12-15T13:00:00Z'),
+        notes: 'Mutter erreicht',
+        occurredAt: new Date('2026-12-10T09:00:00Z'),
+      },
+      '2A',
+      'Dir. Gruber',
+    );
+    expect(scheduled.subject).toContain('Nachholtermin vereinbart');
+    expect(scheduled.subject).toContain('3. Time-Out');
+    expect(scheduled.text).toContain('Kontaktkanal: Telefon');
+    expect(scheduled.text).toContain('Nachholtermin:');
+
+    const reopened = buildTimeoutEscalationUpdateEmail(
+      {
+        action: 'reopened',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        reopenReason: 'Termin versäumt',
+        notes: 'Neuer Termin nötig',
+        occurredAt: new Date('2026-12-16T09:00:00Z'),
+      },
+      '2A',
+      'Dir. Gruber',
+    );
+    expect(reopened.subject).toContain('Eskalation wieder geöffnet');
+    expect(reopened.text).toContain('Grund für Wiederöffnung: Termin versäumt');
+  });
+
+  it('queues homeroom notifications for active subscribed teachers and swallows SMTP failures', async () => {
+    selectResults.queue = [
+      [
+        { email: 'kv-2a@example.test', userRole: 'head_teacher', teacherActive: true },
+        { email: 'pupil@example.test', userRole: 'pupil', teacherActive: null },
+      ],
+      [{ name: '2A' }],
+      [{ fullName: 'Dir. Gruber' }],
+    ];
+    sendMailMock.mockRejectedValueOnce(new Error('SMTP offline'));
+
+    expect(() =>
+      queueTimeoutEscalationUpdateNotification({
+        action: 'completed',
+        classId: 3,
+        pupilId: 5,
+        pupilName: 'Lukas Berger',
+        milestoneCount: 3,
+        teacherId: 42,
+        notes: 'Erledigt',
+      }),
+    ).not.toThrow();
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(1));
+    expect(sendMailMock.mock.calls[0][0].to).toEqual(['kv-2a@example.test']);
+    expect(sendMailMock.mock.calls[0][0].subject).toContain('Nachholtermin abgeschlossen');
   });
 });

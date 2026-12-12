@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, teachers, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
@@ -35,7 +36,29 @@ import {
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
+  queueTimeoutEscalationUpdateNotification,
+  type TimeoutEscalationUpdateAction,
 } from '../lib/notification-events.js';
+
+type EscalationStatus = 'open' | 'contact_pending' | 'scheduled' | 'completed';
+type ContactChannel = 'phone' | 'email' | 'in_person' | 'other';
+
+function parseOptionalIsoDate(
+  raw: string | null | undefined,
+): { provided: false } | { provided: true; invalid: true } | { provided: true; invalid: false; value: Date | null } {
+  if (raw === undefined) return { provided: false };
+  if (raw === null || raw.trim() === '') return { provided: true, invalid: false, value: null };
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return { provided: true, invalid: true };
+  return { provided: true, invalid: false, value: parsed };
+}
+
+function toIsoOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
 
 class RetroactiveTimeoutAlreadyRecorded extends Error {
   constructor() {
@@ -1172,19 +1195,34 @@ return reply.send(rows.rows);
 
     // Bounded to the candidates. These two reads used to load the entire incident and
     // escalation history for the school and filter it in Node for every candidate.
+    const reopenedTeacher = alias(teachers, 'reopened_by_teacher');
     const allEscalations = candidatePupilIds.length === 0
       ? []
       : await db
           .select({
+            id: timeoutEscalations.id,
             pupilId: timeoutEscalations.pupilId,
             milestoneCount: timeoutEscalations.milestoneCount,
+            handledBy: timeoutEscalations.handledBy,
             handledAt: timeoutEscalations.handledAt,
             handledByShort: teachers.shortName,
             handledByName: teachers.fullName,
             notes: timeoutEscalations.notes,
+            status: timeoutEscalations.status,
+            parentContactedAt: timeoutEscalations.parentContactedAt,
+            contactChannel: timeoutEscalations.contactChannel,
+            contactAttempts: timeoutEscalations.contactAttempts,
+            scheduledFor: timeoutEscalations.scheduledFor,
+            completedAt: timeoutEscalations.completedAt,
+            reopenedAt: timeoutEscalations.reopenedAt,
+            reopenedBy: timeoutEscalations.reopenedBy,
+            reopenedByShort: reopenedTeacher.shortName,
+            reopenReason: timeoutEscalations.reopenReason,
+            updatedAt: timeoutEscalations.updatedAt,
           })
           .from(timeoutEscalations)
-          .leftJoin(teachers, eq(timeoutEscalations.handledBy, teachers.id))
+          .leftJoin(teachers, eq(teachers.id, timeoutEscalations.handledBy))
+          .leftJoin(reopenedTeacher, eq(reopenedTeacher.id, timeoutEscalations.reopenedBy))
           .where(inArray(timeoutEscalations.pupilId, candidatePupilIds));
 
     // Only disciplinary Time-Outs belong in the history a milestone is about; a Cool-Down
@@ -1202,7 +1240,7 @@ return reply.send(rows.rows);
             sentByShort: teachers.shortName,
           })
           .from(timeoutIncidents)
-          .leftJoin(teachers, eq(timeoutIncidents.sentByTeacherId, teachers.id))
+          .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
           .where(
             and(
               inArray(timeoutIncidents.pupilId, candidatePupilIds),
@@ -1216,34 +1254,54 @@ return reply.send(rows.rows);
 
     for (const cand of candidates.rows) {
       const pupilEscalations = allEscalations.filter((e) => e.pupilId === cand.pupil_id);
-      const pupilTimeouts = allTimeouts.filter((t) => t.pupilId === cand.pupil_id);
+      const pupilTimeouts = allTimeouts
+        .filter((t) => t.pupilId === cand.pupil_id)
+        .map((t) => ({
+          id: t.id,
+          pupilId: t.pupilId,
+          sentAt: toIsoOrNull(t.sentAt) ?? '',
+          taskAssignment: t.taskAssignment,
+          status: t.status,
+          resolvedAt: toIsoOrNull(t.resolvedAt),
+          sentByShort: t.sentByShort ?? null,
+        }));
       const total = cand.total_timeouts;
 
       for (let m = config.escalationStep; m <= total; m += config.escalationStep) {
-        const handled = pupilEscalations.find((e) => e.milestoneCount === m);
-        if (handled) {
-          handledEscalations.push({
-            pupilId: cand.pupil_id,
-            pupilName: cand.pupil_name,
-            className: cand.class_name,
-            milestoneCount: m,
-            handledAt: handled.handledAt,
-            handledByShort: handled.handledByShort ?? null,
-            handledByName: handled.handledByName ?? null,
-            notes: handled.notes,
-            totalTimeouts: total,
-          });
+        const record = pupilEscalations.find((e) => e.milestoneCount === m);
+        const status: EscalationStatus = record?.status ?? (record ? 'completed' : 'open');
+        const completedAt = record?.completedAt ?? (status === 'completed' ? record?.handledAt ?? null : null);
+
+        const item = {
+          id: record?.id ?? null,
+          pupilId: cand.pupil_id,
+          pupilName: cand.pupil_name,
+          classId: cand.class_id,
+          className: cand.class_name,
+          milestoneCount: m,
+          totalTimeouts: total,
+          status,
+          handledAt: toIsoOrNull(record?.handledAt),
+          handledByShort: record?.handledByShort ?? null,
+          handledByName: record?.handledByName ?? null,
+          notes: record?.notes ?? null,
+          parentContactedAt: toIsoOrNull(record?.parentContactedAt),
+          contactChannel: record?.contactChannel ?? null,
+          contactAttempts: record?.contactAttempts ?? 0,
+          scheduledFor: toIsoOrNull(record?.scheduledFor),
+          completedAt: toIsoOrNull(completedAt),
+          reopenedAt: toIsoOrNull(record?.reopenedAt),
+          reopenedBy: record?.reopenedBy ?? null,
+          reopenedByShort: record?.reopenedByShort ?? null,
+          reopenReason: record?.reopenReason ?? null,
+          updatedAt: toIsoOrNull(record?.updatedAt),
+          timeoutsHistory: pupilTimeouts,
+        };
+
+        if (status === 'completed') {
+          handledEscalations.push(item);
         } else {
-          pendingEscalations.push({
-            pupilId: cand.pupil_id,
-            pupilName: cand.pupil_name,
-            classId: cand.class_id,
-            className: cand.class_name,
-            milestoneCount: m,
-            totalTimeouts: total,
-            timeoutsHistory: pupilTimeouts,
-            handledEscalations: pupilEscalations,
-          });
+          pendingEscalations.push(item);
         }
       }
     }
@@ -1256,8 +1314,8 @@ return reply.send(rows.rows);
   });
 
   /**
-   * POST /api/timeouts/escalations/acknowledge — school leadership records that the
-   * parents were contacted.
+   * POST /api/timeouts/escalations/acknowledge — school leadership marks a milestone
+   * as completed in one step (backward-compatible endpoint).
    */
   fastify.post(
     '/escalations/acknowledge',
@@ -1272,6 +1330,9 @@ return reply.send(rows.rows);
             pupilId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
             milestoneCount: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER, multipleOf: config.escalationStep },
             notes: { type: 'string', nullable: true, maxLength: 2000 },
+            contactChannel: { enum: ['phone', 'email', 'in_person', 'other', null] },
+            scheduledFor: { type: 'string', nullable: true, maxLength: 64 },
+            parentContactedAt: { type: 'string', nullable: true, maxLength: 64 },
           },
         },
       },
@@ -1280,10 +1341,13 @@ return reply.send(rows.rows);
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const { pupilId, milestoneCount, notes } = (request.body ?? {}) as {
+      const { pupilId, milestoneCount, notes, contactChannel, scheduledFor, parentContactedAt } = (request.body ?? {}) as {
         pupilId?: number;
         milestoneCount?: number;
-        notes?: string;
+        notes?: string | null;
+        contactChannel?: ContactChannel | null;
+        scheduledFor?: string | null;
+        parentContactedAt?: string | null;
       };
 
       if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
@@ -1298,17 +1362,26 @@ return reply.send(rows.rows);
         return badRequest(reply, `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`);
       }
 
-      const pupil = await getPupil(pupilId);
-      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
-
       if (!(await isSchoolLeader(user))) {
         return reply.status(403).send({
           error: 'Nur die Schulleitung (SLC, MED) kann Elternverständigung & Nachholtermin bestätigen.',
         });
       }
 
+      const pupil = await getPupil(pupilId);
+      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+
       const cleanNotes = notes?.trim();
       if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
+
+      const parsedScheduled = parseOptionalIsoDate(scheduledFor);
+      if (parsedScheduled.provided && parsedScheduled.invalid) {
+        return badRequest(reply, 'Ungültiges Datum für den Nachholtermin.');
+      }
+      const parsedContacted = parseOptionalIsoDate(parentContactedAt);
+      if (parsedContacted.provided && parsedContacted.invalid) {
+        return badRequest(reply, 'Ungültiges Datum für den Elternkontakt.');
+      }
 
       // A leader must not be able to record a parent-contact milestone the pupil
       // never reached (for example 999). Count only disciplinary Time-Outs (not Cool-Downs).
@@ -1339,6 +1412,8 @@ return reply.send(rows.rows);
         });
       }
 
+      const now = new Date();
+
       // Parent contact and its audit row commit together: this is the record that the
       // school informed the parents, and it must not exist without the acknowledgement.
       const escalation = await db.transaction(async (tx) => {
@@ -1349,13 +1424,27 @@ return reply.send(rows.rows);
             pupilId,
             milestoneCount,
             handledBy: actorId,
+            handledAt: now,
+            status: 'completed',
+            completedAt: now,
+            updatedAt: now,
+            contactChannel: contactChannel ?? null,
+            parentContactedAt: parsedContacted.provided ? parsedContacted.value : now,
+            contactAttempts: 1,
+            scheduledFor: parsedScheduled.provided ? parsedScheduled.value : null,
             notes: cleanNotes || 'Eltern verständigt & Nachholtermin am Nachmittag vereinbart',
           })
           .onConflictDoUpdate({
             target: [timeoutEscalations.pupilId, timeoutEscalations.milestoneCount],
             set: {
               handledBy: actorId,
-              handledAt: new Date(),
+              handledAt: now,
+              status: 'completed',
+              completedAt: now,
+              updatedAt: now,
+              ...(contactChannel !== undefined ? { contactChannel } : {}),
+              ...(parsedContacted.provided ? { parentContactedAt: parsedContacted.value } : {}),
+              ...(parsedScheduled.provided ? { scheduledFor: parsedScheduled.value } : {}),
               // Omitting notes on a repeat acknowledgement must not erase the
               // parent-contact record that was already stored.
               ...(cleanNotes ? { notes: cleanNotes } : {}),
@@ -1368,13 +1457,360 @@ return reply.send(rows.rows);
           action: 'TIMEOUT_ESCALATION_RESOLVED',
           entity: 'pupil',
           entityId: String(pupilId),
-          payload: { milestoneCount, notes: acknowledged.notes },
+          payload: {
+            milestoneCount,
+            status: 'completed',
+            contactChannel: acknowledged.contactChannel ?? null,
+            scheduledFor: acknowledged.scheduledFor ?? null,
+            notes: acknowledged.notes,
+          },
         });
 
         return acknowledged;
       });
 
+      const broadcastPayload = {
+        type: 'TIMEOUT_ESCALATION_UPDATED' as const,
+        classId: pupil.classId,
+        pupilId,
+        milestoneCount,
+        status: escalation.status ?? 'completed',
+        escalation,
+      };
+      if (pupil.classId) {
+        broadcastToClass(pupil.classId, broadcastPayload);
+      }
+      broadcastToClass(LW_CLASS_ID, broadcastPayload);
+
+      if (pupil.classId) {
+        queueTimeoutEscalationUpdateNotification({
+          action: 'completed',
+          classId: pupil.classId,
+          pupilId,
+          pupilName: pupil.fullName ?? `Schüler #${pupilId}`,
+          milestoneCount,
+          teacherId: actorId,
+          contactChannel: escalation.contactChannel ?? null,
+          scheduledFor: escalation.scheduledFor ?? null,
+          notes: escalation.notes ?? null,
+          occurredAt: now,
+        });
+      }
+
       return reply.status(201).send({ success: true, escalation });
+    },
+  );
+
+  /**
+   * PATCH /api/timeouts/escalations — school leadership updates lifecycle progress
+   * (parent outreach, makeup date, completion, details edit, or reopen).
+   */
+  fastify.patch(
+    '/escalations',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['pupilId', 'milestoneCount'],
+          additionalProperties: false,
+          properties: {
+            pupilId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
+            milestoneCount: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER, multipleOf: config.escalationStep },
+            status: { enum: ['open', 'contact_pending', 'scheduled', 'completed'] },
+            contactChannel: { enum: ['phone', 'email', 'in_person', 'other', null] },
+            parentContactedAt: { type: 'string', nullable: true, maxLength: 64 },
+            logContactAttempt: { type: 'boolean' },
+            contactAttempts: { type: 'integer', minimum: 0, maximum: 100 },
+            scheduledFor: { type: 'string', nullable: true, maxLength: 64 },
+            notes: { type: 'string', nullable: true, maxLength: 2000 },
+            reopenReason: { type: 'string', nullable: true, maxLength: 1000 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const {
+        pupilId,
+        milestoneCount,
+        status: requestedStatus,
+        contactChannel,
+        parentContactedAt,
+        logContactAttempt,
+        contactAttempts,
+        scheduledFor,
+        notes,
+        reopenReason,
+      } = (request.body ?? {}) as {
+        pupilId?: number;
+        milestoneCount?: number;
+        status?: EscalationStatus;
+        contactChannel?: ContactChannel | null;
+        parentContactedAt?: string | null;
+        logContactAttempt?: boolean;
+        contactAttempts?: number;
+        scheduledFor?: string | null;
+        notes?: string | null;
+        reopenReason?: string | null;
+      };
+
+      if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
+        return badRequest(reply, 'PupilId und Meilenstein (3, 6, 9...) sind erforderlich.');
+      }
+      if (
+        typeof milestoneCount !== 'number' ||
+        !Number.isSafeInteger(milestoneCount) ||
+        milestoneCount <= 0 ||
+        milestoneCount % config.escalationStep !== 0
+      ) {
+        return badRequest(
+          reply,
+          `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`,
+        );
+      }
+
+      if (!(await isSchoolLeader(user))) {
+        return reply.status(403).send({
+          error: 'Nur die Schulleitung kann Time-Out-Eskalationen bearbeiten.',
+        });
+      }
+
+      const pupil = await getPupil(pupilId);
+      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+
+      const cleanNotes = notes === undefined ? undefined : (notes?.trim() || null);
+      if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
+      const cleanReopenReason = reopenReason === undefined ? undefined : (reopenReason?.trim() || null);
+      if (cleanReopenReason && cleanReopenReason.length > 1000) {
+        return badRequest(reply, 'Der Grund für die Wiederöffnung ist zu lang.');
+      }
+
+      const parsedScheduled = parseOptionalIsoDate(scheduledFor);
+      if (parsedScheduled.provided && parsedScheduled.invalid) {
+        return badRequest(reply, 'Ungültiges Datum für den Nachholtermin.');
+      }
+      const parsedContacted = parseOptionalIsoDate(parentContactedAt);
+      if (parsedContacted.provided && parsedContacted.invalid) {
+        return badRequest(reply, 'Ungültiges Datum für den Elternkontakt.');
+      }
+
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(timeoutIncidents)
+        .where(
+          and(
+            eq(timeoutIncidents.pupilId, pupilId),
+            eq(timeoutIncidents.kind, 'timeout'),
+          ),
+        );
+      const totalTimeouts = countRow?.count ?? 0;
+      if (milestoneCount > totalTimeouts) {
+        return badRequest(
+          reply,
+          `Meilenstein ${milestoneCount} wurde noch nicht erreicht (${totalTimeouts} Time-Outs).`,
+        );
+      }
+
+      const actorId = user.teacherId;
+      if (!hasPersistedTeacherActor(actorId)) {
+        return reply.status(503).send({
+          error:
+            'Das Bearbeiten einer Eskalation ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+        });
+      }
+
+      const now = new Date();
+
+      const { saved, previousStatus, isReopen, isCompleting, scheduledChanged } = await db.transaction(
+        async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(timeoutEscalations)
+            .where(
+              and(
+                eq(timeoutEscalations.pupilId, pupilId),
+                eq(timeoutEscalations.milestoneCount, milestoneCount),
+              ),
+            )
+            .limit(1);
+
+          const prevStatus: EscalationStatus = existing?.status ?? 'open';
+          const nextChannel =
+            contactChannel !== undefined ? contactChannel : (existing?.contactChannel ?? null);
+          const nextScheduledFor = parsedScheduled.provided
+            ? parsedScheduled.value
+            : (existing?.scheduledFor ?? null);
+
+          let nextAttempts = existing?.contactAttempts ?? 0;
+          if (contactAttempts !== undefined) {
+            nextAttempts = contactAttempts;
+          } else if (logContactAttempt) {
+            nextAttempts += 1;
+          } else if (
+            contactChannel !== undefined &&
+            contactChannel !== null &&
+            nextAttempts === 0
+          ) {
+            nextAttempts = 1;
+          }
+
+          let nextParentContactedAt = existing?.parentContactedAt ?? null;
+          if (parsedContacted.provided) {
+            nextParentContactedAt = parsedContacted.value;
+          } else if (logContactAttempt || (contactChannel !== undefined && contactChannel !== null && !nextParentContactedAt)) {
+            nextParentContactedAt = now;
+          }
+
+          const nextNotes = cleanNotes !== undefined ? cleanNotes : (existing?.notes ?? null);
+
+          let nextStatus: EscalationStatus;
+          if (requestedStatus) {
+            nextStatus = requestedStatus;
+          } else if (prevStatus === 'completed') {
+            nextStatus = 'completed';
+          } else if (nextScheduledFor) {
+            nextStatus = 'scheduled';
+          } else if (nextChannel || nextParentContactedAt || nextAttempts > 0 || nextNotes) {
+            nextStatus = 'contact_pending';
+          } else {
+            nextStatus = 'open';
+          }
+
+          const reopening = prevStatus === 'completed' && nextStatus !== 'completed';
+          const completing = nextStatus === 'completed' && prevStatus !== 'completed';
+          const nextCompletedAt =
+            nextStatus === 'completed' ? (existing?.completedAt ?? now) : null;
+          const nextReopenedAt = reopening ? now : (existing?.reopenedAt ?? null);
+          const nextReopenedBy = reopening ? actorId : (existing?.reopenedBy ?? null);
+          const nextReopenReason = reopening
+            ? (cleanReopenReason ?? null)
+            : (cleanReopenReason !== undefined ? cleanReopenReason : (existing?.reopenReason ?? null));
+
+          const prevScheduledIso = toIsoOrNull(existing?.scheduledFor);
+          const nextScheduledIso = toIsoOrNull(nextScheduledFor);
+          const didScheduleChange = nextScheduledIso !== null && nextScheduledIso !== prevScheduledIso;
+
+          const rowValues = {
+            pupilId,
+            milestoneCount,
+            handledBy: actorId,
+            handledAt: now,
+            status: nextStatus,
+            contactChannel: nextChannel,
+            parentContactedAt: nextParentContactedAt,
+            contactAttempts: nextAttempts,
+            scheduledFor: nextScheduledFor,
+            completedAt: nextCompletedAt,
+            reopenedAt: nextReopenedAt,
+            reopenedBy: nextReopenedBy,
+            reopenReason: nextReopenReason,
+            notes: nextNotes,
+            updatedAt: now,
+          };
+
+          const [upserted] = await tx
+            .insert(timeoutEscalations)
+            .values(rowValues)
+            .onConflictDoUpdate({
+              target: [timeoutEscalations.pupilId, timeoutEscalations.milestoneCount],
+              set: {
+                handledBy: actorId,
+                handledAt: now,
+                status: nextStatus,
+                contactChannel: nextChannel,
+                parentContactedAt: nextParentContactedAt,
+                contactAttempts: nextAttempts,
+                scheduledFor: nextScheduledFor,
+                completedAt: nextCompletedAt,
+                reopenedAt: nextReopenedAt,
+                reopenedBy: nextReopenedBy,
+                reopenReason: nextReopenReason,
+                notes: nextNotes,
+                updatedAt: now,
+              },
+            })
+            .returning();
+
+          const auditAction = reopening
+            ? 'TIMEOUT_ESCALATION_REOPENED'
+            : completing
+              ? 'TIMEOUT_ESCALATION_RESOLVED'
+              : 'TIMEOUT_ESCALATION_UPDATED';
+
+          await tx.insert(auditLogs).values({
+            actorId: safeTeacherId(user.teacherId),
+            action: auditAction,
+            entity: 'pupil',
+            entityId: String(pupilId),
+            payload: {
+              milestoneCount,
+              previousStatus: prevStatus,
+              status: nextStatus,
+              contactChannel: nextChannel,
+              contactAttempts: nextAttempts,
+              scheduledFor: nextScheduledIso,
+              completedAt: toIsoOrNull(nextCompletedAt),
+              reopenReason: nextReopenReason,
+              notes: nextNotes,
+            },
+          });
+
+          return {
+            saved: upserted,
+            previousStatus: prevStatus,
+            isReopen: reopening,
+            isCompleting: completing,
+            scheduledChanged: didScheduleChange,
+          };
+        },
+      );
+
+      const broadcastPayload = {
+        type: 'TIMEOUT_ESCALATION_UPDATED' as const,
+        classId: pupil.classId,
+        pupilId,
+        milestoneCount,
+        status: saved.status,
+        escalation: saved,
+      };
+      if (pupil.classId) {
+        broadcastToClass(pupil.classId, broadcastPayload);
+      }
+      broadcastToClass(LW_CLASS_ID, broadcastPayload);
+
+      let notifyAction: TimeoutEscalationUpdateAction | null = null;
+      if (isReopen) {
+        notifyAction = 'reopened';
+      } else if (isCompleting) {
+        notifyAction = 'completed';
+      } else if (
+        saved.status === 'scheduled' &&
+        (previousStatus !== 'scheduled' || scheduledChanged)
+      ) {
+        notifyAction = 'scheduled';
+      }
+
+      if (notifyAction && pupil.classId) {
+        queueTimeoutEscalationUpdateNotification({
+          action: notifyAction,
+          classId: pupil.classId,
+          pupilId,
+          pupilName: pupil.fullName ?? `Schüler #${pupilId}`,
+          milestoneCount,
+          teacherId: actorId,
+          contactChannel: saved.contactChannel ?? null,
+          scheduledFor: saved.scheduledFor ?? null,
+          notes: saved.notes ?? null,
+          reopenReason: saved.reopenReason ?? null,
+          occurredAt: now,
+        });
+      }
+
+      return reply.send({ success: true, escalation: saved });
     },
   );
 };

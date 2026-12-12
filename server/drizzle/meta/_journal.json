@@ -148,6 +148,13 @@
       "when": 1797100000000,
       "tag": "0020_timeout_arrival_no_show",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0021_timeout_escalation_lifecycle",
+      "breakpoints": true
     }
   ]
 }

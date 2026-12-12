@@ -49,6 +49,7 @@ const TIMEOUT_EVENT_TYPES = new Set([
   'TIMEOUT_NO_SHOW',
   'TIMEOUT_OVERDUE',
   'TIMEOUT_DELETED',
+  'TIMEOUT_ESCALATION_UPDATED',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -73,12 +74,14 @@ function extractEventMetadata(event: LiveSyncEvent): {
   const raw = event as Record<string, unknown>;
   const card = isRecord(raw.card) ? raw.card : undefined;
   const incident = isRecord(raw.incident) ? raw.incident : undefined;
+  const escalation = isRecord(raw.escalation) ? raw.escalation : undefined;
 
   const entityId =
     readString(card?.id) ??
     readString(raw.cardId) ??
     readString(incident?.id) ??
     readString(raw.incidentId) ??
+    readString(escalation?.id) ??
     readString(raw.id);
 
   const pupilId =
@@ -86,6 +89,7 @@ function extractEventMetadata(event: LiveSyncEvent): {
     readNumber(card?.pupil_id) ??
     readNumber(incident?.pupilId) ??
     readNumber(incident?.pupil_id) ??
+    readNumber(escalation?.pupilId) ??
     readNumber(raw.pupilId);
 
   const classId =

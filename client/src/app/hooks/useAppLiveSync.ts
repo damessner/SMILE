@@ -126,6 +126,7 @@ export function useAppLiveSync({
       data.type === 'TIMEOUT_NO_SHOW' ||
       data.type === 'TIMEOUT_OVERDUE' ||
       data.type === 'TIMEOUT_DELETED' ||
+      data.type === 'TIMEOUT_ESCALATION_UPDATED' ||
       data.type === 'FINAL_RANK_CONFIRMED' ||
       data.type === 'FINAL_RANK_REVOKED' ||
       data.type === 'PUPIL_ROSTER_CHANGED'
@@ -238,7 +239,8 @@ export function useAppLiveSync({
         data.type === 'TIMEOUT_RESOLVED' ||
         data.type === 'TIMEOUT_NO_SHOW' ||
         data.type === 'TIMEOUT_OVERDUE' ||
-        data.type === 'TIMEOUT_DELETED'
+        data.type === 'TIMEOUT_DELETED' ||
+        data.type === 'TIMEOUT_ESCALATION_UPDATED'
       ) {
         window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
       }

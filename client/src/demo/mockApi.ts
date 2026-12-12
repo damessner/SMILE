@@ -583,6 +583,7 @@ const FIXTURES: Record<string, unknown> = {
   resetStartPassword: { ok: true },
   logout: undefined,
   acknowledgeTimeoutEscalation: { ok: true },
+  updateTimeoutEscalation: { ok: true },
   restoreBackup: { ok: true },
   exportBackup: { ok: true },
   verifyBackup: { ok: true },
@@ -690,6 +691,7 @@ export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
 export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');
+export const updateTimeoutEscalation = stub('updateTimeoutEscalation');
 export const listBackups = stub('listBackups');
 export const restoreBackup = stub('restoreBackup');
 export const exportBackup = stub('exportBackup');

@@ -860,6 +860,9 @@ export async function getClassTimeouts(classId: number): Promise<any[]> {
   return unwrap(res);
 }
 
+export type EscalationStatus = 'open' | 'contact_pending' | 'scheduled' | 'completed';
+export type EscalationContactChannel = 'phone' | 'email' | 'in_person' | 'other';
+
 export interface TimeoutHistoryItem {
   id: string;
   pupilId?: number;
@@ -870,7 +873,27 @@ export interface TimeoutHistoryItem {
   sentByShort: string | null;
 }
 
-export interface PendingEscalation {
+export interface EscalationLifecycleFields {
+  id?: string | null;
+  classId?: number;
+  status?: EscalationStatus;
+  handledAt?: string | null;
+  handledByShort?: string | null;
+  handledByName?: string | null;
+  notes?: string | null;
+  parentContactedAt?: string | null;
+  contactChannel?: EscalationContactChannel | null;
+  contactAttempts?: number;
+  scheduledFor?: string | null;
+  completedAt?: string | null;
+  reopenedAt?: string | null;
+  reopenedBy?: number | null;
+  reopenedByShort?: string | null;
+  reopenReason?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface PendingEscalation extends EscalationLifecycleFields {
   pupilId: number;
   pupilName: string;
   classId: number;
@@ -888,16 +911,17 @@ export interface PendingEscalation {
   }>;
 }
 
-export interface HandledEscalation {
+export interface HandledEscalation extends EscalationLifecycleFields {
   pupilId: number;
   pupilName: string;
   className: string;
   milestoneCount: number;
-  handledAt: string;
+  handledAt: string | null;
   handledByShort: string | null;
   handledByName: string | null;
   notes?: string | null;
   totalTimeouts: number;
+  timeoutsHistory?: TimeoutHistoryItem[];
 }
 
 export interface TimeoutEscalationsResponse {
@@ -918,6 +942,19 @@ export interface AcknowledgeTimeoutEscalationResponse {
   };
 }
 
+export interface UpdateTimeoutEscalationPayload {
+  pupilId: number;
+  milestoneCount: number;
+  status?: EscalationStatus;
+  contactChannel?: EscalationContactChannel | null;
+  parentContactedAt?: string | null;
+  logContactAttempt?: boolean;
+  contactAttempts?: number;
+  scheduledFor?: string | null;
+  notes?: string | null;
+  reopenReason?: string | null;
+}
+
 export async function getTimeoutEscalations(): Promise<TimeoutEscalationsResponse> {
   const res = await apiFetch('/timeouts/escalations');
   return unwrap<TimeoutEscalationsResponse>(res);
@@ -933,6 +970,14 @@ export async function acknowledgeTimeoutEscalation(
     body: JSON.stringify({ pupilId, milestoneCount, notes }),
   });
   return unwrap<AcknowledgeTimeoutEscalationResponse>(res);
+}
+
+export async function updateTimeoutEscalation(payload: UpdateTimeoutEscalationPayload) {
+  const res = await apiFetch('/timeouts/escalations', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return unwrap(res);
 }
 
 // --- Backup -----------------------------------------------------------------

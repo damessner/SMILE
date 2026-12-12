@@ -604,6 +604,170 @@ export function queueTimeoutEscalationNotification(event: TimeoutEscalationEvent
   });
 }
 
+export type TimeoutEscalationUpdateAction = 'scheduled' | 'completed' | 'reopened';
+
+export interface TimeoutEscalationUpdateEvent {
+  action: TimeoutEscalationUpdateAction;
+  classId: number;
+  pupilId: number;
+  pupilName: string;
+  milestoneCount: number;
+  teacherId: number | null;
+  contactChannel?: 'phone' | 'email' | 'in_person' | 'other' | null;
+  scheduledFor?: Date | null;
+  notes?: string | null;
+  reopenReason?: string | null;
+  occurredAt?: Date;
+}
+
+const ESCALATION_ACTION_META: Record<
+  TimeoutEscalationUpdateAction,
+  { badge: string; subjectLabel: string; tone: 'yellow' | 'green' | 'timeout' }
+> = {
+  scheduled: {
+    badge: 'Nachholtermin vereinbart',
+    subjectLabel: 'Nachholtermin vereinbart',
+    tone: 'yellow',
+  },
+  completed: {
+    badge: 'Nachholtermin abgeschlossen',
+    subjectLabel: 'Nachholtermin abgeschlossen',
+    tone: 'green',
+  },
+  reopened: {
+    badge: 'Eskalation wieder geöffnet',
+    subjectLabel: 'Eskalation wieder geöffnet',
+    tone: 'timeout',
+  },
+};
+
+const CONTACT_CHANNEL_LABEL: Record<string, string> = {
+  phone: 'Telefon',
+  email: 'E-Mail',
+  in_person: 'Persönlich',
+  other: 'Sonstiges',
+};
+
+export function buildTimeoutEscalationUpdateEmail(
+  event: TimeoutEscalationUpdateEvent,
+  className: string,
+  teacherName: string,
+): { subject: string; text: string; html: string } {
+  const meta = ESCALATION_ACTION_META[event.action];
+  const time = formatViennaTime(event.occurredAt ?? new Date());
+  const subject = `SMILE: ${meta.subjectLabel} (${event.milestoneCount}. Time-Out) – ${event.pupilName} (${className})`;
+  const headline = `${event.pupilName} (${className}) · ${meta.subjectLabel} (${event.milestoneCount}. Time-Out) · ${teacherName} · ${time}`;
+
+  const detailLines: string[] = [];
+  if (event.scheduledFor && !Number.isNaN(event.scheduledFor.getTime())) {
+    detailLines.push(`Nachholtermin: ${formatViennaTime(event.scheduledFor)}`);
+  }
+  if (event.contactChannel && CONTACT_CHANNEL_LABEL[event.contactChannel]) {
+    detailLines.push(`Kontaktkanal: ${CONTACT_CHANNEL_LABEL[event.contactChannel]}`);
+  }
+  if (event.action === 'reopened' && event.reopenReason?.trim()) {
+    detailLines.push(`Grund für Wiederöffnung: ${event.reopenReason.trim()}`);
+  }
+  const note = event.notes?.trim() || 'Keine Notiz hinterlegt.';
+
+  const text = [
+    headline,
+    ...(detailLines.length > 0 ? ['', ...detailLines] : []),
+    '',
+    note,
+    ...(config.teams.appUrl ? ['', `In SMILE öffnen: ${config.teams.appUrl}`] : []),
+    '',
+    'Automatisch gesendet von SMILE.',
+  ].join('\n');
+
+  const extraHtml =
+    detailLines.length > 0
+      ? `<div style="margin:0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;font-size:13px;color:#334155">${detailLines
+          .map((line) => `<div style="margin:0 0 4px">${escapeHtml(line)}</div>`)
+          .join('')}</div>`
+      : '';
+
+  const html = renderEmailCard({
+    badge: `${meta.badge} · ${event.milestoneCount}. Time-Out`,
+    tone: meta.tone,
+    meta: `Klasse ${className} · ${time} · ${teacherName}`,
+    title: `${event.pupilName} (${className})`,
+    noteLabel: 'Notiz der Schulleitung',
+    note,
+    noteHighlight: event.action === 'reopened',
+    extraHtml,
+  });
+
+  return { subject, text, html };
+}
+
+/**
+ * Notify subscribed homeroom/class teachers when school leadership schedules,
+ * completes, or reopens a Time-Out escalation. Runs fire-and-forget after the
+ * DB transaction; delivery failures never fail or roll back the write.
+ */
+export function queueTimeoutEscalationUpdateNotification(
+  event: TimeoutEscalationUpdateEvent,
+): void {
+  if (!isSmtpConfigured()) return;
+
+  void (async () => {
+    const rows = await db
+      .select({
+        email: notificationPreferences.email,
+        userRole: users.role,
+        teacherActive: teachers.active,
+      })
+      .from(notificationSubscriptions)
+      .innerJoin(
+        notificationPreferences,
+        eq(notificationPreferences.userId, notificationSubscriptions.userId),
+      )
+      .innerJoin(users, eq(users.id, notificationSubscriptions.userId))
+      .leftJoin(teachers, eq(teachers.id, users.teacherId))
+      .where(
+        and(
+          eq(notificationSubscriptions.classId, event.classId),
+          eq(notificationSubscriptions.timeout, true),
+          ne(users.role, 'pupil'),
+          or(eq(users.role, 'admin'), eq(teachers.active, true)),
+        ),
+      );
+
+    const recipientsByAddress = new Map<string, string>();
+    for (const row of rows) {
+      if (row.userRole === 'pupil') continue;
+      if (row.userRole !== 'admin' && (row.teacherActive === false || row.teacherActive === null)) {
+        continue;
+      }
+      const email = row.email.trim();
+      if (!email) continue;
+      const key = email.toLowerCase();
+      if (!recipientsByAddress.has(key)) {
+        recipientsByAddress.set(key, email);
+      }
+    }
+
+    const recipients = [...recipientsByAddress.values()];
+    if (recipients.length === 0) return;
+
+    const { className, teacherName } = await resolveNames(event.classId, event.teacherId);
+    const content = buildTimeoutEscalationUpdateEmail(event, className, teacherName);
+
+    await Promise.allSettled(
+      recipients.map((email) =>
+        sendMail({
+          ...content,
+          to: [email],
+        }),
+      ),
+    );
+  })().catch((error) => {
+    const name = error instanceof Error ? error.name : 'UnknownError';
+    console.warn(`[notifications] escalation update delivery skipped (${name})`);
+  });
+}
+
 /** Exported for tests. */
 export function buildEventEmail(
   event: ClassEvent,
