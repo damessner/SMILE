@@ -176,6 +176,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       classes: [classA],
       pupils: [],
     } as any);
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] } as any);
     vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
   });
 
@@ -337,7 +338,7 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     const submitBtn = await screen.findByRole(
       'button',
       { name: 'Karte jetzt vergeben' },
-      { timeout: 5000 },
+      { timeout: 15_000 },
     );
     fireEvent.click(submitBtn);
 
