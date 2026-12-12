@@ -86,7 +86,9 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   });
 
   it('marks stacked distribution meters decorative without unnamed progressbar roles', async () => {
-    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+    const testClasses: SchoolClass[] = [{ id: 1, name: '3a', grade: 3 } as SchoolClass];
+    vi.mocked(api.getAllClasses).mockResolvedValue(testClasses as never);
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
       totalClassTeachers: 3,
       isAuthorized: true,
       summary: [
@@ -113,7 +115,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
 
     const { container } = render(
       <AllClassesConferenceExportModal
-        classes={[{ id: 1, name: '3a', grade: 3 } as SchoolClass]}
+        classes={testClasses}
         currentUser={{
           id: 'admin-1',
           username: 'slc',
