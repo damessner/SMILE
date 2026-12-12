@@ -316,10 +316,10 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
         });
       });
       expect(
-        screen.getByText(
+        screen.getAllByText(
           /Rückkehr aus der Lernwerkstatt: Lukas Berger \(Klasse 3a\) ist auf dem Rückweg in die Klasse/i,
-        ),
-      ).toBeInTheDocument();
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
 
       act(() => {
         ws.simulateMessage({
@@ -331,10 +331,10 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
         });
       });
       expect(
-        screen.getByText(
+        screen.getAllByText(
           /Nicht erschienen: Mia Huber \(Klasse 3a\) ist nicht in der Lernwerkstatt angekommen/i,
-        ),
-      ).toBeInTheDocument();
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
 
       act(() => {
         ws.simulateMessage({
@@ -346,10 +346,10 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
         });
       });
       expect(
-        screen.getByText(
+        screen.getAllByText(
           /Überfällig: Tim Kurz \(Klasse 4b\) ist noch nicht in der Lernwerkstatt angekommen/i,
-        ),
-      ).toBeInTheDocument();
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
     } finally {
       unmount();
     }

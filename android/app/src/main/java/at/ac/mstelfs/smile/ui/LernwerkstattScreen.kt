@@ -78,6 +78,8 @@ fun LernwerkstattScreen(
     val isLoading = uiState.isLoading
     var isRefreshing by remember { mutableStateOf(false) }
     val errorMessage = uiState.errorMessage
+    var actionError by remember { mutableStateOf<String?>(null) }
+    val displayedError = actionError ?: errorMessage
 
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var noShowItem by remember { mutableStateOf<TimeoutIncident?>(null) }
@@ -165,7 +167,7 @@ fun LernwerkstattScreen(
             }
         }
 
-        errorMessage?.let { error ->
+        displayedError?.let { error ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,7 +178,7 @@ fun LernwerkstattScreen(
             ) {
                 Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
                 Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { scope.launch { viewModel.loadData() } }) {
+                TextButton(onClick = { actionError = null; scope.launch { viewModel.loadData() } }) {
                     Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
@@ -230,14 +232,14 @@ fun LernwerkstattScreen(
                                 if (!isReadOnly) {
                                     Haptics.run { view.impact() }
                                     scope.launch {
-                                        viewModel.clearError()
+                                        actionError = null
                                         try {
                                             api.checkInTimeout(item.id)
                                             Haptics.run { view.notify(true) }
                                             viewModel.loadData()
                                         } catch (e: Exception) {
                                             Haptics.run { view.notify(false) }
-                                            viewModel.setError(e.localizedMessage ?: "Ankunft fehlgeschlagen")
+                                            actionError = e.localizedMessage ?: "Ankunft fehlgeschlagen"
                                         }
                                     }
                                 }
@@ -289,7 +291,7 @@ fun LernwerkstattScreen(
                                 api.markTimeoutNoShow(item.id)
                                 Haptics.run { view.notify(true) }
                                 noShowItem = null
-                                loadData()
+                                viewModel.loadData()
                             } catch (e: Exception) {
                                 Haptics.run { view.notify(false) }
                                 resolveError = e.localizedMessage
