@@ -238,7 +238,7 @@ BACKUP_SH = r'''set -euo pipefail
 export LC_ALL=C
 STAMP='__STAMP__'
 mkdir -p /var/backups/smile && chmod 700 /var/backups/smile
-''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db_$STAMP.dump
+''' + pg_env_prelude('/opt/smile/.env') + r'''f=/var/backups/smile/smile_db-$STAMP.dump
 pg_dump "$PG_URI" -Fc -f "$f"
 chmod 600 "$f"
 pg_restore --list "$f" >/dev/null && echo "database backup: VALID ($f)"
@@ -670,7 +670,7 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
             # dir, then the deploy lock (only if this run acquired it).
             for cmd in (f'rm -f {tmp_host}',
                         f'pct exec {CID} -- rm -f {tmp_host}',
-                        f'rm -rf {RELEASES}/.incoming-{stamp}'):
+                        f'pct exec {CID} -- rm -rf {RELEASES}/.incoming-{stamp}'):
                 try:
                     remote.host(cmd, check=False)
                 except Exception:
