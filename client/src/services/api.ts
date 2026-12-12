@@ -635,6 +635,66 @@ export async function getStatistics(
   return unwrap(res);
 }
 
+export interface StatisticsIncidentsParams {
+  classId?: string | number;
+  startDate?: string | null;
+  endDate?: string | null;
+  cardType?: string | null;
+  tagId?: string | null;
+  weekday?: number | null;
+  period?: number | null;
+  q?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StatisticsIncidentItem {
+  id: string;
+  source: 'card' | 'timeout';
+  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+  pupilId: number;
+  pupilName: string;
+  classId: number;
+  className: string;
+  teacherShort: string | null;
+  tagId: string | null;
+  tagLabel: string | null;
+  note: string | null;
+  timestamp: string;
+  weekday: number | null;
+  period: number | null;
+  status?: string;
+}
+
+export interface StatisticsIncidentsResponse {
+  items: StatisticsIncidentItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export async function getStatisticsIncidents(
+  query: StatisticsIncidentsParams = {},
+): Promise<StatisticsIncidentsResponse> {
+  const params = new URLSearchParams();
+  if (query.classId !== undefined && query.classId !== 'all') {
+    params.set('classId', String(query.classId));
+  }
+  if (query.startDate) params.set('startDate', query.startDate);
+  if (query.endDate) params.set('endDate', query.endDate);
+  if (query.cardType) params.set('cardType', query.cardType);
+  if (query.tagId) params.set('tagId', query.tagId);
+  if (query.weekday != null) params.set('weekday', String(query.weekday));
+  if (query.period != null) params.set('period', String(query.period));
+  if (query.q?.trim()) params.set('q', query.q.trim());
+  if (query.limit != null) params.set('limit', String(query.limit));
+  if (query.offset != null) params.set('offset', String(query.offset));
+  const qs = params.toString();
+  const res = await apiFetch(`/statistics/incidents${qs ? `?${qs}` : ''}`);
+  return unwrap(res);
+}
+
 // --- School-wide behaviour overview ("Alle Klassen") ----------------------
 
 export interface BehaviorOverviewCounts {

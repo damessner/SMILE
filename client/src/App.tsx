@@ -498,6 +498,12 @@ export function App() {
           }}
           modals={modals}
           onSelectClass={classData.setSelectedClassId}
+          onNavigateToClass={(classId) => {
+            classData.setSelectedClassId(classId);
+            setClassSelectVersion((v) => v + 1);
+            setSchulalltagView('class');
+            setActiveTab('schulalltag');
+          }}
           onReloadClass={reloadSelectedClass}
           onRetryClassList={() => currentUser && void loadClasses(currentUser)}
           onRetryClass={() => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Printer,
@@ -10,6 +10,10 @@ import {
   Trash2,
   Info,
   AlertTriangle,
+  Search,
+  RotateCcw,
+  Calendar,
+  Tag,
 } from 'lucide-react';
 import { BehaviorStage, PupilBehaviorProfile, PupilBehaviorAction, User } from '../types';
 import { BehaviorPyramid } from './BehaviorPyramid';
@@ -21,18 +25,57 @@ import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Dialog, FormField, IconButton } from './ui';
 
-interface PupilProfileModalProps {
+export type PupilHistoryEntryType = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+
+export interface PupilHistoryFilter {
+  types?: PupilHistoryEntryType[];
+  startDate?: string;
+  endDate?: string;
+  tagId?: string;
+  query?: string;
+}
+
+export interface PupilProfileModalProps {
   pupilId: number;
   currentUser: User;
   isKv?: boolean;
+  initialTab?: 'pyramid' | 'actions' | 'history';
+  initialHistoryFilter?: PupilHistoryFilter;
   onClose: () => void;
   onRefreshParent?: () => void;
+}
+
+const HISTORY_TYPE_OPTIONS: Array<{
+  key: PupilHistoryEntryType;
+  label: string;
+  activeClass: string;
+}> = [
+  { key: 'green', label: 'Grün', activeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50' },
+  { key: 'yellow', label: 'Gelb', activeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/50' },
+  { key: 'red', label: 'Rot', activeClass: 'bg-rose-500/20 text-rose-300 border-rose-400/50' },
+  { key: 'timeout', label: 'Time-Out', activeClass: 'bg-orange-500/20 text-orange-300 border-orange-400/50' },
+  { key: 'cooldown', label: 'Cool-Down', activeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/50' },
+];
+
+function parseLocalDayBound(isoDate: string, bound: 'start' | 'end'): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d =
+    bound === 'start'
+      ? new Date(year, month - 1, day, 0, 0, 0, 0)
+      : new Date(year, month - 1, day, 23, 59, 59, 999);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
 
 export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   pupilId,
   currentUser,
   isKv,
+  initialTab = 'pyramid',
+  initialHistoryFilter,
   onClose,
   onRefreshParent,
 }) => {
@@ -42,9 +85,26 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<PupilBehaviorProfile | null>(null);
-  const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>('pyramid');
+  const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>(initialTab);
   const [selectedStage, setSelectedStage] = useState<BehaviorStage | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+
+  // Tab 3 (Karten- & Vorfallshistorie) filter state
+  const [historyTypes, setHistoryTypes] = useState<PupilHistoryEntryType[]>(
+    () => initialHistoryFilter?.types ?? [],
+  );
+  const [historyStartDate, setHistoryStartDate] = useState<string>(
+    () => initialHistoryFilter?.startDate ?? '',
+  );
+  const [historyEndDate, setHistoryEndDate] = useState<string>(
+    () => initialHistoryFilter?.endDate ?? '',
+  );
+  const [historyTagId, setHistoryTagId] = useState<string>(
+    () => initialHistoryFilter?.tagId ?? '',
+  );
+  const [historyQuery, setHistoryQuery] = useState<string>(
+    () => initialHistoryFilter?.query ?? '',
+  );
 
   // New action form state
   const [actionNotes, setActionNotes] = useState('');
@@ -74,6 +134,98 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   useEffect(() => {
     loadProfile();
   }, [pupilId]);
+
+  const availableHistoryTags = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of profile?.cards ?? []) {
+      if (c.tag_id && c.tag_label) map.set(c.tag_id, c.tag_label);
+    }
+    for (const ti of profile?.timeouts ?? []) {
+      if (ti.tag_id && ti.tag_label) map.set(ti.tag_id, ti.tag_label);
+    }
+    return [...map.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'de'));
+  }, [profile]);
+
+  const hasActiveHistoryFilter =
+    historyTypes.length > 0 ||
+    historyStartDate !== '' ||
+    historyEndDate !== '' ||
+    historyTagId !== '' ||
+    historyQuery.trim() !== '';
+
+  const toggleHistoryType = (type: PupilHistoryEntryType) => {
+    setHistoryTypes((prev) =>
+      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
+    );
+  };
+
+  const resetHistoryFilters = () => {
+    setHistoryTypes([]);
+    setHistoryStartDate('');
+    setHistoryEndDate('');
+    setHistoryTagId('');
+    setHistoryQuery('');
+  };
+
+  const { filteredCards, filteredTimeouts } = useMemo(() => {
+    const allCards = profile?.cards ?? [];
+    const allTimeouts = profile?.timeouts ?? [];
+    const startMs = historyStartDate ? parseLocalDayBound(historyStartDate, 'start') : null;
+    const endMs = historyEndDate ? parseLocalDayBound(historyEndDate, 'end') : null;
+    const q = historyQuery.trim().toLowerCase();
+    const typeSet = historyTypes.length > 0 ? new Set(historyTypes) : null;
+
+    const matchesDate = (tsStr: string) => {
+      const ms = new Date(tsStr).getTime();
+      if (Number.isNaN(ms)) return true;
+      if (startMs !== null && ms < startMs) return false;
+      if (endMs !== null && ms > endMs) return false;
+      return true;
+    };
+
+    const nextCards = allCards.filter((c) => {
+      if (typeSet && !typeSet.has(c.card_type)) return false;
+      if (!matchesDate(c.created_at)) return false;
+      if (historyTagId && c.tag_id !== historyTagId) return false;
+      if (q) {
+        const hay = [
+          c.note ?? '',
+          c.tag_label ?? '',
+          c.teacher_short ?? '',
+          c.teacher_name ?? '',
+          c.card_type,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const nextTimeouts = allTimeouts.filter((ti) => {
+      const entryType: PupilHistoryEntryType = ti.kind === 'cooldown' ? 'cooldown' : 'timeout';
+      if (typeSet && !typeSet.has(entryType)) return false;
+      if (!matchesDate(ti.sent_at)) return false;
+      if (historyTagId && ti.tag_id !== historyTagId) return false;
+      if (q) {
+        const hay = [
+          ti.task_assignment ?? '',
+          ti.resolution_note ?? '',
+          ti.tag_label ?? '',
+          ti.sent_by_short ?? '',
+          entryType,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return { filteredCards: nextCards, filteredTimeouts: nextTimeouts };
+  }, [profile, historyTypes, historyStartDate, historyEndDate, historyTagId, historyQuery]);
 
   const handleRecordAction = async (stage: BehaviorStage) => {
     if (!stage) return;
@@ -504,22 +656,145 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
           {/* TAB 3: KARTEN- & VORFALLSHISTORIE */}
           {activeTab === 'history' && (
             <div className="space-y-6">
+              {/* History Filter Toolbar */}
+              <div
+                aria-label="Historie filtern"
+                className="rounded-2xl bg-surface-1 border border-hairline p-3.5 space-y-3 print:hidden"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Eintragstyp filtern">
+                    <button
+                      type="button"
+                      aria-pressed={historyTypes.length === 0}
+                      onClick={() => setHistoryTypes([])}
+                      className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
+                        historyTypes.length === 0
+                          ? 'bg-accent/15 text-accent border-accent/40'
+                          : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
+                      }`}
+                    >
+                      Alle
+                    </button>
+                    {HISTORY_TYPE_OPTIONS.map((opt) => {
+                      const active = historyTypes.includes(opt.key);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleHistoryType(opt.key)}
+                          className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
+                            active
+                              ? opt.activeClass
+                              : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {hasActiveHistoryFilter && (
+                    <button
+                      type="button"
+                      onClick={resetHistoryFilters}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface-variant hover:text-on-surface transition focus-ring cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Filter zurücksetzen</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Calendar className="w-3 h-3" aria-hidden="true" />
+                      Von
+                    </span>
+                    <input
+                      type="date"
+                      aria-label="Von"
+                      value={historyStartDate}
+                      max={historyEndDate || undefined}
+                      onChange={(e) => setHistoryStartDate(e.target.value)}
+                      className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Calendar className="w-3 h-3" aria-hidden="true" />
+                      Bis
+                    </span>
+                    <input
+                      type="date"
+                      aria-label="Bis"
+                      value={historyEndDate}
+                      min={historyStartDate || undefined}
+                      onChange={(e) => setHistoryEndDate(e.target.value)}
+                      className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Tag className="w-3 h-3" aria-hidden="true" />
+                      Verhaltenstag
+                    </span>
+                    <select
+                      aria-label="Verhaltenstag"
+                      value={historyTagId}
+                      onChange={(e) => setHistoryTagId(e.target.value)}
+                      className="field focus-ring px-2.5 py-1.5 text-2xs"
+                    >
+                      <option value="">Alle Tags</option>
+                      {availableHistoryTags.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Search className="w-3 h-3" aria-hidden="true" />
+                      Stichwort
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Stichwort"
+                      value={historyQuery}
+                      onChange={(e) => setHistoryQuery(e.target.value)}
+                      placeholder="Notiz, Auftrag, Kürzel..."
+                      className="field focus-ring px-2.5 py-1.5 text-2xs"
+                    />
+                  </label>
+                </div>
+              </div>
+
               {/* Cards History */}
               <div className="space-y-3">
                 <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
                   <span>Vergebene Verhaltenskarten</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold">
-                    {cards.length}
+                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
+                    {hasActiveHistoryFilter
+                      ? `${filteredCards.length} / ${cards.length}`
+                      : cards.length}
                   </span>
                 </h3>
 
-                {cards.length === 0 ? (
+                {filteredCards.length === 0 ? (
                   <p className="text-sm text-on-surface-muted italic py-2">
-                    Keine Verhaltenskarten erfasst.
+                    {hasActiveHistoryFilter && cards.length > 0
+                      ? 'Keine Verhaltenskarten für die aktuellen Filter gefunden.'
+                      : 'Keine Verhaltenskarten erfasst.'}
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {cards.map((c) => (
+                    {filteredCards.map((c) => (
                       <div
                         key={c.id}
                         className={`p-3.5 rounded-2xl border text-sm flex flex-col justify-between gap-2 ${
@@ -604,18 +879,22 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               <div className="space-y-3 pt-4 border-t border-hairline">
                 <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
                   <span>Lernwerkstatt Time-Out Einsätze</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold">
-                    {timeouts.length}
+                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
+                    {hasActiveHistoryFilter
+                      ? `${filteredTimeouts.length} / ${timeouts.length}`
+                      : timeouts.length}
                   </span>
                 </h3>
 
-                {timeouts.length === 0 ? (
+                {filteredTimeouts.length === 0 ? (
                   <p className="text-sm text-on-surface-muted italic py-2">
-                    Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.
+                    {hasActiveHistoryFilter && timeouts.length > 0
+                      ? 'Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.'
+                      : 'Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.'}
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {timeouts.map((ti) => (
+                    {filteredTimeouts.map((ti) => (
                       <div
                         key={ti.id}
                         className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
