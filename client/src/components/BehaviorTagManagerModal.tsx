@@ -18,7 +18,7 @@ import {
   reorderBehaviorTags,
   updateBehaviorTag,
 } from '../services/api';
-import { Dialog } from './ui/Dialog';
+import { Dialog, SegmentedTabs, TabPanel } from './ui';
 import { useToast } from './Toast';
 import { BEHAVIOR_TAG_UPDATED_EVENT } from '../hooks/useBehaviorTags';
 
@@ -221,39 +221,42 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
 
       {/* Category Tabs */}
       <div className="shrink-0 px-6 py-3 border-b border-hairline bg-surface-0/40">
-        <div role="tablist" aria-label="Tag-Kategorien" className="flex flex-wrap items-center gap-1.5">
-          {TARGET_TABS.map((tab) => {
+        <SegmentedTabs<BehaviorTagTargetType>
+          mode="tabs"
+          variant="custom"
+          idPrefix="behavior-tag-manager"
+          aria-label="Tag-Kategorien"
+          value={activeType}
+          onChange={(nextType) => {
+            setActiveType(nextType);
+            setEditingId(null);
+          }}
+          className="flex flex-wrap items-center gap-1.5"
+          itemClassName="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition"
+          activeItemClassName="bg-surface-2 text-on-surface border border-hairline-strong shadow-sm"
+          inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2/50 border border-transparent"
+          items={TARGET_TABS.map((tab) => {
             const count = tags.filter((t) => t.targetType === tab.type && t.isActive).length;
-            const selected = activeType === tab.type;
-            return (
-              <button
-                key={tab.type}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => {
-                  setActiveType(tab.type);
-                  setEditingId(null);
-                }}
-                className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                  selected
-                    ? 'bg-surface-2 text-on-surface border border-hairline-strong shadow-sm'
-                    : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2/50 border border-transparent'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${tab.dotClass}`} aria-hidden="true" />
-                <span>{tab.label}</span>
+            return {
+              value: tab.type,
+              label: tab.label,
+              icon: <span className={`w-2 h-2 rounded-full ${tab.dotClass}`} aria-hidden="true" />,
+              badge: (
                 <span className="px-1.5 py-0.5 rounded-full bg-surface-1 text-2xs text-on-surface-muted tabular">
                   {count}
                 </span>
-              </button>
-            );
+              ),
+            };
           })}
-        </div>
+        />
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
+      <TabPanel
+        idPrefix="behavior-tag-manager"
+        value={activeType}
+        className="flex-1 overflow-y-auto px-6 py-4 space-y-5"
+      >
         {/* Create new tag form */}
         <form onSubmit={handleCreate} className="flex items-center gap-2">
           <input
@@ -423,7 +426,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
             </ul>
           </div>
         )}
-      </div>
+      </TabPanel>
 
       {/* Footer */}
       <div className="shrink-0 flex items-center justify-end px-6 py-3 border-t border-hairline bg-surface-0/40">

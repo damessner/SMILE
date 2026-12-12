@@ -59,4 +59,35 @@ describe('TimeoutEscalationModal', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getTimeoutEscalations).toHaveBeenCalledTimes(2);
   });
+
+  it('exposes ARIA tablist, roving tabIndex, arrow-key navigation, and linked tabpanel', async () => {
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument()
+    );
+
+    const tablist = screen.getByRole('tablist', { name: 'Eskalationslisten' });
+    expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[0]).toHaveAttribute('tabindex', '0');
+    expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', tabs[0]!.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('aria-labelledby', tabs[0]!.id);
+
+    tabs[0]!.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[1]).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(tabs[1]);
+
+    const handledPanel = screen.getByRole('tabpanel');
+    expect(handledPanel).toHaveAttribute('id', tabs[1]!.getAttribute('aria-controls'));
+    expect(handledPanel).toHaveAttribute('aria-labelledby', tabs[1]!.id);
+  });
 });

@@ -403,7 +403,7 @@ describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubr
 
     const row = (await screen.findByText('Anna Mixed')).closest<HTMLElement>('div.cursor-pointer')!;
     await userEvent.click(row);
-    await userEvent.click(screen.getByRole('button', { name: /^Rot$/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Rote Karte für Anna Mixed' }));
 
     // Step 1 warning mirrors the real demotion: M Meister -> Geselle, not a fabricated Lehrling
     expect(await screen.findByText(/M: Meister/i)).toBeInTheDocument();
@@ -914,9 +914,11 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     await waitFor(() => {
       expect(within(jonasRow).getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
     });
-    expect(within(jonasRow).getByRole('button', { name: /^Rot$/i })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: /^Time-Out$/i })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: /^Cool-Down$/i })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' })).toBeInTheDocument();
+    expect(within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' })).toBeInTheDocument();
 
     await userEvent.click(jonasRow);
 
@@ -1208,7 +1210,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       renderSchulalltag([pupil(1, 'Anna CooldownUndo')]);
 
       const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>('div.cursor-pointer')!;
-      await userEvent.click(within(row).getByRole('button', { name: /^Cool-Down$/i }));
+      await userEvent.click(within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }));
       await userEvent.click(screen.getByRole('button', { name: /Cool-Down senden/i }));
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });

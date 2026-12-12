@@ -21,11 +21,14 @@ export { SortableHeader, type SortableHeaderProps, type SortDirection } from './
 export { Listbox, ListboxOption, type ListboxProps, type ListboxOptionProps } from './Listbox';
 export {
   SegmentedTabs,
+  TabPanel,
   type SegmentedTabsProps,
   type SegmentedTabItem,
   type SegmentedTabsMode,
   type SegmentedTabsVariant,
+  type TabPanelProps,
 } from './SegmentedTabs';
+export { ToggleGroup, type ToggleGroupProps } from './ToggleGroup';
 export {
   StatusBanner,
   type StatusBannerProps,

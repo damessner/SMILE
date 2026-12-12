@@ -9,7 +9,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { getTimeoutEscalations, acknowledgeTimeoutEscalation } from '../services/api';
-import { Dialog, FormField, IconButton, StatusBanner } from './ui';
+import { Dialog, FormField, IconButton, SegmentedTabs, StatusBanner, TabPanel } from './ui';
 
 interface PendingEscalation {
   pupilId: number;
@@ -131,31 +131,31 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
         {/* Tabs Bar */}
         <div className="p-3 px-6 bg-surface-0/60 border-b border-hairline flex items-center justify-between gap-3 flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setActiveTab('pending')}
-              className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition ${
-                activeTab === 'pending'
-                  ? 'bg-rose-500 text-on-surface font-bold shadow-md shadow-sm'
-                  : 'bg-surface-2 text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Offene Time-Out-Eskalationen ({pending.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('handled')}
-              className={`px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition ${
-                activeTab === 'handled'
-                  ? 'bg-emerald-500 text-on-accent font-bold shadow-md shadow-sm'
-                  : 'bg-surface-2 text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Erledigte Vereinbarungen ({handled.length})</span>
-            </button>
-          </div>
+          <SegmentedTabs<'pending' | 'handled'>
+            mode="tabs"
+            variant="custom"
+            idPrefix="timeout-escalation"
+            aria-label="Eskalationslisten"
+            value={activeTab}
+            onChange={setActiveTab}
+            className="flex items-center gap-2"
+            itemClassName="px-3.5 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition"
+            inactiveItemClassName="bg-surface-2 text-on-surface-variant hover:text-on-surface"
+            items={[
+              {
+                value: 'pending',
+                label: `Offene Time-Out-Eskalationen (${pending.length})`,
+                icon: <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />,
+                activeClassName: 'bg-rose-500 text-on-surface font-bold shadow-md shadow-sm',
+              },
+              {
+                value: 'handled',
+                label: `Erledigte Vereinbarungen (${handled.length})`,
+                icon: <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                activeClassName: 'bg-emerald-500 text-on-accent font-bold shadow-md shadow-sm',
+              },
+            ]}
+          />
 
           <span className="text-2xs text-on-surface-muted hidden sm:inline">
             Time-Out-Eskalation wird automatisch beim 3., 6., 9., 12. Time-Out ausgelöst
@@ -184,7 +184,11 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         )}
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <TabPanel
+          idPrefix="timeout-escalation"
+          value={activeTab}
+          className="flex-1 overflow-y-auto p-6 space-y-4"
+        >
           {loading ? (
             <div className="py-16 text-center text-on-surface-muted text-sm">
               Lade Time-Out-Eskalationen...
@@ -375,7 +379,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               </div>
             )
           )}
-        </div>
+        </TabPanel>
 
         {/* Footer */}
         <div className="p-3 px-6 border-t border-hairline bg-surface-1/90 flex items-center justify-end flex-shrink-0">

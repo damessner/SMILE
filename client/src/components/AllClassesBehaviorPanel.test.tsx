@@ -155,4 +155,16 @@ describe('school-wide class selection', () => {
       'green',
     );
   });
+
+  it('exposes pupil-specific Label-in-Name accessible names on all five behavior buttons including Time-Out', () => {
+    renderPanel();
+
+    const expectedLabels = ['Grün', 'Gelb', 'Rot', 'Time-Out', 'Cool-Down'];
+    for (const visibleLabel of expectedLabels) {
+      const btn = screen.getByRole('button', {
+        name: new RegExp(`^${visibleLabel} für Anna Muster`),
+      });
+      expect(btn).toHaveTextContent(visibleLabel);
+    }
+  });
 });

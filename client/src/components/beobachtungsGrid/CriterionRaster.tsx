@@ -6,6 +6,7 @@ import type { PupilWithData, RubricCriterion } from '../../types';
 import { CriterionItemCell } from './CriterionItemCell';
 
 interface CriterionRasterProps {
+  id?: string;
   criteria: RubricCriterion[];
   pupil: PupilWithData;
   subjectCodes: string[];
@@ -18,6 +19,7 @@ interface CriterionRasterProps {
 }
 
 export const CriterionRaster: React.FC<CriterionRasterProps> = ({
+  id,
   criteria,
   pupil,
   subjectCodes,
@@ -31,7 +33,7 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
   return (
     /* grid-shell makes the raster a CSS container: cells adapt to the grid's
        own width (split-screen iPad included), not just the viewport. */
-    <div className="grid-shell space-y-3">
+    <div id={id} className="grid-shell space-y-3">
       {criteria.map((crit) => (
         <div
           key={crit.id}

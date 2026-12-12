@@ -2734,6 +2734,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
                               : `Rote Karte vergeben (sofortiger Rangverlust) — bisher ${redCount}`
                           }
+                          aria-label={`Rote Karte für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <ShieldAlertIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2765,6 +2766,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
                               : `Ins Time-Out (Lernwerkstatt) schicken — bisher ${timeoutCount}`
                           }
+                          aria-label={`Time-Out für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2796,6 +2798,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
                               : `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich) — bisher ${cooldownCount}`
                           }
+                          aria-label={`Cool-Down für ${pupil.fullName}`}
                         >
                           <div className="flex items-center gap-1">
                             <Snowflake className="w-3 h-3 shrink-0" aria-hidden="true" />

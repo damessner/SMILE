@@ -19,7 +19,7 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Dialog, FormField, IconButton } from './ui';
+import { Dialog, FormField, IconButton, SegmentedTabs, TabPanel } from './ui';
 
 interface PupilProfileModalProps {
   pupilId: number;
@@ -247,49 +247,47 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 flex items-center gap-2 overflow-x-auto print:hidden">
-          <button
-            onClick={() => setActiveTab('pyramid')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'pyramid'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Stufenpyramide</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('actions')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'actions'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Maßnahmen-Dokumentation ({actions.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'history'
-                ? 'bg-amber-500 text-on-accent shadow-md font-bold'
-                : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-2'
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>Karten- &amp; Vorfallshistorie ({cards.length + timeouts.length})</span>
-          </button>
+        <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 overflow-x-auto print:hidden">
+          <SegmentedTabs<'pyramid' | 'actions' | 'history'>
+            mode="tabs"
+            variant="custom"
+            idPrefix="pupil-profile"
+            aria-label="Profilbereiche"
+            value={activeTab}
+            onChange={setActiveTab}
+            className="flex items-center gap-2"
+            itemClassName="min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2"
+            activeItemClassName="bg-amber-500 text-on-accent shadow-md font-bold"
+            inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
+            items={[
+              {
+                value: 'pyramid',
+                label: 'Stufenpyramide',
+                icon: <Sparkles className="w-4 h-4" aria-hidden="true" />,
+              },
+              {
+                value: 'actions',
+                label: `Maßnahmen-Dokumentation (${actions.length})`,
+                icon: <FileText className="w-4 h-4" aria-hidden="true" />,
+              },
+              {
+                value: 'history',
+                label: `Karten- & Vorfallshistorie (${cards.length + timeouts.length})`,
+                icon: <Clock className="w-4 h-4" aria-hidden="true" />,
+              },
+            ]}
+          />
         </div>
 
         {/* Tab Content Container */}
         <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6">
           {/* TAB 1: STUFENPYRAMIDE */}
           {activeTab === 'pyramid' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <TabPanel
+              idPrefix="pupil-profile"
+              value="pyramid"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            >
               {/* Left Column: Visual Pyramid */}
               <div className="lg:col-span-8 bg-surface-1/60 border border-hairline/80 rounded-2xl p-4 md:p-6 shadow-inner">
                 <BehaviorPyramid
@@ -404,12 +402,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   </p>
                 </div>
               </div>
-            </div>
+            </TabPanel>
           )}
 
           {/* TAB 2: MASSNAHMEN DOKUMENTATION */}
           {activeTab === 'actions' && (
-            <div className="space-y-4">
+            <TabPanel idPrefix="pupil-profile" value="actions" className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-on-surface">
@@ -498,12 +496,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+            </TabPanel>
           )}
 
           {/* TAB 3: KARTEN- & VORFALLSHISTORIE */}
           {activeTab === 'history' && (
-            <div className="space-y-6">
+            <TabPanel idPrefix="pupil-profile" value="history" className="space-y-6">
               {/* Cards History */}
               <div className="space-y-3">
                 <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
@@ -669,7 +667,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   </div>
                 )}
               </div>
-            </div>
+            </TabPanel>
           )}
         </div>
     </Dialog>
