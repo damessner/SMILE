@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Trash2,
   Keyboard,
+  CalendarX,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
@@ -47,6 +48,7 @@ import { useConfirm } from './ConfirmDialog';
 import { FormField } from './ui/FormField';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
+import { useClassAbsences } from '../hooks/useClassAbsences';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { formatElapsedMinutes, localDateKey } from './schulalltag/dateHelpers';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
@@ -220,7 +222,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Roster multi-select state (class view)
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [wholeClassSelectionActive, setWholeClassSelectionActive] = useState(false);
+  const [hideAbsent, setHideAbsent] = useState(false);
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
+
+  // Daily WebUntis absences (parallel, non-blocking, fail-open)
+  const { activeAbsenceByPupilId, status: absencesStatus } = useClassAbsences(
+    currentClass?.id ?? null,
+  );
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
   const [redCardTarget, setRedCardTarget] = useState<RedCardTargetState | null>(null);
@@ -269,12 +278,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     setActiveInterventionIndex(0);
     setMultiSelectMode(false);
     setSelectedPupilIds(new Set());
+    setWholeClassSelectionActive(false);
+    setHideAbsent(false);
   }, [currentClass?.id]);
 
   useEffect(() => {
     if (activeViewMode !== 'class') {
       setMultiSelectMode(false);
       setSelectedPupilIds(new Set());
+      setWholeClassSelectionActive(false);
     }
   }, [activeViewMode]);
 
@@ -609,6 +621,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       if (multiSelectMode) {
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
+        setWholeClassSelectionActive(false);
       }
       if (isAllClassesView) {
         setAllClassesSelectionResetKey((prev) => prev + 1);
@@ -643,6 +656,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         if (multiSelectMode) {
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
+          setWholeClassSelectionActive(false);
         }
         if (isAllClassesView) {
           setAllClassesSelectionResetKey((prev) => prev + 1);
@@ -688,6 +702,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         setActiveCardModal(null);
         setSelectedPupilIds(new Set());
         setMultiSelectMode(false);
+        setWholeClassSelectionActive(false);
         if (isAllClassesView) {
           setAllClassesSelectionResetKey((prev) => prev + 1);
         }
@@ -1501,10 +1516,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [pupils.length, classSummary, rankCounts, quickFilter, filterRank],
   );
 
-  // Filtered and sorted pupils list. Sorting is intentionally client-side: the
-  // whole class roster and its card/time-out counters are already loaded, so
-  // changing the order must not refetch or mutate anything.
-  const filteredPupils = useMemo(() => {
+  const absentPupilCount = useMemo(
+    () => pupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
+    [pupils, activeAbsenceByPupilId],
+  );
+
+  // Filtered and sorted pupils list (before the optional "hide absent" toggle).
+  // Sorting is intentionally client-side: the whole class roster and its
+  // card/time-out counters are already loaded, so changing the order must not
+  // refetch or mutate anything.
+  const baseFilteredPupils = useMemo(() => {
     const rankOrder: Record<AssessmentRank | 'Ausstehend', number> = {
       Meister: 3,
       Geselle: 2,
@@ -1581,6 +1602,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     sortMode,
   ]);
 
+  const filteredPupils = useMemo(
+    () =>
+      hideAbsent
+        ? baseFilteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id))
+        : baseFilteredPupils,
+    [baseFilteredPupils, hideAbsent, activeAbsenceByPupilId],
+  );
+
   const classActiveTimeouts = useMemo(
     () => activeTimeouts.filter((ti) => ti.class_id === currentClass.id),
     [activeTimeouts, currentClass.id],
@@ -1648,6 +1677,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           e.preventDefault();
           setSelectedPupilIds(new Set());
           setMultiSelectMode(false);
+          setWholeClassSelectionActive(false);
         }
         return;
       }
@@ -1740,9 +1770,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [pupils, selectedPupilIds],
   );
 
+  const selectedAbsentCount = useMemo(
+    () => selectedClassPupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
+    [selectedClassPupils, activeAbsenceByPupilId],
+  );
+
+  const skippedAbsentPupils = useMemo(
+    () =>
+      wholeClassSelectionActive
+        ? baseFilteredPupils.filter(
+            (p) => activeAbsenceByPupilId.has(p.id) && !selectedPupilIds.has(p.id),
+          )
+        : [],
+    [wholeClassSelectionActive, baseFilteredPupils, activeAbsenceByPupilId, selectedPupilIds],
+  );
+
   const toggleMultiSelectMode = () => {
     setMultiSelectMode((prev) => {
-      if (prev) setSelectedPupilIds(new Set());
+      if (prev) {
+        setSelectedPupilIds(new Set());
+        setWholeClassSelectionActive(false);
+      }
       return !prev;
     });
   };
@@ -1763,11 +1811,41 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
   const handleSelectWholeClass = () => {
     if (filteredPupils.length === 0) return;
+    const presentCandidates = filteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id));
     setMultiSelectMode(true);
-    const capped = filteredPupils.slice(0, MAX_BULK_SELECTION);
+    if (presentCandidates.length === 0) {
+      setSelectedPupilIds(new Set());
+      setWholeClassSelectionActive(false);
+      toast.info('Alle angezeigten Schüler*innen sind aktuell abwesend.');
+      return;
+    }
+    const capped = presentCandidates.slice(0, MAX_BULK_SELECTION);
     setSelectedPupilIds(new Set(capped.map((p) => p.id)));
-    if (filteredPupils.length > MAX_BULK_SELECTION) {
+    setWholeClassSelectionActive(true);
+    if (presentCandidates.length > MAX_BULK_SELECTION) {
       toast.info(`Die ersten ${MAX_BULK_SELECTION} Schüler*innen wurden ausgewählt (Sammel-Limit).`);
+    }
+  };
+
+  const handleIncludeAbsentInBulkSelection = () => {
+    if (skippedAbsentPupils.length === 0) return;
+    let reachedLimit = false;
+    setSelectedPupilIds((prev) => {
+      const next = new Set(prev);
+      for (const absentPupil of skippedAbsentPupils) {
+        if (next.size >= MAX_BULK_SELECTION) {
+          reachedLimit = true;
+          break;
+        }
+        next.add(absentPupil.id);
+      }
+      return next;
+    });
+    if (hideAbsent) {
+      setHideAbsent(false);
+    }
+    if (reachedLimit) {
+      toast.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
     }
   };
 
@@ -2169,6 +2247,45 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 Ganze Klasse
               </button>
 
+              {absentPupilCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={hideAbsent}
+                  data-testid="toggle-hide-absent"
+                  onClick={() => setHideAbsent((prev) => !prev)}
+                  title={
+                    hideAbsent
+                      ? 'Abwesende Schüler*innen wieder einblenden'
+                      : 'Aktuell abwesende Schüler*innen ausblenden'
+                  }
+                  className={`pressable focus-ring min-h-[44px] px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap tabular transition ${
+                    hideAbsent
+                      ? 'bg-surface-highest border-hairline-strong text-on-surface shadow-sm'
+                      : 'bg-surface-1 hover:bg-surface-2 border-hairline text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <CalendarX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {absentPupilCount} abwesend · {hideAbsent ? 'Anzeigen' : 'Ausblenden'}
+                  </span>
+                </button>
+              )}
+
+              {(absencesStatus === 'disconnected' || absencesStatus === 'unavailable') && (
+                <span
+                  data-testid="absences-unavailable-hint"
+                  title={
+                    absencesStatus === 'disconnected'
+                      ? 'Kein WebUntis-Konto verbunden — Abwesenheiten werden nicht angezeigt.'
+                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar.'
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-medium whitespace-nowrap"
+                >
+                  <CalendarX className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  <span>Abwesenheiten nicht verfügbar</span>
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => setViewMode('lw')}
@@ -2293,13 +2410,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               <div className="py-10 px-4 text-center surface-1 rounded-2xl text-on-surface-variant text-sm space-y-2">
                 <p>Keine Schüler gefunden für diese Auswahl.</p>
                 <div className="flex items-center justify-center gap-2">
-                  {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery) && (
+                  {(quickFilter !== 'all' || filterRank !== 'all' || searchQuery || hideAbsent) && (
                     <button
                       type="button"
                       onClick={() => {
                         setQuickFilter('all');
                         setFilterRank('all');
                         setSearchQuery('');
+                        setHideAbsent(false);
                       }}
                       className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
                     >
@@ -2381,12 +2499,33 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 const isKeyboardTarget =
                   shortcutsEnabled && !multiSelectMode && targetPupil?.id === pupil.id;
                 const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+                const activeAbsence = activeAbsenceByPupilId.get(pupil.id);
+                const isAbsent = Boolean(activeAbsence);
+                const absencePillDetails = activeAbsence
+                  ? [
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
+                const absenceTooltip = activeAbsence
+                  ? [
+                      'WebUntis Abwesenheit',
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                      activeAbsence.reason,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : undefined;
 
                 return (
                   <div
                     key={pupil.id}
                     data-tour={index === 0 ? 'pupil-row' : undefined}
                     data-keyboard-target={isKeyboardTarget ? 'true' : undefined}
+                    data-absent={isAbsent ? 'true' : undefined}
                     className={`rounded-2xl border transition-all ${
                       isSelected
                         ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
@@ -2394,7 +2533,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             isExpanded
                               ? 'bg-surface-2 shadow-md overflow-hidden'
                               : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
-                          }`
+                          } ${isAbsent ? 'opacity-60 hover:opacity-90' : ''}`
                     }`}
                   >
                     {/* Main row */}
@@ -2464,6 +2603,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {rankLabel}
                             </span>
+                            {activeAbsence && (
+                              <span
+                                data-testid="pupil-absent-badge"
+                                title={absenceTooltip}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
+                              >
+                                <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>
+                                  Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                </span>
+                              </span>
+                            )}
                             {activeTimeoutIncident && (
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
@@ -2982,7 +3133,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           <BulkCardActionBar
             selectedCount={selectedClassPupils.length}
-            onClearSelection={() => setSelectedPupilIds(new Set())}
+            skippedAbsentCount={skippedAbsentPupils.length}
+            selectedAbsentCount={selectedAbsentCount}
+            onIncludeAbsent={
+              skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
+            }
+            onClearSelection={() => {
+              setSelectedPupilIds(new Set());
+              setWholeClassSelectionActive(false);
+            }}
             onIssueGreen={() => openBulkClassCardModal('green')}
             onIssueYellow={() => openBulkClassCardModal('yellow')}
           />

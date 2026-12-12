@@ -21,6 +21,7 @@ vi.mock('../../services/api', () => ({
   resolveTimeout: vi.fn(),
   deleteTimeout: vi.fn(),
   getBehaviorOverview: vi.fn(),
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
 }));
 
 const baseClass: SchoolClass = {

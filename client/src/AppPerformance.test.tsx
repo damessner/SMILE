@@ -33,6 +33,7 @@ vi.mock('./services/api', () => ({
   getTimeoutHistory: vi.fn(),
   getBehaviorOverview: vi.fn(),
   getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
   issueCard: vi.fn(),
   issueBulkCards: vi.fn(),
   revokeCard: vi.fn(),
