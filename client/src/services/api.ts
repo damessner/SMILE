@@ -320,6 +320,8 @@ export interface BulkIssueCardsResponse {
     classId: number;
     teacherId: number;
     cardType: 'green' | 'yellow';
+    tagId?: string | null;
+    tagLabel?: string | null;
     note: string | null;
     createdAt: string;
     revokedAt: string | null;
@@ -332,10 +334,16 @@ export async function issueBulkCards(
   items: BulkCardTarget[],
   cardType: 'green' | 'yellow',
   note?: string,
+  tagId?: string | null,
 ): Promise<BulkIssueCardsResponse> {
   const res = await apiFetch('/cards/bulk', {
     method: 'POST',
-    body: JSON.stringify({ items, cardType, note }),
+    body: JSON.stringify({
+      items,
+      cardType,
+      note,
+      ...(tagId !== undefined ? { tagId } : {}),
+    }),
   });
   return unwrap<BulkIssueCardsResponse>(res);
 }

@@ -13,6 +13,10 @@ import type { FastifyInstance } from 'fastify';
 const state = vi.hoisted(() => ({
   accessByClass: new Map<number, Record<string, unknown>>(),
   pupilsByKey: new Map<string, Record<string, unknown> | null>(),
+  behaviorTagsById: new Map<
+    string,
+    { id: string; targetType: string; label: string; isActive: boolean; sortOrder: number }
+  >(),
   insertedCards: [] as Array<Record<string, unknown>>,
   insertedAudits: [] as Array<{ table: string | null; values: Record<string, any> }>,
   existingCards: [] as Array<Record<string, unknown>>,
@@ -75,8 +79,19 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
   const dbApi = {
     select: (fields?: Record<string, unknown>) => ({
-      from: () => ({
-        where: () => {
+      from: (table?: unknown) => ({
+        where: (condition?: unknown) => {
+          if (tableName(table) === 'behavior_tags') {
+            // Extract UUID string parameter from Drizzle eq() query chunks
+            const chunks = (condition as { queryChunks?: unknown[] } | undefined)?.queryChunks ?? [];
+            const matchedId = chunks
+              .map((chunk) => (chunk as { value?: unknown })?.value)
+              .find((val): val is string => typeof val === 'string');
+            const found = matchedId ? state.behaviorTagsById.get(matchedId) : undefined;
+            return {
+              limit: async () => (found ? [found] : []),
+            };
+          }
           if (fields && 'count' in fields) {
             return {
               groupBy: async () => state.yellowCounts,
@@ -221,6 +236,7 @@ beforeEach(() => {
   (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = true;
   state.accessByClass.clear();
   state.pupilsByKey.clear();
+  state.behaviorTagsById.clear();
   state.insertedCards = [];
   state.insertedAudits = [];
   state.existingCards = [];
@@ -379,6 +395,143 @@ describe('POST /api/cards/bulk', () => {
     );
     expect(queueWebUntisEventMock).toHaveBeenCalledTimes(3);
     expect(queueTeamsRankMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('persists tagId on every bulk card, attaches tagLabel, audits cross-class tags, and forwards combineTagAndNote', async () => {
+    const GREEN_TAG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    state.behaviorTagsById.set(GREEN_TAG_ID, {
+      id: GREEN_TAG_ID,
+      targetType: 'green',
+      label: 'Teamarbeit',
+      isActive: true,
+      sortOrder: 1,
+    });
+    state.accessByClass.set(3, { classId: 3, exists: true, canRecord: true, canRead: true });
+    state.accessByClass.set(4, { classId: 4, exists: true, canRecord: false, canRead: false });
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 4 },
+      ],
+      cardType: 'green',
+      note: 'Sehr ruhig gearbeitet',
+      tagId: GREEN_TAG_ID,
+    });
+
+    expect(res.statusCode).toBe(201);
+    const body = res.json();
+    expect(body.cards).toHaveLength(2);
+    expect(body.cards.every((c: any) => c.tagId === GREEN_TAG_ID && c.tagLabel === 'Teamarbeit')).toBe(true);
+    expect(state.insertedCards.every((c) => c.tagId === GREEN_TAG_ID)).toBe(true);
+
+    const crossAudits = state.insertedAudits.filter(
+      (row) => row.values.action === 'CROSS_CLASS_BEHAVIOUR_CARD',
+    );
+    expect(crossAudits).toHaveLength(1);
+    expect(crossAudits[0]!.values.payload).toMatchObject({
+      classId: 4,
+      cardType: 'green',
+      tagId: GREEN_TAG_ID,
+      tagLabel: 'Teamarbeit',
+      note: 'Sehr ruhig gearbeitet',
+      bulk: true,
+    });
+
+    expect(broadcastMock).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'CARDS_BULK_ISSUED',
+        cards: [expect.objectContaining({ tagId: GREEN_TAG_ID, tagLabel: 'Teamarbeit' })],
+      }),
+    );
+    expect(queueNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: 'Teamarbeit: Sehr ruhig gearbeitet',
+      }),
+    );
+  });
+
+  it('forwards combineTagAndNote to WebUntis and rank-change queues for yellow bulk cards', async () => {
+    const YELLOW_TAG_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    state.behaviorTagsById.set(YELLOW_TAG_ID, {
+      id: YELLOW_TAG_ID,
+      targetType: 'yellow',
+      label: 'Unterrichtsstörung',
+      isActive: true,
+      sortOrder: 1,
+    });
+
+    const res = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'yellow',
+      note: null,
+      tagId: YELLOW_TAG_ID,
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(queueNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ note: 'Unterrichtsstörung' }),
+    );
+    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ note: 'Unterrichtsstörung' }),
+    );
+    expect(queueTeamsRankMock).toHaveBeenCalledWith(
+      expect.objectContaining({ note: 'Unterrichtsstörung' }),
+    );
+  });
+
+  it('rejects a bulk request with a mismatched targetType tagId before opening a transaction', async () => {
+    const GREEN_TAG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    state.behaviorTagsById.set(GREEN_TAG_ID, {
+      id: GREEN_TAG_ID,
+      targetType: 'green',
+      label: 'Teamarbeit',
+      isActive: true,
+      sortOrder: 1,
+    });
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 3 },
+      ],
+      cardType: 'yellow',
+      tagId: GREEN_TAG_ID,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(state.transactionCalls).toBe(0);
+    expect(state.insertedCards).toHaveLength(0);
+    expect(broadcastMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bulk request with an invalid or inactive tagId before opening a transaction', async () => {
+    const INACTIVE_TAG_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    state.behaviorTagsById.set(INACTIVE_TAG_ID, {
+      id: INACTIVE_TAG_ID,
+      targetType: 'green',
+      label: 'Archivierter Tag',
+      isActive: false,
+      sortOrder: 1,
+    });
+
+    const badUuidRes = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'green',
+      tagId: 'not-a-uuid',
+    });
+    expect(badUuidRes.statusCode).toBe(400);
+    expect(state.transactionCalls).toBe(0);
+
+    const inactiveRes = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'green',
+      tagId: INACTIVE_TAG_ID,
+    });
+    expect(inactiveRes.statusCode).toBe(400);
+    expect(state.transactionCalls).toBe(0);
+    expect(state.insertedCards).toHaveLength(0);
   });
 });
 

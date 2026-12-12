@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CardDrawer } from './CardDrawer';
 import { ToastProvider } from './Toast';
 import * as api from '../services/api';
+import { offlineOutbox } from '../services/offlineOutbox';
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
@@ -10,6 +11,7 @@ vi.mock('../services/api', async (importOriginal) => {
     ...actual,
     issueCard: vi.fn(),
     revokeCard: vi.fn(),
+    getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
   };
 });
 
@@ -36,6 +38,11 @@ describe('CardDrawer dialog shell', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    offlineOutbox.clear();
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
   });
 
   it('is a modal dialog, owns focus and closes on Escape', async () => {
@@ -91,5 +98,82 @@ describe('CardDrawer dialog shell', () => {
 
     const noteInput = screen.getByLabelText(/Notiz \(optional\)/i);
     expect(noteInput).toHaveAttribute('type', 'text');
+  });
+
+  it('preserves selectedTagId when queuing a card offline and resets selection', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-1',
+          targetType: 'green',
+          label: 'Hilfsbereitschaft',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'offline-1' } } as any);
+
+    renderDrawer();
+
+    const tagBtn = await screen.findByRole('button', { name: 'Hilfsbereitschaft' });
+    fireEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+
+    await waitFor(() => {
+      expect(tagBtn).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(offlineOutbox.getSnapshot().pendingCount).toBe(1);
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    await act(async () => {
+      await offlineOutbox.flush();
+    });
+
+    expect(api.issueCard).toHaveBeenCalledWith(1, 2, 'green', '', 'tag-green-1');
+  });
+
+  it('preserves the tag snapshot when retrying after a recoverable error', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-1',
+          targetType: 'green',
+          label: 'Teamarbeit',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    vi.mocked(api.issueCard)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ card: { id: 'retry-1' } } as any);
+
+    renderDrawer();
+
+    const tagBtn = await screen.findByRole('button', { name: 'Teamarbeit' });
+    fireEvent.click(tagBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+
+    const retryBtn = await screen.findByRole('button', { name: 'Erneut versuchen' });
+    // Deselect tag before retrying to verify retry uses the captured tag snapshot
+    fireEvent.click(tagBtn);
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(api.issueCard).toHaveBeenNthCalledWith(2, 1, 2, 'green', '', 'tag-green-1');
+    });
   });
 });

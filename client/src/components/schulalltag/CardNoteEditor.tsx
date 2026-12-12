@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
-import type { User } from '../../types';
+import type { BehaviorTag, User } from '../../types';
 import { updateCardNote } from '../../services/api';
 import { isBrowserOffline, isRecoverableMutationError } from '../../services/networkErrors';
 import { offlineOutbox } from '../../services/offlineOutbox';
+import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import { useToast } from '../Toast';
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
@@ -25,12 +26,14 @@ interface CardNoteEditorProps {
   cardId: string;
   cardType: EditableCardType;
   note?: string | null;
+  tagId?: string | null;
+  behaviorTags?: BehaviorTag[];
   hasTag?: boolean;
   canEdit: boolean;
   isEditing: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
-  onSaved: (updatedNote: string | null) => Promise<void> | void;
+  onSaved: (updatedNote: string | null, updatedTagId?: string | null) => Promise<void> | void;
   emptyLabel?: string;
 }
 
@@ -41,6 +44,8 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   cardId,
   cardType,
   note,
+  tagId,
+  behaviorTags = [],
   hasTag = false,
   canEdit,
   isEditing,
@@ -50,24 +55,37 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   emptyLabel = '(Keine Notiz)',
 }) => {
   const toast = useToast();
+  const initialTagId = tagId ?? null;
   const [draft, setDraft] = useState(note ?? '');
+  const [draftTagId, setDraftTagId] = useState<string | null>(initialTagId);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (isEditing) {
       setDraft(note ?? '');
+      setDraftTagId(tagId ?? null);
     }
-  }, [isEditing, note]);
+  }, [isEditing, note, tagId]);
 
-  const persistNote = async (nextNote: string | null) => {
+  const persistNote = async (
+    nextNote: string | null,
+    nextTagId: string | null,
+    tagChanged: boolean,
+  ) => {
+    const saveCall = () =>
+      tagChanged
+        ? updateCardNote(cardId, nextNote, nextTagId)
+        : updateCardNote(cardId, nextNote);
+    const savedTagArg = tagChanged ? nextTagId : undefined;
+
     if (isBrowserOffline()) {
       offlineOutbox.enqueue({
         kind: 'note',
         label: 'Kartennotiz aktualisieren',
         path: `/cards/${cardId}/note`,
-        execute: () => updateCardNote(cardId, nextNote),
+        execute: saveCall,
         onSuccess: async () => {
-          await onSaved(nextNote);
+          await onSaved(nextNote, savedTagArg);
         },
       });
       onCancelEdit();
@@ -77,8 +95,8 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
     setSaving(true);
     try {
-      await updateCardNote(cardId, nextNote);
-      await onSaved(nextNote);
+      await saveCall();
+      await onSaved(nextNote, savedTagArg);
       toast.success('Notiz gespeichert.');
     } catch (e: any) {
       const msg = e?.message || 'Notiz konnte nicht gespeichert werden.';
@@ -87,7 +105,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => persistNote(nextNote),
+            onClick: () => persistNote(nextNote, nextTagId, tagChanged),
           },
         });
       } else {
@@ -100,21 +118,34 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    if (cardType === 'red' && !trimmed && !hasTag) {
-      toast.error('Für eine Rote Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
+    const hasEffectiveTag = draftTagId !== null || (tagId == null && hasTag);
+    if (cardType === 'red' && !trimmed && !hasEffectiveTag) {
+      toast.error(
+        'Für eine Rote Karte ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
+      );
       return;
     }
 
     const nextNote = trimmed || null;
-    await persistNote(nextNote);
+    const tagChanged = draftTagId !== initialTagId;
+    await persistNote(nextNote, draftTagId, tagChanged);
   };
 
   if (isEditing) {
     return (
       <div
-        className="mt-2 space-y-2"
+        className="mt-2 space-y-2.5"
         onClick={(e) => e.stopPropagation()}
       >
+        {behaviorTags.length > 0 && (
+          <BehaviorTagPicker
+            compact
+            targetType={cardType}
+            tags={behaviorTags}
+            selectedTagId={draftTagId}
+            onSelectTag={setDraftTagId}
+          />
+        )}
         <textarea
           rows={2}
           maxLength={2000}

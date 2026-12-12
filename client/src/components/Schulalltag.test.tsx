@@ -51,6 +51,7 @@ vi.mock('../services/api', () => ({
   }),
   savePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
   deletePupilBehaviorAction: vi.fn().mockResolvedValue({ success: true }),
+  getBehaviorTags: vi.fn().mockResolvedValue({ tags: [] }),
 }));
 
 const CLASS_ID = 3;
@@ -2157,6 +2158,237 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
       await user.click(within(actionBar).getByRole('button', { name: 'Auswahl aufheben' }));
       expect(screen.queryByTestId('bulk-card-action-bar')).toBeNull();
+    });
+
+    it('forwards selected behavior tagId on bulk submission, resets tag state, and preserves tagId on retry and offline queue', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const { offlineOutbox } = await import('../services/offlineOutbox');
+
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          {
+            id: 'tag-green-team',
+            targetType: 'green',
+            label: 'Teamarbeit',
+            isActive: true,
+            sortOrder: 1,
+          },
+        ],
+      });
+      vi.mocked(api.issueBulkCards).mockClear();
+      vi.mocked(api.issueBulkCards)
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValue({
+          cards: [
+            {
+              id: 'bc-tag-1',
+              pupilId: 1,
+              classId: CLASS_ID,
+              teacherId: 1,
+              cardType: 'green',
+              tagId: 'tag-green-team',
+              tagLabel: 'Teamarbeit',
+              note: 'Super',
+              createdAt: '',
+              revokedAt: null,
+            },
+            {
+              id: 'bc-tag-2',
+              pupilId: 2,
+              classId: CLASS_ID,
+              teacherId: 1,
+              cardType: 'green',
+              tagId: 'tag-green-team',
+              tagLabel: 'Teamarbeit',
+              note: 'Super',
+              createdAt: '',
+              revokedAt: null,
+            },
+          ],
+          alertTriggered: false,
+          alertPupilIds: [],
+        });
+
+      renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
+
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+      const tagBtn = await screen.findByRole('button', { name: 'Teamarbeit' });
+      await user.click(tagBtn);
+      expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
+      await user.type(noteInput, 'Super');
+      await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      // Recoverable error -> click Erneut versuchen -> tagId is preserved
+      const retryBtn = await screen.findByRole('button', { name: 'Erneut versuchen' });
+      await user.click(retryBtn);
+
+      await waitFor(() => {
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenNthCalledWith(
+          2,
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          'Super',
+          'tag-green-team',
+        );
+      });
+
+      // Re-open bulk modal: tag selection was reset after successful bulk submit
+      await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
+      const actionBar2 = await screen.findByTestId('bulk-card-action-bar');
+      await user.click(within(actionBar2).getByRole('button', { name: 'Grüne Karte (2)' }));
+
+      const tagBtn2 = await screen.findByRole('button', { name: 'Teamarbeit' });
+      expect(tagBtn2).toHaveAttribute('aria-pressed', 'false');
+
+      // Select tag and queue offline -> flush verifies tagId is forwarded
+      await user.click(tagBtn2);
+      Object.defineProperty(window.navigator, 'onLine', {
+        configurable: true,
+        value: false,
+      });
+      try {
+        await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+        expect(offlineOutbox.getSnapshot().pendingCount).toBe(1);
+
+        Object.defineProperty(window.navigator, 'onLine', {
+          configurable: true,
+          value: true,
+        });
+        await act(async () => {
+          await offlineOutbox.flush();
+        });
+
+        expect(vi.mocked(api.issueBulkCards)).toHaveBeenNthCalledWith(
+          3,
+          [
+            { pupilId: 1, classId: CLASS_ID },
+            { pupilId: 2, classId: CLASS_ID },
+          ],
+          'green',
+          undefined,
+          'tag-green-team',
+        );
+      } finally {
+        offlineOutbox.clear();
+        Object.defineProperty(window.navigator, 'onLine', {
+          configurable: true,
+          value: true,
+        });
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] });
+      }
+    });
+
+    it('renders compact behavior tags in CardNoteEditor, saves tag changes, and allows tag-only red card edits', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      vi.mocked(api.updateCardNote).mockClear();
+      vi.mocked(api.getBehaviorTags).mockResolvedValue({
+        tags: [
+          {
+            id: 'tag-green-1',
+            targetType: 'green',
+            label: 'Vorbildliche Mitarbeit',
+            isActive: true,
+            sortOrder: 1,
+          },
+          {
+            id: 'tag-green-2',
+            targetType: 'green',
+            label: 'Teamarbeit',
+            isActive: true,
+            sortOrder: 2,
+          },
+          {
+            id: 'tag-red-1',
+            targetType: 'red',
+            label: 'Schwerer Regelverstoß',
+            isActive: true,
+            sortOrder: 1,
+          },
+        ],
+      });
+      vi.mocked(api.getClassCards).mockResolvedValue([
+        {
+          id: 'card-green-tag',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'green',
+          tag_id: 'tag-green-1',
+          tag_label: 'Vorbildliche Mitarbeit',
+          note: 'Alte Notiz',
+          created_at: '2026-11-17T08:00:00Z',
+        },
+        {
+          id: 'card-red-tag',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          teacher_id: 1,
+          teacher_short: 'TST',
+          teacher_name: 'Test',
+          card_type: 'red',
+          tag_id: null,
+          tag_label: null,
+          note: 'Vorfall',
+          created_at: '2026-11-17T09:00:00Z',
+        },
+      ] as any);
+      vi.mocked(api.updateCardNote).mockResolvedValue({ success: true, card: {} } as any);
+
+      try {
+        renderSchulalltag([pupil(1, 'Anna Berger')]);
+
+        const row = (await screen.findByText('Anna Berger')).closest<HTMLElement>('div.cursor-pointer')!;
+        await user.click(row);
+
+        const editButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
+        await user.click(editButtons[0]!);
+
+        // Compact BehaviorTagPicker shows pre-selected tag and allows switching
+        const currentTagChip = await screen.findByRole('button', { name: 'Vorbildliche Mitarbeit' });
+        expect(currentTagChip).toHaveAttribute('aria-pressed', 'true');
+
+        const newTagChip = screen.getByRole('button', { name: 'Teamarbeit' });
+        await user.click(newTagChip);
+        expect(newTagChip).toHaveAttribute('aria-pressed', 'true');
+
+        await user.click(screen.getByRole('button', { name: 'Speichern' }));
+        await waitFor(() => {
+          expect(api.updateCardNote).toHaveBeenCalledWith(
+            'card-green-tag',
+            'Alte Notiz',
+            'tag-green-2',
+          );
+        });
+
+        // Red card: clearing note while selecting a red tag is valid
+        const redEditButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
+        await user.click(redEditButtons[1]!);
+
+        const redTagChip = await screen.findByRole('button', { name: 'Schwerer Regelverstoß' });
+        await user.click(redTagChip);
+        const editor = screen.getByLabelText('Kartennotiz bearbeiten');
+        await user.clear(editor);
+        await user.click(screen.getByRole('button', { name: 'Speichern' }));
+
+        await waitFor(() => {
+          expect(api.updateCardNote).toHaveBeenCalledWith('card-red-tag', null, 'tag-red-1');
+        });
+      } finally {
+        vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] });
+        vi.mocked(api.getClassCards).mockResolvedValue([]);
+      }
     });
   });
 });
