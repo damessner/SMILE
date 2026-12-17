@@ -344,6 +344,12 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
 
     // Open green card modal via keyboard shortcut '1' (acts on first pupil Anna Muster)
     fireEvent.keyDown(window, { key: '1' });
+    const noteField = await screen.findByPlaceholderText(
+      /Vorbildliches Engagement/i,
+      {},
+      { timeout: 15_000 },
+    );
+    fireEvent.change(noteField, { target: { value: 'Tolle Mitarbeit' } });
     const submitBtn = await screen.findByRole(
       'button',
       { name: 'Karte jetzt vergeben' },
@@ -461,6 +467,12 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
 
     // Keyboard shortcut '2' opens yellow card modal for Anna Muster
     fireEvent.keyDown(window, { key: '2' });
+    const noteField = await screen.findByPlaceholderText(
+      /Wiederholte Störung/i,
+      {},
+      { timeout: 15_000 },
+    );
+    fireEvent.change(noteField, { target: { value: 'Störung in der Stunde' } });
     const submitBtn = await screen.findByRole(
       'button',
       { name: 'Karte jetzt vergeben' },

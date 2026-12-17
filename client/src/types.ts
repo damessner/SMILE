@@ -18,6 +18,8 @@ export interface User {
   actUsername?: string;
   /** True when the server allows the school-wide "Alle Klassen" behaviour view. */
   schoolWideBehaviour?: boolean;
+  /** null = not yet asked at login; true/false = auto-mirror issued cards to WebUntis. */
+  webuntisAutoSyncCards?: boolean | null;
 }
 
 export interface SchoolClass {

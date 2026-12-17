@@ -55,7 +55,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   note,
   tagId,
   behaviorTags = [],
-  hasTag = false,
+  hasTag: _hasTag = false,
   canEdit,
   isEditing,
   onStartEdit,
@@ -136,11 +136,8 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    const hasEffectiveTag = draftTagId !== null || (tagId == null && hasTag);
-    if (cardType === 'red' && !trimmed && !hasEffectiveTag) {
-      toast.error(
-        'Für eine Rote Karte ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
-      );
+    if (cardType !== 'cooldown' && !trimmed) {
+      toast.error('Für jede Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
       return;
     }
 
@@ -172,9 +169,9 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={
-            cardType === 'red'
-              ? 'Begründung / Vorfallsbeschreibung (erforderlich)...'
-              : 'Notiz hinzufügen oder ändern...'
+            cardType === 'cooldown'
+              ? 'Notiz hinzufügen oder ändern...'
+              : 'Freitext-Begründung / Notiz (erforderlich)...'
           }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

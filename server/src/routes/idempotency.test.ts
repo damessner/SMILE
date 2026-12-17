@@ -343,7 +343,7 @@ describe('Server route idempotency', () => {
       method: 'POST',
       url: '/api/cards',
       headers: { 'idempotency-key': 'shared-key-1' },
-      payload: { pupilId: 101, classId: 3, cardType: 'green' },
+      payload: { pupilId: 101, classId: 3, cardType: 'green', note: 'Tolle Mitarbeit' },
     });
     expect(first.statusCode).toBe(201);
 
@@ -352,7 +352,7 @@ describe('Server route idempotency', () => {
       method: 'POST',
       url: '/api/cards',
       headers: { 'idempotency-key': 'shared-key-1' },
-      payload: { pupilId: 101, classId: 3, cardType: 'green' },
+      payload: { pupilId: 101, classId: 3, cardType: 'green', note: 'Tolle Mitarbeit' },
     });
     expect(second.statusCode).toBe(201);
     expect(state.insertedCards).toHaveLength(2);

@@ -568,13 +568,18 @@ class ApiClient(private val appContext: Context) : SmileApi {
         cardType: String,
         note: String?,
         tagId: String? = null,
+        retroactiveDate: String? = null,
+        retroactivePeriod: Int? = null,
     ) {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
             return
         }
         try {
-            sendIssueCardRequest(pupilId, classId, cardType, note, tagId)
+            sendIssueCardRequest(
+                pupilId, classId, cardType, note, tagId,
+                retroactiveDate, retroactivePeriod,
+            )
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.Card,
@@ -587,6 +592,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
                     cardType = cardType,
                     note = note?.trim()?.takeIf { it.isNotEmpty() },
                     tagId = tagId?.takeIf { it.isNotBlank() },
+                    retroactiveDate = retroactiveDate,
+                    retroactivePeriod = retroactivePeriod,
                 ),
             )
         }
@@ -598,6 +605,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         cardType: String,
         note: String?,
         tagId: String? = null,
+        retroactiveDate: String? = null,
+        retroactivePeriod: Int? = null,
     ) {
         val body = jsonBody {
             put("pupilId", pupilId)
@@ -605,6 +614,11 @@ class ApiClient(private val appContext: Context) : SmileApi {
             put("cardType", cardType)
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
             tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
+            if (retroactiveDate != null && retroactivePeriod != null) {
+                put("retroactive", true)
+                put("retroactiveDate", retroactiveDate)
+                put("retroactivePeriod", retroactivePeriod)
+            }
         }
         performNoContent("/cards", method = "POST", bodyJson = body)
     }
@@ -614,6 +628,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         cardType: String,
         note: String? = null,
         tagId: String? = null,
+        retroactiveDate: String? = null,
+        retroactivePeriod: Int? = null,
     ): BulkCardsResponse {
         if (cardType != "green" && cardType != "yellow") {
             throw ApiException.ServerError(
@@ -626,7 +642,10 @@ class ApiClient(private val appContext: Context) : SmileApi {
             return demoService.issueBulkCards(items, cardType, note, tagId)
         }
         try {
-            return sendIssueBulkCardsRequest(items, cardType, note, tagId)
+            return sendIssueBulkCardsRequest(
+                items, cardType, note, tagId,
+                retroactiveDate, retroactivePeriod,
+            )
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.Card,
@@ -638,6 +657,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
                     cardType = cardType,
                     note = note?.trim()?.takeIf { it.isNotEmpty() },
                     tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                    retroactiveDate = retroactiveDate,
+                    retroactivePeriod = retroactivePeriod,
                 ),
             )
             return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
@@ -649,6 +670,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         cardType: String,
         note: String?,
         tagId: String? = null,
+        retroactiveDate: String? = null,
+        retroactivePeriod: Int? = null,
     ): BulkCardsResponse {
         val body = jsonBody {
             putJsonArray("items") {
@@ -662,6 +685,11 @@ class ApiClient(private val appContext: Context) : SmileApi {
             put("cardType", cardType)
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
             tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
+            if (retroactiveDate != null && retroactivePeriod != null) {
+                put("retroactive", true)
+                put("retroactiveDate", retroactiveDate)
+                put("retroactivePeriod", retroactivePeriod)
+            }
         }
         return request("/cards/bulk", method = "POST", bodyJson = body)
     }
@@ -908,9 +936,11 @@ class ApiClient(private val appContext: Context) : SmileApi {
         when (val payload = entry.payload) {
             is OutboxPayload.IssueCard -> sendIssueCardRequest(
                 payload.pupilId, payload.classId, payload.cardType, payload.note, payload.tagId,
+                payload.retroactiveDate, payload.retroactivePeriod,
             )
             is OutboxPayload.IssueBulkCards -> sendIssueBulkCardsRequest(
                 payload.items, payload.cardType, payload.note, payload.tagId,
+                payload.retroactiveDate, payload.retroactivePeriod,
             )
             is OutboxPayload.UpdateCardNote -> sendUpdateCardNoteRequest(
                 payload.cardId, payload.note, payload.tagId, payload.includeTagId,

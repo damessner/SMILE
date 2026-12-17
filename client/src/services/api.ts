@@ -326,12 +326,18 @@ export async function archivePupil(id: number) {
 
 // --- Behaviour cards --------------------------------------------------------
 
+export interface RetroactiveSlot {
+  date: string;
+  period: number;
+}
+
 export async function issueCard(
   pupilId: number,
   classId: number,
   cardType: 'green' | 'yellow' | 'red',
   note?: string,
-  tagId?: string | null
+  tagId?: string | null,
+  retroactive?: RetroactiveSlot,
 ) {
   const res = await apiFetch('/cards', {
     method: 'POST',
@@ -341,6 +347,13 @@ export async function issueCard(
       cardType,
       note,
       ...(tagId !== undefined ? { tagId } : {}),
+      ...(retroactive
+        ? {
+            retroactive: true,
+            retroactiveDate: retroactive.date,
+            retroactivePeriod: retroactive.period,
+          }
+        : {}),
     }),
   });
   return unwrap(res);
@@ -373,6 +386,7 @@ export async function issueBulkCards(
   cardType: 'green' | 'yellow',
   note?: string,
   tagId?: string | null,
+  retroactive?: RetroactiveSlot,
 ): Promise<BulkIssueCardsResponse> {
   const res = await apiFetch('/cards/bulk', {
     method: 'POST',
@@ -381,6 +395,13 @@ export async function issueBulkCards(
       cardType,
       note,
       ...(tagId !== undefined ? { tagId } : {}),
+      ...(retroactive
+        ? {
+            retroactive: true,
+            retroactiveDate: retroactive.date,
+            retroactivePeriod: retroactive.period,
+          }
+        : {}),
     }),
   });
   return unwrap<BulkIssueCardsResponse>(res);
@@ -1251,6 +1272,16 @@ export async function createWebUntisEvent(params: {
   const res = await apiFetch('/webuntis/events', {
     method: 'POST',
     body: JSON.stringify(params),
+  });
+  return unwrap(res);
+}
+
+export async function setWebUntisAutoSyncCards(
+  enabled: boolean,
+): Promise<{ success: boolean; webuntisAutoSyncCards: boolean }> {
+  const res = await apiFetch('/webuntis/auto-sync-cards', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
   });
   return unwrap(res);
 }

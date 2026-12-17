@@ -109,6 +109,10 @@ export function useAuthSession({
     loadClasses(user);
   };
 
+  const updateWebUntisAutoSyncCards = useCallback((enabled: boolean) => {
+    setCurrentUser((prev) => (prev ? { ...prev, webuntisAutoSyncCards: enabled } : prev));
+  }, []);
+
   return {
     currentUser,
     loadingAuth,
@@ -117,5 +121,6 @@ export function useAuthSession({
     handleLoginSuccess: handleAuthenticated,
     handleLogout,
     handlePasswordChanged,
+    updateWebUntisAutoSyncCards,
   };
 }
