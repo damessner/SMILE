@@ -73,6 +73,7 @@ vi.mock('../lib/notification-events.js', () => ({ queueClassEventNotification: v
 vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: vi.fn(),
   queueWebUntisClassregCorrection: vi.fn(),
+  reconcileWebUntisClassregDeletion: vi.fn(async () => {}),
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -102,7 +103,13 @@ function issueCard(overrides: Record<string, unknown> = {}) {
         sessionVersion: 0,
       })}`,
     },
-    payload: { pupilId: 22, classId: 2, cardType: 'green', ...overrides },
+    payload: {
+      pupilId: 22,
+      classId: 2,
+      cardType: 'green',
+      note: 'Hilfsbereit in der Pause',
+      ...overrides,
+    },
   });
 }
 

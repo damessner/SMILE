@@ -11,7 +11,13 @@ import { Button, Dialog, FormField } from '../ui';
 import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import type { BehaviorTag } from '../../types';
 
-import { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey } from './dateHelpers';
+import {
+  RETROACTIVE_TIMEOUT_DAYS,
+  localDateKey,
+  earliestRetroactiveDateKey,
+  lessonStatusAt,
+} from './dateHelpers';
+import { LessonSlotFields } from './LessonSlotFields';
 
 export { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey };
 
@@ -52,11 +58,17 @@ export interface TimeoutTargetState {
 export interface CardConfirmPayload {
   note: string;
   tagId: string | null;
+  retroactive?: boolean;
+  retroDate?: string;
+  retroPeriod?: number;
 }
 
 export interface RedCardConfirmPayload {
   note: string;
   tagId: string | null;
+  retroactive?: boolean;
+  retroDate?: string;
+  retroPeriod?: number;
 }
 
 export interface TimeoutConfirmPayload {
@@ -129,11 +141,19 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   // Local draft state for green/yellow card modal
   const [cardNote, setCardNote] = useState('');
   const [cardTagId, setCardTagId] = useState<string | null>(null);
+  const [cardRetroactive, setCardRetroactive] = useState(false);
+  const [cardRetroDate, setCardRetroDate] = useState(() => localDateKey());
+  const [cardRetroPeriod, setCardRetroPeriod] = useState(1);
+  const [cardOutsideLesson, setCardOutsideLesson] = useState(false);
 
   // Local draft state for 2-step red card modal
   const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
   const [redCardNote, setRedCardNote] = useState('');
   const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
+  const [redCardRetroactive, setRedCardRetroactive] = useState(false);
+  const [redCardRetroDate, setRedCardRetroDate] = useState(() => localDateKey());
+  const [redCardRetroPeriod, setRedCardRetroPeriod] = useState(1);
+  const [redCardOutsideLesson, setRedCardOutsideLesson] = useState(false);
 
   // Local draft state for Time-Out / Cool-Down modal
   const [timeoutTask, setTimeoutTask] = useState('');
@@ -146,15 +166,25 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
   useEffect(() => {
     if (!activeCardModal) return;
+    const status = lessonStatusAt();
     setCardNote('');
     setCardTagId(null);
+    setCardOutsideLesson(!status.inActiveLesson);
+    setCardRetroactive(!status.inActiveLesson);
+    setCardRetroDate(status.suggestedDate);
+    setCardRetroPeriod(status.suggestedPeriod);
   }, [activeCardModal]);
 
   useEffect(() => {
     if (!redCardTarget) return;
+    const status = lessonStatusAt();
     setRedCardStep(1);
     setRedCardNote('');
     setRedCardTagId(null);
+    setRedCardOutsideLesson(!status.inActiveLesson);
+    setRedCardRetroactive(!status.inActiveLesson);
+    setRedCardRetroDate(status.suggestedDate);
+    setRedCardRetroPeriod(status.suggestedPeriod);
   }, [redCardTarget]);
 
   useEffect(() => {
@@ -248,8 +278,8 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <FormField
             label={
               activeCardModal.targets.length > 1
-                ? 'Gemeinsame Begründung / Notiz (optional)'
-                : 'Begründung / Notiz (optional)'
+                ? 'Gemeinsame Begründung / Freitext-Notiz (zwingend erforderlich)'
+                : 'Begründung / Freitext-Notiz (zwingend erforderlich)'
             }
             labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
             className="mb-4"
@@ -267,6 +297,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             />
           </FormField>
 
+          <LessonSlotFields
+            enabled={cardRetroactive}
+            onEnabledChange={setCardRetroactive}
+            date={cardRetroDate}
+            onDateChange={setCardRetroDate}
+            period={cardRetroPeriod}
+            onPeriodChange={setCardRetroPeriod}
+            outsideActiveLesson={cardOutsideLesson}
+          />
+
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -278,8 +318,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <Button
               variant={activeCardModal.cardType === 'green' ? 'success' : 'primary'}
               size="sm"
-              onClick={() => onConfirmCard({ note: cardNote, tagId: cardTagId })}
-              disabled={submittingCard}
+              onClick={() =>
+                onConfirmCard({
+                  note: cardNote,
+                  tagId: cardTagId,
+                  retroactive: cardRetroactive,
+                  retroDate: cardRetroDate,
+                  retroPeriod: cardRetroPeriod,
+                })
+              }
+              disabled={submittingCard || !cardNote.trim()}
               className="rounded-xl px-4 py-2"
             >
               {submittingCard
@@ -419,7 +467,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               />
 
               <FormField
-                label={`Was ist passiert? Vorfallsbeschreibung ${redCardTagId ? '(optional bei gewähltem Tag)' : '(zwingend erforderlich)'}:`}
+                label="Was ist passiert? Freitext-Vorfallsbeschreibung (zwingend erforderlich):"
                 labelClassName="text-2xs font-bold uppercase text-critical block mb-1.5"
                 className=""
               >
@@ -431,6 +479,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   className="field w-full p-3.5 rounded-2xl bg-surface-0 border-critical text-sm focus:border-rose-400 focus-ring"
                 />
               </FormField>
+
+              <LessonSlotFields
+                enabled={redCardRetroactive}
+                onEnabledChange={setRedCardRetroactive}
+                date={redCardRetroDate}
+                onDateChange={setRedCardRetroDate}
+                period={redCardRetroPeriod}
+                onPeriodChange={setRedCardRetroPeriod}
+                outsideActiveLesson={redCardOutsideLesson}
+              />
 
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -451,8 +509,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </button>
                   <Button
                     variant="danger"
-                    onClick={() => onConfirmRedCard({ note: redCardNote, tagId: redCardTagId })}
-                    disabled={submittingRedCard || (!redCardNote.trim() && !redCardTagId)}
+                    onClick={() =>
+                      onConfirmRedCard({
+                        note: redCardNote,
+                        tagId: redCardTagId,
+                        retroactive: redCardRetroactive,
+                        retroDate: redCardRetroDate,
+                        retroPeriod: redCardRetroPeriod,
+                      })
+                    }
+                    disabled={submittingRedCard || !redCardNote.trim()}
                     className="px-5 py-2.5 gap-1.5"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />

@@ -80,6 +80,7 @@ vi.mock('../lib/notification-events.js', () => ({ queueClassEventNotification: v
 vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: vi.fn(),
   queueWebUntisClassregCorrection: vi.fn(),
+  reconcileWebUntisClassregDeletion: vi.fn(async () => {}),
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -199,7 +200,7 @@ describe('PUT /api/cards/:id/note', () => {
     );
   });
 
-  it('allows KV and leadership to amend an existing note and allows clearing yellow/green notes', async () => {
+  it('allows KV and leadership to amend an existing note but rejects clearing yellow/green notes', async () => {
     state.existingCard!.note = 'Alte Notiz';
     state.existingCard!.teacherId = 999; // Issued by someone else
     state.access = { ...state.access, isKv: true };
@@ -208,10 +209,9 @@ describe('PUT /api/cards/:id/note', () => {
     expect(editRes.statusCode).toBe(200);
     expect(editRes.json().card.note).toBe('Präzisierte Notiz');
 
-    // Clearing a non-red card note stores null cleanly.
+    // Empty notes are now rejected for all cards (not just red cards).
     const clearRes = await updateNote('   ');
-    expect(clearRes.statusCode).toBe(200);
-    expect(clearRes.json().card.note).toBeNull();
+    expect(clearRes.statusCode).toBe(400);
   });
 
   it('forbids another non-KV colleague from altering someone else’s card note', async () => {

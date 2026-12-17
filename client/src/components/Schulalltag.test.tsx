@@ -747,9 +747,19 @@ describe('school-wide Alle Klassen view', () => {
     await userEvent.click(greenButtons[1]!);
 
     expect(await screen.findByText(/Klasse 4b\)/)).toBeInTheDocument();
+    await userEvent.type(
+      screen.getByPlaceholderText(/Vorbildliches Engagement/),
+      'Hilfsbereit in Mathematik',
+    );
+    const retroCheckbox = screen.getByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement;
+    if (retroCheckbox.checked) await userEvent.click(retroCheckbox);
     await userEvent.click(screen.getByRole('button', { name: 'Karte jetzt vergeben' }));
 
-    await waitFor(() => expect(api.issueCard).toHaveBeenCalledWith(22, 4, 'green', undefined));
+    await waitFor(() =>
+      expect(api.issueCard).toHaveBeenCalledWith(22, 4, 'green', 'Hilfsbereit in Mathematik'),
+    );
   });
 
   it('does not offer the Alle Klassen entry without the capability', async () => {
@@ -2400,6 +2410,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       expect(screen.getByText(/Grüne Karte an 2 Schüler\*innen vergeben/)).toBeInTheDocument();
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Starke Gruppenarbeit');
+      const retroCheckbox = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
+      if (retroCheckbox.checked) await user.click(retroCheckbox);
 
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
 
@@ -2513,6 +2527,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       onRefreshClassData.mockClear();
 
       fireEvent.keyDown(window, { key: '1' });
+      await user.type(
+        await screen.findByPlaceholderText(/Vorbildliches Engagement/),
+        'Aktive Mitarbeit',
+      );
       const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
       await user.click(submitBtn);
 
@@ -2565,6 +2583,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       onRefreshClassData.mockClear();
 
       fireEvent.keyDown(window, { key: '2' });
+      await user.type(
+        await screen.findByPlaceholderText(/Wiederholte Störung/),
+        'Wiederholt dazwischen gerufen',
+      );
       const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
       await user.click(submitBtn);
 
@@ -2624,6 +2646,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
       const actionBar = await screen.findByTestId('bulk-card-action-bar');
       await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
+      await user.type(
+        await screen.findByPlaceholderText(/Vorbildliches Engagement/),
+        'Super Teamarbeit',
+      );
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
 
       const bulkUndoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
@@ -3167,6 +3193,10 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Super');
+      const retroCheckbox1 = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
+      if (retroCheckbox1.checked) await user.click(retroCheckbox1);
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
 
       // Recoverable error -> click Erneut versuchen -> tagId is preserved
@@ -3194,8 +3224,16 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       const tagBtn2 = await screen.findByRole('button', { name: 'Teamarbeit' });
       expect(tagBtn2).toHaveAttribute('aria-pressed', 'false');
 
-      // Select tag and queue offline -> flush verifies tagId is forwarded
+      // Select tag, enter mandatory note and queue offline -> flush verifies tagId is forwarded
       await user.click(tagBtn2);
+      await user.type(
+        screen.getByPlaceholderText(/Vorbildliches Engagement/),
+        'Freundlicher Umgang',
+      );
+      const retroCheckbox2 = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
+      if (retroCheckbox2.checked) await user.click(retroCheckbox2);
       Object.defineProperty(window.navigator, 'onLine', {
         configurable: true,
         value: false,
@@ -3223,6 +3261,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
                 { pupilId: 2, classId: CLASS_ID },
               ],
               cardType: 'green',
+              note: 'Freundlicher Umgang',
               tagId: 'tag-green-team',
             }),
           }),
@@ -3326,7 +3365,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
           );
         });
 
-        // Red card: clearing note while selecting a red tag is valid
+        // Red card: clearing note is forbidden even when a red tag is selected; non-empty note + tag saves cleanly
         const redEditButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
         await user.click(redEditButtons[1]!);
 
@@ -3335,9 +3374,17 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         const editor = screen.getByLabelText('Kartennotiz bearbeiten');
         await user.clear(editor);
         await user.click(screen.getByRole('button', { name: 'Speichern' }));
+        expect(api.updateCardNote).toHaveBeenCalledTimes(1);
+
+        await user.type(editor, 'Unterricht massiv gestört');
+        await user.click(screen.getByRole('button', { name: 'Speichern' }));
 
         await waitFor(() => {
-          expect(api.updateCardNote).toHaveBeenCalledWith('card-red-tag', null, 'tag-red-1');
+          expect(api.updateCardNote).toHaveBeenCalledWith(
+            'card-red-tag',
+            'Unterricht massiv gestört',
+            'tag-red-1',
+          );
         });
       } finally {
         vi.mocked(api.getBehaviorTags).mockResolvedValue({ tags: [] });

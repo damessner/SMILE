@@ -142,3 +142,62 @@ export function timeoutExpiry(now: Date = new Date()): Date | null {
   }
   return expiry;
 }
+
+export interface LessonStatus {
+  inActiveLesson: boolean;
+  activePeriod: number | null;
+  suggestedDate: string;
+  suggestedPeriod: number;
+}
+
+function formatLocalYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Determine whether `now` falls inside an active lesson window (Mon-Fri bell
+ * hours) and suggest the most plausible (date, period) slot when outside a lesson
+ * (break, before/after school, or weekend).
+ */
+export function lessonStatusAt(now: Date = new Date()): LessonStatus {
+  const dayOfWeek = now.getDay();
+  const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (isWeekday) {
+    const active = PERIOD_TIMES.find((p) => nowMinutes >= p.startMin && nowMinutes <= p.endMin);
+    if (active) {
+      return {
+        inActiveLesson: true,
+        activePeriod: active.period,
+        suggestedDate: formatLocalYmd(now),
+        suggestedPeriod: active.period,
+      };
+    }
+
+    const completed = [...PERIOD_TIMES].reverse().find((p) => nowMinutes > p.endMin);
+    if (completed) {
+      return {
+        inActiveLesson: false,
+        activePeriod: null,
+        suggestedDate: formatLocalYmd(now),
+        suggestedPeriod: completed.period,
+      };
+    }
+  }
+
+  // Weekend or before 1st bell: fall back to the previous school day.
+  const prev = new Date(now);
+  const deltaDays = dayOfWeek === 0 ? 2 : dayOfWeek === 6 ? 1 : dayOfWeek === 1 ? 3 : 1;
+  prev.setDate(prev.getDate() - deltaDays);
+  const defaultPeriod = PERIOD_TIMES.find((p) => p.period === 6)?.period ?? PERIOD_TIMES[0]!.period;
+  return {
+    inActiveLesson: false,
+    activePeriod: null,
+    suggestedDate: formatLocalYmd(prev),
+    suggestedPeriod: defaultPeriod,
+  };
+}

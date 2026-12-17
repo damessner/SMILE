@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
     sortOrder: number;
   }>,
   transactionCalls: 0,
+  autoSyncCards: true,
+  teacherShort: 'MUE',
   simulateConcurrentRevoke: false,
 }));
 
@@ -40,6 +42,7 @@ const queueWebUntisEventMock = vi.hoisted(() => vi.fn());
 const queueWebUntisEventsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionsMock = vi.hoisted(() => vi.fn());
+const reconcileWebUntisDeletionMock = vi.hoisted(() => vi.fn(async () => {}));
 const queueTeamsRankMock = vi.hoisted(() => vi.fn());
 const queueTeamsRanksMock = vi.hoisted(() => vi.fn());
 
@@ -116,6 +119,16 @@ vi.mock('../db/index.js', async (importOriginal) => {
     select: (fields?: Record<string, unknown>) => ({
       from: (table?: unknown) => ({
         where: () => {
+          if (tableName(table) === 'users') {
+            return {
+              limit: async () => [{ webuntisAutoSyncCards: state.autoSyncCards }],
+            };
+          }
+          if (tableName(table) === 'teachers') {
+            return {
+              limit: async () => [{ shortName: state.teacherShort }],
+            };
+          }
           if (tableName(table) === 'behavior_tags') {
             return {
               limit: async () => state.behaviorTags.slice(0, 1),
@@ -204,6 +217,7 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvents: queueWebUntisEventsMock,
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
   queueWebUntisClassregCorrections: queueWebUntisCorrectionsMock,
+  reconcileWebUntisClassregDeletion: reconcileWebUntisDeletionMock,
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -282,6 +296,8 @@ beforeEach(() => {
   state.yellowCounts = [];
   state.behaviorTags = [];
   state.transactionCalls = 0;
+  state.autoSyncCards = true;
+  state.teacherShort = 'MUE';
   state.simulateConcurrentRevoke = false;
   broadcastMock.mockClear();
   getClassAccessMock.mockClear();
@@ -294,6 +310,7 @@ beforeEach(() => {
   queueWebUntisEventsMock.mockClear();
   queueWebUntisCorrectionMock.mockClear();
   queueWebUntisCorrectionsMock.mockClear();
+  reconcileWebUntisDeletionMock.mockClear();
   queueTeamsRankMock.mockClear();
   queueTeamsRanksMock.mockClear();
 });
@@ -330,10 +347,32 @@ describe('POST /api/cards/bulk', () => {
     expect(queueNotificationsMock).toHaveBeenCalledTimes(1);
     expect(queueNotificationsMock.mock.calls[0]![0]).toHaveLength(10);
     expect(queueNotificationMock).not.toHaveBeenCalled();
-    expect(queueWebUntisEventsMock).not.toHaveBeenCalled();
+    expect(queueWebUntisEventsMock).toHaveBeenCalledTimes(1);
+    expect(queueWebUntisEventsMock.mock.calls[0]![0]).toHaveLength(10);
     expect(queueWebUntisEventMock).not.toHaveBeenCalled();
     expect(queueTeamsRanksMock).not.toHaveBeenCalled();
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty note in bulk issuance and skips WebUntis when autoSyncCards is false', async () => {
+    const emptyRes = await postBulk({
+      items: [{ pupilId: 1, classId: 3 }],
+      cardType: 'green',
+      note: '   ',
+    });
+    expect(emptyRes.statusCode).toBe(400);
+
+    state.autoSyncCards = false;
+    const okRes = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 3 },
+      ],
+      cardType: 'green',
+      note: 'Gute Teamarbeit',
+    });
+    expect(okRes.statusCode).toBe(201);
+    expect(queueWebUntisEventsMock).not.toHaveBeenCalled();
   });
 
   it('rejects red cards via schema validation and writes zero rows', async () => {
@@ -383,6 +422,7 @@ describe('POST /api/cards/bulk', () => {
         { pupilId: 2, classId: 4 },
       ],
       cardType: 'yellow',
+      note: 'Störung',
     });
 
     expect(res.statusCode).toBe(403);
@@ -466,6 +506,7 @@ describe('POST /api/cards/bulk', () => {
         { pupilId: 2, classId: 999 },
       ],
       cardType: 'green',
+      note: 'Hilfsbereit',
     });
 
     expect(res.statusCode).toBe(404);
@@ -488,6 +529,7 @@ describe('POST /api/cards/bulk', () => {
         { pupilId: 2, classId: 3 },
       ],
       cardType: 'yellow',
+      note: 'Unruhe',
     });
 
     expect(res.statusCode).toBe(400);
@@ -659,9 +701,7 @@ describe('POST /api/cards/bulk-revoke', () => {
     );
     expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
     expect(getClassAccessMock).not.toHaveBeenCalled();
-    expect(queueWebUntisCorrectionsMock).toHaveBeenCalledTimes(1);
-    expect(queueWebUntisCorrectionsMock.mock.calls[0]![0]).toHaveLength(2);
-    expect(queueWebUntisCorrectionMock).not.toHaveBeenCalled();
+    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledTimes(3);
     expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
     expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(2);
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
@@ -748,9 +788,7 @@ describe('POST /api/cards/bulk-revoke', () => {
     expect(res.json().revokedCount).toBe(60);
     expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
     expect(getClassAccessMock).not.toHaveBeenCalled();
-    expect(queueWebUntisCorrectionsMock).toHaveBeenCalledTimes(1);
-    expect(queueWebUntisCorrectionsMock.mock.calls[0]![0]).toHaveLength(60);
-    expect(queueWebUntisCorrectionMock).not.toHaveBeenCalled();
+    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledTimes(60);
     expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
     expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(60);
     expect(queueTeamsRankMock).not.toHaveBeenCalled();

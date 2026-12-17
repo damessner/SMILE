@@ -11,6 +11,8 @@ import { Button, Dialog, FormField, IconButton, StatusBanner } from './ui';
 import { useToast } from './Toast';
 import { BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
+import { LessonSlotFields } from './schulalltag/LessonSlotFields';
+import { lessonStatusAt, localDateKey } from './schulalltag/dateHelpers';
 
 interface CardDrawerProps {
   pupilId: number;
@@ -41,6 +43,14 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   const [loading, setLoading] = useState(false);
   const undoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const initialLessonStatus = lessonStatusAt();
+  const [outsideLesson] = useState(!initialLessonStatus.inActiveLesson);
+  const [retroactive, setRetroactive] = useState(!initialLessonStatus.inActiveLesson);
+  const [retroDate, setRetroDate] = useState(
+    () => initialLessonStatus.suggestedDate || localDateKey(),
+  );
+  const [retroPeriod, setRetroPeriod] = useState(initialLessonStatus.suggestedPeriod);
+
   useEffect(
     () => () => {
       if (undoTimerRef.current) clearInterval(undoTimerRef.current);
@@ -53,7 +63,16 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     noteSnapshot: string,
     tagIdSnapshot?: string | null,
   ) => {
+    const cleanNote = noteSnapshot.trim();
+    if (!cleanNote) {
+      toast.error('Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.');
+      return;
+    }
     const colour = type === 'green' ? 'Grüne' : 'Gelbe';
+    const retroactiveSlot =
+      retroactive && retroDate && retroPeriod
+        ? { date: retroDate, period: retroPeriod }
+        : undefined;
     const effectiveTagId =
       tagIdSnapshot !== undefined
         ? tagIdSnapshot
@@ -66,15 +85,22 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         kind: 'card',
         label: `${colour} Karte für ${pupilName}`,
         pupilName,
-        detail: noteSnapshot.trim() || matchedTag?.label || undefined,
+        detail: cleanNote || matchedTag?.label || undefined,
         classId,
         path: '/cards',
         payload: {
           pupilId,
           classId,
           cardType: type,
-          note: noteSnapshot,
+          note: cleanNote,
           ...(effectiveTagId ? { tagId: effectiveTagId } : {}),
+          ...(retroactiveSlot
+            ? {
+                retroactive: true,
+                retroactiveDate: retroactiveSlot.date,
+                retroactivePeriod: retroactiveSlot.period,
+              }
+            : {}),
         },
       });
       setNote('');
@@ -89,9 +115,18 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
 
     setLoading(true);
     try {
-      const res = effectiveTagId
-        ? await issueCard(pupilId, classId, type, noteSnapshot, effectiveTagId)
-        : await issueCard(pupilId, classId, type, noteSnapshot);
+      const res = retroactiveSlot
+        ? await issueCard(
+            pupilId,
+            classId,
+            type,
+            cleanNote,
+            effectiveTagId ?? null,
+            retroactiveSlot,
+          )
+        : effectiveTagId
+          ? await issueCard(pupilId, classId, type, cleanNote, effectiveTagId)
+          : await issueCard(pupilId, classId, type, cleanNote);
       onCardUpdated();
       setNote('');
       setSelectedTagId(null);
@@ -254,7 +289,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       </div>
 
       <FormField
-        label="Notiz (optional)"
+        label="Begründung / Freitext-Notiz (zwingend erforderlich)"
         labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
         className="mb-4"
       >
@@ -267,11 +302,21 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         />
       </FormField>
 
+      <LessonSlotFields
+        enabled={retroactive}
+        onEnabledChange={setRetroactive}
+        date={retroDate}
+        onDateChange={setRetroDate}
+        period={retroPeriod}
+        onPeriodChange={setRetroPeriod}
+        outsideActiveLesson={outsideLesson}
+      />
+
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => handleIssue('green')}
-          disabled={loading}
+          disabled={loading || !note.trim()}
           className="h-16 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-positive font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
         >
           <Award className="w-6 h-6 text-positive" />
@@ -281,7 +326,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         <button
           type="button"
           onClick={() => handleIssue('yellow')}
-          disabled={loading}
+          disabled={loading || !note.trim()}
           className="h-16 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-caution font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
         >
           <AlertTriangle className="w-6 h-6 text-caution" />

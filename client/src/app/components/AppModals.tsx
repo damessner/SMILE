@@ -1,8 +1,9 @@
-import { Suspense } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { ChunkErrorBoundary } from '../../components/ChunkErrorBoundary';
 import { ModalLoadingFallback } from '../../components/ModalLoadingFallback';
+import { Button, Dialog } from '../../components/ui';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
-import type { WebUntisAccountStatus } from '../../services/api';
+import { setWebUntisAutoSyncCards, type WebUntisAccountStatus } from '../../services/api';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { AppModals as AppModalsState } from '../hooks/useAppModals';
 import type { AppTab } from '../types';
@@ -91,6 +92,7 @@ export interface AppModalsProps {
   webUntisAccountStatus?: WebUntisAccountStatus | null;
   onWebUntisConnected?: () => void;
   onWebUntisDisconnected?: () => void;
+  onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
 }
 
 /** Every modal, drawer and the onboarding tour, each mounted only while open. */
@@ -118,7 +120,12 @@ export function AppModals({
   webUntisAccountStatus = null,
   onWebUntisConnected,
   onWebUntisDisconnected,
+  onWebUntisAutoSyncChanged,
 }: AppModalsProps) {
+  const [savingAutoSyncPrompt, setSavingAutoSyncPrompt] = useState(false);
+  const [autoSyncPromptDismissed, setAutoSyncPromptDismissed] = useState(false);
+  const [autoSyncPromptError, setAutoSyncPromptError] = useState<string | null>(null);
+  const autoSyncYesRef = useRef<HTMLButtonElement>(null);
   const {
     activeCardDrawer,
     setActiveCardDrawer,
@@ -277,8 +284,99 @@ export function AppModals({
             onDisconnected={() => {
               onWebUntisDisconnected?.();
             }}
+            autoSyncCards={currentUser.webuntisAutoSyncCards ?? null}
+            onAutoSyncCardsChanged={onWebUntisAutoSyncChanged}
           />
         )}
+
+        {/* First-login WebUntis Auto-Sync Card Opt-In */}
+        {!currentUser.viewAs &&
+          !currentUser.mustChangePassword &&
+          currentUser.role !== 'pupil' &&
+          currentUser.webuntisAutoSyncCards === null &&
+          !autoSyncPromptDismissed &&
+          !onboardingOpen &&
+          !whatsNewOpen && (
+            <Dialog
+              onClose={() => {
+                if (!savingAutoSyncPrompt) setAutoSyncPromptDismissed(true);
+              }}
+              labelledBy="webuntis-autosync-optin-title"
+              initialFocusRef={autoSyncYesRef}
+              panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-md p-6 shadow-xl space-y-4"
+            >
+              <div className="space-y-2">
+                <h2
+                  id="webuntis-autosync-optin-title"
+                  className="text-lg font-bold text-on-surface"
+                >
+                  Klassenbucheintrag bei Karten aktivieren?
+                </h2>
+                <p className="text-sm text-on-surface leading-relaxed">
+                  Möchten Sie, dass Karten automatisch auch als Klassenbucheintrag vermerkt werden?
+                </p>
+                <p className="text-xs text-on-surface-muted leading-relaxed">
+                  Grüne, gelbe und rote Karten werden für den jeweiligen Schüler direkt in der
+                  passenden Unterrichtsstunde unter „Verhalten“ eingetragen. Sie können dies
+                  jederzeit im WebUntis-Menü wieder ändern.
+                </p>
+              </div>
+
+              {autoSyncPromptError && (
+                <p className="text-xs font-semibold text-critical">{autoSyncPromptError}</p>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={savingAutoSyncPrompt}
+                  onClick={async () => {
+                    setSavingAutoSyncPrompt(true);
+                    setAutoSyncPromptError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(false);
+                      onWebUntisAutoSyncChanged?.(false);
+                    } catch (err) {
+                      setAutoSyncPromptError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSyncPrompt(false);
+                    }
+                  }}
+                >
+                  Nein
+                </Button>
+                <Button
+                  ref={autoSyncYesRef}
+                  type="button"
+                  variant="primary"
+                  disabled={savingAutoSyncPrompt}
+                  onClick={async () => {
+                    setSavingAutoSyncPrompt(true);
+                    setAutoSyncPromptError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(true);
+                      onWebUntisAutoSyncChanged?.(true);
+                    } catch (err) {
+                      setAutoSyncPromptError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSyncPrompt(false);
+                    }
+                  }}
+                >
+                  Ja, automatisch vermerken
+                </Button>
+              </div>
+            </Dialog>
+          )}
 
         {/* One-time "Was ist neu?" notice for the current release */}
         {whatsNewOpen && (

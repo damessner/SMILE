@@ -138,6 +138,7 @@ export function App() {
     handleLoginSuccess,
     handleLogout,
     handlePasswordChanged,
+    updateWebUntisAutoSyncCards,
   } = useAuthSession({
     toast,
     loadClasses,
@@ -749,6 +750,7 @@ export function App() {
         webUntisAccountStatus={webUntis.accountStatus}
         onWebUntisConnected={() => void webUntis.handleAccountConnected()}
         onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
+        onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
       />
     </div>
   );

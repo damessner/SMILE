@@ -1092,7 +1092,10 @@ export class WebUntisClient {
           syncedFromSmile:
             text.includes('[Gelbe Karte]') ||
             text.includes('[Rote Karte') ||
-            text.includes('[Time-Out]'),
+            text.includes('[Time-Out]') ||
+            text.includes('Grüne Karte:') ||
+            text.includes('Gelbe Karte:') ||
+            text.includes('Rote Karte:'),
         };
       });
   }
@@ -1159,6 +1162,7 @@ export class WebUntisClient {
           time: timeInt,
           categoryId,
           text: params.text,
+          ...(params.lessonId && params.lessonId > 0 ? { lessonId: params.lessonId } : {}),
         }),
       });
       if (restRes.ok) {
@@ -1191,6 +1195,12 @@ export class WebUntisClient {
 
     const formParams = new URLSearchParams();
     if (csrf) formParams.append('_csrf', csrf);
+    formParams.append('elementType', '5');
+    formParams.append('timetableId', '-1');
+    formParams.append(
+      'lessonId',
+      String(params.lessonId && params.lessonId > 0 ? params.lessonId : -1),
+    );
     formParams.append('studentIds', String(params.studentId));
     formParams.append('classIds', String(params.classId));
     formParams.append('date', String(dateInt));

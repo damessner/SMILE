@@ -3,11 +3,11 @@ import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { webuntisSyncOutbox } from '../../db/schema.js';
 import { isRestoreInProgress } from '../restore-lock.js';
-import { getWebUntisClientForUser } from './client.js';
+import { getWebUntisClientForUser, getWebUntisServiceClient } from './client.js';
 import { WebUntisError, isWebUntisError } from './errors.js';
 
 export type ClassregOutboxKind = 'classreg_upsert' | 'classreg_correction';
-export type ClassregEventKind = 'yellow' | 'red' | 'timeout';
+export type ClassregEventKind = 'green' | 'yellow' | 'red' | 'timeout';
 
 /**
  * Everything needed to render the entry later.
@@ -28,6 +28,10 @@ export interface ClassregOutboxPayload {
   time: string;
   note?: string | null;
   sourceId?: string;
+  pupilName?: string;
+  teacherId?: number;
+  teacherShort?: string;
+  allowServiceAccountFallback?: boolean;
 }
 
 export interface EnqueueOutboxInput {
@@ -92,6 +96,24 @@ export async function cancelPendingWebUntisOutboxByKey(idempotencyKey: string): 
   return deleted.length > 0;
 }
 
+/**
+ * Returns `true` when an outbox row with `idempotencyKey` was already sent
+ * (`done`) or is currently being transmitted (`processing`).
+ */
+export async function hasActiveOrSentWebUntisOutboxByKey(idempotencyKey: string): Promise<boolean> {
+  const existing = await db
+    .select({ id: webuntisSyncOutbox.id })
+    .from(webuntisSyncOutbox)
+    .where(
+      and(
+        eq(webuntisSyncOutbox.idempotencyKey, idempotencyKey),
+        inArray(webuntisSyncOutbox.status, ['done', 'processing']),
+      ),
+    )
+    .limit(1);
+  return existing.length > 0;
+}
+
 export interface OutboxProcessResult {
   processed: number;
   succeeded: number;
@@ -118,6 +140,48 @@ function asDateString(payload: ClassregOutboxPayload): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
 }
 
+async function resolveLessonIdForOutbox(
+  client: {
+    getDailyTimetable?: (
+      targetDate: string,
+      classId?: number,
+    ) => Promise<
+      Array<{
+        id: number;
+        startTime: number;
+        endTime: number;
+        status?: string;
+        teachers?: Array<{ id: number; name: string }>;
+      }>
+    >;
+  },
+  date: string,
+  time: string,
+  classId: number,
+  teacherId?: number,
+): Promise<number | undefined> {
+  if (typeof client.getDailyTimetable !== 'function') return undefined;
+  const timeInt = Number(time.replace(':', ''));
+  if (!Number.isFinite(timeInt)) return undefined;
+  try {
+    const lessons = await client.getDailyTimetable(date, classId);
+    const matching = lessons.filter(
+      (lesson) =>
+        lesson.status !== 'cancelled' && lesson.startTime <= timeInt && lesson.endTime >= timeInt,
+    );
+    if (matching.length === 0) return undefined;
+    if (teacherId != null) {
+      const own = matching.find((lesson) =>
+        lesson.teachers?.some((teacher) => teacher.id === teacherId),
+      );
+      if (own) return own.id;
+    }
+    return matching[0]?.id;
+  } catch {
+    return undefined;
+  }
+}
+
 async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise<void> {
   const payload = row.payload as ClassregOutboxPayload | null;
   if (!payload || typeof payload.pupilId !== 'number' || typeof payload.classId !== 'number') {
@@ -131,16 +195,32 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
     );
   }
 
-  // The service account is deliberately absent here: mirrors are official
-  // records and must be written by the teacher who caused them, not by a shared
-  // monitor identity.
-  const resolved = await getWebUntisClientForUser(row.userId);
+  // Prefer the issuing teacher's personal WebUntis account; opted-in card
+  // mirrors explicitly allow falling back to the SMILE monitor account so
+  // teachers without personal WebUntis credentials still get entries recorded.
+  const personal = await getWebUntisClientForUser(row.userId);
+  const serviceClient =
+    !personal &&
+    payload.allowServiceAccountFallback &&
+    typeof getWebUntisServiceClient === 'function'
+      ? await getWebUntisServiceClient()
+      : null;
+  const resolved =
+    personal ?? (serviceClient ? { client: serviceClient, account: 'service' as const } : null);
   if (!resolved) {
     throw new WebUntisError(
       'WEBUNTIS_NOT_CONNECTED',
       'Die Lehrkraft hat kein persönliches WebUntis-Konto (mehr) verknüpft.',
     );
   }
+
+  const lessonId = await resolveLessonIdForOutbox(
+    resolved.client,
+    date,
+    payload.time,
+    payload.classId,
+    payload.teacherId,
+  );
 
   const result = await resolved.client.createKlassenbuchEntry({
     studentId: payload.pupilId,
@@ -149,6 +229,7 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
     time: payload.time,
     categoryId: payload.categoryId,
     text: payload.text,
+    ...(lessonId !== undefined ? { lessonId } : {}),
   });
 
   // The client reports a rejected form/login page as `{ success: false }`

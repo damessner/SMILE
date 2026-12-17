@@ -38,6 +38,8 @@ sealed class OutboxPayload {
         val cardType: String,
         val note: String? = null,
         val tagId: String? = null,
+        val retroactiveDate: String? = null,
+        val retroactivePeriod: Int? = null,
     ) : OutboxPayload()
 
     @Serializable
@@ -47,6 +49,8 @@ sealed class OutboxPayload {
         val cardType: String,
         val note: String? = null,
         val tagId: String? = null,
+        val retroactiveDate: String? = null,
+        val retroactivePeriod: Int? = null,
     ) : OutboxPayload()
 
     @Serializable

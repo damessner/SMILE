@@ -13,6 +13,7 @@ import {
 import {
   connectWebUntisAccount,
   disconnectWebUntisAccount,
+  setWebUntisAutoSyncCards,
   type WebUntisAccountStatus,
 } from '../../services/api';
 import { Button, Dialog, FormField, StatusBanner } from '../../components/ui';
@@ -23,6 +24,8 @@ interface WebUntisConnectModalProps {
   accountStatus: WebUntisAccountStatus | null;
   onSuccess: (result: { teacherShort: string; teacherName?: string }) => void;
   onDisconnected: () => void;
+  autoSyncCards?: boolean | null;
+  onAutoSyncCardsChanged?: (enabled: boolean) => void;
 }
 
 const TELFS_SERVER = 'ms-telfs.webuntis.com';
@@ -36,6 +39,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   accountStatus,
   onSuccess,
   onDisconnected,
+  autoSyncCards,
+  onAutoSyncCardsChanged,
 }) => {
   const currentServer = accountStatus?.account?.server || TELFS_SERVER;
   const currentSchool = accountStatus?.account?.school || TELFS_SCHOOL;
@@ -49,6 +54,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
   const [loading, setLoading] = useState<boolean>(false);
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
+  const [savingAutoSync, setSavingAutoSync] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [secretError, setSecretError] = useState<string | null>(null);
@@ -360,6 +366,74 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
             >
               {successInfo}
             </StatusBanner>
+          )}
+
+          {/* Automatic card -> Klassenbuch sync preference */}
+          {onAutoSyncCardsChanged && (
+            <div className="p-3.5 rounded-xl bg-surface-2/40 border border-hairline space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-on-surface">
+                    Karten automatisch als Klassenbucheintrag
+                  </p>
+                  <p className="text-2xs text-on-surface-muted mt-0.5">
+                    Grüne, gelbe und rote Karten automatisch in WebUntis („Verhalten“) vermerken.
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={autoSyncCards === true ? 'primary' : 'secondary'}
+                  disabled={savingAutoSync}
+                  onClick={async () => {
+                    setSavingAutoSync(true);
+                    setError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(true);
+                      onAutoSyncCardsChanged(true);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSync(false);
+                    }
+                  }}
+                  className="flex-1"
+                >
+                  Ja (Standard)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={autoSyncCards === false ? 'danger' : 'secondary'}
+                  disabled={savingAutoSync}
+                  onClick={async () => {
+                    setSavingAutoSync(true);
+                    setError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(false);
+                      onAutoSyncCardsChanged(false);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSync(false);
+                    }
+                  }}
+                  className="flex-1"
+                >
+                  Nein
+                </Button>
+              </div>
+            </div>
           )}
 
           {/* Privacy Note */}

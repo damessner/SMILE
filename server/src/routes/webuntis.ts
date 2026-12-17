@@ -27,7 +27,7 @@ import { asWebUntisError, isWebUntisError, WebUntisError } from '../lib/webuntis
 import { buildWebUntisScope, scopeClassIds } from '../lib/webuntis/scope.js';
 import { processWebUntisOutbox, type ClassregOutboxPayload } from '../lib/webuntis/outbox.js';
 import { db } from '../db/index.js';
-import { auditLogs, userWebuntisAccounts, webuntisSyncOutbox } from '../db/schema.js';
+import { auditLogs, users, userWebuntisAccounts, webuntisSyncOutbox } from '../db/schema.js';
 import { config } from '../config.js';
 
 /** Map the WebUntis error contract onto an HTTP response. */
@@ -817,6 +817,51 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         requeued: updated.length,
         result,
       });
+    }),
+  );
+
+  /**
+   * PUT /api/webuntis/auto-sync-cards — store the teacher's opt-in choice
+   * for mirroring issued behavior cards to WebUntis ("Verhalten").
+   */
+  fastify.put(
+    '/auto-sync-cards',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['enabled'],
+          additionalProperties: false,
+          properties: {
+            enabled: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    webuntisHandler(async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Schülerkonten können diese Einstellung nicht ändern.');
+      }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus sind Änderungen nicht erlaubt.');
+      }
+
+      const { enabled } = request.body as { enabled: boolean };
+
+      await db.update(users).set({ webuntisAutoSyncCards: enabled }).where(eq(users.id, user.id));
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_AUTO_SYNC_UPDATED',
+        entity: 'user',
+        entityId: user.id,
+        payload: { enabled },
+      });
+
+      return reply.send({ success: true, webuntisAutoSyncCards: enabled });
     }),
   );
 };

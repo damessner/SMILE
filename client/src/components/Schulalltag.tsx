@@ -638,12 +638,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Submit standard card (green or yellow) — single pupil or atomic bulk batch
   const submitStandardCard = async (
     target: NonNullable<ActiveCardModalState>,
-    note: string | undefined,
+    note: string,
     tagId?: string,
+    retroactive?: { date: string; period: number },
   ) => {
     if (target.targets.length === 0) return;
     const colour = target.cardType === 'green' ? 'Grüne' : 'Gelbe';
     const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
+    const retroPayload = retroactive
+      ? {
+          retroactive: true,
+          retroactiveDate: retroactive.date,
+          retroactivePeriod: retroactive.period,
+        }
+      : {};
 
     const enqueueStandardCard = () => {
       if (target.targets.length === 1) {
@@ -662,6 +670,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             cardType: target.cardType,
             note,
             ...(tagId !== undefined ? { tagId } : {}),
+            ...retroPayload,
           },
         });
         toast.info(`${colour} Karte für ${only.pupilName} lokal in Warteschlange gespeichert.`);
@@ -679,6 +688,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             cardType: target.cardType,
             note,
             ...(tagId !== undefined ? { tagId } : {}),
+            ...retroPayload,
           },
         });
         toast.info(
@@ -716,9 +726,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     try {
       if (target.targets.length === 1) {
         const only = target.targets[0]!;
-        const res = tagId
-          ? await issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
-          : await issueCard(only.pupilId, only.classId, target.cardType, note);
+        const res = retroactive
+          ? await issueCard(
+              only.pupilId,
+              only.classId,
+              target.cardType,
+              note,
+              tagId ?? null,
+              retroactive,
+            )
+          : tagId
+            ? await issueCard(only.pupilId, only.classId, target.cardType, note, tagId)
+            : await issueCard(only.pupilId, only.classId, target.cardType, note);
         mutation.recordEntityId(res.card?.id);
         await refreshAfterBehaviourAction(only.classId, {
           domain: 'card',
@@ -765,9 +784,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           pupilId: item.pupilId,
           classId: item.classId,
         }));
-        const res = tagId
-          ? await issueBulkCards(bulkTargets, target.cardType, note, tagId)
-          : await issueBulkCards(bulkTargets, target.cardType, note);
+        const res = retroactive
+          ? await issueBulkCards(bulkTargets, target.cardType, note, tagId ?? null, retroactive)
+          : tagId
+            ? await issueBulkCards(bulkTargets, target.cardType, note, tagId)
+            : await issueBulkCards(bulkTargets, target.cardType, note);
         const affectedClassIds = Array.from(new Set(target.targets.map((item) => item.classId)));
         await refreshAfterBehaviourAction(affectedClassIds, {
           domain: 'card',
@@ -819,7 +840,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           action: {
             label: 'Erneut versuchen',
             icon: 'retry',
-            onClick: () => submitStandardCard(target, note, tagId),
+            onClick: () => submitStandardCard(target, note, tagId, retroactive),
           },
         });
       } else {
@@ -831,12 +852,26 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  const handleConfirmCard = async ({ note: rawNote, tagId: rawTagId }: CardConfirmPayload) => {
+  const handleConfirmCard = async ({
+    note: rawNote,
+    tagId: rawTagId,
+    retroactive,
+    retroDate,
+    retroPeriod,
+  }: CardConfirmPayload) => {
     if (!activeCardModal) return;
+    const note = rawNote.trim();
+    if (!note) {
+      toast.error('Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.');
+      return;
+    }
     const target = activeCardModal;
-    const note = rawNote.trim() || undefined;
     const tagId = rawTagId || undefined;
-    await submitStandardCard(target, note, tagId);
+    const retroactiveSlot =
+      retroactive && retroDate && retroPeriod
+        ? { date: retroDate, period: retroPeriod }
+        : undefined;
+    await submitStandardCard(target, note, tagId, retroactiveSlot);
   };
 
   // Open 2-step Red Card Modal
@@ -907,18 +942,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const handleConfirmRedCard = async ({
     note: rawNote,
     tagId: rawTagId,
+    retroactive,
+    retroDate,
+    retroPeriod,
   }: RedCardConfirmPayload) => {
     if (!redCardTarget) return;
-    if (!rawNote.trim() && !rawTagId) {
-      toast.error(
-        'Bitte wählen Sie einen Verhaltenstag oder geben Sie eine Beschreibung des Vorfalls an.',
-      );
+    const note = rawNote.trim();
+    if (!note) {
+      toast.error('Bitte geben Sie eine Freitext-Beschreibung des Vorfalls an.');
       return;
     }
 
     const target = redCardTarget;
-    const note = rawNote.trim() || undefined;
     const tagId = rawTagId || undefined;
+    const retroactiveSlot =
+      retroactive && retroDate && retroPeriod
+        ? { date: retroDate, period: retroPeriod }
+        : undefined;
+    const retroPayload = retroactiveSlot
+      ? {
+          retroactive: true,
+          retroactiveDate: retroactiveSlot.date,
+          retroactivePeriod: retroactiveSlot.period,
+        }
+      : {};
     const enqueueRedCard = () => {
       offlineOutbox.enqueue({
         kind: 'red_card',
@@ -934,6 +981,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           cardType: 'red',
           note,
           ...(tagId !== undefined ? { tagId } : {}),
+          ...retroPayload,
         },
       });
       setRedCardTarget(null);
@@ -952,9 +1000,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       teacherId: currentUser.teacherId,
     });
     try {
-      const res = tagId
-        ? await issueCard(target.pupilId, target.classId, 'red', note, tagId)
-        : await issueCard(target.pupilId, target.classId, 'red', note);
+      const res = retroactiveSlot
+        ? await issueCard(
+            target.pupilId,
+            target.classId,
+            'red',
+            note,
+            tagId ?? null,
+            retroactiveSlot,
+          )
+        : tagId
+          ? await issueCard(target.pupilId, target.classId, 'red', note, tagId)
+          : await issueCard(target.pupilId, target.classId, 'red', note);
       mutation.recordEntityId(res.card?.id);
       await refreshAfterBehaviourAction(target.classId, { domain: 'card', cardType: 'red' });
       setRedCardTarget(null);

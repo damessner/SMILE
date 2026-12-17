@@ -3,6 +3,7 @@ import {
   cancelPendingWebUntisOutboxByKey,
   enqueueWebUntisOutbox,
   enqueueWebUntisOutboxBatch,
+  hasActiveOrSentWebUntisOutboxByKey,
   type ClassregEventKind,
   type EnqueueOutboxInput,
 } from './outbox.js';
@@ -14,6 +15,10 @@ export interface DisciplinarySyncPayload {
   note?: string | null;
   occurredAt?: Date;
   teacherUserId?: string;
+  teacherId?: number | null;
+  teacherShort?: string | null;
+  pupilName?: string | null;
+  allowServiceAccountFallback?: boolean;
   /**
    * Natural identity of the SMILE record (card id / timeout id). Used as the
    * outbox idempotency key so a retried request cannot enqueue twice.
@@ -22,19 +27,39 @@ export interface DisciplinarySyncPayload {
 }
 
 const TITLES: Record<ClassregEventKind, string> = {
+  green: '[Grüne Karte]',
   yellow: '[Gelbe Karte]',
   red: '[Rote Karte - Rangverlust]',
   timeout: '[Time-Out]',
 };
 
 const DEFAULT_TEXT: Record<ClassregEventKind, string> = {
+  green: '[Grüne Karte] Lob',
   yellow: '[Gelbe Karte] Disziplinarischer Vorfall',
   red: '[Rote Karte - Rangverlust] Disziplinarischer Vorfall',
   timeout: '[Time-Out] Arbeitsauftrag',
 };
 
-export function classregText(kind: ClassregEventKind, note?: string | null): string {
+const CARD_HUMAN_LABELS: Record<ClassregEventKind, string> = {
+  green: 'Grüne Karte',
+  yellow: 'Gelbe Karte',
+  red: 'Rote Karte',
+  timeout: 'Time-Out',
+};
+
+export function classregText(
+  kind: ClassregEventKind,
+  note?: string | null,
+  options?: { pupilName?: string | null; teacherShort?: string | null },
+): string {
   const cleanNote = note?.trim();
+  const pupilName = options?.pupilName?.trim();
+  if (pupilName) {
+    const label = CARD_HUMAN_LABELS[kind];
+    const body = cleanNote || (kind === 'green' ? 'Lob' : 'Disziplinarischer Vorfall');
+    const teacherSuffix = options?.teacherShort?.trim() ? ` (${options.teacherShort.trim()})` : '';
+    return `${pupilName}: „${label}: ${body}“${teacherSuffix}`;
+  }
   return cleanNote ? `${TITLES[kind]} ${cleanNote}` : DEFAULT_TEXT[kind];
 }
 
@@ -68,12 +93,19 @@ function buildClassregUpsertInput(payload: DisciplinarySyncPayload): EnqueueOutb
       pupilId: payload.pupilId,
       classId: payload.classId,
       eventKind: payload.type,
-      text: classregText(payload.type, payload.note),
+      text: classregText(payload.type, payload.note, {
+        pupilName: payload.pupilName,
+        teacherShort: payload.teacherShort,
+      }),
       categoryId: 2, // 2 = "Verhalten"
       date,
       time,
       note: payload.note ?? null,
       sourceId: payload.sourceId,
+      ...(payload.pupilName ? { pupilName: payload.pupilName } : {}),
+      ...(payload.teacherId != null ? { teacherId: payload.teacherId } : {}),
+      ...(payload.teacherShort ? { teacherShort: payload.teacherShort } : {}),
+      ...(payload.allowServiceAccountFallback ? { allowServiceAccountFallback: true } : {}),
     },
   };
 }
@@ -83,7 +115,10 @@ function buildClassregCorrectionInput(payload: DisciplinarySyncPayload): Enqueue
 
   const when = payload.occurredAt ?? new Date();
   const { date, time } = localDateParts(when);
-  const original = classregText(payload.type, payload.note);
+  const original = classregText(payload.type, payload.note, {
+    pupilName: payload.pupilName,
+    teacherShort: payload.teacherShort,
+  });
 
   return {
     userId: payload.teacherUserId ?? null,
@@ -99,6 +134,10 @@ function buildClassregCorrectionInput(payload: DisciplinarySyncPayload): Enqueue
       time,
       note: payload.note ?? null,
       sourceId: payload.sourceId,
+      ...(payload.pupilName ? { pupilName: payload.pupilName } : {}),
+      ...(payload.teacherId != null ? { teacherId: payload.teacherId } : {}),
+      ...(payload.teacherShort ? { teacherShort: payload.teacherShort } : {}),
+      ...(payload.allowServiceAccountFallback ? { allowServiceAccountFallback: true } : {}),
     },
   };
 }
@@ -179,14 +218,18 @@ export function queueWebUntisClassregCorrections(
  */
 export async function reconcileWebUntisClassregDeletion(
   payload: DisciplinarySyncPayload,
+  options?: { onlyIfUpsertExists?: boolean },
 ): Promise<void> {
   if (!config.webuntis.autoSyncDisciplinary) return;
   try {
     if (payload.sourceId) {
-      const cancelled = await cancelPendingWebUntisOutboxByKey(
-        `classreg:upsert:${payload.sourceId}`,
-      );
+      const upsertKey = `classreg:upsert:${payload.sourceId}`;
+      const cancelled = await cancelPendingWebUntisOutboxByKey(upsertKey);
       if (cancelled) return;
+      if (options?.onlyIfUpsertExists && typeof hasActiveOrSentWebUntisOutboxByKey === 'function') {
+        const wasSentOrProcessing = await hasActiveOrSentWebUntisOutboxByKey(upsertKey);
+        if (!wasSentOrProcessing) return;
+      }
     }
     queueWebUntisClassregCorrection(payload);
   } catch (err) {

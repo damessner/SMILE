@@ -177,6 +177,12 @@ describe('WebUntis class-register mirror', () => {
     expect(classregText('yellow', 'Störung')).toBe('[Gelbe Karte] Störung');
     expect(classregText('red', null)).toBe('[Rote Karte - Rangverlust] Disziplinarischer Vorfall');
     expect(classregText('timeout', 'Arbeitsblatt')).toBe('[Time-Out] Arbeitsblatt');
+    expect(
+      classregText('green', 'Tolle Gruppenarbeit', {
+        pupilName: 'Max Mustermann',
+        teacherShort: 'OFJ',
+      }),
+    ).toBe('Max Mustermann: „Grüne Karte: Tolle Gruppenarbeit“ (OFJ)');
   });
 
   it('enqueues a durable upsert with a stable idempotency key', async () => {

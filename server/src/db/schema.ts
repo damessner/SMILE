@@ -113,6 +113,8 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   /** Incremented on reset/change so all previously issued JWTs become stale. */
   sessionVersion: integer('session_version').default(0).notNull(),
+  /** null = not yet asked at login; true/false = auto-mirror issued cards to WebUntis Verhalten. */
+  webuntisAutoSyncCards: boolean('webuntis_auto_sync_cards'),
 });
 
 /**
