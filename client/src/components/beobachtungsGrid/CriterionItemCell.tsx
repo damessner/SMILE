@@ -107,7 +107,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
             {itemKey}
           </span>
           {softLock && (
-            <span className="text-2xs text-caution animate-pulse font-bold flex items-center gap-1">
+            <span className="text-2xs text-caution font-bold flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40">
               <span>✏️</span>
               <span>{softLock.teacherShort || softLock.teacherName} tippt...</span>
             </span>

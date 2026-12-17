@@ -53,7 +53,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       return 'bg-emerald-600/90 text-white border-emerald-300 ring-2 ring-emerald-400 shadow-lg shadow-emerald-950/50 scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-linear-to-r from-emerald-600 to-teal-500 text-white border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-emerald-500/30 animate-pulse';
+      return 'bg-linear-to-r from-emerald-600 to-teal-500 text-white border-emerald-300 ring-2 ring-emerald-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-emerald-500/30';
     }
     switch (level) {
       case 10:
@@ -86,7 +86,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       return 'bg-rose-700/90 text-white border-rose-300 ring-2 ring-rose-400 shadow-lg shadow-rose-950/50 scale-[1.02]';
     }
     if (isActive) {
-      return 'bg-linear-to-r from-rose-700 to-red-600 text-white border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-rose-500/30 animate-pulse';
+      return 'bg-linear-to-r from-rose-700 to-red-600 text-white border-rose-300 ring-2 ring-rose-400 ring-offset-2 ring-offset-surface-0 shadow-md shadow-rose-500/30';
     }
     switch (level) {
       case -1:
@@ -350,7 +350,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.thresholdLabel}
                   </span>
                   {isDominant && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white font-bold text-2xs flex items-center gap-0.5 shadow-sm animate-pulse">
+                    <span className="px-1.5 py-0.5 rounded bg-critical text-on-accent border border-rose-300/70 ring-1 ring-critical/50 font-bold text-2xs flex items-center gap-0.5 shadow-sm">
                       <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" /> Aktive Mahnung
                     </span>
                   )}

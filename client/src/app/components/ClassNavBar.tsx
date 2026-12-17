@@ -74,8 +74,8 @@ export function ClassNavBar({
             >
               {isCurrentLesson && (
                 <span
-                  className={`w-2 h-2 rounded-full shrink-0 animate-pulse-soft ${
-                    isSelected ? 'bg-on-accent' : 'bg-positive'
+                  className={`w-2 h-2 rounded-full shrink-0 ring-2 ${
+                    isSelected ? 'bg-on-accent ring-on-accent/35' : 'bg-positive ring-positive/35'
                   }`}
                   title="Aktuelle Stunde"
                 />

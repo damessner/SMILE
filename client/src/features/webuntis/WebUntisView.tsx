@@ -766,7 +766,7 @@ export function WebUntisView({
                         : 'bg-rose-500/10 text-critical border border-rose-500/20'
                     }`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${status.connected ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full ring-2 ${status.connected ? 'bg-emerald-400 ring-emerald-400/35' : 'bg-rose-400 ring-rose-400/35'}`} />
                     {status.connected
                       ? status.account === 'service'
                         ? 'Schulweite Ansicht (nur Lesen)'
@@ -805,7 +805,7 @@ export function WebUntisView({
                   : 'Eigenes WebUntis-Konto verknüpfen'}
               </span>
               {accountStatus?.connected && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-emerald-400/35" />
               )}
             </button>
 
@@ -1289,13 +1289,13 @@ export function WebUntisView({
                         </span>
                         {dayMissingLehrstoff > 0 && (
                           <span
-                            className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+                            className="w-2 h-2 rounded-full bg-amber-400 ring-2 ring-amber-400/35"
                             title={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
                           />
                         )}
                         {dayMissingAttendance > 0 && (
                           <span
-                            className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"
+                            className="w-2 h-2 rounded-full bg-rose-400 ring-2 ring-rose-400/35"
                             title={`${dayMissingAttendance}x Anwesenheit fehlt`}
                           />
                         )}

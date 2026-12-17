@@ -78,7 +78,7 @@ export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClea
           OK
         </button>
       }
-      className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-0 bg-accent text-on-accent font-bold shadow-lg animate-bounce"
+      className="fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-2 border-amber-300/80 bg-accent text-on-accent font-bold shadow-lg animate-attention-bounded"
     >
       <span className="text-sm">{conflict.message}</span>
     </StatusBanner>

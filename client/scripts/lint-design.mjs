@@ -211,8 +211,10 @@ for (const file of walk(SRC)) {
     if (/\bdark:/.test(line)) {
       violations.push(`${at}  dark: variant — theming is data-attribute driven (index.css)`);
     }
-    if (/cell-softlocked|animate-fadeIn\b/.test(line)) {
-      violations.push(`${at}  retired animation class — use animate-softlock-pulse / animate-fade-in`);
+    if (/cell-softlocked|animate-fadeIn\b|animate-pulse-soft\b|animate-softlock-pulse\b/.test(line)) {
+      violations.push(
+        `${at}  retired animation class — use static visual cues, animate-attention-bounded, or animate-fade-in`,
+      );
     }
     const styleRe = /style=\{\{([\s\S]*?)\}\}/g;
     for (const m of line.matchAll(styleRe)) {
