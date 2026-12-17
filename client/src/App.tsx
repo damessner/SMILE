@@ -19,8 +19,6 @@ import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
 import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { createRefreshCoordinator } from './app/refreshCoordinator';
-import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/appVersion';
-import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { useWebUntisOutbox } from './app/hooks/useWebUntisOutbox';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
@@ -213,31 +211,6 @@ export function App() {
       void offlineOutbox.activateUser(nextUserId);
     }
   }, [currentUser?.id, resetModals]);
-
-  /*
-    Coordinate one-shot startup modals after login (and after any mandatory
-    password change):
-      1. Brand-new users automatically get the spotlight onboarding tour once
-         per username; mark the latest release seen too so WhatsNewDialog does
-         not collide with or immediately follow the tour.
-      2. Returning users who have already seen the tour get the one-time
-         "Was ist neu?" notice once per release.
-      3. Read-only "view as" sessions never auto-open either dialog or consume
-         the viewed teacher's storage flags.
-  */
-  useEffect(() => {
-    if (!currentUser || currentUser.viewAs || currentUser.mustChangePassword) return;
-    if (!hasSeenOnboardingTour(currentUser.username)) {
-      markOnboardingTourSeen(currentUser.username);
-      markLatestReleaseSeen(currentUser.username);
-      modals.setWhatsNewOpen(false);
-      modals.setOnboardingOpen(true);
-      return;
-    }
-    if (hasSeenLatestRelease(currentUser.username)) return;
-    markLatestReleaseSeen(currentUser.username);
-    modals.setWhatsNewOpen(true);
-  }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
 
   const handleOutboxFlushResult = useCallback(
     (result: Awaited<ReturnType<typeof offlineOutbox.flush>>) => {

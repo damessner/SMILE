@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, behaviorCards, behaviorTags, teachers, users } from '../db/schema.js';
+import { auditLogs, behaviorCards, behaviorTags } from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { resolveRetroactiveOccurrence } from '../lib/retroactive-timeout.js';
 import { config } from '../config.js';
@@ -33,6 +33,7 @@ import {
   queueWebUntisClassregEvents,
   reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
+import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
   extractIdempotencyKey,
   lookupIdempotentResponse,
@@ -96,31 +97,6 @@ function normalizeCardNote(
     return null;
   }
   return { note: cleanNote };
-}
-
-async function loadCardSyncActorConfig(
-  userId: string,
-  teacherId: number,
-): Promise<{ autoSyncCards: boolean; teacherShort: string | null }> {
-  try {
-    const [userRow] = await db
-      .select({ webuntisAutoSyncCards: users.webuntisAutoSyncCards })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    const autoSyncCards = Boolean(userRow?.webuntisAutoSyncCards);
-    const [teacherRow] = await db
-      .select({ shortName: teachers.shortName })
-      .from(teachers)
-      .where(eq(teachers.id, teacherId))
-      .limit(1);
-    return {
-      autoSyncCards,
-      teacherShort: teacherRow?.shortName ?? null,
-    };
-  } catch {
-    return { autoSyncCards: false, teacherShort: null };
-  }
 }
 
 function resolveCardOccurrence(
@@ -520,7 +496,7 @@ async function queueRevokedCardSyncs(
   );
   const teacherShort =
     user.teacherId != null
-      ? (await loadCardSyncActorConfig(user.id, user.teacherId)).teacherShort
+      ? (await loadWebUntisActorSyncConfig(user.id, user.teacherId)).teacherShort
       : null;
 
   await Promise.all(
@@ -692,7 +668,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const cardWithTag = { ...card, tagLabel: selectedTag?.label ?? null };
     const alertTriggered =
       typedCard === 'yellow' ? (await findYellowAlertPupilIds([pupilId])).length > 0 : false;
-    const actorSync = await loadCardSyncActorConfig(user.id, actorId);
+    const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
 
     broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
     queueIssuedCardSyncs(
@@ -857,7 +833,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           ? await findYellowAlertPupilIds(validatedTargets.map((target) => target.pupilId))
           : [];
       const alertPupilSet = new Set(alertPupilIds);
-      const actorSync = await loadCardSyncActorConfig(user.id, actorId);
+      const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
 
       for (const [cid, classCards] of groupByClass(createdCardsWithTag)) {
         const classAlertPupilIds = classCards

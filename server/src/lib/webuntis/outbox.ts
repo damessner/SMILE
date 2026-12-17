@@ -7,7 +7,7 @@ import { getWebUntisClientForUser, getWebUntisServiceClient } from './client.js'
 import { WebUntisError, isWebUntisError } from './errors.js';
 
 export type ClassregOutboxKind = 'classreg_upsert' | 'classreg_correction';
-export type ClassregEventKind = 'green' | 'yellow' | 'red' | 'timeout';
+export type ClassregEventKind = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
 /**
  * Everything needed to render the entry later.

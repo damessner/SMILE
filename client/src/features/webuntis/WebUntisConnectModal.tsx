@@ -370,7 +370,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                       Karten automatisch als Klassenbucheintrag
                     </p>
                     <p className="text-2xs text-on-surface-muted mt-0.5">
-                      Grüne, gelbe und rote Karten automatisch in WebUntis („Verhalten“) vermerken.
+                      Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken.
                     </p>
                   </div>
                 </div>

@@ -316,9 +316,9 @@ export function AppModals({
                 Möchten Sie, dass Karten automatisch auch als Klassenbucheintrag vermerkt werden?
               </p>
               <p className="text-xs text-on-surface-muted leading-relaxed">
-                Grüne, gelbe und rote Karten werden für den jeweiligen Schüler direkt in der passenden
-                Unterrichtsstunde unter „Verhalten“ eingetragen. Sie können dies jederzeit im WebUntis-Menü
-                wieder ändern.
+                Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs werden für den jeweiligen Schüler
+                direkt in der passenden Unterrichtsstunde unter „Verhalten“ eingetragen. Sie können dies jederzeit
+                im WebUntis-Menü wieder ändern.
               </p>
             </div>
 

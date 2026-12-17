@@ -33,6 +33,7 @@ import {
   queueWebUntisClassregEvent,
   reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
+import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
@@ -411,16 +412,6 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         occurredAt: occurrence?.occurredAt,
         retroactive: isRetroactive,
       });
-
-      queueWebUntisClassregEvent({
-        pupilId,
-        classId,
-        type: 'timeout',
-        note: combinedNote,
-        occurredAt: occurrence?.occurredAt,
-        teacherUserId: user.id,
-        sourceId: result.incident?.id,
-      });
     }
     if (result.cooldownCard) {
       broadcastToClass(classId, {
@@ -436,6 +427,26 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         teacherId: actorId,
         note: combineTagAndNote(selectedTag?.label, cleanTask),
       });
+    }
+    if (result.incident) {
+      const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
+      if (actorSync.autoSyncCards) {
+        queueWebUntisClassregEvent({
+          pupilId,
+          classId,
+          type: kind,
+          note: isCooldown
+            ? (combineTagAndNote(selectedTag?.label, cleanTask) ?? null)
+            : combinedNote,
+          occurredAt: occurrence?.occurredAt,
+          teacherUserId: user.id,
+          teacherId: actorId,
+          teacherShort: actorSync.teacherShort,
+          pupilName: pupil.fullName,
+          allowServiceAccountFallback: true,
+          sourceId: result.incident.id,
+        });
+      }
     }
     if (result.isEscalationTriggered) {
       queueTimeoutEscalationNotification({
@@ -1002,17 +1013,21 @@ return reply.send(rows.rows);
     broadcastToClass(existing.classId, event);
     broadcastToClass(LW_CLASS_ID, event);
 
-    if (existing.kind !== 'cooldown') {
-      await reconcileWebUntisClassregDeletion({
+    await reconcileWebUntisClassregDeletion(
+      {
         pupilId: existing.pupilId,
         classId: existing.classId,
-        type: 'timeout',
+        type: existing.kind === 'cooldown' ? 'cooldown' : 'timeout',
         note: existing.taskAssignment,
         occurredAt: existing.sentAt,
         teacherUserId: user.id,
+        teacherId: user.teacherId ?? null,
+        ...(pupil.fullName ? { pupilName: pupil.fullName } : {}),
+        allowServiceAccountFallback: true,
         sourceId: existing.id,
-      });
-    }
+      },
+      existing.kind === 'cooldown' ? { onlyIfUpsertExists: true } : undefined,
+    );
 
     const responseBody = { success: true, id };
     if (idempotencyKey) {

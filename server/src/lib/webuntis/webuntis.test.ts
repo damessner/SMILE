@@ -180,6 +180,12 @@ describe('WebUntis class-register mirror', () => {
     expect(
       classregText('green', 'Tolle Gruppenarbeit', { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
     ).toBe('Max Mustermann: „Grüne Karte: Tolle Gruppenarbeit“ (OFJ)');
+    expect(
+      classregText('timeout', 'Arbeitsblatt S. 12', { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
+    ).toBe('Max Mustermann: „Time-Out: Arbeitsblatt S. 12“ (OFJ)');
+    expect(
+      classregText('cooldown', null, { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
+    ).toBe('Max Mustermann: „Cool-Down: Beruhigungsphase (Lernwerkstatt)“ (OFJ)');
   });
 
   it('enqueues a durable upsert with a stable idempotency key', async () => {

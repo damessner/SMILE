@@ -1054,9 +1054,12 @@ export class WebUntisClient {
             text.includes('[Gelbe Karte]') ||
             text.includes('[Rote Karte') ||
             text.includes('[Time-Out]') ||
+            text.includes('[Cool-Down]') ||
             text.includes('Grüne Karte:') ||
             text.includes('Gelbe Karte:') ||
-            text.includes('Rote Karte:'),
+            text.includes('Rote Karte:') ||
+            text.includes('Time-Out:') ||
+            text.includes('Cool-Down:'),
         };
       });
   }
