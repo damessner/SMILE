@@ -12,6 +12,12 @@ const state = vi.hoisted(() => ({
   cards: [] as Array<Record<string, unknown>>,
   incidents: [] as Array<Record<string, unknown>>,
   ranks: [] as Array<Record<string, unknown>>,
+  round: { id: 'round-1', isLocked: false, startsOn: null, endsOn: null } as {
+    id: string;
+    isLocked: boolean;
+    startsOn?: Date | null;
+    endsOn?: Date | null;
+  } | null,
   teachers: [] as Array<{ id: number; shortName: string; fullName: string; active: boolean }>,
   teachingAssignments: [] as Array<{
     id: number;
@@ -24,12 +30,15 @@ const state = vi.hoisted(() => ({
   classAccess: {} as Record<number, Record<string, unknown>>,
   useRealGuards: false,
   selectTables: [] as string[],
+  onQuery: null as null | ((table: string, method: 'select' | 'selectDistinctOn') => Promise<void> | void),
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../db/index.js')>();
   const { getTableName } = await import('drizzle-orm');
   const { PgDialect } = await import('drizzle-orm/pg-core');
+  const { isCardInRound } = await import('../lib/rank-demotion.js');
+  const { isCurrentTimeOut } = await import('../lib/timeout-activity.js');
   const dialect = new PgDialect();
   const tableName = (table: unknown): string | null => {
     try {
@@ -39,9 +48,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
     }
   };
 
-  function makeSelectBuilder() {
+  function makeSelectBuilder(method: 'select' | 'selectDistinctOn') {
     let source: unknown = null;
     let whereExpr: unknown = undefined;
+    let grouped = false;
     const rows = (): unknown[] => {
       const name = tableName(source);
       const params = whereExpr ? dialect.sqlToQuery(whereExpr as never).params : [];
@@ -53,10 +63,95 @@ vi.mock('../db/index.js', async (importOriginal) => {
           return state.classes;
         case 'pupils':
           return state.pupils;
-        case 'behavior_cards':
-          return state.cards;
-        case 'timeout_incidents':
-          return state.incidents;
+        case 'behavior_cards': {
+          if (!grouped) return state.cards;
+          const rankByPupil = new Map(
+            state.ranks.map((r) => [r.pupilId as number, r.confirmedAt as Date | string | null | undefined]),
+          );
+          const agg = new Map<
+            number,
+            {
+              pupilId: number;
+              green: number;
+              yellow: number;
+              red: number;
+              redAfterConfirm: number;
+              yellowInRound: number;
+              yellowInRoundAtConfirm: number;
+            }
+          >();
+          for (const card of state.cards) {
+            if (card.revokedAt != null) continue;
+            const pupilId = card.pupilId as number;
+            const entry = agg.get(pupilId) ?? {
+              pupilId,
+              green: 0,
+              yellow: 0,
+              red: 0,
+              redAfterConfirm: 0,
+              yellowInRound: 0,
+              yellowInRoundAtConfirm: 0,
+            };
+            const cardType = card.cardType as string;
+            const createdAt = card.createdAt as Date | string | null | undefined;
+            const confirmedAt = rankByPupil.get(pupilId) ?? null;
+            const confirmMs = confirmedAt != null ? new Date(confirmedAt).getTime() : null;
+            const createdMs = createdAt != null ? new Date(createdAt).getTime() : null;
+            if (cardType === 'green') entry.green += 1;
+            else if (cardType === 'yellow') {
+              entry.yellow += 1;
+              if (isCardInRound(createdAt, state.round)) {
+                entry.yellowInRound += 1;
+                if (confirmMs !== null && createdMs !== null && createdMs <= confirmMs) {
+                  entry.yellowInRoundAtConfirm += 1;
+                }
+              }
+            } else if (cardType === 'red') {
+              entry.red += 1;
+              if (confirmMs !== null && createdMs !== null && createdMs > confirmMs) {
+                entry.redAfterConfirm += 1;
+              }
+            }
+            agg.set(pupilId, entry);
+          }
+          return Array.from(agg.values());
+        }
+        case 'timeout_incidents': {
+          if (method === 'selectDistinctOn') {
+            const now = new Date();
+            const current = state.incidents
+              .filter((inc) =>
+                isCurrentTimeOut(
+                  inc as { status: string; expiresAt: Date | string | null | undefined; sentAt: Date | string },
+                  now,
+                ),
+              )
+              .sort(
+                (a, b) =>
+                  new Date(b.sentAt as Date | string).getTime() -
+                  new Date(a.sentAt as Date | string).getTime(),
+              );
+            const seen = new Set<number>();
+            const picked: unknown[] = [];
+            for (const inc of current) {
+              const pid = inc.pupilId as number;
+              if (seen.has(pid)) continue;
+              seen.add(pid);
+              picked.push(inc);
+            }
+            return picked;
+          }
+          if (!grouped) return state.incidents;
+          const agg = new Map<number, { pupilId: number; timeout: number; cooldown: number }>();
+          for (const inc of state.incidents) {
+            const pupilId = inc.pupilId as number;
+            const entry = agg.get(pupilId) ?? { pupilId, timeout: 0, cooldown: 0 };
+            if (inc.kind === 'cooldown') entry.cooldown += 1;
+            else if (inc.kind === 'timeout' || inc.kind == null) entry.timeout += 1;
+            agg.set(pupilId, entry);
+          }
+          return Array.from(agg.values());
+        }
         case 'final_ranks':
           return state.ranks;
         case 'teachers':
@@ -75,6 +170,13 @@ vi.mock('../db/index.js', async (importOriginal) => {
           return [];
       }
     };
+    const execute = async (): Promise<unknown[]> => {
+      const name = tableName(source) ?? 'unknown';
+      if (state.onQuery) {
+        await state.onQuery(name, method);
+      }
+      return rows();
+    };
     const query = {
       from: (table: unknown) => {
         source = table;
@@ -82,30 +184,42 @@ vi.mock('../db/index.js', async (importOriginal) => {
         return query;
       },
       innerJoin: () => query,
+      leftJoin: () => query,
       where: (expr?: unknown) => {
         whereExpr = expr;
         return query;
       },
+      groupBy: () => {
+        grouped = true;
+        return query;
+      },
       orderBy: () => query,
-      then: <T>(resolve: (value: unknown[]) => T) => Promise.resolve(rows()).then(resolve),
-      limit: async () => rows(),
+      then: <T>(resolve: (value: unknown[]) => T, reject?: (reason: unknown) => T) =>
+        execute().then(resolve, reject),
+      limit: async () => execute(),
     };
     return query;
   }
 
-  return { ...actual, db: { select: () => makeSelectBuilder() } };
+  return {
+    ...actual,
+    db: {
+      select: () => makeSelectBuilder('select'),
+      selectDistinctOn: () => makeSelectBuilder('selectDistinctOn'),
+    },
+  };
 });
 
 vi.mock('../lib/rounds.js', () => ({
-  getLatestRound: vi.fn(async () => ({ id: 'round-1', isLocked: false })),
+  getLatestRound: vi.fn(async () => state.round),
 }));
 
 vi.mock('../lib/guards.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/guards.js')>();
   return {
     ...actual,
-    getGlobalAccess: vi.fn(async (user) =>
-      state.useRealGuards ? actual.getGlobalAccess(user) : state.globalAccess,
+    getGlobalAccess: vi.fn(async (user, options) =>
+      state.useRealGuards ? actual.getGlobalAccess(user, options) : state.globalAccess,
     ),
     getClassAccess: vi.fn(async (user, classId: number) =>
       state.useRealGuards
@@ -118,9 +232,9 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
             ...(state.classAccess[classId] ?? {}),
           },
     ),
-    getClassAccessMap: vi.fn(async (user, classIds: readonly number[]) => {
+    getClassAccessMap: vi.fn(async (user, classIds: readonly number[], options) => {
       if (state.useRealGuards) {
-        return actual.getClassAccessMap(user, classIds);
+        return actual.getClassAccessMap(user, classIds, options);
       }
       const map = new Map<number, unknown>();
       for (const classId of new Set(classIds)) {
@@ -215,12 +329,14 @@ afterEach(() => {
     { id: 'c-done', pupilId: 22, kind: 'cooldown', status: 'resolved', sentAt: new Date('2026-11-11T08:00:00Z'), taskAssignment: 'Pause' },
   ];
   state.ranks = [{ pupilId: 11, rank: 'Meister' }];
+  state.round = { id: 'round-1', isLocked: false, startsOn: null, endsOn: null };
   state.globalAccess = { isAdmin: false, isHeadmaster: false, teacherId: 101, classIds: [1] };
   state.classAccess = { 1: { canRecord: true } };
   state.teachers = [];
   state.teachingAssignments = [];
   state.useRealGuards = false;
   state.selectTables = [];
+  state.onQuery = null;
 });
 
 describe('GET /api/behavior/overview', () => {
@@ -423,25 +539,174 @@ describe('GET /api/behavior/overview', () => {
       expect(body.pupils.every((p: { canRecord: boolean }) => p.canRecord === true)).toBe(true);
       expect(getClassAccess).not.toHaveBeenCalled();
 
-      // Index 0 is the route's initial `allClasses` query on `school_classes`;
-      // access queries are the remaining selects on `teachers`, `school_classes`,
-      // `teaching_assignments`, and `timetable_lessons`.
-      const accessTables = state.selectTables
-        .slice(1)
-        .filter((t) =>
+      expect(
+        state.selectTables.filter((t) => t === 'school_classes'),
+      ).toHaveLength(1);
+      expect(
+        state.selectTables.filter((t) => t === 'teaching_assignments'),
+      ).toHaveLength(1);
+
+      // Access queries across the entire request (teachers is warm-cached):
+      // school_classes runs once and teaching_assignments runs once.
+      const accessTables = state.selectTables.filter(
+        (t) =>
           t === 'teachers' ||
           t === 'school_classes' ||
           t === 'teaching_assignments' ||
           t === 'timetable_lessons',
-        );
+      );
       accessCounts[n] = accessTables.length;
       totalSelectCounts[n] = state.selectTables.length;
     }
 
-    // Constant 4 access queries: 2 (getGlobalAccess) + 2 (getClassAccessMap)
-    expect(accessCounts[10]).toBe(4);
-    expect(accessCounts[20]).toBe(4);
+    // Deduplicated access queries: 1 school_classes + 1 teaching_assignments
+    expect(accessCounts[10]).toBe(2);
+    expect(accessCounts[20]).toBe(2);
     expect(totalSelectCounts[10]).toBe(totalSelectCounts[20]);
+  });
+
+  it('executes in at most 2 concurrent database waves without re-querying school_classes or teaching_assignments', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = false;
+    state.useRealGuards = true;
+    invalidateTeacherCache();
+
+    state.teachers = [{ id: 101, shortName: 'BEH', fullName: 'Behavior Teacher', active: true }];
+    state.classes = [
+      { id: 1, name: '1a', grade: 1, headTeacher1: null, headTeacher2: null },
+      { id: 2, name: '2b', grade: 2, headTeacher1: null, headTeacher2: null },
+    ];
+    state.teachingAssignments = [
+      { id: 1, teacherId: 101, classId: 1, subjectCode: 'D', subjectName: 'Deutsch' },
+      { id: 2, teacherId: 101, classId: 2, subjectCode: 'M', subjectName: 'Mathematik' },
+    ];
+    state.pupils = [
+      { id: 11, fullName: 'Anna Muster', classId: 1, className: '1a', grade: 1 },
+      { id: 22, fullName: 'Bert Beispiel', classId: 2, className: '2b', grade: 2 },
+    ];
+    await getTeacher(101);
+    state.selectTables = [];
+
+    // Track sequential waves: every query in a wave starts before any query in that wave
+    // resolves (15ms delay). A new wave begins only when inFlight drops to 0.
+    let inFlight = 0;
+    let waveCount = 0;
+    const waves: string[][] = [];
+    state.onQuery = async (table, method) => {
+      if (inFlight === 0) {
+        waveCount += 1;
+        waves.push([]);
+      }
+      inFlight += 1;
+      waves[waveCount - 1].push(method === 'selectDistinctOn' ? `${table}:distinctOn` : table);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+    };
+
+    const res = await fetchOverview('teacher');
+    expect(res.statusCode).toBe(200);
+    expect(waveCount).toBe(2);
+    expect(waves[0]).toEqual(expect.arrayContaining(['school_classes', 'teaching_assignments']));
+    expect(waves[1]).toEqual(
+      expect.arrayContaining([
+        'pupils',
+        'final_ranks',
+        'behavior_cards',
+        'timeout_incidents',
+        'timeout_incidents:distinctOn',
+      ]),
+    );
+    expect(state.selectTables.filter((t) => t === 'school_classes')).toHaveLength(1);
+    expect(state.selectTables.filter((t) => t === 'teaching_assignments')).toHaveLength(1);
+  });
+
+  it('skips teaching_assignments query for admin in restricted mode while still querying school_classes once', async () => {
+    (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = false;
+    state.useRealGuards = true;
+    state.classes = [{ id: 1, name: '1a', grade: 1, headTeacher1: null, headTeacher2: null }];
+    state.pupils = [{ id: 11, fullName: 'Anna Muster', classId: 1, className: '1a', grade: 1 }];
+    state.selectTables = [];
+
+    const res = await fetchOverview('admin');
+    expect(res.statusCode).toBe(200);
+    expect(state.selectTables.filter((t) => t === 'school_classes')).toHaveLength(1);
+    expect(state.selectTables.filter((t) => t === 'teaching_assignments')).toHaveLength(0);
+  });
+
+  it('matches effectiveCardDemotionSteps across null confirmedAt, post-confirmation cards, round boundaries, and cooldown cards', async () => {
+    const {
+      effectiveCardDemotionSteps,
+      effectiveCardDemotionStepsFromCounts,
+      isCardInRound,
+    } = await import('../lib/rank-demotion.js');
+
+    const round = {
+      startsOn: new Date('2026-10-01T00:00:00Z'),
+      endsOn: new Date('2026-12-31T23:59:59Z'),
+    };
+    const confirmedAt = new Date('2026-11-01T12:00:00Z');
+
+    const cases = [
+      {
+        name: 'null confirmedAt with pre-round yellow, in-round yellows, red, revoked, and cooldown',
+        confirmedAt: null,
+        cards: [
+          { cardType: 'yellow', createdAt: new Date('2026-09-15T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-10-10T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-10-12T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-10-14T08:00:00Z'), revokedAt: null },
+          { cardType: 'red', createdAt: new Date('2026-10-20T08:00:00Z'), revokedAt: null },
+          { cardType: 'red', createdAt: new Date('2026-10-21T08:00:00Z'), revokedAt: new Date('2026-10-22T08:00:00Z') },
+          { cardType: 'cooldown', createdAt: new Date('2026-10-23T08:00:00Z'), revokedAt: null },
+        ],
+      },
+      {
+        name: 'post-confirmation yellow threshold crossing without double-demoting pre-confirm red',
+        confirmedAt,
+        cards: [
+          { cardType: 'red', createdAt: new Date('2026-10-20T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-10-21T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-10-25T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-11-01T12:00:00Z'), revokedAt: null }, // exact boundary = at confirm
+          { cardType: 'yellow', createdAt: new Date('2026-11-05T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-11-06T08:00:00Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2026-11-07T08:00:00Z'), revokedAt: null },
+        ],
+      },
+      {
+        name: 'post-confirmation red card triggers 1 demotion step',
+        confirmedAt,
+        cards: [
+          { cardType: 'red', createdAt: new Date('2026-11-01T12:00:01Z'), revokedAt: null },
+          { cardType: 'yellow', createdAt: new Date('2027-01-05T08:00:00Z'), revokedAt: null }, // after round end
+        ],
+      },
+    ];
+
+    for (const c of cases) {
+      const active = c.cards.filter((card) => card.revokedAt == null);
+      const confirmMs = c.confirmedAt ? c.confirmedAt.getTime() : null;
+      const summary = {
+        redCount: active.filter((card) => card.cardType === 'red').length,
+        redAfterConfirmCount: active.filter(
+          (card) => card.cardType === 'red' && confirmMs !== null && card.createdAt.getTime() > confirmMs,
+        ).length,
+        yellowInRoundCount: active.filter(
+          (card) => card.cardType === 'yellow' && isCardInRound(card.createdAt, round),
+        ).length,
+        yellowInRoundAtConfirmCount: active.filter(
+          (card) =>
+            card.cardType === 'yellow' &&
+            isCardInRound(card.createdAt, round) &&
+            confirmMs !== null &&
+            card.createdAt.getTime() <= confirmMs,
+        ).length,
+      };
+      expect(
+        effectiveCardDemotionStepsFromCounts(summary, confirmMs !== null),
+        c.name,
+      ).toBe(effectiveCardDemotionSteps(c.cards, round, c.confirmedAt));
+    }
   });
 
   it('respects read-only viewAs sessions when resolving batched canRecord in restricted mode', async () => {

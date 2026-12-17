@@ -41,7 +41,7 @@ def main():
 
     try:
         sql_path = os.path.join(os.path.dirname(__file__), '..', 'docs', 'PREFLIGHT-admin-actor.sql')
-        with open(sql_path, 'r', encoding='utf-8') as f:
+        with open(sql_path, encoding='utf-8') as f:
             sql_content = f.read()
 
         script = build_preflight_script(sql_content)

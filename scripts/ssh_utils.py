@@ -4,12 +4,12 @@ SSH connection utilities with strict host key verification and shared Proxmox he
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import getpass
 import os
 import re
 import shlex
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 try:
     import paramiko
@@ -73,7 +73,7 @@ def load_proxmox_config(
 
 def _require_paramiko():
     if paramiko is None:
-        raise ImportError('paramiko is required for SSH operations')
+        raise ModuleNotFoundError('paramiko is required for SSH operations')
     return paramiko
 
 
@@ -120,13 +120,13 @@ def connect_proxmox_ssh(
             f'PROXMOX_PASSWORD not set and {DEFAULT_SSH_KEY_PATH} not found'
         )
 
+    pm = _require_paramiko()
     connect_kwargs: dict[str, object] = {'timeout': timeout}
     if cfg.password:
         connect_kwargs['password'] = cfg.password
     else:
         connect_kwargs['key_filename'] = cfg.key_file
 
-    pm = _require_paramiko()
     client = create_ssh_client(known_hosts_file=known_hosts_file)
     try:
         client.connect(cfg.host, username=cfg.user, **connect_kwargs)

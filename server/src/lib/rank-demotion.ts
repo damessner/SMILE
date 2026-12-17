@@ -106,3 +106,32 @@ export function effectiveCardDemotionSteps(
 
   return (redAfterConfirm > 0 ? 1 : 0) + yellowStepsSinceConfirm;
 }
+
+export interface CardDemotionSummary {
+  redCount: number;
+  redAfterConfirmCount: number;
+  yellowInRoundCount: number;
+  yellowInRoundAtConfirmCount: number;
+}
+
+/**
+ * Compute card demotion steps from SQL-aggregated per-pupil counts.
+ * Equivalent to {@link effectiveCardDemotionSteps} without loading individual card rows.
+ */
+export function effectiveCardDemotionStepsFromCounts(
+  summary: CardDemotionSummary,
+  hasConfirmedAt: boolean,
+  threshold: number = config.yellowCardRankLossThreshold,
+): number {
+  if (!hasConfirmedAt) {
+    return totalCardDemotionSteps(summary.redCount, summary.yellowInRoundCount, threshold);
+  }
+
+  const yellowStepsSinceConfirm = Math.max(
+    0,
+    yellowDemotionSteps(summary.yellowInRoundCount, threshold) -
+      yellowDemotionSteps(summary.yellowInRoundAtConfirmCount, threshold),
+  );
+
+  return (summary.redAfterConfirmCount > 0 ? 1 : 0) + yellowStepsSinceConfirm;
+}
