@@ -11,24 +11,22 @@ Properties:
   - Writes a JSON verification receipt to /var/backups/smile/restore_drill_status.json.
   - Exits 0 on success, 1 on failure (systemd alert).
 """
+import datetime
+import glob
+import json
 import os
 import re
-import sys
-import json
-import time
-import glob
 import shlex
-import tempfile
-import datetime
 import subprocess
+import sys
+import tempfile
+import time
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from backup_common import (
-    CONNECTION_URL_RE,
-    ENV_FILE_CANDIDATES,
     fail_with_log,
     load_env,
     log_message,
@@ -63,7 +61,7 @@ def run_cmd(cmd, check=True, capture=True, env=None, secrets=()):
             raise RuntimeError(f"{executable}: refused to pass secret in command-line arguments")
 
     run_env = {**os.environ, **env} if env else None
-    res = subprocess.run(cmd, capture_output=capture, text=True, env=run_env)
+    res = subprocess.run(cmd, capture_output=capture, text=True, env=run_env, check=False)
     if check and res.returncode != 0:
         raw_err = (res.stderr or "").strip() or (res.stdout or "").strip()
         err = redact_secrets(raw_err, active_secrets)
@@ -254,7 +252,7 @@ def main():
             with open(status_file, "w", encoding="utf-8") as f:
                 json.dump(receipt, f, indent=2)
             log(f"Receipt written to {status_file}")
-        except Exception as e:
+        except OSError as e:
             log(f"Notice: Could not write receipt file: {e}")
 
     finally:
@@ -262,7 +260,7 @@ def main():
         log(f"Cleaning up isolated drill database: {drill_db}...")
         try:
             exec_db_admin(f"DROP DATABASE IF EXISTS {drill_db};")
-        except Exception as e:
+        except (RuntimeError, OSError) as e:
             log(f"Warning: Failed to drop drill db on cleanup: {e}")
         if os.path.exists(temp_dir):
             import shutil
