@@ -119,4 +119,58 @@ final class OfflineOutboxStoreTests: XCTestCase {
         let emptyRangeStats = demo.getStatistics(classId: "all", startDate: "2020-01-01", endDate: "2020-01-31")
         XCTAssertEqual(emptyRangeStats.cardsSummary?.totals.total, 0)
     }
+
+    func testClientErrorMovesEntryToFailedWithoutBlockingSubsequentEntries() async {
+        let store = OfflineOutboxStore(fileURL: makeTempURL(), enableNetworkMonitoring: false)
+        store.enqueue(
+            kind: .revokeCard,
+            method: "DELETE",
+            path: "/cards/c1",
+            bodyData: nil,
+            label: "Karte widerrufen (Max)",
+            pupilId: 101,
+            cardId: "c1"
+        )
+        store.enqueue(
+            kind: .resolveTimeout,
+            method: "POST",
+            path: "/timeouts/t1/resolve",
+            bodyData: Data("{\"work_completed\":true}".utf8),
+            label: "Lernwerkstatt abschließen (Anna)"
+        )
+
+        var executed: [String] = []
+        store.executor = { entry in
+            executed.append(entry.path)
+            if entry.kind == .revokeCard {
+                return .clientError("Karte nicht mehr vorhanden")
+            }
+            return .succeeded
+        }
+
+        await store.flush()
+        XCTAssertEqual(executed, ["/cards/c1", "/timeouts/t1/resolve"])
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(store.failedCount, 1)
+        XCTAssertEqual(store.failedEntries.first?.label, "Karte widerrufen (Max)")
+        XCTAssertEqual(store.failedEntries.first?.errorMessage, "Karte nicht mehr vorhanden")
+        XCTAssertEqual(store.syncRevision, 1)
+
+        if let failedId = store.failedEntries.first?.id {
+            store.discardFailed(id: failedId)
+        }
+        XCTAssertEqual(store.failedCount, 0)
+    }
+
+    func testRemovePendingAndApiPrefixedAuthRejection() {
+        let store = OfflineOutboxStore(fileURL: makeTempURL(), enableNetworkMonitoring: false)
+        XCTAssertFalse(store.enqueue(kind: .card, method: "POST", path: "/api/auth/login", bodyData: nil))
+        XCTAssertTrue(store.enqueue(kind: .sendToCooldown, method: "POST", path: "/timeouts", bodyData: nil, label: "Cool-Down (Max)"))
+        XCTAssertEqual(store.pendingCount, 1)
+
+        if let entryId = store.entries.first?.id {
+            store.removePending(id: entryId)
+        }
+        XCTAssertEqual(store.pendingCount, 0)
+    }
 }

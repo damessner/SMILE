@@ -183,4 +183,66 @@ class OfflineOutboxStoreTest {
         assertEquals(0, store.getPendingCount())
         assertFalse(OfflineOutboxStore(file).getEntries().isNotEmpty())
     }
+
+    @Test
+    fun movesNonRecoverable4xxToFailedEntriesAndContinuesFlushing() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { true })
+        store.enqueue(
+            kind = OutboxMutationKind.RevokeCard,
+            label = "Karte widerrufen (Max)",
+            path = "/cards/c1",
+            payload = OutboxPayload.RevokeCard(cardId = "c1", pupilId = 101),
+        )
+        store.enqueue(
+            kind = OutboxMutationKind.ResolveTimeout,
+            label = "Lernwerkstatt abschließen (Anna)",
+            path = "/timeouts/t1/resolve",
+            payload = OutboxPayload.ResolveTimeout(timeoutId = "t1", resolutionNote = "Fertig"),
+        )
+
+        val executed = mutableListOf<String>()
+        val result = store.flush { entry ->
+            executed.add(entry.label)
+            if (entry.kind == OutboxMutationKind.RevokeCard) {
+                throw ApiException.ServerError(404, "Karte nicht gefunden", null)
+            }
+        }
+
+        assertEquals(2, executed.size)
+        assertEquals(1, result.sentCount)
+        assertEquals(0, result.remainingCount)
+        assertEquals(0, store.getPendingCount())
+        assertEquals(1, store.snapshot.value.failedEntries.size)
+        assertEquals("Karte widerrufen (Max)", store.snapshot.value.failedEntries[0].label)
+        assertEquals(1, store.snapshot.value.syncRevision)
+
+        val failedId = store.snapshot.value.failedEntries[0].id
+        store.discardFailed(failedId)
+        assertEquals(0, store.snapshot.value.failedEntries.size)
+    }
+
+    @Test
+    fun isolatesOutboxStorageAcrossUserScopes() {
+        val baseFile = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(baseFile, onlineProvider = { true })
+        store.configureScope("teacherA", "https://school1.example")
+        store.enqueue(
+            kind = OutboxMutationKind.SendToTimeout,
+            label = "Time-Out (Max)",
+            path = "/timeouts",
+            classId = 1,
+            payload = OutboxPayload.SendToTimeout(pupilId = 101, classId = 1, taskAssignment = "Seite 10"),
+        )
+        assertEquals(1, store.getPendingCount())
+
+        // Switching to another user loads a separate empty scope
+        store.configureScope("teacherB", "https://school1.example")
+        assertEquals(0, store.getPendingCount())
+
+        // Switching back restores teacherA's queued entry
+        store.configureScope("teacherA", "https://school1.example")
+        assertEquals(1, store.getPendingCount())
+        assertEquals(OutboxMutationKind.SendToTimeout, store.getEntries()[0].kind)
+    }
 }
