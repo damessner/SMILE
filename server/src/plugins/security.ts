@@ -13,7 +13,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  // The PDF preview in KelPdfModal renders a blob: URL in an iframe.
+  // PDF previews and downloads render blob: URLs in iframes or image elements.
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' ws: wss:",

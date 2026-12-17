@@ -17,7 +17,7 @@ interface LessonSlotFieldsProps {
 }
 
 /**
- * Shared lesson-slot / retroactive selector used across card modals and CardDrawer.
+ * Shared lesson-slot / retroactive selector used across card modals.
  * Auto-expands outside active bell hours (breaks, after school, weekends) so
  * cards and WebUntis entries can still be bound to the intended lesson.
  */

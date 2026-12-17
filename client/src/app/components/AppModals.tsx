@@ -14,12 +14,6 @@ const AdminAccountsModal = lazyWithRetry(() =>
 const AdminRestoreModal = lazyWithRetry(() =>
   import('../../components/AdminRestoreModal').then((m) => ({ default: m.AdminRestoreModal })),
 );
-const CardDrawer = lazyWithRetry(() =>
-  import('../../components/CardDrawer').then((m) => ({ default: m.CardDrawer })),
-);
-const KelPdfModal = lazyWithRetry(() =>
-  import('../../components/KelPdfModal').then((m) => ({ default: m.KelPdfModal })),
-);
 const PupilManagerModal = lazyWithRetry(() =>
   import('../../components/PupilManagerModal').then((m) => ({ default: m.PupilManagerModal })),
 );
@@ -127,10 +121,6 @@ export function AppModals({
   const [autoSyncPromptError, setAutoSyncPromptError] = useState<string | null>(null);
   const autoSyncYesRef = useRef<HTMLButtonElement>(null);
   const {
-    activeCardDrawer,
-    setActiveCardDrawer,
-    activeKelPupil,
-    setActiveKelPupil,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,
@@ -165,8 +155,6 @@ export function AppModals({
     Boolean(teacherReportModalOpen && currentClass && currentUser),
     Boolean(adminAccountsOpen && isAccountAdministrator),
     Boolean(adminRestoreOpen && isSystemAdministrator),
-    activeCardDrawer?.pupilId ?? null,
-    activeKelPupil?.id ?? null,
     Boolean(pupilManagerOpen && currentClass),
     timeoutEscalationOpen,
     notificationSettingsOpen,
@@ -220,29 +208,6 @@ export function AppModals({
 
       {adminRestoreOpen && isSystemAdministrator && (
         <AdminRestoreModal onClose={() => setAdminRestoreOpen(false)} />
-      )}
-
-      {activeCardDrawer && selectedClassId && (
-        <CardDrawer
-          pupilId={activeCardDrawer.pupilId}
-          pupilName={activeCardDrawer.name}
-          classId={selectedClassId}
-          canManageTags={isAccountAdministrator || currentUser.role === 'admin' || currentUser.role === 'head_teacher'}
-          onManageTags={() => setBehaviorTagManagerOpen(true)}
-          onCardUpdated={() => loadClassData(selectedClassId)}
-          onClose={() => setActiveCardDrawer(null)}
-        />
-      )}
-
-      {activeKelPupil && currentClass && (
-        <KelPdfModal
-          pupil={activeKelPupil}
-          className={currentClass.name}
-          criteria={criteria}
-          subjects={currentClass.mySubjects}
-          roundName={roundName}
-          onClose={() => setActiveKelPupil(null)}
-        />
       )}
 
       {pupilManagerOpen && currentClass && (
