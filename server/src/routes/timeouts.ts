@@ -12,7 +12,6 @@ findPupilInClass,
 forbid,
 getClassAccess,
 getPupil,
-getTeacher,
 hasPersistedTeacherActor,
 isHeadmasterUser,
 isSchoolLeader,
@@ -23,7 +22,6 @@ parseIdParam,
 parseUuidParam,
 requireAuth,
 safeTeacherId,
-type Identity,
 } from '../lib/guards.js';
 import { canActOnTimeout, timeoutVisibility } from '../lib/lw-duty.js';
 import { timeoutExpiry } from '../lib/period-times.js';

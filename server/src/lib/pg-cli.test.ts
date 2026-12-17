@@ -29,7 +29,7 @@ function failWith(code: number | string | undefined, stderr: string) {
 }
 
 function respondWith(outcome: ReturnType<typeof failWith> | null) {
-  execFileMock.mockImplementation((command: string, args: string[], options: any, cb: any) => {
+  execFileMock.mockImplementation((_command: string, _args: string[], _options: any, cb: any) => {
     if (outcome) cb(outcome.err, '', outcome.stderr);
     else cb(null, '', '');
     return {} as any;

@@ -1,5 +1,5 @@
 import { pgTable, text, integer, boolean, timestamp, uuid, jsonb, numeric, serial, bigserial, index, uniqueIndex, primaryKey, pgSequence } from 'drizzle-orm/pg-core';
-import { relations, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 
 /**
  * Source of IDs for pupils created inside SMILE.

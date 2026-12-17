@@ -23,7 +23,7 @@ import {
   type ResolvedWebUntisClient,
 } from '../lib/webuntis/client.js';
 import { encryptSecret } from '../lib/webuntis/crypto.js';
-import { asWebUntisError, isWebUntisError, WebUntisError } from '../lib/webuntis/errors.js';
+import { asWebUntisError, isWebUntisError } from '../lib/webuntis/errors.js';
 import { buildWebUntisScope, scopeClassIds } from '../lib/webuntis/scope.js';
 import { processWebUntisOutbox, type ClassregOutboxPayload } from '../lib/webuntis/outbox.js';
 import { db } from '../db/index.js';
