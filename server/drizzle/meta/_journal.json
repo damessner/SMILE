@@ -169,6 +169,13 @@
       "when": 1797400000000,
       "tag": "0023_idempotency_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0024_webuntis_auto_sync_cards",
+      "breakpoints": true
     }
   ]
 }

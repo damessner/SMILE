@@ -10,6 +10,14 @@ let shouldFailBehaviorTagManager = false;
 let releaseNotificationSettings: (() => void) | null = null;
 const webUntisModalFactorySpy = vi.fn();
 const webUntisModalRenderSpy = vi.fn();
+const setWebUntisAutoSyncCardsMock = vi.fn(async (enabled: boolean) => ({
+  success: true,
+  webuntisAutoSyncCards: enabled,
+}));
+
+vi.mock('../../services/api', () => ({
+  setWebUntisAutoSyncCards: (enabled: boolean) => setWebUntisAutoSyncCardsMock(enabled),
+}));
 
 vi.mock('../../components/OnboardingTour', () => {
   onboardingFactorySpy();
@@ -311,5 +319,47 @@ describe('AppModals lazy gating', () => {
     });
     expect(webUntisModalFactorySpy).toHaveBeenCalledTimes(1);
     expect(webUntisModalRenderSpy).toHaveBeenCalledWith(expect.objectContaining({ isOpen: true }));
+  });
+
+  it('shows first-login WebUntis auto-sync prompt with Ja focused as primary default and persists choice', async () => {
+    setWebUntisAutoSyncCardsMock.mockClear();
+    const onChanged = vi.fn();
+    render(
+      <AppModals
+        modals={createClosedModals()}
+        currentUser={{ ...currentUser, webuntisAutoSyncCards: null }}
+        currentClass={null}
+        classes={[]}
+        selectedClassId={null}
+        pupils={[]}
+        criteria={[]}
+        isAccountAdministrator={false}
+        isSystemAdministrator={false}
+        canAccessConference={false}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
+        loadClassData={vi.fn().mockResolvedValue(undefined)}
+        refreshPendingTimeoutCount={vi.fn()}
+        onReloadSelectedClass={vi.fn()}
+        onWebUntisAutoSyncChanged={onChanged}
+      />,
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /Klassenbucheintrag bei Karten aktivieren/i,
+    });
+    expect(dialog).toHaveTextContent(
+      'Möchten Sie, dass Karten automatisch auch als Klassenbucheintrag vermerkt werden?',
+    );
+    const yesBtn = screen.getByRole('button', { name: 'Ja, automatisch vermerken' });
+    expect(document.activeElement).toBe(yesBtn);
+
+    fireEvent.click(yesBtn);
+    await waitFor(() => {
+      expect(setWebUntisAutoSyncCardsMock).toHaveBeenCalledWith(true);
+      expect(onChanged).toHaveBeenCalledWith(true);
+    });
   });
 });

@@ -170,4 +170,11 @@ describe('schema is owned by the committed migrations', () => {
     expect(schemaSource).toContain("arrivedAt: timestamp('arrived_at')");
     expect(schemaSource).toContain("checkedInBy: integer('checked_in_by')");
   });
+
+  it('migration history adds webuntis_auto_sync_cards to users', () => {
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?users"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?webuntis_auto_sync_cards"?\s+BOOLEAN/i,
+    );
+    expect(schemaSource).toContain("webuntisAutoSyncCards: boolean('webuntis_auto_sync_cards')");
+  });
 });

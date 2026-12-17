@@ -5,11 +5,14 @@ const mocks = vi.hoisted(() => ({
   rows: [] as Array<Record<string, any>>,
   insertedBatches: [] as Array<unknown>,
   createEntry: vi.fn(async (_params: unknown) => ({ success: true })),
+  getDailyTimetable: vi.fn(async () => [] as Array<Record<string, unknown>>),
   resolve: vi.fn(),
+  resolveService: vi.fn(),
 }));
 
 vi.mock('./client.js', () => ({
   getWebUntisClientForUser: mocks.resolve,
+  getWebUntisServiceClient: mocks.resolveService,
 }));
 
 vi.mock('../../db/index.js', () => {
@@ -228,5 +231,36 @@ describe('WebUntis outbox worker', () => {
       idempotencyKey: 'classreg:upsert:card-60',
       status: 'pending',
     });
+  });
+
+  it('falls back to service account (SMILE) and resolves lessonId when allowServiceAccountFallback is set', async () => {
+    mocks.resolve.mockResolvedValueOnce(null);
+    mocks.resolveService.mockResolvedValueOnce({
+      createKlassenbuchEntry: mocks.createEntry,
+      getDailyTimetable: mocks.getDailyTimetable,
+    });
+    mocks.getDailyTimetable.mockResolvedValueOnce([
+      { id: 898701, startTime: 840, endTime: 930, status: 'regular', teachers: [{ id: 101, name: 'OFJ' }] },
+    ]);
+
+    const row = pendingRow();
+    row.payload = {
+      ...row.payload,
+      time: '08:50',
+      teacherId: 101,
+      allowServiceAccountFallback: true,
+    };
+    mocks.rows.push(row);
+
+    const result = await processWebUntisOutbox({ now: new Date(2026, 10, 5, 9, 40) });
+
+    expect(result).toMatchObject({ processed: 1, succeeded: 1 });
+    expect(mocks.createEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentId: 101,
+        classId: 430,
+        lessonId: 898701,
+      }),
+    );
   });
 });
