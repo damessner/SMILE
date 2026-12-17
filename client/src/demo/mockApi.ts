@@ -595,6 +595,10 @@ const FIXTURES: Record<string, unknown> = {
   getWebUntisAccount: { account: null },
   connectWebUntisAccount: { ok: true },
   disconnectWebUntisAccount: { ok: true },
+  setWebUntisAutoSyncCards: (enabled: boolean) => ({
+    success: true,
+    webuntisAutoSyncCards: enabled,
+  }),
   retryWebUntisOutbox: { ok: true },
   checkInTimeout: (id: string) => {
     const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
@@ -711,6 +715,7 @@ export const createWebUntisEvent = stub('createWebUntisEvent');
 export const getWebUntisAccount = stub('getWebUntisAccount');
 export const connectWebUntisAccount = stub('connectWebUntisAccount');
 export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
+export const setWebUntisAutoSyncCards = stub('setWebUntisAutoSyncCards');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
 export const apiJson = stub('apiJson');

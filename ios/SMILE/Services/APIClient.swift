@@ -627,7 +627,9 @@ final class APIClient: ObservableObject {
         cardType: String,
         note: String?,
         tagId: String? = nil,
-        pupilName: String? = nil
+        pupilName: String? = nil,
+        retroactiveDate: String? = nil,
+        retroactivePeriod: Int? = nil
     ) async throws -> WriteOutcome {
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nonEmptyNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
@@ -651,6 +653,11 @@ final class APIClient: ObservableObject {
         }
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let rDate = retroactiveDate, let rPeriod = retroactivePeriod {
+            body["retroactive"] = true
+            body["retroactiveDate"] = rDate
+            body["retroactivePeriod"] = rPeriod
         }
         let cardTitle: String
         switch cardType {
@@ -677,7 +684,9 @@ final class APIClient: ObservableObject {
         items: [BulkCardTarget],
         cardType: String,
         note: String?,
-        tagId: String? = nil
+        tagId: String? = nil,
+        retroactiveDate: String? = nil,
+        retroactivePeriod: Int? = nil
     ) async throws -> BulkCardsResponse {
         guard cardType == "green" || cardType == "yellow" else {
             throw APIError.serverError(
@@ -705,6 +714,11 @@ final class APIClient: ObservableObject {
         }
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let rDate = retroactiveDate, let rPeriod = retroactivePeriod {
+            body["retroactive"] = true
+            body["retroactiveDate"] = rDate
+            body["retroactivePeriod"] = rPeriod
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         let canQueue = canQueueClassroomWrite(path: "/cards/bulk")

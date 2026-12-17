@@ -1170,6 +1170,45 @@ private fun BehaviorTagChip(label: String, color: Color) {
 
 // MARK: - Action confirmation sheet
 
+private data class AndroidLessonStatus(
+    val inActiveLesson: Boolean,
+    val suggestedDate: LocalDate,
+    val suggestedPeriod: Int,
+)
+
+private val ANDROID_PERIOD_WINDOWS = listOf(
+    Triple(1, 7 * 60 + 45, 8 * 60 + 35),
+    Triple(2, 8 * 60 + 40, 9 * 60 + 30),
+    Triple(3, 9 * 60 + 35, 10 * 60 + 25),
+    Triple(4, 10 * 60 + 40, 11 * 60 + 30),
+    Triple(5, 11 * 60 + 35, 12 * 60 + 25),
+    Triple(6, 12 * 60 + 30, 13 * 60 + 20),
+    Triple(7, 13 * 60 + 25, 14 * 60 + 15),
+    Triple(8, 14 * 60 + 20, 15 * 60 + 10),
+    Triple(9, 15 * 60 + 15, 16 * 60 + 5),
+    Triple(10, 16 * 60 + 10, 17 * 60 + 0),
+)
+
+private fun currentLessonStatus(now: java.time.LocalDateTime = java.time.LocalDateTime.now()): AndroidLessonStatus {
+    val dow = now.dayOfWeek.value // 1=Mon..7=Sun
+    val isWeekday = dow in 1..5
+    val mins = now.hour * 60 + now.minute
+    val today = now.toLocalDate()
+    if (isWeekday) {
+        val active = ANDROID_PERIOD_WINDOWS.firstOrNull { mins in it.second..it.third }
+        if (active != null) return AndroidLessonStatus(true, today, active.first)
+        val completed = ANDROID_PERIOD_WINDOWS.lastOrNull { mins > it.third }
+        if (completed != null) return AndroidLessonStatus(false, today, completed.first)
+    }
+    val delta = when (dow) {
+        7 -> 2L
+        6 -> 1L
+        1 -> 3L
+        else -> 1L
+    }
+    return AndroidLessonStatus(false, today.minusDays(delta), 6)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ActionConfirmContent(
@@ -1184,26 +1223,29 @@ private fun ActionConfirmContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
+    val isCard = action.kind == PendingPupilAction.ActionKind.GreenCard ||
+        action.kind == PendingPupilAction.ActionKind.YellowCard ||
+        action.kind == PendingPupilAction.ActionKind.RedCard
+    val lessonStatus = remember { currentLessonStatus() }
+
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
-    var isRetroactive by remember { mutableStateOf(false) }
-    var retroactiveDate by remember { mutableStateOf(LocalDate.now()) }
-    var retroactivePeriod by remember { mutableStateOf(1) }
+    var isRetroactive by remember { mutableStateOf(isCard && !lessonStatus.inActiveLesson) }
+    var retroactiveDate by remember { mutableStateOf(lessonStatus.suggestedDate) }
+    var retroactivePeriod by remember { mutableStateOf(lessonStatus.suggestedPeriod) }
     var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
-    val isRedCard = action.kind == PendingPupilAction.ActionKind.RedCard
-    val requiresTagOrNote = isTimeout || isRedCard
-    val hasReason = selectedTagId != null || note.trim().isNotEmpty()
+    val requiresTagOrNote = isTimeout || isCard
+    val hasReason = if (isCard) note.trim().isNotEmpty() else selectedTagId != null || note.trim().isNotEmpty()
     val canSave = !isSubmitting && (!requiresTagOrNote || hasReason)
 
     val noteLabel = when {
         isTimeout && selectedTagId == null -> "Arbeitsauftrag / Notiz (Pflichtfeld ohne Tag)"
         isTimeout -> "Arbeitsauftrag / Notiz (optional)"
-        isRedCard && selectedTagId == null -> "Begründung / Vorfall (Pflichtfeld ohne Tag)"
-        isRedCard -> "Zusätzliche Notiz (optional)"
+        isCard -> "Begründung / Freitext-Notiz (Pflichtfeld)"
         else -> "Notiz / Begründung (optional)"
     }
 
@@ -1212,18 +1254,33 @@ private fun ActionConfirmContent(
         errorMessage = null
         scope.launch {
             try {
+                val dateKey = if (isRetroactive) {
+                    retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
+                } else null
+                val periodVal = if (isRetroactive) retroactivePeriod else null
                 val outcome = when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, pupilName = action.pupil.fullName)
+                        api.issueCard(
+                            action.pupil.id, classId, "green", note,
+                            tagId = selectedTagId,
+                            pupilName = action.pupil.fullName,
+                            retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                        )
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, pupilName = action.pupil.fullName)
+                        api.issueCard(
+                            action.pupil.id, classId, "yellow", note,
+                            tagId = selectedTagId,
+                            pupilName = action.pupil.fullName,
+                            retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                        )
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, pupilName = action.pupil.fullName)
+                        api.issueCard(
+                            action.pupil.id, classId, "red", note,
+                            tagId = selectedTagId,
+                            pupilName = action.pupil.fullName,
+                            retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                        )
                     PendingPupilAction.ActionKind.Timeout -> {
-                        val dateKey = if (isRetroactive) {
-                            retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
-                        } else null
-                        val periodVal = if (isRetroactive) retroactivePeriod else null
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             tagId = selectedTagId,
@@ -1289,14 +1346,25 @@ private fun ActionConfirmContent(
             maxLines = 5,
         )
 
-        if (isTimeout) {
-            Text("Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        if (isTimeout || isCard) {
+            Text("Stundenzuordnung / Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Switch(
                     checked = isRetroactive,
                     onCheckedChange = { isRetroactive = it },
                 )
-                Text("Nachtrag für vergangene Stunde", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                Text(
+                    if (isTimeout) "Nachtrag für vergangene Stunde" else "Stunde / Nachtrag zuordnen",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+            }
+            if (isCard && !lessonStatus.inActiveLesson && isRetroactive) {
+                Text(
+                    "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
+                    color = Color(0xFFF59E0B),
+                    fontSize = 11.sp,
+                )
             }
             if (isRetroactive) {
                 OutlinedButton(onClick = {
@@ -1363,10 +1431,16 @@ private fun BulkCardConfirmContent(
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val lessonStatus = remember { currentLessonStatus() }
 
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
+    var isRetroactive by remember { mutableStateOf(!lessonStatus.inActiveLesson) }
+    var retroactiveDate by remember { mutableStateOf(lessonStatus.suggestedDate) }
+    var retroactivePeriod by remember { mutableStateOf(lessonStatus.suggestedPeriod) }
+    var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -1375,12 +1449,18 @@ private fun BulkCardConfirmContent(
         errorMessage = null
         scope.launch {
             try {
+                val dateKey = if (isRetroactive) {
+                    retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
+                } else null
+                val periodVal = if (isRetroactive) retroactivePeriod else null
                 val targets = selectedPupils.map { BulkCardTarget(pupilId = it.id, classId = classId) }
                 val response = api.issueBulkCards(
                     items = targets,
                     cardType = cardKind.apiType,
                     note = note,
                     tagId = selectedTagId,
+                    retroactiveDate = dateKey,
+                    retroactivePeriod = periodVal,
                 )
                 Haptics.run { view.notify(true) }
                 onSuccess(response.cards.map { it.id })
@@ -1440,7 +1520,7 @@ private fun BulkCardConfirmContent(
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },
-            label = { Text("Notiz / Begründung (optional)") },
+            label = { Text("Begründung / Freitext-Notiz (Pflichtfeld)") },
             placeholder = { Text("Gemeinsame Notiz für alle ausgewählten Schüler*innen…") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
@@ -1448,11 +1528,54 @@ private fun BulkCardConfirmContent(
             maxLines = 5,
         )
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(
+                checked = isRetroactive,
+                onCheckedChange = { isRetroactive = it },
+            )
+            Text("Stunde / Nachtrag zuordnen", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+        }
+        if (isRetroactive) {
+            if (!lessonStatus.inActiveLesson) {
+                Text(
+                    "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
+                    color = Color(0xFFF59E0B),
+                    fontSize = 11.sp,
+                )
+            }
+            OutlinedButton(onClick = {
+                android.app.DatePickerDialog(
+                    context,
+                    { _, y, m, d -> retroactiveDate = LocalDate.of(y, m + 1, d) },
+                    retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth,
+                ).apply {
+                    datePicker.maxDate = System.currentTimeMillis()
+                    datePicker.minDate = System.currentTimeMillis() - 6L * 24 * 60 * 60 * 1000
+                }.show()
+            }) {
+                Text("Datum: ${retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}", fontSize = 13.sp)
+            }
+            Box {
+                OutlinedButton(onClick = { periodMenuExpanded = true }) {
+                    Text("${retroactivePeriod}. Stunde", fontSize = 13.sp)
+                    Icon(Icons.Default.ExpandMore, contentDescription = null)
+                }
+                DropdownMenu(expanded = periodMenuExpanded, onDismissRequest = { periodMenuExpanded = false }) {
+                    (1..10).forEach { p ->
+                        DropdownMenuItem(
+                            text = { Text("$p. Stunde") },
+                            onClick = { retroactivePeriod = p; periodMenuExpanded = false },
+                        )
+                    }
+                }
+            }
+        }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Abbrechen") }
             Button(
                 onClick = { submit() },
-                enabled = !isSubmitting && selectedPupils.isNotEmpty(),
+                enabled = !isSubmitting && selectedPupils.isNotEmpty() && note.trim().isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = cardKind.accent),
             ) {
@@ -1804,7 +1927,7 @@ private fun PupilHistoryContent(
                                         Text("Abbrechen", fontSize = 12.sp)
                                     }
                                     Button(
-                                        enabled = !isSavingNote,
+                                        enabled = !isSavingNote && (card.cardType == "cooldown" || editNote.trim().isNotEmpty()),
                                         onClick = {
                                             isSavingNote = true
                                             noteError = null

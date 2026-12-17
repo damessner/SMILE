@@ -130,7 +130,7 @@ export function App() {
     setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
-  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
+  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged, updateWebUntisAutoSyncCards } =
     useAuthSession({
       toast,
       loadClasses,
@@ -734,6 +734,7 @@ export function App() {
         webUntisAccountStatus={webUntis.accountStatus}
         onWebUntisConnected={() => void webUntis.handleAccountConnected()}
         onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
+        onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
       />
     </div>
   );
