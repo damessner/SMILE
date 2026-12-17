@@ -10,11 +10,15 @@ import getpass
 import os
 import re
 import shlex
+from typing import TYPE_CHECKING
 
-try:
+if TYPE_CHECKING:
     import paramiko
-except ImportError:  # pragma: no cover - optional for local dry-run without SSH
-    paramiko = None  # type: ignore[assignment]
+else:
+    try:
+        import paramiko
+    except ImportError:  # pragma: no cover - optional for local dry-run without SSH
+        paramiko = None  # type: ignore[assignment]
 
 DEFAULT_PROXMOX_HOST = '172.16.1.54'
 DEFAULT_PROXMOX_USER = 'root'
@@ -73,7 +77,9 @@ def load_proxmox_config(
 
 def _require_paramiko():
     if paramiko is None:
-        raise ImportError('paramiko is required for SSH operations')
+        raise ModuleNotFoundError(
+            "No module named 'paramiko' (required for SSH operations)"
+        )
     return paramiko
 
 
