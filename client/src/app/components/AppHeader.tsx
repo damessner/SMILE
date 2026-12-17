@@ -116,7 +116,11 @@ export function AppHeader({
 
   const userShort =
     currentUser.teacher?.shortName ||
-    currentUser.teacher?.fullName?.split(' ').map((w) => w[0]).join('').slice(0, 3) ||
+    currentUser.teacher?.fullName
+      ?.split(' ')
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 3) ||
     currentUser.username;
 
   const navigateModule = (tab: AppTab, subView?: 'class' | 'lw') => {
@@ -158,7 +162,9 @@ export function AppHeader({
           <button
             type="button"
             onClick={() => navigateModule('schulalltag', 'class')}
-            aria-current={activeTab === 'schulalltag' && schulalltagView !== 'lw' ? 'true' : undefined}
+            aria-current={
+              activeTab === 'schulalltag' && schulalltagView !== 'lw' ? 'true' : undefined
+            }
             title="Schulalltag"
             className="segmented-item pressable focus-ring lg:px-3.5"
           >
@@ -170,7 +176,9 @@ export function AppHeader({
             type="button"
             data-tour="nav-lw"
             onClick={() => navigateModule('schulalltag', 'lw')}
-            aria-current={activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined}
+            aria-current={
+              activeTab === 'schulalltag' && schulalltagView === 'lw' ? 'true' : undefined
+            }
             title="Lernwerkstatt (LW)"
             className="segmented-item pressable focus-ring lg:px-3.5"
           >
@@ -233,19 +241,19 @@ export function AppHeader({
               ? `Störung · ${queuedCount} offen`
               : 'Störung'
             : hasQueued
-            ? `Sync · ${queuedCount} offen`
-            : isConnected
-            ? 'Live'
-            : 'Sync';
+              ? `Sync · ${queuedCount} offen`
+              : isConnected
+                ? 'Live'
+                : 'Sync';
           const title = !isOnline
             ? 'Offline – tippen zum erneuten Verbinden'
             : connectionError
-            ? `${connectionError} – tippen zum erneuten Verbinden`
-            : hasQueued
-            ? `${queuedCount} ausstehende Einträge – tippen zum Senden`
-            : isConnected
-            ? 'Live Sync aktiv – tippen zum Prüfen'
-            : 'Verbinde… – tippen zum erneuten Verbinden';
+              ? `${connectionError} – tippen zum erneuten Verbinden`
+              : hasQueued
+                ? `${queuedCount} ausstehende Einträge – tippen zum Senden`
+                : isConnected
+                  ? 'Live Sync aktiv – tippen zum Prüfen'
+                  : 'Verbinde… – tippen zum erneuten Verbinden';
 
           const ariaLabel = title.startsWith(label) ? title : `${label}: ${title}`;
 
@@ -257,10 +265,10 @@ export function AppHeader({
                 isFault
                   ? 'bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft'
                   : hasQueued
-                  ? 'bg-accent-dim/20 hover:bg-accent-dim/30 border border-accent/40 text-accent'
-                  : isConnected
-                  ? 'bg-positive-dim/20 hover:bg-positive-dim/30 text-positive'
-                  : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
+                    ? 'bg-accent-dim/20 hover:bg-accent-dim/30 border border-accent/40 text-accent'
+                    : isConnected
+                      ? 'bg-positive-dim/20 hover:bg-positive-dim/30 text-positive'
+                      : 'bg-accent-dim/20 hover:bg-accent-dim/30 text-accent'
               }`}
               title={title}
               aria-label={ariaLabel}
@@ -572,7 +580,9 @@ export function AppHeader({
                 </button>
               )}
 
-              {(currentUser.role === 'admin' || currentUser.role === 'head_teacher' || isSchoolLeadership) && (
+              {(currentUser.role === 'admin' ||
+                currentUser.role === 'head_teacher' ||
+                isSchoolLeadership) && (
                 <button
                   type="button"
                   role="menuitem"

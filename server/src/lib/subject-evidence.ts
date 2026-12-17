@@ -50,7 +50,8 @@ export function buildSubjectEvidence(rows: SubjectEvidenceInput[]): SubjectEvide
       bySubject.set(subject.code, { row, at: timestamp });
       continue;
     }
-    if (timestamp > existing.at) {      bySubject.set(subject.code, { row, at: timestamp });
+    if (timestamp > existing.at) {
+      bySubject.set(subject.code, { row, at: timestamp });
     }
   }
 

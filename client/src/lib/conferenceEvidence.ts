@@ -38,9 +38,7 @@ const RANK_VISUALS: Record<AssessmentRank, { badgeBg: string; barColor: string }
   },
 };
 
-export function getRankVisuals(
-  rank: AssessmentRank | null | undefined,
-): RankVisuals {
+export function getRankVisuals(rank: AssessmentRank | null | undefined): RankVisuals {
   if (rank && rank in RANK_VISUALS) {
     const { badgeBg, barColor } = RANK_VISUALS[rank];
     return {
@@ -107,15 +105,16 @@ export function computeSubjectEvidenceBars(
     // confirmed as Meister does not paint a weak Mathe amber. The boundaries
     // are the delivered rank thresholds, and a subject nobody rated stays
     // neutral: "not assessed" is not a low score.
-    const fillColor = s.totalRated === 0
-      ? getRankVisuals(null).barColor
-      : getRankVisuals(
-          s.positiveCount >= meister
-            ? 'Meister'
-            : s.positiveCount >= geselle
-              ? 'Geselle'
-              : 'Lehrling',
-        ).barColor;
+    const fillColor =
+      s.totalRated === 0
+        ? getRankVisuals(null).barColor
+        : getRankVisuals(
+            s.positiveCount >= meister
+              ? 'Meister'
+              : s.positiveCount >= geselle
+                ? 'Geselle'
+                : 'Lehrling',
+          ).barColor;
     return {
       key: `${s.subjectCode}-${s.teacherShort || ''}`,
       subjectCode: s.subjectCode,

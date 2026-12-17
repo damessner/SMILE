@@ -73,7 +73,8 @@ export function summarizeSubmittedTeacherVotes(
   for (const vote of submitted) {
     const subject = normalizeSubject(vote.subjectCode);
     if (subject.isCoreSmile && subject.code in submittedCoreTeacherCounts) {
-      submittedCoreTeacherCounts[subject.code] = (submittedCoreTeacherCounts[subject.code] ?? 0) + 1;
+      submittedCoreTeacherCounts[subject.code] =
+        (submittedCoreTeacherCounts[subject.code] ?? 0) + 1;
     }
   }
 
@@ -86,9 +87,10 @@ export function summarizeSubmittedTeacherVotes(
     }
 
     const normalized = normalizeSubject(vote.subjectCode);
-    const weight = normalized.isCoreSmile && submittedCoreTeacherCounts[normalized.code] === 1
-      ? vote.hours * 2
-      : vote.hours;
+    const weight =
+      normalized.isCoreSmile && submittedCoreTeacherCounts[normalized.code] === 1
+        ? vote.hours * 2
+        : vote.hours;
     if (vote.proposedStatus === 'Lehrling') hoursLehrling += weight;
     else if (vote.proposedStatus === 'Geselle') hoursGeselle += weight;
     else if (vote.proposedStatus === 'Meister') hoursMeister += weight;

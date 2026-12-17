@@ -30,13 +30,17 @@ export function configureIntegrationTestPool(poolConfig: pg.PoolConfig): void {
   if (
     poolConfig.database !== 'smile_db_test' ||
     !['127.0.0.1', '::1'].includes(host) ||
-    !Number.isInteger(poolConfig.port) || Number(poolConfig.port) < 1 || Number(poolConfig.port) > 65_535 ||
+    !Number.isInteger(poolConfig.port) ||
+    Number(poolConfig.port) < 1 ||
+    Number(poolConfig.port) > 65_535 ||
     !poolConfig.user ||
     poolConfig.ssl !== false ||
     poolConfig.options !== '-c search_path=public' ||
     poolConfig.connectionString !== undefined
   ) {
-    throw new Error('Integration database pool requires explicit loopback host, test database, and role fields.');
+    throw new Error(
+      'Integration database pool requires explicit loopback host, test database, and role fields.',
+    );
   }
   integrationTestPoolConfig = { ...poolConfig };
 }

@@ -121,7 +121,9 @@ describe('WebUntis outbox worker', () => {
     const row = pendingRow();
     mocks.rows.push(row);
     mocks.createEntry.mockRejectedValueOnce(
-      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', { retryable: true }),
+      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', {
+        retryable: true,
+      }),
     );
 
     const result = await processWebUntisOutbox({ now: new Date(2026, 10, 5, 9, 40) });
@@ -240,7 +242,13 @@ describe('WebUntis outbox worker', () => {
       getDailyTimetable: mocks.getDailyTimetable,
     });
     mocks.getDailyTimetable.mockResolvedValueOnce([
-      { id: 898701, startTime: 840, endTime: 930, status: 'regular', teachers: [{ id: 101, name: 'OFJ' }] },
+      {
+        id: 898701,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 101, name: 'OFJ' }],
+      },
     ]);
 
     const row = pendingRow();

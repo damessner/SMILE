@@ -56,7 +56,10 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
       {/* Row 1: Identity & Primary Actions */}
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-on-surface truncate" title={pupil.fullName}>
+          <h2
+            className="text-lg sm:text-xl md:text-2xl font-bold text-on-surface truncate"
+            title={pupil.fullName}
+          >
             {pupil.fullName}
           </h2>
           {isAllSubjectsMode ? (
@@ -76,7 +79,9 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               })}
             </div>
           ) : (
-            <span className={`px-2.5 py-0.5 rounded-lg text-sm font-bold uppercase tracking-wider border shrink-0 ${rankColor}`}>
+            <span
+              className={`px-2.5 py-0.5 rounded-lg text-sm font-bold uppercase tracking-wider border shrink-0 ${rankColor}`}
+            >
               {rank ?? 'Ausstehend'}
             </span>
           )}
@@ -99,7 +104,9 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 </button>
               )}
               {canWrite && !isLockedByConference && !isPastDeadline && (
-                <span className="text-2xs text-on-surface-muted">Erst zurücknehmen, um zu ändern.</span>
+                <span className="text-2xs text-on-surface-muted">
+                  Erst zurücknehmen, um zu ändern.
+                </span>
               )}
             </div>
           )}
@@ -138,8 +145,8 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
               isAllSubjectsMode
                 ? 'bg-amber-500/20 text-caution border-amber-500/40'
                 : mySubject.isCoreSmile
-                ? 'bg-amber-400/15 text-caution border-amber-400/30'
-                : 'bg-sky-400/15 text-info border-sky-400/30'
+                  ? 'bg-amber-400/15 text-caution border-amber-400/30'
+                  : 'bg-sky-400/15 text-info border-sky-400/30'
             }`}
             title={
               isAllSubjectsMode
@@ -147,7 +154,11 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 : `Aktuelles Bewertungsfach: ${mySubject.name} (${mySubject.code})`
             }
           >
-            {isAllSubjectsMode ? <Sparkles className="w-3.5 h-3.5 text-caution shrink-0" /> : <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />}
+            {isAllSubjectsMode ? (
+              <Sparkles className="w-3.5 h-3.5 text-caution shrink-0" />
+            ) : (
+              <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />
+            )}
             <span>{isAllSubjectsMode ? '🌟 Gesamtbewertung' : mySubject.name}</span>
             <span className="font-mono text-2xs opacity-75">
               [{isAllSubjectsMode ? mySubjects.map((s) => s.code).join(' + ') : mySubject.code}]
@@ -160,11 +171,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
             title="Automatisches Speichern: Alle Bewertungen und Eingaben werden sofort gesichert."
           >
             {ratingSaveError && (
-              <StatusBanner
-                density="inline"
-                tone="error"
-                className="font-medium text-critical"
-              >
+              <StatusBanner density="inline" tone="error" className="font-medium text-critical">
                 Speichern fehlgeschlagen: {ratingSaveError}
               </StatusBanner>
             )}
@@ -189,17 +196,17 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 isSaving
                   ? 'gap-1.5 font-medium text-caution'
                   : lastSavedTime
-                  ? 'gap-1.5 font-medium text-positive'
-                  : 'gap-1.5 font-normal text-on-surface-muted'
+                    ? 'gap-1.5 font-medium text-positive'
+                    : 'gap-1.5 font-normal text-on-surface-muted'
               }
             >
               {ratingSaveError
                 ? null
                 : isSaving
-                ? 'Wird gesichert...'
-                : lastSavedTime
-                ? `Gesichert (${lastSavedTime.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
-                : 'Auto-Save aktiv'}
+                  ? 'Wird gesichert...'
+                  : lastSavedTime
+                    ? `Gesichert (${lastSavedTime.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
+                    : 'Auto-Save aktiv'}
             </StatusBanner>
           </div>
 

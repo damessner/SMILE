@@ -48,7 +48,10 @@ afterAll(async () => {
 });
 
 /** Open a socket and resolve once it is open or once it errors/closes. */
-function tryConnect(url: string, headers: Record<string, string> = {}): Promise<{
+function tryConnect(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<{
   opened: boolean;
   statusCode?: number;
   error?: string;

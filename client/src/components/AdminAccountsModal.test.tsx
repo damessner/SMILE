@@ -45,7 +45,7 @@ function renderModal() {
       <ConfirmProvider>
         <AdminAccountsModal onClose={() => {}} />
       </ConfirmProvider>
-    </ToastProvider>
+    </ToastProvider>,
   );
 }
 
@@ -96,7 +96,7 @@ describe('AdminAccountsModal', () => {
     await user.click(issueButtons[1]);
     const confirmDialog = screen.getByRole('alertdialog');
     await user.click(
-      within(confirmDialog).getByRole('button', { name: /einmal-passwort erstellen/i })
+      within(confirmDialog).getByRole('button', { name: /einmal-passwort erstellen/i }),
     );
 
     await waitFor(() => expect(screen.getByText('kQ7bTn2pLmZ9xR4w')).toBeInTheDocument());
@@ -107,9 +107,7 @@ describe('AdminAccountsModal', () => {
     expect(writeText).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: /notiert/i }));
-    await waitFor(() =>
-      expect(screen.queryByText('kQ7bTn2pLmZ9xR4w')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByText('kQ7bTn2pLmZ9xR4w')).not.toBeInTheDocument());
   });
 
   it('surfaces a load failure instead of an empty account list', async () => {
@@ -151,7 +149,7 @@ describe('AdminAccountsModal', () => {
     await user.click(adminRow);
     const confirmDialog = screen.getByRole('alertdialog');
     await user.click(
-      within(confirmDialog).getByRole('button', { name: /passwortwechsel erzwingen/i })
+      within(confirmDialog).getByRole('button', { name: /passwortwechsel erzwingen/i }),
     );
     await waitFor(() => expect(requestPasswordReset).toHaveBeenCalledWith('admin'));
   });

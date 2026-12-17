@@ -70,7 +70,8 @@ export const FormField: React.FC<FormFieldProps> = ({
       typeof children.props['aria-describedby'] === 'string'
         ? children.props['aria-describedby']
         : undefined;
-    const mergedDescribedBy = [existingDescribedBy, describedBy].filter(Boolean).join(' ') || undefined;
+    const mergedDescribedBy =
+      [existingDescribedBy, describedBy].filter(Boolean).join(' ') || undefined;
     renderedControl = React.cloneElement(children, {
       id: controlId,
       ...(mergedDescribedBy ? { 'aria-describedby': mergedDescribedBy } : {}),

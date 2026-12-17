@@ -15,27 +15,26 @@ import type { Identity } from './guards.js';
 // `vi.mock` is hoisted above the imports, so the stubs its factory closes over must be
 // hoisted with it — a plain top-level `const` is still in the temporal dead zone.
 const { hasLwDutySlot, isSchoolLeader, getClassAccess, getGlobalAccess } = vi.hoisted(() => ({
-hasLwDutySlot: vi.fn<(teacherId: number, now?: Date) => Promise<boolean>>(async () => false),
-isSchoolLeader: vi.fn<(user: unknown) => Promise<boolean>>(async () => false),
-getClassAccess: vi.fn<(user: unknown, classId: number) => Promise<{ canRecord: boolean }>>(
-async () => ({ canRecord: false }),
-),
-getGlobalAccess: vi.fn<(user: unknown) => Promise<{ classIds: number[] | null }>>(
-async () => ({ classIds: [] }),
-),
+  hasLwDutySlot: vi.fn<(teacherId: number, now?: Date) => Promise<boolean>>(async () => false),
+  isSchoolLeader: vi.fn<(user: unknown) => Promise<boolean>>(async () => false),
+  getClassAccess: vi.fn<(user: unknown, classId: number) => Promise<{ canRecord: boolean }>>(
+    async () => ({ canRecord: false }),
+  ),
+  getGlobalAccess: vi.fn<(user: unknown) => Promise<{ classIds: number[] | null }>>(async () => ({
+    classIds: [],
+  })),
 }));
 
 vi.mock('./guards.js', async (importOriginal) => {
-const actual = await importOriginal<typeof import('./guards.js')>();
-return {
-...actual,
-hasLwDutySlot,
-isSchoolLeader,
-getClassAccess,
-getGlobalAccess,
-};
+  const actual = await importOriginal<typeof import('./guards.js')>();
+  return {
+    ...actual,
+    hasLwDutySlot,
+    isSchoolLeader,
+    getClassAccess,
+    getGlobalAccess,
+  };
 });
-
 
 /** Wednesday, 10:00 — period 3, inside the bell schedule. */
 const DURING_SCHOOL = new Date(2026, 9, 7, 10, 0, 0, 0);
@@ -44,12 +43,7 @@ const OUTSIDE_SCHOOL = new Date(2026, 9, 7, 22, 0, 0, 0);
 
 const teacher = (teacherId: number): Identity => ({ role: 'teacher', teacherId });
 
-import {
-  canActOnTimeout,
-  canSeeLwRoom,
-  isLwDutyTeacher,
-  timeoutVisibility,
-} from './lw-duty.js';
+import { canActOnTimeout, canSeeLwRoom, isLwDutyTeacher, timeoutVisibility } from './lw-duty.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -63,7 +57,7 @@ describe('isLwDutyTeacher', () => {
   it('is true for the teacher holding the LW slot in the running period', async () => {
     hasLwDutySlot.mockResolvedValue(true);
     expect(await isLwDutyTeacher(teacher(42), DURING_SCHOOL)).toBe(true);
-expect(hasLwDutySlot).toHaveBeenCalledWith(42, DURING_SCHOOL);
+    expect(hasLwDutySlot).toHaveBeenCalledWith(42, DURING_SCHOOL);
   });
 
   it('is false for a teacher who holds no LW slot', async () => {
@@ -175,7 +169,9 @@ describe('timeoutVisibility', () => {
   it('refuses a pupil outright rather than scoping them to nothing', async () => {
     // An empty list would be indistinguishable from "you happen to have no time-outs", which
     // is a misleading answer for an account that may never read the list at all.
-    await expect(timeoutVisibility({ role: 'pupil', teacherId: 7 }, DURING_SCHOOL)).resolves.toEqual({
+    await expect(
+      timeoutVisibility({ role: 'pupil', teacherId: 7 }, DURING_SCHOOL),
+    ).resolves.toEqual({
       onDuty: false,
       classIds: null,
       forbidden: true,

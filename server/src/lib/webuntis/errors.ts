@@ -30,7 +30,11 @@ export class WebUntisError extends Error {
   /** Whether a queued write may be retried without human intervention. */
   readonly retryable: boolean;
 
-  constructor(code: WebUntisErrorCode, message: string, options: { retryable?: boolean; cause?: unknown } = {}) {
+  constructor(
+    code: WebUntisErrorCode,
+    message: string,
+    options: { retryable?: boolean; cause?: unknown } = {},
+  ) {
     super(message, { cause: options.cause });
     this.name = 'WebUntisError';
     this.code = code;
@@ -46,7 +50,10 @@ export function isWebUntisError(err: unknown): err is WebUntisError {
 }
 
 /** Map any caught value onto the contract, preserving a known code. */
-export function asWebUntisError(err: unknown, fallbackCode: WebUntisErrorCode = 'WEBUNTIS_UNAVAILABLE'): WebUntisError {
+export function asWebUntisError(
+  err: unknown,
+  fallbackCode: WebUntisErrorCode = 'WEBUNTIS_UNAVAILABLE',
+): WebUntisError {
   if (isWebUntisError(err)) return err;
   const message = err instanceof Error ? err.message : String(err);
   return new WebUntisError(fallbackCode, message, { cause: err });

@@ -78,7 +78,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             badge: (
               <span
                 className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                  folderTab === 'offen' ? 'bg-surface-0/20 text-(--btn-primary-fg)' : 'bg-surface-2 text-on-surface-muted'
+                  folderTab === 'offen'
+                    ? 'bg-surface-0/20 text-(--btn-primary-fg)'
+                    : 'bg-surface-2 text-on-surface-muted'
                 }`}
               >
                 {openCount}
@@ -93,7 +95,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             badge: (
               <span
                 className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                  folderTab === 'bewertet' ? 'bg-surface-0/20 text-(--btn-success-fg)' : 'bg-surface-2 text-on-surface-muted'
+                  folderTab === 'bewertet'
+                    ? 'bg-surface-0/20 text-(--btn-success-fg)'
+                    : 'bg-surface-2 text-on-surface-muted'
                 }`}
               >
                 {submittedCount}
@@ -104,48 +108,55 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
       />
 
       {/* Subject Group Filter (Meine Schüler vs Ganze Klasse) when subject is split */}
-      {isSubjectGrouped && totalPupilCount && myPupilCount !== undefined && myPupilCount < totalPupilCount && (
-        <SegmentedTabs<'my_pupils' | 'all'>
-          mode="toggle"
-          variant="custom"
-          aria-label="Schülergruppe filtern"
-          value={groupFilterMode}
-          onChange={(mode) => onToggleGroupFilter?.(mode)}
-          className="grid grid-cols-2 gap-1 p-1 bg-surface-0/80 rounded-2xl border border-hairline mb-2.5"
-          itemClassName="min-h-[40px] py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition"
-          activeItemClassName="bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-bold"
-          inactiveItemClassName="text-on-surface-muted hover:text-on-surface"
-          items={[
-            {
-              value: 'my_pupils',
-              label: 'Meine Schüler',
-              icon: <Users className="w-3.5 h-3.5" aria-hidden="true" />,
-              badge: (
-                <span
-                  className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                    groupFilterMode === 'my_pupils' ? 'bg-surface-0/20 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
-                  }`}
-                >
-                  {myPupilCount}
-                </span>
-              ),
-            },
-            {
-              value: 'all',
-              label: 'Ganze Klasse',
-              badge: (
-                <span
-                  className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
-                    groupFilterMode === 'all' ? 'bg-surface-0/20 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
-                  }`}
-                >
-                  {totalPupilCount}
-                </span>
-              ),
-            },
-          ]}
-        />
-      )}
+      {isSubjectGrouped &&
+        totalPupilCount &&
+        myPupilCount !== undefined &&
+        myPupilCount < totalPupilCount && (
+          <SegmentedTabs<'my_pupils' | 'all'>
+            mode="toggle"
+            variant="custom"
+            aria-label="Schülergruppe filtern"
+            value={groupFilterMode}
+            onChange={(mode) => onToggleGroupFilter?.(mode)}
+            className="grid grid-cols-2 gap-1 p-1 bg-surface-0/80 rounded-2xl border border-hairline mb-2.5"
+            itemClassName="min-h-[40px] py-1.5 px-2 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition"
+            activeItemClassName="bg-(--btn-info-bg) text-(--btn-info-fg) shadow-md font-bold"
+            inactiveItemClassName="text-on-surface-muted hover:text-on-surface"
+            items={[
+              {
+                value: 'my_pupils',
+                label: 'Meine Schüler',
+                icon: <Users className="w-3.5 h-3.5" aria-hidden="true" />,
+                badge: (
+                  <span
+                    className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
+                      groupFilterMode === 'my_pupils'
+                        ? 'bg-surface-0/20 text-on-accent'
+                        : 'bg-surface-2 text-on-surface-muted'
+                    }`}
+                  >
+                    {myPupilCount}
+                  </span>
+                ),
+              },
+              {
+                value: 'all',
+                label: 'Ganze Klasse',
+                badge: (
+                  <span
+                    className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${
+                      groupFilterMode === 'all'
+                        ? 'bg-surface-0/20 text-on-accent'
+                        : 'bg-surface-2 text-on-surface-muted'
+                    }`}
+                  >
+                    {totalPupilCount}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
 
       {/* Quick Pupil Filter */}
       {currentList.length > 0 && (
@@ -186,19 +197,29 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
             {currentList.length > 0 ? (
               <div>
                 <strong className="text-on-surface block mb-1">Keine Treffer</strong>
-                <span>Keine Schüler*innen passen zum Filter &bdquo;{searchQuery.trim()}&ldquo;.</span>
+                <span>
+                  Keine Schüler*innen passen zum Filter &bdquo;{searchQuery.trim()}&ldquo;.
+                </span>
               </div>
             ) : folderTab === 'offen' ? (
               <div>
                 <span className="text-2xl block mb-2">🎉</span>
                 <strong className="text-on-surface block mb-1">Alle Schüler bewertet!</strong>
-                <span>Alle Schüler dieser Klasse wurden bereits eingereicht. Sie finden diese im Ordner &bdquo;Bewertet&ldquo;.</span>
+                <span>
+                  Alle Schüler dieser Klasse wurden bereits eingereicht. Sie finden diese im Ordner
+                  &bdquo;Bewertet&ldquo;.
+                </span>
               </div>
             ) : (
               <div>
-                <ClipboardList className="w-8 h-8 block mb-2 mx-auto opacity-60" aria-hidden="true" />
+                <ClipboardList
+                  className="w-8 h-8 block mb-2 mx-auto opacity-60"
+                  aria-hidden="true"
+                />
                 <strong className="text-on-surface block mb-1">Noch keine Einreichungen</strong>
-                <span>Bewerten Sie einen Schüler und klicken Sie auf &bdquo;Ranking einreichen&ldquo;.</span>
+                <span>
+                  Bewerten Sie einen Schüler und klicken Sie auf &bdquo;Ranking einreichen&ldquo;.
+                </span>
               </div>
             )}
           </div>
@@ -222,7 +243,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
               >
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-sm truncate block leading-tight">{p.fullName}</span>
+                    <span className="font-semibold text-sm truncate block leading-tight">
+                      {p.fullName}
+                    </span>
                     {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-positive shrink-0" />}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
@@ -232,14 +255,10 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                       </span>
                     )}
                     {p.greenCardCount > 0 && (
-                      <span className="text-2xs text-positive font-bold">
-                        ★ {p.greenCardCount}
-                      </span>
+                      <span className="text-2xs text-positive font-bold">★ {p.greenCardCount}</span>
                     )}
                     {p.yellowCardCount > 0 && (
-                      <span className="text-2xs text-caution font-bold">
-                        ▲ {p.yellowCardCount}
-                      </span>
+                      <span className="text-2xs text-caution font-bold">▲ {p.yellowCardCount}</span>
                     )}
                   </div>
                 </div>

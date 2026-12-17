@@ -9,10 +9,10 @@ describe('parsePupilGroupMappings', () => {
         classId: 445,
         className: '2F',
         subjects: {
-          'DigGB': { teachers: [130], groups: ['DigGB_2F_STA'] },
-          'TUD': { teachers: [247], groups: ['TUD_2F_AKU'] },
+          DigGB: { teachers: [130], groups: ['DigGB_2F_STA'] },
+          TUD: { teachers: [247], groups: ['TUD_2F_AKU'] },
           'R KATH': { teachers: [265], groups: ['RKATH_2F_LOM'] },
-          'ITAL': { teachers: [99], groups: ['ITAL_2F'] },
+          ITAL: { teachers: [99], groups: ['ITAL_2F'] },
         },
       },
     };
@@ -47,9 +47,9 @@ describe('parsePupilGroupMappings', () => {
         classId: 445,
         className: '2F',
         subjects: {
-          'D': { teachers: [28], groups: ['D_2F'] },
-          'SD': { teachers: [28], groups: ['SD_2F'] },
-          'BFUD': { teachers: [28], groups: ['BFUD_2F'] },
+          D: { teachers: [28], groups: ['D_2F'] },
+          SD: { teachers: [28], groups: ['SD_2F'] },
+          BFUD: { teachers: [28], groups: ['BFUD_2F'] },
         },
       },
     };
@@ -73,7 +73,7 @@ describe('parsePupilGroupMappings', () => {
         classId: 445,
         className: '2F',
         subjects: {
-          'E': { teachers: [37, 237], groups: ['E_2F'] },
+          E: { teachers: [37, 237], groups: ['E_2F'] },
         },
       },
     };
@@ -84,7 +84,7 @@ describe('parsePupilGroupMappings', () => {
       expect.arrayContaining([
         { pupilId: 103, classId: 445, subjectCode: 'E', teacherId: 37, groupName: 'E_2F' },
         { pupilId: 103, classId: 445, subjectCode: 'E', teacherId: 237, groupName: 'E_2F' },
-      ])
+      ]),
     );
   });
 
@@ -94,8 +94,8 @@ describe('parsePupilGroupMappings', () => {
         name: 'Test Student',
         classId: 445,
         subjects: {
-          'UNKNOWN_SUBJECT_XYZ': { teachers: [12], groups: ['XYZ'] },
-          'M': { teachers: [50], groups: ['M_2F'] },
+          UNKNOWN_SUBJECT_XYZ: { teachers: [12], groups: ['XYZ'] },
+          M: { teachers: [50], groups: ['M_2F'] },
         },
       },
     };
@@ -110,15 +110,15 @@ describe('parsePupilGroupMappings', () => {
     const input = {
       'invalid-id': {
         classId: 445,
-        subjects: { 'M': { teachers: [50] } },
+        subjects: { M: { teachers: [50] } },
       },
       '105': {
         classId: -1,
-        subjects: { 'M': { teachers: [50] } },
+        subjects: { M: { teachers: [50] } },
       },
       '106': {
         classId: 445,
-        subjects: { 'M': { teachers: [-1, 0, null as any] } },
+        subjects: { M: { teachers: [-1, 0, null as any] } },
       },
     };
 

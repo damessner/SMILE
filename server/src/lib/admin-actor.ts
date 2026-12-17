@@ -35,7 +35,7 @@ export async function ensureAdminActorTeacher(username: string): Promise<number>
   if (occupied.length > 0) {
     throw new Error(
       `Teacher ids >= ${ADMIN_ACTOR_TEACHER_ID_BASE} are already in use (id ${occupied[0].id}). ` +
-        'Pick a free range before seeding, so administrator writes are not attributed to a colleague.'
+        'Pick a free range before seeding, so administrator writes are not attributed to a colleague.',
     );
   }
 
@@ -59,7 +59,9 @@ export async function ensureAdminActorTeacher(username: string): Promise<number>
  */
 async function nextReservedTeacherId(): Promise<number> {
   const rows = await db
-    .select({ nextId: sql<number>`COALESCE(MAX(${teachers.id}), ${ADMIN_ACTOR_TEACHER_ID_BASE - 1}) + 1` })
+    .select({
+      nextId: sql<number>`COALESCE(MAX(${teachers.id}), ${ADMIN_ACTOR_TEACHER_ID_BASE - 1}) + 1`,
+    })
     .from(teachers)
     .where(sql`${teachers.id} < ${ADMIN_ACTOR_TEACHER_ID_BASE}`);
   const candidate = rows[0]?.nextId ?? ADMIN_ACTOR_TEACHER_ID_BASE;

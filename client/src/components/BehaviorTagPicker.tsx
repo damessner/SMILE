@@ -84,10 +84,9 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
       </div>
 
       {filtered.length > 0 ? (
-        <div
-          role="group"
+        <fieldset
           aria-label={label}
-          className={compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-2'}
+          className={`border-0 p-0 m-0 ${compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-2'}`}
         >
           {filtered.map((tag) => {
             const isSelected = selectedTagId === tag.id;
@@ -98,7 +97,9 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
                 aria-pressed={isSelected}
                 onClick={() => onSelectTag(isSelected ? null : tag.id)}
                 className={`pressable focus-ring flex items-center justify-between gap-1.5 rounded-full border text-left leading-tight transition ${
-                  compact ? 'px-3 py-1.5 text-2xs font-semibold' : 'min-h-[38px] px-3.5 py-2 text-xs font-semibold'
+                  compact
+                    ? 'px-3 py-1.5 text-2xs font-semibold'
+                    : 'min-h-[38px] px-3.5 py-2 text-xs font-semibold'
                 } ${
                   isSelected
                     ? ACTIVE_CHIP_STYLES[targetType]
@@ -115,7 +116,7 @@ export const BehaviorTagPicker: React.FC<BehaviorTagPickerProps> = ({
               </button>
             );
           })}
-        </div>
+        </fieldset>
       ) : (
         <p className="text-2xs text-on-surface-muted italic">
           Noch keine aktiven Tags für diese Kategorie hinterlegt.

@@ -78,18 +78,12 @@ describe('WhatsNewDialog', () => {
     const onOpenHistory = vi.fn();
 
     render(
-      <WhatsNewDialog
-        currentUser={teacherUser}
-        onClose={onClose}
-        onOpenHistory={onOpenHistory}
-      />,
+      <WhatsNewDialog currentUser={teacherUser} onClose={onClose} onOpenHistory={onOpenHistory} />,
     );
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Was ist neu in SMILE/ })).toBeInTheDocument();
-    expect(
-      screen.getByText(new RegExp(`Version ${LATEST_RELEASE.version}`)),
-    ).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Version ${LATEST_RELEASE.version}`))).toBeInTheDocument();
     expect(screen.getByText(LATEST_RELEASE.notes[0]!.title)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Alle Änderungen ansehen/ }));
@@ -108,9 +102,7 @@ describe('ReleaseHistoryModal', () => {
 
     render(<ReleaseHistoryModal onClose={onClose} onStartTour={onStartTour} />);
 
-    expect(
-      screen.getByRole('heading', { name: /Hilfe & Versionsverlauf/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Hilfe & Versionsverlauf/ })).toBeInTheDocument();
     for (const release of RELEASES) {
       expect(screen.getByText(`v${release.version}`)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: release.title })).toBeInTheDocument();

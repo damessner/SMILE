@@ -226,10 +226,7 @@ export async function reconcileWebUntisClassregDeletion(
       const upsertKey = `classreg:upsert:${payload.sourceId}`;
       const cancelled = await cancelPendingWebUntisOutboxByKey(upsertKey);
       if (cancelled) return;
-      if (
-        options?.onlyIfUpsertExists &&
-        typeof hasActiveOrSentWebUntisOutboxByKey === 'function'
-      ) {
+      if (options?.onlyIfUpsertExists && typeof hasActiveOrSentWebUntisOutboxByKey === 'function') {
         const wasSentOrProcessing = await hasActiveOrSentWebUntisOutboxByKey(upsertKey);
         if (!wasSentOrProcessing) return;
       }

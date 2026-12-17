@@ -149,12 +149,10 @@ export function validateBatchItems(
   for (const raw of inputs) {
     // `inputs` is untrusted JSON. A non-string is distinguished from `''`, because
     // `''` is itself a legal rating (clearing a cell) while a missing rating is not.
-    const itemKey = typeof (raw as BatchItemInput)?.itemKey === 'string'
-      ? (raw as BatchItemInput).itemKey
-      : null;
-    const rating = typeof (raw as BatchItemInput)?.rating === 'string'
-      ? (raw as BatchItemInput).rating
-      : null;
+    const itemKey =
+      typeof (raw as BatchItemInput)?.itemKey === 'string' ? (raw as BatchItemInput).itemKey : null;
+    const rating =
+      typeof (raw as BatchItemInput)?.rating === 'string' ? (raw as BatchItemInput).rating : null;
     const version = (raw as BatchItemInput | null)?.version;
 
     // An empty key is rejected by this check rather than left to the lookup below,

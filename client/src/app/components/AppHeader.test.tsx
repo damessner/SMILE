@@ -69,7 +69,9 @@ function installDesktopVisibilityMock() {
       if (this.classList.contains('sm:hidden')) {
         return [] as unknown as DOMRectList;
       }
-      return [{ top: 0, left: 0, right: 200, bottom: 36, width: 200, height: 36 }] as unknown as DOMRectList;
+      return [
+        { top: 0, left: 0, right: 200, bottom: 36, width: 200, height: 36 },
+      ] as unknown as DOMRectList;
     },
   });
   return () => {
@@ -253,7 +255,9 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     fireEvent.click(lightItem);
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(localStorage.getItem('smile_theme')).toBe('light');
-    expect(screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' }),
+    ).not.toBeInTheDocument();
 
     // Re-open menu and switch back to dark mode.
     fireEvent.click(avatarBtn);
@@ -400,7 +404,12 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
   });
 
   it('starts the live-sync button aria-label with its visible label in Live, Sync, and Störung states', () => {
-    const { rerender } = renderMobileHeader({ isOnline: true, isConnected: true, connectionError: null, queuedCount: 0 });
+    const { rerender } = renderMobileHeader({
+      isOnline: true,
+      isConnected: true,
+      connectionError: null,
+      queuedCount: 0,
+    });
     const liveBtn = screen.getByRole('button', { name: /^Live/ });
     expect(liveBtn).toHaveTextContent('Live');
 

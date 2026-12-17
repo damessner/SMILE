@@ -20,7 +20,11 @@ import { BehaviorPyramid } from './BehaviorPyramid';
 import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
+import {
+  getPupilBehaviorProfile,
+  savePupilBehaviorAction,
+  deletePupilBehaviorAction,
+} from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Button, Dialog, FormField, IconButton, SegmentedTabs, TabPanel } from './ui';
@@ -50,10 +54,18 @@ const HISTORY_TYPE_OPTIONS: Array<{
   label: string;
   activeClass: string;
 }> = [
-  { key: 'green', label: 'Grün', activeClass: 'bg-emerald-500/20 text-positive border-emerald-400/50' },
+  {
+    key: 'green',
+    label: 'Grün',
+    activeClass: 'bg-emerald-500/20 text-positive border-emerald-400/50',
+  },
   { key: 'yellow', label: 'Gelb', activeClass: 'bg-amber-500/20 text-caution border-amber-400/50' },
   { key: 'red', label: 'Rot', activeClass: 'bg-rose-500/20 text-critical border-rose-400/50' },
-  { key: 'timeout', label: 'Time-Out', activeClass: 'bg-orange-500/20 text-warning border-orange-400/50' },
+  {
+    key: 'timeout',
+    label: 'Time-Out',
+    activeClass: 'bg-orange-500/20 text-warning border-orange-400/50',
+  },
   { key: 'cooldown', label: 'Cool-Down', activeClass: 'bg-sky-500/20 text-info border-sky-400/50' },
 ];
 
@@ -99,12 +111,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [historyEndDate, setHistoryEndDate] = useState<string>(
     () => initialHistoryFilter?.endDate ?? '',
   );
-  const [historyTagId, setHistoryTagId] = useState<string>(
-    () => initialHistoryFilter?.tagId ?? '',
-  );
-  const [historyQuery, setHistoryQuery] = useState<string>(
-    () => initialHistoryFilter?.query ?? '',
-  );
+  const [historyTagId, setHistoryTagId] = useState<string>(() => initialHistoryFilter?.tagId ?? '');
+  const [historyQuery, setHistoryQuery] = useState<string>(() => initialHistoryFilter?.query ?? '');
 
   // New action form state
   const [actionNotes, setActionNotes] = useState('');
@@ -123,7 +131,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
       if (dominant) setSelectedStage(dominant);
       else if (data.stages.length > 0) setSelectedStage(data.stages[0]);
     } catch {
-      const message = 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
+      const message =
+        'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
       setError(message);
       toast.error(message);
     } finally {
@@ -131,6 +140,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload profile only when pupilId changes.
   useEffect(() => {
     loadProfile();
   }, [pupilId]);
@@ -303,7 +313,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             Schülerprofil konnte nicht geladen werden
           </h2>
           <p className="text-sm text-on-surface-variant">
-            {error || 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
+            {error ||
+              'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
           </p>
         </div>
         <div className="flex items-center justify-center gap-2 pt-1">
@@ -337,636 +348,660 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
       backdropClassName="print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
       panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:static print:inset-auto print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible print:text-black print-paper-on-print"
     >
-        {/* Top Header Bar */}
-        <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-caution border border-amber-500/30 flex items-center justify-center font-bold text-lg">
-              {pupil.fullName.charAt(0)}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id="pupil-profile-modal-title" className="text-xl font-bold text-on-surface print:text-black">
-                  {pupil.fullName}
-                </h2>
-                <span className="px-2 py-0.5 rounded-md bg-surface-2 text-on-surface-variant text-sm font-semibold">
-                  Klasse {pupil.className}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-caution border border-amber-500/30 text-sm font-semibold">
-                  Rang: {pupil.currentRank}
-                </span>
-              </div>
-              <p className="text-sm text-on-surface-muted print:text-gray-600 mt-0.5">
-                Pädagogisches Verhaltensprofil &amp; Stufenpyramide (Österreichisches Schulmodell)
-              </p>
-            </div>
+      {/* Top Header Bar */}
+      <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-caution border border-amber-500/30 flex items-center justify-center font-bold text-lg">
+            {pupil.fullName.charAt(0)}
           </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2
+                id="pupil-profile-modal-title"
+                className="text-xl font-bold text-on-surface print:text-black"
+              >
+                {pupil.fullName}
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-surface-2 text-on-surface-variant text-sm font-semibold">
+                Klasse {pupil.className}
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-caution border border-amber-500/30 text-sm font-semibold">
+                Rang: {pupil.currentRank}
+              </span>
+            </div>
+            <p className="text-sm text-on-surface-muted print:text-gray-600 mt-0.5">
+              Pädagogisches Verhaltensprofil &amp; Stufenpyramide (Österreichisches Schulmodell)
+            </p>
+          </div>
+        </div>
 
-          {/* Action Buttons & Grade Badge */}
-          <div className="flex items-center gap-2">
-            <span
-              className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 ${
-                grade === 'Sehr gut'
-                  ? 'bg-emerald-500/20 text-positive border border-emerald-400/40 ring-1 ring-emerald-400/30'
-                  : grade === 'Gut'
+        {/* Action Buttons & Grade Badge */}
+        <div className="flex items-center gap-2">
+          <span
+            className={`px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 ${
+              grade === 'Sehr gut'
+                ? 'bg-emerald-500/20 text-positive border border-emerald-400/40 ring-1 ring-emerald-400/30'
+                : grade === 'Gut'
                   ? 'bg-sky-500/20 text-info border border-sky-400/40'
                   : grade === 'Zufriedenstellend'
-                  ? 'bg-amber-500/20 text-caution border border-amber-400/40'
-                  : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
-              }`}
-            >
-              <Crown className="w-4 h-4" />
-              <span>Verhaltensnote: {grade}</span>
-            </span>
+                    ? 'bg-amber-500/20 text-caution border border-amber-400/40'
+                    : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
+            }`}
+          >
+            <Crown className="w-4 h-4" />
+            <span>Verhaltensnote: {grade}</span>
+          </span>
 
-            <IconButton
-              label="Drucken / PDF"
-              tooltip
-              variant="secondary"
-              onClick={handlePrint}
-              className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface border-hairline-strong print:hidden"
-            >
-              <Printer className="w-4 h-4" />
-            </IconButton>
+          <IconButton
+            label="Drucken / PDF"
+            tooltip
+            variant="secondary"
+            onClick={handlePrint}
+            className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface border-hairline-strong print:hidden"
+          >
+            <Printer className="w-4 h-4" />
+          </IconButton>
 
-            <IconButton
-              label="Schließen"
-              tooltip
-              variant="secondary"
-              onClick={onClose}
-              className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
-            >
-              <X className="w-5 h-5" />
-            </IconButton>
-          </div>
+          <IconButton
+            label="Schließen"
+            tooltip
+            variant="secondary"
+            onClick={onClose}
+            className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
+          >
+            <X className="w-5 h-5" />
+          </IconButton>
         </div>
+      </div>
 
-        {/* Navigation Tabs */}
-        <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 overflow-x-auto print:hidden">
-          <SegmentedTabs<'pyramid' | 'actions' | 'history'>
-            mode="tabs"
-            variant="custom"
+      {/* Navigation Tabs */}
+      <div className="shrink-0 bg-surface-1/60 px-4 sm:px-6 py-2 border-b border-hairline/80 overflow-x-auto print:hidden">
+        <SegmentedTabs<'pyramid' | 'actions' | 'history'>
+          mode="tabs"
+          variant="custom"
+          idPrefix="pupil-profile"
+          aria-label="Profilbereiche"
+          value={activeTab}
+          onChange={setActiveTab}
+          className="flex items-center gap-2"
+          itemClassName="min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2"
+          activeItemClassName="bg-accent text-on-accent shadow-md font-bold"
+          inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
+          items={[
+            {
+              value: 'pyramid',
+              label: 'Stufenpyramide',
+              icon: <Sparkles className="w-4 h-4" aria-hidden="true" />,
+            },
+            {
+              value: 'actions',
+              label: `Maßnahmen-Dokumentation (${actions.length})`,
+              icon: <FileText className="w-4 h-4" aria-hidden="true" />,
+            },
+            {
+              value: 'history',
+              label: `Karten- & Vorfallshistorie (${cards.length + timeouts.length})`,
+              icon: <Clock className="w-4 h-4" aria-hidden="true" />,
+            },
+          ]}
+        />
+      </div>
+
+      {/* Tab Content Container */}
+      <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6 print:overflow-visible print:p-2">
+        {/* TAB 1: STUFENPYRAMIDE */}
+        {activeTab === 'pyramid' && (
+          <TabPanel
             idPrefix="pupil-profile"
-            aria-label="Profilbereiche"
-            value={activeTab}
-            onChange={setActiveTab}
-            className="flex items-center gap-2"
-            itemClassName="min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2"
-            activeItemClassName="bg-accent text-on-accent shadow-md font-bold"
-            inactiveItemClassName="text-on-surface-muted hover:text-on-surface hover:bg-surface-2"
-            items={[
-              {
-                value: 'pyramid',
-                label: 'Stufenpyramide',
-                icon: <Sparkles className="w-4 h-4" aria-hidden="true" />,
-              },
-              {
-                value: 'actions',
-                label: `Maßnahmen-Dokumentation (${actions.length})`,
-                icon: <FileText className="w-4 h-4" aria-hidden="true" />,
-              },
-              {
-                value: 'history',
-                label: `Karten- & Vorfallshistorie (${cards.length + timeouts.length})`,
-                icon: <Clock className="w-4 h-4" aria-hidden="true" />,
-              },
-            ]}
-          />
-        </div>
+            value="pyramid"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* Left Column: Visual Pyramid */}
+            <div className="lg:col-span-8 bg-surface-1/60 border border-hairline/80 rounded-2xl p-4 md:p-6 shadow-inner">
+              <BehaviorPyramid
+                stages={stages}
+                calculation={calculation}
+                selectedStageLevel={selectedStage?.level}
+                onSelectStage={(s) => setSelectedStage(s)}
+              />
+            </div>
 
-        {/* Tab Content Container */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6 print:overflow-visible print:p-2">
-          {/* TAB 1: STUFENPYRAMIDE */}
-          {activeTab === 'pyramid' && (
-            <TabPanel
-              idPrefix="pupil-profile"
-              value="pyramid"
-              className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
-            >
-              {/* Left Column: Visual Pyramid */}
-              <div className="lg:col-span-8 bg-surface-1/60 border border-hairline/80 rounded-2xl p-4 md:p-6 shadow-inner">
-                <BehaviorPyramid
-                  stages={stages}
-                  calculation={calculation}
-                  selectedStageLevel={selectedStage?.level}
-                  onSelectStage={(s) => setSelectedStage(s)}
-                />
-              </div>
-
-              {/* Right Column: Stage Details & Action Recording */}
-              <div className="lg:col-span-4 space-y-4">
-                {selectedStage ? (
-                  <div
-                    className={`rounded-2xl border p-5 shadow-lg ${
-                      selectedStage.type === 'green'
-                        ? 'bg-emerald-950/25 border-emerald-500/35 text-on-surface'
-                        : selectedStage.type === 'neutral'
+            {/* Right Column: Stage Details & Action Recording */}
+            <div className="lg:col-span-4 space-y-4">
+              {selectedStage ? (
+                <div
+                  className={`rounded-2xl border p-5 shadow-lg ${
+                    selectedStage.type === 'green'
+                      ? 'bg-emerald-950/25 border-emerald-500/35 text-on-surface'
+                      : selectedStage.type === 'neutral'
                         ? 'bg-surface-1 border-hairline text-on-surface'
                         : 'bg-rose-950/25 border-rose-500/35 text-on-surface'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-hairline">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold ${
-                            selectedStage.type === 'green'
-                              ? 'bg-emerald-500/20 text-positive border border-emerald-400/40'
-                              : selectedStage.type === 'neutral'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-hairline">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold ${
+                          selectedStage.type === 'green'
+                            ? 'bg-emerald-500/20 text-positive border border-emerald-400/40'
+                            : selectedStage.type === 'neutral'
                               ? 'bg-surface-2 text-on-surface-variant border border-hairline-strong'
                               : 'bg-rose-500/20 text-critical border border-rose-400/40'
-                          }`}
-                        >
-                          {selectedStage.level > 0 ? `+${selectedStage.level}` : selectedStage.level}
-                        </span>
-                        <h3 className="font-bold text-base text-on-surface">{selectedStage.title}</h3>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 text-sm">
-                      <div>
-                        <span className="text-on-surface-muted font-bold uppercase tracking-wider text-2xs block">
-                          Pädagogische Beschreibung:
-                        </span>
-                        <p className="text-on-surface-variant mt-0.5 leading-relaxed">
-                          {selectedStage.description}
-                        </p>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-surface-0/60 border border-hairline/80 space-y-1">
-                        <div className="flex items-center justify-between text-2xs">
-                          <span className="text-on-surface-muted">Auslöser / Richtwert:</span>
-                          <span className="font-bold text-caution">
-                            {selectedStage.thresholdLabel}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-2xs">
-                          <span className="text-on-surface-muted">Verhaltensnote:</span>
-                          <span className="font-bold text-on-surface">
-                            {selectedStage.defaultGrade}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Action recording box */}
-                      <div className="pt-3 border-t border-hairline space-y-2.5">
-                        <BehaviorTagPicker
-                          targetType="stage_action"
-                          tags={behaviorTags}
-                          selectedTagId={actionTagId}
-                          onSelectTag={setActionTagId}
-                          compact
-                        />
-                        <FormField
-                          label="Maßnahme zu dieser Stufe dokumentieren:"
-                          labelClassName="text-on-surface-variant font-bold text-2xs block"
-                          className="space-y-2"
-                        >
-                          <textarea
-                            value={actionNotes}
-                            onChange={(e) => setActionNotes(e.target.value)}
-                            placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
-                            rows={2}
-                            className="field w-full px-3 py-2 rounded-xl bg-surface-1 text-sm focus:border-amber-400"
-                          />
-                        </FormField>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => handleRecordAction(selectedStage)}
-                          disabled={submittingAction}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl gap-1.5"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Maßnahme festhalten</span>
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-6 rounded-2xl bg-surface-1/40 border border-hairline text-center text-on-surface-muted text-sm">
-                    Klicken Sie auf eine Stufe in der Pyramide, um Details und Dokumentationsoptionen anzuzeigen.
-                  </div>
-                )}
-
-                {/* Quick Info Box: Austrian school context */}
-                <div className="p-4 rounded-2xl bg-surface-1/60 border border-hairline text-sm text-on-surface-muted space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-on-surface-variant">
-                    <Info className="w-4 h-4 text-info" />
-                    <span>Österreichisches Schulmodell</span>
-                  </div>
-                  <p className="text-2xs text-on-surface-muted leading-relaxed">
-                    Dieses Stufenmodell verbindet positives Verstärken (Lob, Goodies, Urkunden) mit gestufter Disziplinierung (Zurechtweisung, Mitteilungsheft, Schulleitung, Bildungsdirektion Tirol gem. § 49 SchUG).
-                  </p>
-                </div>
-              </div>
-            </TabPanel>
-          )}
-
-          {/* TAB 2: MASSNAHMEN DOKUMENTATION */}
-          {activeTab === 'actions' && (
-            <TabPanel idPrefix="pupil-profile" value="actions" className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-on-surface">
-                    Dokumentierte Verhaltensmaßnahmen
-                  </h3>
-                  <p className="text-sm text-on-surface-muted">
-                    Protokoll über getätigte Interventionen, Elterngespräche, Mitteilungshefteinträge und Auszeichnungen.
-                  </p>
-                </div>
-              </div>
-
-              {actions.length === 0 ? (
-                <div className="py-12 text-center text-on-surface-muted bg-surface-1/40 rounded-2xl border border-hairline/80">
-                  <FileText className="w-10 h-10 text-on-surface-muted mx-auto mb-2" />
-                  <p className="font-semibold text-on-surface-muted">Noch keine Maßnahmen dokumentiert</p>
-                  <p className="text-sm text-on-surface-muted mt-0.5">
-                    Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu protokollieren.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {actions.map((act) => (
-                    <div
-                      key={act.id}
-                      className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-                        act.stage_level > 0
-                          ? 'bg-emerald-950/20 border-emerald-500/30'
-                          : act.stage_level === 0
-                          ? 'bg-surface-1 border-hairline'
-                          : 'bg-rose-950/20 border-rose-500/30'
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2 py-0.5 rounded-lg text-sm font-bold ${
-                              act.stage_level > 0
-                                ? 'bg-emerald-500/20 text-positive border border-emerald-400/30'
-                                : act.stage_level === 0
-                                ? 'bg-surface-2 text-on-surface-variant'
-                                : 'bg-rose-500/20 text-critical border border-rose-400/30'
-                            }`}
-                          >
-                            Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
-                          </span>
-                          <h4 className="font-bold text-on-surface text-sm">{act.stage_title}</h4>
-                          {act.tag_label && (
-                            <BehaviorTagBadge label={act.tag_label} targetType="stage_action" />
-                          )}
-                        </div>
-
-                        {act.notes && (
-                          <p className="text-sm text-on-surface-variant pl-1 mt-1 border-l-2 border-hairline-strong italic">
-                            &bdquo;{act.notes}&ldquo;
-                          </p>
-                        )}
-
-                        <div className="flex items-center gap-3 text-2xs text-on-surface-muted pt-1">
-                          <span>
-                            Erfasst von:{' '}
-                            <strong className="text-caution">{act.teacher_short || 'Lehrkraft'}</strong>
-                          </span>
-                          <span>·</span>
-                          <span>
-                            Datum:{' '}
-                            {new Date(act.action_date).toLocaleDateString('de-AT', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </div>
-                      </div>
-
-                      <IconButton
-                        label="Eintrag entfernen"
-                        tooltip
-                        onClick={() => handleDeleteAction(act)}
-                        className="text-on-surface-muted hover:text-critical hover:bg-rose-950/30 self-end md:self-center"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </IconButton>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </TabPanel>
-          )}
-
-          {/* TAB 3: KARTEN- & VORFALLSHISTORIE */}
-          {activeTab === 'history' && (
-            <TabPanel idPrefix="pupil-profile" value="history" className="space-y-6">
-              {/* History Filter Toolbar */}
-              <div
-                aria-label="Historie filtern"
-                className="rounded-2xl bg-surface-1 border border-hairline p-3.5 space-y-3 print:hidden"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Eintragstyp filtern">
-                    <button
-                      type="button"
-                      aria-pressed={historyTypes.length === 0}
-                      onClick={() => setHistoryTypes([])}
-                      className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
-                        historyTypes.length === 0
-                          ? 'bg-accent/15 text-accent border-accent/40'
-                          : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
-                      }`}
-                    >
-                      Alle
-                    </button>
-                    {HISTORY_TYPE_OPTIONS.map((opt) => {
-                      const active = historyTypes.includes(opt.key);
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleHistoryType(opt.key)}
-                          className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
-                            active
-                              ? opt.activeClass
-                              : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {hasActiveHistoryFilter && (
-                    <button
-                      type="button"
-                      onClick={resetHistoryFilters}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface-variant hover:text-on-surface transition focus-ring cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Filter zurücksetzen</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <Calendar className="w-3 h-3" aria-hidden="true" />
-                      Von
-                    </span>
-                    <input
-                      type="date"
-                      aria-label="Von"
-                      value={historyStartDate}
-                      max={historyEndDate || undefined}
-                      onChange={(e) => setHistoryStartDate(e.target.value)}
-                      className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <Calendar className="w-3 h-3" aria-hidden="true" />
-                      Bis
-                    </span>
-                    <input
-                      type="date"
-                      aria-label="Bis"
-                      value={historyEndDate}
-                      min={historyStartDate || undefined}
-                      onChange={(e) => setHistoryEndDate(e.target.value)}
-                      className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <Tag className="w-3 h-3" aria-hidden="true" />
-                      Verhaltenstag
-                    </span>
-                    <select
-                      aria-label="Verhaltenstag"
-                      value={historyTagId}
-                      onChange={(e) => setHistoryTagId(e.target.value)}
-                      className="field focus-ring px-2.5 py-1.5 text-2xs"
-                    >
-                      <option value="">Alle Tags</option>
-                      {availableHistoryTags.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <Search className="w-3 h-3" aria-hidden="true" />
-                      Stichwort
-                    </span>
-                    <input
-                      type="text"
-                      aria-label="Stichwort"
-                      value={historyQuery}
-                      onChange={(e) => setHistoryQuery(e.target.value)}
-                      placeholder="Notiz, Auftrag, Kürzel..."
-                      className="field focus-ring px-2.5 py-1.5 text-2xs"
-                    />
-                  </label>
-                </div>
-              </div>
-              {/* Cards History */}
-              <div className="space-y-3">
-                <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
-                  <span>Vergebene Verhaltenskarten</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
-                    {hasActiveHistoryFilter
-                      ? `${filteredCards.length} / ${cards.length}`
-                      : cards.length}
-                  </span>
-                </h3>
-
-                {filteredCards.length === 0 ? (
-                  <p className="text-sm text-on-surface-muted italic py-2">
-                    {hasActiveHistoryFilter && cards.length > 0
-                      ? 'Keine Verhaltenskarten für die aktuellen Filter gefunden.'
-                      : 'Keine Verhaltenskarten erfasst.'}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {filteredCards.map((c) => (
-                      <div
-                        key={c.id}
-                        className={`p-3.5 rounded-2xl border text-sm flex flex-col justify-between gap-2 ${
-                          c.card_type === 'green'
-                            ? 'bg-emerald-950/20 border-emerald-500/30 text-on-surface'
-                            : c.card_type === 'yellow'
-                            ? 'bg-amber-950/20 border-amber-500/30 text-on-surface'
-                            : c.card_type === 'cooldown'
-                            ? 'bg-sky-950/25 border-sky-500/40 text-on-surface'
-                            : 'bg-rose-950/25 border-rose-500/40 text-on-surface'
                         }`}
                       >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 font-bold mb-1">
-                            <span className="flex items-center gap-1.5">
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  c.card_type === 'green'
-                                    ? 'bg-emerald-400'
-                                    : c.card_type === 'yellow'
-                                    ? 'bg-amber-400'
-                                    : c.card_type === 'cooldown'
-                                    ? 'bg-sky-400'
-                                    : 'bg-rose-400'
-                                }`}
-                              />
-                              {c.card_type === 'green'
-                                ? 'Grüne Karte (Lob)'
-                                : c.card_type === 'yellow'
-                                ? 'Gelbe Karte (Verwarnung)'
-                                : c.card_type === 'cooldown'
-                                ? 'Cool-Down (kein Rangverlust)'
-                                : 'Rote Karte (Rangverlust)'}
-                            </span>
-                            <span className="text-2xs text-on-surface-muted font-normal">
-                              von {c.teacher_short || 'SL'}
-                            </span>
-                          </div>
+                        {selectedStage.level > 0 ? `+${selectedStage.level}` : selectedStage.level}
+                      </span>
+                      <h3 className="font-bold text-base text-on-surface">{selectedStage.title}</h3>
+                    </div>
+                  </div>
 
-                          {c.tag_label && (
-                            <div className="mb-1.5">
-                              <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
-                            </div>
-                          )}
+                  <div className="space-y-3 text-sm">
+                    <div>
+                      <span className="text-on-surface-muted font-bold uppercase tracking-wider text-2xs block">
+                        Pädagogische Beschreibung:
+                      </span>
+                      <p className="text-on-surface-variant mt-0.5 leading-relaxed">
+                        {selectedStage.description}
+                      </p>
+                    </div>
 
-                          <CardNoteEditor
-                            cardId={c.id}
-                            cardType={c.card_type}
-                            note={c.note}
-                            tagId={c.tag_id}
-                            behaviorTags={behaviorTags}
-                            hasTag={Boolean(c.tag_id || c.tag_label)}
-                            canEdit={canEditCardNote(c, currentUser, isKv)}
-                            isEditing={editingCardId === c.id}
-                            onStartEdit={() => setEditingCardId(c.id)}
-                            onCancelEdit={() => setEditingCardId(null)}
-                            onSaved={async () => {
-                              setEditingCardId(null);
-                              await loadProfile();
-                              onRefreshParent?.();
-                            }}
-                            emptyLabel="Ohne Zusatznotiz vergeben"
-                          />
-                        </div>
+                    <div className="p-2.5 rounded-xl bg-surface-0/60 border border-hairline/80 space-y-1">
+                      <div className="flex items-center justify-between text-2xs">
+                        <span className="text-on-surface-muted">Auslöser / Richtwert:</span>
+                        <span className="font-bold text-caution">
+                          {selectedStage.thresholdLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-2xs">
+                        <span className="text-on-surface-muted">Verhaltensnote:</span>
+                        <span className="font-bold text-on-surface">
+                          {selectedStage.defaultGrade}
+                        </span>
+                      </div>
+                    </div>
 
-                        <div className="text-2xs text-on-surface-muted pt-1 border-t border-hairline">
-                          {new Date(c.created_at).toLocaleDateString('de-AT', {
+                    {/* Action recording box */}
+                    <div className="pt-3 border-t border-hairline space-y-2.5">
+                      <BehaviorTagPicker
+                        targetType="stage_action"
+                        tags={behaviorTags}
+                        selectedTagId={actionTagId}
+                        onSelectTag={setActionTagId}
+                        compact
+                      />
+                      <FormField
+                        label="Maßnahme zu dieser Stufe dokumentieren:"
+                        labelClassName="text-on-surface-variant font-bold text-2xs block"
+                        className="space-y-2"
+                      >
+                        <textarea
+                          value={actionNotes}
+                          onChange={(e) => setActionNotes(e.target.value)}
+                          placeholder={`Notiz/Protokoll für „${selectedStage.title}“ (optional)...`}
+                          rows={2}
+                          className="field w-full px-3 py-2 rounded-xl bg-surface-1 text-sm focus:border-amber-400"
+                        />
+                      </FormField>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleRecordAction(selectedStage)}
+                        disabled={submittingAction}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Maßnahme festhalten</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 rounded-2xl bg-surface-1/40 border border-hairline text-center text-on-surface-muted text-sm">
+                  Klicken Sie auf eine Stufe in der Pyramide, um Details und Dokumentationsoptionen
+                  anzuzeigen.
+                </div>
+              )}
+
+              {/* Quick Info Box: Austrian school context */}
+              <div className="p-4 rounded-2xl bg-surface-1/60 border border-hairline text-sm text-on-surface-muted space-y-2">
+                <div className="flex items-center gap-2 font-bold text-on-surface-variant">
+                  <Info className="w-4 h-4 text-info" />
+                  <span>Österreichisches Schulmodell</span>
+                </div>
+                <p className="text-2xs text-on-surface-muted leading-relaxed">
+                  Dieses Stufenmodell verbindet positives Verstärken (Lob, Goodies, Urkunden) mit
+                  gestufter Disziplinierung (Zurechtweisung, Mitteilungsheft, Schulleitung,
+                  Bildungsdirektion Tirol gem. § 49 SchUG).
+                </p>
+              </div>
+            </div>
+          </TabPanel>
+        )}
+
+        {/* TAB 2: MASSNAHMEN DOKUMENTATION */}
+        {activeTab === 'actions' && (
+          <TabPanel idPrefix="pupil-profile" value="actions" className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-on-surface">
+                  Dokumentierte Verhaltensmaßnahmen
+                </h3>
+                <p className="text-sm text-on-surface-muted">
+                  Protokoll über getätigte Interventionen, Elterngespräche, Mitteilungshefteinträge
+                  und Auszeichnungen.
+                </p>
+              </div>
+            </div>
+
+            {actions.length === 0 ? (
+              <div className="py-12 text-center text-on-surface-muted bg-surface-1/40 rounded-2xl border border-hairline/80">
+                <FileText className="w-10 h-10 text-on-surface-muted mx-auto mb-2" />
+                <p className="font-semibold text-on-surface-muted">
+                  Noch keine Maßnahmen dokumentiert
+                </p>
+                <p className="text-sm text-on-surface-muted mt-0.5">
+                  Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu
+                  protokollieren.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {actions.map((act) => (
+                  <div
+                    key={act.id}
+                    className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                      act.stage_level > 0
+                        ? 'bg-emerald-950/20 border-emerald-500/30'
+                        : act.stage_level === 0
+                          ? 'bg-surface-1 border-hairline'
+                          : 'bg-rose-950/20 border-rose-500/30'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-sm font-bold ${
+                            act.stage_level > 0
+                              ? 'bg-emerald-500/20 text-positive border border-emerald-400/30'
+                              : act.stage_level === 0
+                                ? 'bg-surface-2 text-on-surface-variant'
+                                : 'bg-rose-500/20 text-critical border border-rose-400/30'
+                          }`}
+                        >
+                          Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
+                        </span>
+                        <h4 className="font-bold text-on-surface text-sm">{act.stage_title}</h4>
+                        {act.tag_label && (
+                          <BehaviorTagBadge label={act.tag_label} targetType="stage_action" />
+                        )}
+                      </div>
+
+                      {act.notes && (
+                        <p className="text-sm text-on-surface-variant pl-1 mt-1 border-l-2 border-hairline-strong italic">
+                          &bdquo;{act.notes}&ldquo;
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-3 text-2xs text-on-surface-muted pt-1">
+                        <span>
+                          Erfasst von:{' '}
+                          <strong className="text-caution">
+                            {act.teacher_short || 'Lehrkraft'}
+                          </strong>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Datum:{' '}
+                          {new Date(act.action_date).toLocaleDateString('de-AT', {
                             day: '2-digit',
                             month: '2-digit',
                             year: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
-                          })} Uhr
-                        </div>
+                          })}
+                        </span>
                       </div>
-                    ))}
+                    </div>
+
+                    <IconButton
+                      label="Eintrag entfernen"
+                      tooltip
+                      onClick={() => handleDeleteAction(act)}
+                      className="text-on-surface-muted hover:text-critical hover:bg-rose-950/30 self-end md:self-center"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </IconButton>
                   </div>
+                ))}
+              </div>
+            )}
+          </TabPanel>
+        )}
+
+        {/* TAB 3: KARTEN- & VORFALLSHISTORIE */}
+        {activeTab === 'history' && (
+          <TabPanel idPrefix="pupil-profile" value="history" className="space-y-6">
+            {/* History Filter Toolbar */}
+            <div
+              role="toolbar"
+              aria-label="Historie filtern"
+              className="rounded-2xl bg-surface-1 border border-hairline p-3.5 space-y-3 print:hidden"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* biome-ignore lint/a11y/useSemanticElements: Flex filter button group styled without fieldset layout constraints. */}
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Eintragstyp filtern"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={historyTypes.length === 0}
+                    onClick={() => setHistoryTypes([])}
+                    className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
+                      historyTypes.length === 0
+                        ? 'bg-accent/15 text-accent border-accent/40'
+                        : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
+                    }`}
+                  >
+                    Alle
+                  </button>
+                  {HISTORY_TYPE_OPTIONS.map((opt) => {
+                    const active = historyTypes.includes(opt.key);
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleHistoryType(opt.key)}
+                        className={`px-2.5 py-1 rounded-xl border text-2xs font-bold transition focus-ring cursor-pointer ${
+                          active
+                            ? opt.activeClass
+                            : 'bg-surface-0 text-on-surface-muted border-hairline hover:text-on-surface'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {hasActiveHistoryFilter && (
+                  <button
+                    type="button"
+                    onClick={resetHistoryFilters}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface-variant hover:text-on-surface transition focus-ring cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Filter zurücksetzen</span>
+                  </button>
                 )}
               </div>
 
-              {/* Time-Out Incidents */}
-              <div className="space-y-3 pt-4 border-t border-hairline">
-                <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
-                  <span>Lernwerkstatt Time-Out Einsätze</span>
-                  <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
-                    {hasActiveHistoryFilter
-                      ? `${filteredTimeouts.length} / ${timeouts.length}`
-                      : timeouts.length}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Calendar className="w-3 h-3" aria-hidden="true" />
+                    Von
                   </span>
-                </h3>
+                  <input
+                    type="date"
+                    aria-label="Von"
+                    value={historyStartDate}
+                    max={historyEndDate || undefined}
+                    onChange={(e) => setHistoryStartDate(e.target.value)}
+                    className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
+                  />
+                </label>
 
-                {filteredTimeouts.length === 0 ? (
-                  <p className="text-sm text-on-surface-muted italic py-2">
-                    {hasActiveHistoryFilter && timeouts.length > 0
-                      ? 'Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.'
-                      : 'Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.'}
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {filteredTimeouts.map((ti) => (
-                      <div
-                        key={ti.id}
-                        className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
-                      >
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}>
-                              {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
-                            </span>
-                            {ti.tag_label && (
-                              <BehaviorTagBadge
-                                label={ti.tag_label}
-                                targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
-                              />
-                            )}
-                            {ti.retroactive && (
-                              <span className="rounded-md bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface">
-                                Nachtrag
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-on-surface-muted text-2xs">
-                            {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
-                            {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            Uhr
+                <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Calendar className="w-3 h-3" aria-hidden="true" />
+                    Bis
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Bis"
+                    value={historyEndDate}
+                    min={historyStartDate || undefined}
+                    onChange={(e) => setHistoryEndDate(e.target.value)}
+                    className="field focus-ring px-2.5 py-1.5 text-2xs tabular"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Tag className="w-3 h-3" aria-hidden="true" />
+                    Verhaltenstag
+                  </span>
+                  <select
+                    aria-label="Verhaltenstag"
+                    value={historyTagId}
+                    onChange={(e) => setHistoryTagId(e.target.value)}
+                    className="field focus-ring px-2.5 py-1.5 text-2xs"
+                  >
+                    <option value="">Alle Tags</option>
+                    {availableHistoryTags.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-2xs text-on-surface-muted">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Search className="w-3 h-3" aria-hidden="true" />
+                    Stichwort
+                  </span>
+                  <input
+                    type="text"
+                    aria-label="Stichwort"
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                    placeholder="Notiz, Auftrag, Kürzel..."
+                    className="field focus-ring px-2.5 py-1.5 text-2xs"
+                  />
+                </label>
+              </div>
+            </div>
+            {/* Cards History */}
+            <div className="space-y-3">
+              <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
+                <span>Vergebene Verhaltenskarten</span>
+                <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
+                  {hasActiveHistoryFilter
+                    ? `${filteredCards.length} / ${cards.length}`
+                    : cards.length}
+                </span>
+              </h3>
+
+              {filteredCards.length === 0 ? (
+                <p className="text-sm text-on-surface-muted italic py-2">
+                  {hasActiveHistoryFilter && cards.length > 0
+                    ? 'Keine Verhaltenskarten für die aktuellen Filter gefunden.'
+                    : 'Keine Verhaltenskarten erfasst.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredCards.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`p-3.5 rounded-2xl border text-sm flex flex-col justify-between gap-2 ${
+                        c.card_type === 'green'
+                          ? 'bg-emerald-950/20 border-emerald-500/30 text-on-surface'
+                          : c.card_type === 'yellow'
+                            ? 'bg-amber-950/20 border-amber-500/30 text-on-surface'
+                            : c.card_type === 'cooldown'
+                              ? 'bg-sky-950/25 border-sky-500/40 text-on-surface'
+                              : 'bg-rose-950/25 border-rose-500/40 text-on-surface'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 font-bold mb-1">
+                          <span className="flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                c.card_type === 'green'
+                                  ? 'bg-emerald-400'
+                                  : c.card_type === 'yellow'
+                                    ? 'bg-amber-400'
+                                    : c.card_type === 'cooldown'
+                                      ? 'bg-sky-400'
+                                      : 'bg-rose-400'
+                              }`}
+                            />
+                            {c.card_type === 'green'
+                              ? 'Grüne Karte (Lob)'
+                              : c.card_type === 'yellow'
+                                ? 'Gelbe Karte (Verwarnung)'
+                                : c.card_type === 'cooldown'
+                                  ? 'Cool-Down (kein Rangverlust)'
+                                  : 'Rote Karte (Rangverlust)'}
+                          </span>
+                          <span className="text-2xs text-on-surface-muted font-normal">
+                            von {c.teacher_short || 'SL'}
                           </span>
                         </div>
 
-                        <div>
-                          <strong className="text-on-surface-variant">
-                            {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
-                          </strong>
-                          <p className="text-on-surface mt-0.5 italic">
-                            &bdquo;{ti.task_assignment}&ldquo;
-                          </p>
-                        </div>
-
-                        {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
-                          <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
-                            <strong className="text-positive text-2xs uppercase tracking-wider">
-                              Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
-                            </strong>
-                            {ti.resolution_note && (
-                              <p className="text-on-surface mt-0.5 selectable">
-                                {ti.resolution_note}
-                              </p>
-                            )}
+                        {c.tag_label && (
+                          <div className="mb-1.5">
+                            <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
-                          <span>
-                            Geschickt von: <strong className="text-caution">{ti.sent_by_short}</strong>
-                          </span>
-                          <span
-                            className={ti.status === 'resolved' ? 'text-positive' : 'text-caution'}
-                          >
-                            Status: {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
-                          </span>
-                        </div>
+                        <CardNoteEditor
+                          cardId={c.id}
+                          cardType={c.card_type}
+                          note={c.note}
+                          tagId={c.tag_id}
+                          behaviorTags={behaviorTags}
+                          hasTag={Boolean(c.tag_id || c.tag_label)}
+                          canEdit={canEditCardNote(c, currentUser, isKv)}
+                          isEditing={editingCardId === c.id}
+                          onStartEdit={() => setEditingCardId(c.id)}
+                          onCancelEdit={() => setEditingCardId(null)}
+                          onSaved={async () => {
+                            setEditingCardId(null);
+                            await loadProfile();
+                            onRefreshParent?.();
+                          }}
+                          emptyLabel="Ohne Zusatznotiz vergeben"
+                        />
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </TabPanel>
-          )}
-        </div>
+
+                      <div className="text-2xs text-on-surface-muted pt-1 border-t border-hairline">
+                        {new Date(c.created_at).toLocaleDateString('de-AT', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}{' '}
+                        Uhr
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Time-Out Incidents */}
+            <div className="space-y-3 pt-4 border-t border-hairline">
+              <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
+                <span>Lernwerkstatt Time-Out Einsätze</span>
+                <span className="text-sm px-2 py-0.5 rounded-full bg-surface-2 text-on-surface-muted font-semibold tabular">
+                  {hasActiveHistoryFilter
+                    ? `${filteredTimeouts.length} / ${timeouts.length}`
+                    : timeouts.length}
+                </span>
+              </h3>
+
+              {filteredTimeouts.length === 0 ? (
+                <p className="text-sm text-on-surface-muted italic py-2">
+                  {hasActiveHistoryFilter && timeouts.length > 0
+                    ? 'Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.'
+                    : 'Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet.'}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {filteredTimeouts.map((ti) => (
+                    <div
+                      key={ti.id}
+                      className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}
+                          >
+                            {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
+                          </span>
+                          {ti.tag_label && (
+                            <BehaviorTagBadge
+                              label={ti.tag_label}
+                              targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                            />
+                          )}
+                          {ti.retroactive && (
+                            <span className="rounded-md bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface">
+                              Nachtrag
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-on-surface-muted text-2xs">
+                          {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
+                          {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}{' '}
+                          Uhr
+                        </span>
+                      </div>
+
+                      <div>
+                        <strong className="text-on-surface-variant">
+                          {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
+                        </strong>
+                        <p className="text-on-surface mt-0.5 italic">
+                          &bdquo;{ti.task_assignment}&ldquo;
+                        </p>
+                      </div>
+
+                      {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
+                        <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
+                          <strong className="text-positive text-2xs uppercase tracking-wider">
+                            Rückmeldung
+                            {ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
+                          </strong>
+                          {ti.resolution_note && (
+                            <p className="text-on-surface mt-0.5 selectable">
+                              {ti.resolution_note}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
+                        <span>
+                          Geschickt von:{' '}
+                          <strong className="text-caution">{ti.sent_by_short}</strong>
+                        </span>
+                        <span
+                          className={ti.status === 'resolved' ? 'text-positive' : 'text-caution'}
+                        >
+                          Status:{' '}
+                          {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </TabPanel>
+        )}
+      </div>
     </Dialog>
   );
 };

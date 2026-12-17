@@ -60,14 +60,10 @@ function readTimeoutAlertPayload(data: LiveSyncEvent): {
           : null;
 
   const pupilName =
-    typeof raw.pupilName === 'string' && raw.pupilName.trim()
-      ? raw.pupilName.trim()
-      : null;
+    typeof raw.pupilName === 'string' && raw.pupilName.trim() ? raw.pupilName.trim() : null;
 
   const className =
-    typeof raw.className === 'string' && raw.className.trim()
-      ? raw.className.trim()
-      : null;
+    typeof raw.className === 'string' && raw.className.trim() ? raw.className.trim() : null;
 
   const resolutionNote =
     typeof raw.resolutionNote === 'string' && raw.resolutionNote.trim()
@@ -99,222 +95,237 @@ export function useAppLiveSync({
   const toast = useOptionalToast();
 
   // Live Sync Callback
-  const handleRatingUpdated = useCallback((data: LiveSyncEvent) => {
-    if (data.type === 'ERROR') {
-      // Class access was revoked server-side (the hook already cleared the
-      // room's canRate). Reload that class so the roster/403 state replaces
-      // the stale writable grid instead of failing writes with a bogus error.
-      if (data.code === 'CLASS_ACCESS_REVOKED' && data.classId != null && data.classId === selectedClassId) {
-        loadClassData(selectedClassId);
-      }
-      return;
-    }
-    if (
-      data.type === 'CARD_ISSUED' ||
-      data.type === 'CARDS_BULK_ISSUED' ||
-      data.type === 'CARD_REVOKED' ||
-      data.type === 'CARDS_BULK_REVOKED' ||
-      data.type === 'CARD_NOTE_UPDATED' ||
-      data.type === 'BATCH_ITEMS_UPDATED' ||
-      data.type === 'BATCH_DEFAULTS_APPLIED' ||
-      data.type === 'PUPIL_RANKING_SUBMITTED' ||
-      data.type === 'PUPIL_RANKING_REOPENED' ||
-      data.type === 'STATUS_UPDATED' ||
-      data.type === 'TIMEOUT_ISSUED' ||
-      data.type === 'TIMEOUT_CHECKED_IN' ||
-      data.type === 'TIMEOUT_RESOLVED' ||
-      data.type === 'TIMEOUT_NO_SHOW' ||
-      data.type === 'TIMEOUT_OVERDUE' ||
-      data.type === 'TIMEOUT_DELETED' ||
-      data.type === 'TIMEOUT_ESCALATION_UPDATED' ||
-      data.type === 'FINAL_RANK_CONFIRMED' ||
-      data.type === 'FINAL_RANK_REVOKED' ||
-      data.type === 'PUPIL_ROSTER_CHANGED'
-    ) {
-      // Timeout events are broadcast to both `selectedClassId` and room `999`.
-      // Drop the second identical frame before scheduling any refresh.
-      if (coordinator?.isDuplicateBroadcast(data)) {
-        return;
-      }
-
-      const cardType = extractEventCardType(data);
-      const isCardAlertEvent =
-        data.type === 'CARD_ISSUED' ||
-        data.type === 'CARDS_BULK_ISSUED' ||
-        data.type === 'CARD_REVOKED' ||
-        data.type === 'CARDS_BULK_REVOKED';
-      const shouldRefreshYellowAlerts =
-        isCardAlertEvent && cardType !== 'green' && cardType !== 'red' && cardType !== 'cooldown';
-
-      // If this event is the WebSocket echo of a mutation initiated by this tab,
-      // the local mutation handler already refreshes class/cards/timeouts/overview.
-      if (coordinator?.consumeLocalEcho(data)) {
-        if (shouldRefreshYellowAlerts) {
-          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
+  const handleRatingUpdated = useCallback(
+    (data: LiveSyncEvent) => {
+      if (data.type === 'ERROR') {
+        // Class access was revoked server-side (the hook already cleared the
+        // room's canRate). Reload that class so the roster/403 state replaces
+        // the stale writable grid instead of failing writes with a bogus error.
+        if (
+          data.code === 'CLASS_ACCESS_REVOKED' &&
+          data.classId != null &&
+          data.classId === selectedClassId
+        ) {
+          loadClassData(selectedClassId);
         }
         return;
-      }
-
-      const isGreenCardBehaviorOnlyEvent =
-        isBehaviorViewActiveRef.current &&
-        cardType === 'green' &&
-        (data.type === 'CARD_ISSUED' ||
-          data.type === 'CARDS_BULK_ISSUED' ||
-          data.type === 'CARD_NOTE_UPDATED');
-
-      if (
-        toast &&
-        (data.type === 'TIMEOUT_RESOLVED' ||
-          data.type === 'TIMEOUT_NO_SHOW' ||
-          data.type === 'TIMEOUT_OVERDUE')
-      ) {
-        const alert = readTimeoutAlertPayload(data);
-        const targetsCurrentTeacher =
-          currentUser?.teacherId != null &&
-          alert.sentByTeacherId != null &&
-          alert.sentByTeacherId === currentUser.teacherId;
-        const targetsActiveClass =
-          selectedClassId != null && alert.classId != null && alert.classId === selectedClassId;
-
-        if (targetsCurrentTeacher || targetsActiveClass) {
-          const pupilLabel = alert.pupilName
-            ? alert.className
-              ? `${alert.pupilName} (Klasse ${alert.className})`
-              : alert.pupilName
-            : alert.className
-              ? `Schüler*in (Klasse ${alert.className})`
-              : 'Schüler*in';
-          const noteSuffix = alert.resolutionNote ? ` Notiz: ${alert.resolutionNote}` : '';
-
-          if (data.type === 'TIMEOUT_RESOLVED') {
-            toast.success(
-              `Rückkehr aus der Lernwerkstatt: ${pupilLabel} ist auf dem Rückweg in die Klasse.${noteSuffix}`,
-            );
-          } else if (data.type === 'TIMEOUT_NO_SHOW') {
-            toast.error(
-              `Nicht erschienen: ${pupilLabel} ist nicht in der Lernwerkstatt angekommen.${noteSuffix}`,
-            );
-          } else {
-            toast.info(
-              `Überfällig: ${pupilLabel} ist noch nicht in der Lernwerkstatt angekommen.`,
-            );
-          }
-        }
-      }
-
-      // Only reload the visible class for its own events. Frames without a
-      // classId keep the previous always-reload behaviour (timeout payloads
-      // carry the class inside `incident`, not at the top level).
-      // For remote green-card events while the behavior view is active, skip
-      // `loadClassData` and let `smile:cards-updated` refresh class cards and
-      // sync `greenCardCount` on `pupils`.
-      if (
-        !isGreenCardBehaviorOnlyEvent &&
-        selectedClassId &&
-        (data.classId == null || data.classId === selectedClassId)
-      ) {
-        void loadClassData(selectedClassId, { rerunIfInFlight: true });
-      }
-      if (shouldRefreshYellowAlerts) {
-        if (coordinator) {
-          void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
-            rerunIfInFlight: true,
-          });
-        } else {
-          void refreshYellowCardAlerts();
-        }
       }
       if (
         data.type === 'CARD_ISSUED' ||
         data.type === 'CARDS_BULK_ISSUED' ||
         data.type === 'CARD_REVOKED' ||
         data.type === 'CARDS_BULK_REVOKED' ||
-        data.type === 'CARD_NOTE_UPDATED'
-      ) {
-        window.dispatchEvent(new CustomEvent('smile:cards-updated'));
-      }
-      if (
+        data.type === 'CARD_NOTE_UPDATED' ||
+        data.type === 'BATCH_ITEMS_UPDATED' ||
+        data.type === 'BATCH_DEFAULTS_APPLIED' ||
+        data.type === 'PUPIL_RANKING_SUBMITTED' ||
+        data.type === 'PUPIL_RANKING_REOPENED' ||
+        data.type === 'STATUS_UPDATED' ||
         data.type === 'TIMEOUT_ISSUED' ||
         data.type === 'TIMEOUT_CHECKED_IN' ||
         data.type === 'TIMEOUT_RESOLVED' ||
         data.type === 'TIMEOUT_NO_SHOW' ||
         data.type === 'TIMEOUT_OVERDUE' ||
         data.type === 'TIMEOUT_DELETED' ||
-        data.type === 'TIMEOUT_ESCALATION_UPDATED'
+        data.type === 'TIMEOUT_ESCALATION_UPDATED' ||
+        data.type === 'FINAL_RANK_CONFIRMED' ||
+        data.type === 'FINAL_RANK_REVOKED' ||
+        data.type === 'PUPIL_ROSTER_CHANGED'
       ) {
-        window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
-      }
-      return;
-    }
-
-    // A rating frame without evaluationId/subjectCode cannot be patched
-    // honestly: fabricating a shell (subject 'D', teacher 0) would invent a
-    // Deutsch evaluation nobody wrote. Reload authoritatively instead.
-    if (!data.evaluationId || !data.subjectCode || !data.itemKey) {
-      if (selectedClassId) loadClassData(selectedClassId);
-      return;
-    }
-
-    setPupils((prevPupils) =>
-      prevPupils.map((p) => {
-        if (p.id !== data.pupilId) return p;
-
-        // update evaluation item
-        const updatedEvals = [...p.evaluations];
-        const targetIdx = updatedEvals.findIndex((e) => e.id === data.evaluationId);
-        const targetEval = targetIdx >= 0 ? updatedEvals[targetIdx] : undefined;
-        if (!targetEval) {
-          const shell = {
-            id: data.evaluationId,
-            roundId: '',
-            pupilId: data.pupilId,
-            classId: selectedClassId || 0,
-            subjectCode: data.subjectCode,
-            teacherId: 0,
-            items: [],
-          };
-          updatedEvals.push(shell as PupilWithData['evaluations'][number]);
+        // Timeout events are broadcast to both `selectedClassId` and room `999`.
+        // Drop the second identical frame before scheduling any refresh.
+        if (coordinator?.isDuplicateBroadcast(data)) {
+          return;
         }
 
-        const baseEval = targetEval ?? updatedEvals[updatedEvals.length - 1]!;
-        const updatedItems = [...(baseEval.items || [])];
-        const existingIdx = updatedItems.findIndex((it) => it.itemKey === data.itemKey);
-        // An HTTP fallback response can arrive after a newer WebSocket event.
-        // Never let the older version overwrite the newer cell.
+        const cardType = extractEventCardType(data);
+        const isCardAlertEvent =
+          data.type === 'CARD_ISSUED' ||
+          data.type === 'CARDS_BULK_ISSUED' ||
+          data.type === 'CARD_REVOKED' ||
+          data.type === 'CARDS_BULK_REVOKED';
+        const shouldRefreshYellowAlerts =
+          isCardAlertEvent && cardType !== 'green' && cardType !== 'red' && cardType !== 'cooldown';
+
+        // If this event is the WebSocket echo of a mutation initiated by this tab,
+        // the local mutation handler already refreshes class/cards/timeouts/overview.
+        if (coordinator?.consumeLocalEcho(data)) {
+          if (shouldRefreshYellowAlerts) {
+            void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts);
+          }
+          return;
+        }
+
+        const isGreenCardBehaviorOnlyEvent =
+          isBehaviorViewActiveRef.current &&
+          cardType === 'green' &&
+          (data.type === 'CARD_ISSUED' ||
+            data.type === 'CARDS_BULK_ISSUED' ||
+            data.type === 'CARD_NOTE_UPDATED');
+
         if (
-          existingIdx >= 0 &&
-          typeof updatedItems[existingIdx]?.version === 'number' &&
-          typeof data.version === 'number' &&
-          updatedItems[existingIdx]!.version > data.version
+          toast &&
+          (data.type === 'TIMEOUT_RESOLVED' ||
+            data.type === 'TIMEOUT_NO_SHOW' ||
+            data.type === 'TIMEOUT_OVERDUE')
         ) {
-          return p;
-        }
-        const newItem = {
-          id: data.itemId || Math.random().toString(),
-          evaluationId: data.evaluationId,
-          criterionId: '',
-          itemKey: data.itemKey,
-          rating: data.rating,
-          version: data.version,
-          updatedAt: data.updatedAt,
-        };
+          const alert = readTimeoutAlertPayload(data);
+          const targetsCurrentTeacher =
+            currentUser?.teacherId != null &&
+            alert.sentByTeacherId != null &&
+            alert.sentByTeacherId === currentUser.teacherId;
+          const targetsActiveClass =
+            selectedClassId != null && alert.classId != null && alert.classId === selectedClassId;
 
-        if (existingIdx >= 0) {
-          updatedItems[existingIdx] = newItem as any;
-        } else {
-          updatedItems.push(newItem as any);
-        }
-        // Replace the evaluation object instead of mutating the previous
-        // state tree in place.
-        updatedEvals[targetIdx >= 0 ? targetIdx : updatedEvals.length - 1] = {
-          ...baseEval,
-          items: updatedItems,
-        } as PupilWithData['evaluations'][number];
+          if (targetsCurrentTeacher || targetsActiveClass) {
+            const pupilLabel = alert.pupilName
+              ? alert.className
+                ? `${alert.pupilName} (Klasse ${alert.className})`
+                : alert.pupilName
+              : alert.className
+                ? `Schüler*in (Klasse ${alert.className})`
+                : 'Schüler*in';
+            const noteSuffix = alert.resolutionNote ? ` Notiz: ${alert.resolutionNote}` : '';
 
-        return { ...p, evaluations: updatedEvals };
-      }),
-    );
-  }, [selectedClassId, currentUser?.teacherId, toast, loadClassData, refreshYellowCardAlerts, coordinator, setPupils]);
+            if (data.type === 'TIMEOUT_RESOLVED') {
+              toast.success(
+                `Rückkehr aus der Lernwerkstatt: ${pupilLabel} ist auf dem Rückweg in die Klasse.${noteSuffix}`,
+              );
+            } else if (data.type === 'TIMEOUT_NO_SHOW') {
+              toast.error(
+                `Nicht erschienen: ${pupilLabel} ist nicht in der Lernwerkstatt angekommen.${noteSuffix}`,
+              );
+            } else {
+              toast.info(
+                `Überfällig: ${pupilLabel} ist noch nicht in der Lernwerkstatt angekommen.`,
+              );
+            }
+          }
+        }
+
+        // Only reload the visible class for its own events. Frames without a
+        // classId keep the previous always-reload behaviour (timeout payloads
+        // carry the class inside `incident`, not at the top level).
+        // For remote green-card events while the behavior view is active, skip
+        // `loadClassData` and let `smile:cards-updated` refresh class cards and
+        // sync `greenCardCount` on `pupils`.
+        if (
+          !isGreenCardBehaviorOnlyEvent &&
+          selectedClassId &&
+          (data.classId == null || data.classId === selectedClassId)
+        ) {
+          void loadClassData(selectedClassId, { rerunIfInFlight: true });
+        }
+        if (shouldRefreshYellowAlerts) {
+          if (coordinator) {
+            void coordinator.run('yellowCardAlerts', refreshYellowCardAlerts, {
+              rerunIfInFlight: true,
+            });
+          } else {
+            void refreshYellowCardAlerts();
+          }
+        }
+        if (
+          data.type === 'CARD_ISSUED' ||
+          data.type === 'CARDS_BULK_ISSUED' ||
+          data.type === 'CARD_REVOKED' ||
+          data.type === 'CARDS_BULK_REVOKED' ||
+          data.type === 'CARD_NOTE_UPDATED'
+        ) {
+          window.dispatchEvent(new CustomEvent('smile:cards-updated'));
+        }
+        if (
+          data.type === 'TIMEOUT_ISSUED' ||
+          data.type === 'TIMEOUT_CHECKED_IN' ||
+          data.type === 'TIMEOUT_RESOLVED' ||
+          data.type === 'TIMEOUT_NO_SHOW' ||
+          data.type === 'TIMEOUT_OVERDUE' ||
+          data.type === 'TIMEOUT_DELETED' ||
+          data.type === 'TIMEOUT_ESCALATION_UPDATED'
+        ) {
+          window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
+        }
+        return;
+      }
+
+      // A rating frame without evaluationId/subjectCode cannot be patched
+      // honestly: fabricating a shell (subject 'D', teacher 0) would invent a
+      // Deutsch evaluation nobody wrote. Reload authoritatively instead.
+      if (!data.evaluationId || !data.subjectCode || !data.itemKey) {
+        if (selectedClassId) loadClassData(selectedClassId);
+        return;
+      }
+
+      setPupils((prevPupils) =>
+        prevPupils.map((p) => {
+          if (p.id !== data.pupilId) return p;
+
+          // update evaluation item
+          const updatedEvals = [...p.evaluations];
+          const targetIdx = updatedEvals.findIndex((e) => e.id === data.evaluationId);
+          const targetEval = targetIdx >= 0 ? updatedEvals[targetIdx] : undefined;
+          if (!targetEval) {
+            const shell = {
+              id: data.evaluationId,
+              roundId: '',
+              pupilId: data.pupilId,
+              classId: selectedClassId || 0,
+              subjectCode: data.subjectCode,
+              teacherId: 0,
+              items: [],
+            };
+            updatedEvals.push(shell as PupilWithData['evaluations'][number]);
+          }
+
+          const baseEval = targetEval ?? updatedEvals[updatedEvals.length - 1]!;
+          const updatedItems = [...(baseEval.items || [])];
+          const existingIdx = updatedItems.findIndex((it) => it.itemKey === data.itemKey);
+          // An HTTP fallback response can arrive after a newer WebSocket event.
+          // Never let the older version overwrite the newer cell.
+          if (
+            existingIdx >= 0 &&
+            typeof updatedItems[existingIdx]?.version === 'number' &&
+            typeof data.version === 'number' &&
+            updatedItems[existingIdx]!.version > data.version
+          ) {
+            return p;
+          }
+          const newItem = {
+            id: data.itemId || Math.random().toString(),
+            evaluationId: data.evaluationId,
+            criterionId: '',
+            itemKey: data.itemKey,
+            rating: data.rating,
+            version: data.version,
+            updatedAt: data.updatedAt,
+          };
+
+          if (existingIdx >= 0) {
+            updatedItems[existingIdx] = newItem as any;
+          } else {
+            updatedItems.push(newItem as any);
+          }
+          // Replace the evaluation object instead of mutating the previous
+          // state tree in place.
+          updatedEvals[targetIdx >= 0 ? targetIdx : updatedEvals.length - 1] = {
+            ...baseEval,
+            items: updatedItems,
+          } as PupilWithData['evaluations'][number];
+
+          return { ...p, evaluations: updatedEvals };
+        }),
+      );
+    },
+    [
+      selectedClassId,
+      currentUser?.teacherId,
+      toast,
+      loadClassData,
+      refreshYellowCardAlerts,
+      coordinator,
+      setPupils,
+    ],
+  );
 
   const handleReconnected = useCallback(() => {
     if (selectedClassId) {
@@ -347,9 +358,10 @@ export function useAppLiveSync({
     setClassSyncState,
   } = useLiveSync(liveSyncClassIds, currentUser, handleRatingUpdated, handleReconnected);
 
-  const isLockedByConference = selectedClassId != null
-    ? (classRoundLocks?.get(selectedClassId) ?? false)
-    : liveLockedByConference;
+  const isLockedByConference =
+    selectedClassId != null
+      ? (classRoundLocks?.get(selectedClassId) ?? false)
+      : liveLockedByConference;
 
   return {
     isConnected,

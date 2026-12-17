@@ -146,7 +146,10 @@ describe('MainContent view-level h1 headings', () => {
   beforeEach(() => {
     vi.mocked(api.getClassCards).mockResolvedValue([] as any);
     vi.mocked(api.getClassTimeouts).mockResolvedValue([] as any);
-    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      lessons: [],
+      currentPeriod: null,
+    } as any);
     vi.mocked(api.getActiveTimeouts).mockResolvedValue([
       {
         id: 10,

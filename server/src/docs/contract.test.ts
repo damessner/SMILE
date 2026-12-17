@@ -101,7 +101,9 @@ describe('directive documents do not instruct a destructive edit', () => {
     // The dangerous form is an *instruction* to rename. The historical, safe form is a
     // description of what went wrong. So a bare mention is fine; an imperative is not.
     expect(IF_YOU).not.toMatch(/rename\s+`?TIMEOUT_ISSUED`?\s*(?:→|to)\s*`?TIMEOUT_CREATED`?/i);
-    expect(IF_YOU).not.toMatch(/rename\s+`?FINAL_RANK_CONFIRMED`?\s*(?:→|to)\s*`?FINAL_RANK_LOCKED`?/i);
+    expect(IF_YOU).not.toMatch(
+      /rename\s+`?FINAL_RANK_CONFIRMED`?\s*(?:→|to)\s*`?FINAL_RANK_LOCKED`?/i,
+    );
   });
 
   it('IF_YOU_ARE_AN_AI.md does not claim the WS mismatch is still live', () => {

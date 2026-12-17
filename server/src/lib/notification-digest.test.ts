@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { smtpState, sendMailMock, poolQueryMock, insertValuesMock } = vi.hoisted(() => ({
   smtpState: { configured: false },
-  sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
+  sendMailMock: vi.fn(
+    async (_mail: { to: string[]; subject: string; text: string; html: string }) => true,
+  ),
   poolQueryMock: vi.fn(),
   insertValuesMock: vi.fn(),
 }));
@@ -52,7 +54,12 @@ describe('sendDueWeeklyDigests', () => {
     poolQueryMock
       .mockResolvedValueOnce({
         rows: [
-          { user_id: 'u-active', class_id: 3, email: 'active-teacher@example.test', class_name: '3a' },
+          {
+            user_id: 'u-active',
+            class_id: 3,
+            email: 'active-teacher@example.test',
+            class_name: '3a',
+          },
           { user_id: 'u-admin', class_id: 3, email: 'admin@example.test', class_name: '3a' },
         ],
       })
@@ -77,6 +84,9 @@ describe('sendDueWeeklyDigests', () => {
       ['admin@example.test'],
     ]);
     expect(insertValuesMock).toHaveBeenCalledTimes(2);
-    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId)).toEqual(['u-active', 'u-admin']);
+    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId)).toEqual([
+      'u-active',
+      'u-admin',
+    ]);
   });
 });

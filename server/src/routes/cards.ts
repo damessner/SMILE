@@ -79,7 +79,8 @@ function canModifyCard(
 ): { isIssuer: boolean; allowed: boolean } {
   // A pupil-role account linked to the issuing teacher row must not inherit
   // issuer rights (fail-closed, same rule as getClassAccess).
-  const isIssuer = user.role !== 'pupil' && user.teacherId != null && card.teacherId === user.teacherId;
+  const isIssuer =
+    user.role !== 'pupil' && user.teacherId != null && card.teacherId === user.teacherId;
   return {
     isIssuer,
     allowed: isIssuer || access.isKv || access.isHeadmaster || access.isAdmin,
@@ -128,7 +129,9 @@ function resolveCardOccurrence(
   retroactiveDate: string | undefined,
   retroactivePeriod: number | undefined,
   reply: FastifyReply,
-): { ok: true; occurredAt: Date | null; meta: { date: string; period: number } | null } | { ok: false } {
+):
+  | { ok: true; occurredAt: Date | null; meta: { date: string; period: number } | null }
+  | { ok: false } {
   if (!retroactive) {
     return { ok: true, occurredAt: null, meta: null };
   }
@@ -247,7 +250,18 @@ async function insertIssuedCardsWithAudits(params: {
   occurredAt?: Date | null;
   retroactiveMeta?: { date: string; period: number } | null;
 }) {
-  const { targets, cardType, actorId, userTeacherId, note, bulk, includeTagFields, tag, occurredAt, retroactiveMeta } = params;
+  const {
+    targets,
+    cardType,
+    actorId,
+    userTeacherId,
+    note,
+    bulk,
+    includeTagFields,
+    tag,
+    occurredAt,
+    retroactiveMeta,
+  } = params;
   const cardRows = targets.map((t) => ({
     pupilId: t.pupilId,
     classId: t.classId,
@@ -278,7 +292,9 @@ async function insertIssuedCardsWithAudits(params: {
           tagLabel: tag?.label ?? null,
           note,
           reason: 'Instant rank loss',
-          ...(retroactiveMeta ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period } : {}),
+          ...(retroactiveMeta
+            ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period }
+            : {}),
         },
       });
     }
@@ -296,7 +312,9 @@ async function insertIssuedCardsWithAudits(params: {
           ...(includeTagFields ? { tagId: tag?.id ?? null, tagLabel: tag?.label ?? null } : {}),
           note,
           ...(bulk ? { bulk: true } : {}),
-          ...(retroactiveMeta ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period } : {}),
+          ...(retroactiveMeta
+            ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period }
+            : {}),
         },
       }));
 
@@ -347,12 +365,19 @@ function queueIssuedCardSyncs(
     occurredAt?: Date | null;
   } = {},
 ) {
-  const buildWebUntisPayload = (card: { id: string; pupilId: number; classId: number; createdAt?: Date }) => ({
+  const buildWebUntisPayload = (card: {
+    id: string;
+    pupilId: number;
+    classId: number;
+    createdAt?: Date;
+  }) => ({
     pupilId: card.pupilId,
     classId: card.classId,
     type: cardType,
     note,
-    ...(options.occurredAt ?? card.createdAt ? { occurredAt: options.occurredAt ?? card.createdAt } : {}),
+    ...((options.occurredAt ?? card.createdAt)
+      ? { occurredAt: options.occurredAt ?? card.createdAt }
+      : {}),
     teacherUserId,
     teacherId: actorId,
     teacherShort: options.teacherShort ?? null,
@@ -374,8 +399,7 @@ function queueIssuedCardSyncs(
     if (options.autoSyncWebUntis && cards.length > 0) {
       queueWebUntisClassregEvents(cards.map(buildWebUntisPayload));
     }
-    const disciplinary =
-      cardType === 'yellow' || cardType === 'red' ? cards : [];
+    const disciplinary = cardType === 'yellow' || cardType === 'red' ? cards : [];
     if (disciplinary.length > 0 && (cardType === 'yellow' || cardType === 'red')) {
       queueRedCardRankChanges(
         disciplinary.map((card) => ({
@@ -614,115 +638,130 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (request, reply) => {
-    const user = requireAuth(request);
-    if (!assertPasswordCurrent(user, reply)) return;
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
       }
-    }
 
-    const { pupilId, classId, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
-      pupilId?: number;
-      classId?: number;
-      cardType?: string;
-      note?: string;
-      tagId?: string | null;
-      retroactive?: boolean;
-      retroactiveDate?: string;
-      retroactivePeriod?: number;
-    };
+      const {
+        pupilId,
+        classId,
+        cardType,
+        note,
+        tagId,
+        retroactive,
+        retroactiveDate,
+        retroactivePeriod,
+      } = (request.body ?? {}) as {
+        pupilId?: number;
+        classId?: number;
+        cardType?: string;
+        note?: string;
+        tagId?: string | null;
+        retroactive?: boolean;
+        retroactiveDate?: string;
+        retroactivePeriod?: number;
+      };
 
-    if (!pupilId || !classId || !cardType) {
-      return badRequest(reply, 'Pupil, class, and cardType are required');
-    }
-    if (!CARD_TYPES.has(cardType)) {
-      return badRequest(reply, 'Unbekannter Kartentyp.');
-    }
-    const typedCard = cardType as CardType;
+      if (!pupilId || !classId || !cardType) {
+        return badRequest(reply, 'Pupil, class, and cardType are required');
+      }
+      if (!CARD_TYPES.has(cardType)) {
+        return badRequest(reply, 'Unbekannter Kartentyp.');
+      }
+      const typedCard = cardType as CardType;
 
-    const noteResult = normalizeCardNote(note, reply);
-    if (!noteResult) return;
-    const cleanNote = noteResult.note;
-    if (!cleanNote) {
-      return badRequest(
+      const noteResult = normalizeCardNote(note, reply);
+      if (!noteResult) return;
+      const cleanNote = noteResult.note;
+      if (!cleanNote) {
+        return badRequest(
+          reply,
+          'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
+        );
+      }
+
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, typedCard);
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
+      }
+
+      const occurrence = resolveCardOccurrence(
+        retroactive,
+        retroactiveDate,
+        retroactivePeriod,
         reply,
-        'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
       );
-    }
+      if (!occurrence.ok) return;
 
-    let selectedTag: { id: string; label: string } | null = null;
-    if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
-      const validation = await validateBehaviorTag(tagId, typedCard);
-      if (!validation.ok) {
-        return badRequest(reply, validation.error);
-      }
-      selectedTag = { id: validation.tag.id, label: validation.tag.label };
-    }
+      const targets = await validateIssuanceTargets(user, [{ pupilId, classId }], reply);
+      if (!targets) return;
+      const [target] = targets;
+      if (!target) return;
 
-    const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
-    if (!occurrence.ok) return;
+      const actorId = requirePersistedTeacherActor(user, reply);
+      if (actorId === null) return;
 
-    const targets = await validateIssuanceTargets(user, [{ pupilId, classId }], reply);
-    if (!targets) return;
-    const [target] = targets;
-    if (!target) return;
+      const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
-    const actorId = requirePersistedTeacherActor(user, reply);
-    if (actorId === null) return;
-
-    const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
-
-    const [card] = await insertIssuedCardsWithAudits({
-      targets,
-      cardType: typedCard,
-      actorId,
-      userTeacherId: user.teacherId,
-      note: cleanNote,
-      includeTagFields: true,
-      tag: selectedTag,
-      occurredAt: occurrence.occurredAt,
-      retroactiveMeta: occurrence.meta,
-    });
-    if (!card) return reply.status(500).send({ error: 'Karte konnte nicht erstellt werden.' });
-
-    const cardWithTag = { ...card, tagLabel: selectedTag?.label ?? null };
-    const alertTriggered =
-      typedCard === 'yellow' ? (await findYellowAlertPupilIds([pupilId])).length > 0 : false;
-    const actorSync = await loadCardSyncActorConfig(user.id, actorId);
-
-    broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
-    queueIssuedCardSyncs(
-      [card],
-      typedCard,
-      new Map([[target.pupilId, target.pupilName]]),
-      actorId,
-      user.id,
-      combinedNote,
-      {
-        autoSyncWebUntis: actorSync.autoSyncCards,
-        teacherShort: actorSync.teacherShort,
+      const [card] = await insertIssuedCardsWithAudits({
+        targets,
+        cardType: typedCard,
+        actorId,
+        userTeacherId: user.teacherId,
+        note: cleanNote,
+        includeTagFields: true,
+        tag: selectedTag,
         occurredAt: occurrence.occurredAt,
-      },
-    );
-
-    const responseBody = { card: cardWithTag, alertTriggered };
-    if (idempotencyKey) {
-      await storeIdempotentResponse({
-        userId: user.id,
-        idempotencyKey,
-        method: request.method,
-        path: request.url,
-        statusCode: 201,
-        body: responseBody,
+        retroactiveMeta: occurrence.meta,
       });
-    }
+      if (!card) return reply.status(500).send({ error: 'Karte konnte nicht erstellt werden.' });
 
-    return reply.status(201).send(responseBody);
-  });
+      const cardWithTag = { ...card, tagLabel: selectedTag?.label ?? null };
+      const alertTriggered =
+        typedCard === 'yellow' ? (await findYellowAlertPupilIds([pupilId])).length > 0 : false;
+      const actorSync = await loadCardSyncActorConfig(user.id, actorId);
+
+      broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
+      queueIssuedCardSyncs(
+        [card],
+        typedCard,
+        new Map([[target.pupilId, target.pupilName]]),
+        actorId,
+        user.id,
+        combinedNote,
+        {
+          autoSyncWebUntis: actorSync.autoSyncCards,
+          teacherShort: actorSync.teacherShort,
+          occurredAt: occurrence.occurredAt,
+        },
+      );
+
+      const responseBody = { card: cardWithTag, alertTriggered };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 201,
+          body: responseBody,
+        });
+      }
+
+      return reply.status(201).send(responseBody);
+    },
+  );
 
   /**
    * POST /api/cards/bulk — atomically issue a green or yellow card to 1–60 unique pupils.
@@ -778,18 +817,22 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      const { items, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
-        items?: Array<{ pupilId: number; classId: number }>;
-        cardType?: string;
-        note?: string | null;
-        tagId?: string | null;
-        retroactive?: boolean;
-        retroactiveDate?: string;
-        retroactivePeriod?: number;
-      };
+      const { items, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } =
+        (request.body ?? {}) as {
+          items?: Array<{ pupilId: number; classId: number }>;
+          cardType?: string;
+          note?: string | null;
+          tagId?: string | null;
+          retroactive?: boolean;
+          retroactiveDate?: string;
+          retroactivePeriod?: number;
+        };
 
       if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
-        return badRequest(reply, `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Schüler*innen angegeben werden.`);
+        return badRequest(
+          reply,
+          `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Schüler*innen angegeben werden.`,
+        );
       }
       if (cardType !== 'green' && cardType !== 'yellow') {
         return badRequest(reply, 'Für Sammelvergaben sind nur Grüne oder Gelbe Karten zulässig.');
@@ -799,7 +842,10 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const seenPupilIds = new Set<number>();
       for (const item of items) {
         if (seenPupilIds.has(item.pupilId)) {
-          return badRequest(reply, 'Doppelte Schüler*innen in einer Sammelvergabe sind nicht zulässig.');
+          return badRequest(
+            reply,
+            'Doppelte Schüler*innen in einer Sammelvergabe sind nicht zulässig.',
+          );
         }
         seenPupilIds.add(item.pupilId);
       }
@@ -823,7 +869,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         selectedTag = { id: validation.tag.id, label: validation.tag.label };
       }
 
-      const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
+      const occurrence = resolveCardOccurrence(
+        retroactive,
+        retroactiveDate,
+        retroactivePeriod,
+        reply,
+      );
       if (!occurrence.ok) return;
 
       const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
@@ -940,7 +991,10 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       const { cardIds } = (request.body ?? {}) as { cardIds?: string[] };
       if (!Array.isArray(cardIds) || cardIds.length === 0 || cardIds.length > MAX_BULK_CARD_BATCH) {
-        return badRequest(reply, `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Karten-IDs angegeben werden.`);
+        return badRequest(
+          reply,
+          `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Karten-IDs angegeben werden.`,
+        );
       }
 
       const seenIds = new Set<string>();
@@ -1064,7 +1118,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Note edit is a correction to an already-filed card: keep it working
       // even if the pupil has since been archived.
-      const pupil = await findPupilInClass(existing.pupilId, existing.classId, { allowArchived: true });
+      const pupil = await findPupilInClass(existing.pupilId, existing.classId, {
+        allowArchived: true,
+      });
       if (!pupil) {
         return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
       }
@@ -1172,7 +1228,11 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
-    const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
+    const [existing] = await db
+      .select()
+      .from(behaviorCards)
+      .where(eq(behaviorCards.id, id))
+      .limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
 
     const isIssuerByCardId = await authorizeCardRevocation(
@@ -1278,20 +1338,23 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
    * LEFT JOIN on teachers so cards filed by an account without a teacher id (the
    * administrator) are still returned. The previous INNER JOIN silently dropped them.
    */
-  fastify.get('/class/:classId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { classId } = request.params as { classId: string };
-    const cid = parseIdParam(classId, 'classId');
-    if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
+  fastify.get(
+    '/class/:classId',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { classId } = request.params as { classId: string };
+      const cid = parseIdParam(classId, 'classId');
+      if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
 
-    const access = await getClassAccess(user, cid);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
-    }
+      const access = await getClassAccess(user, cid);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canRead) {
+        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
+      }
 
-    const rows = await getPool().query(
-      `SELECT bc.id,
+      const rows = await getPool().query(
+        `SELECT bc.id,
               bc.pupil_id,
               bc.class_id,
               bc.teacher_id,
@@ -1309,43 +1372,48 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         WHERE bc.class_id = $1
           AND bc.revoked_at IS NULL
         ORDER BY bc.created_at DESC`,
-      [cid],
-    );
+        [cid],
+      );
 
-    return reply.send(rows.rows);
-  });
+      return reply.send(rows.rows);
+    },
+  );
 
   /** GET /api/cards/pupil/:pupilId — full card history for one pupil. */
-  fastify.get('/pupil/:pupilId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { pupilId } = request.params as { pupilId: string };
-    const pid = parseIdParam(pupilId, 'pupilId');
-    if (!pid) return badRequest(reply, 'Ungültige Schüler-ID.');
+  fastify.get(
+    '/pupil/:pupilId',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { pupilId } = request.params as { pupilId: string };
+      const pid = parseIdParam(pupilId, 'pupilId');
+      if (!pid) return badRequest(reply, 'Ungültige Schüler-ID.');
 
-    const pupil = await getPupil(pid);
-    if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+      const pupil = await getPupil(pid);
+      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
 
-    const access = await getClassAccess(user, pupil.classId);
-    if (!access.canRead) {
-      return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
-    }
+      const access = await getClassAccess(user, pupil.classId);
+      if (!access.canRead) {
+        return reply.status(403).send({ error: 'Keine Zugriffsberechtigung für diese Klasse' });
+      }
 
-    const cards = await db
-      .select({
-        id: behaviorCards.id,
-        cardType: behaviorCards.cardType,
-        tagId: behaviorCards.tagId,
-        tagLabel: behaviorTags.label,
-        note: behaviorCards.note,
-        createdAt: behaviorCards.createdAt,
-        revokedAt: behaviorCards.revokedAt,
-        teacherId: behaviorCards.teacherId,
-      })
-      .from(behaviorCards)
-      .leftJoin(behaviorTags, eq(behaviorTags.id, behaviorCards.tagId))
-      .where(eq(behaviorCards.pupilId, pid))
-      .orderBy(desc(behaviorCards.createdAt));
+      const cards = await db
+        .select({
+          id: behaviorCards.id,
+          cardType: behaviorCards.cardType,
+          tagId: behaviorCards.tagId,
+          tagLabel: behaviorTags.label,
+          note: behaviorCards.note,
+          createdAt: behaviorCards.createdAt,
+          revokedAt: behaviorCards.revokedAt,
+          teacherId: behaviorCards.teacherId,
+        })
+        .from(behaviorCards)
+        .leftJoin(behaviorTags, eq(behaviorTags.id, behaviorCards.tagId))
+        .where(eq(behaviorCards.pupilId, pid))
+        .orderBy(desc(behaviorCards.createdAt));
 
-    return reply.send(cards);
-  });
+      return reply.send(cards);
+    },
+  );
 };

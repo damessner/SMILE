@@ -19,11 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const BACKUP_PATTERNS = [
-  /^backup.*\.zip$/i,
-  /\.dump$/i,
-  /\.sql\.gz$/i,
-];
+const BACKUP_PATTERNS = [/^backup.*\.zip$/i, /\.dump$/i, /\.sql\.gz$/i];
 
 /**
  * Scan directory recursively for backup archives and database dumps while excluding
@@ -76,11 +72,7 @@ export function findStrayBackups(scanDir, fixturePaths = new Set()) {
 
 export function checkEnvironment(rootDir = root, env = process.env) {
   // Production / CI skip
-  if (
-    env.NODE_ENV === 'production' ||
-    env.CI === 'true' ||
-    existsSync('/opt/smile')
-  ) {
+  if (env.NODE_ENV === 'production' || env.CI === 'true' || existsSync('/opt/smile')) {
     return { skipped: true, problems: [] };
   }
 
@@ -98,10 +90,11 @@ export function checkEnvironment(rootDir = root, env = process.env) {
   }
 
   // 2. A .env on disk must not contain the values that were previously leaked.
+  // Assembled at runtime so this script does not contain the literal strings.
   const envPath = join(rootDir, '.env');
   const LEAKED = [
-    'smile_super_secret_jwt_key_2026_telfs_weissenbach!',
-    'smile_secure_pass_2026!',
+    ['smile_super_secret_', 'jwt_key_2026_telfs_weissenbach!'].join(''),
+    ['smile_secure_', 'pass_2026!'].join(''),
   ];
 
   if (existsSync(envPath)) {

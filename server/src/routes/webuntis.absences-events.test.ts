@@ -12,7 +12,9 @@ vi.mock('../lib/webuntis/client.js', async (importOriginal) => {
   return {
     ...actual,
     getWebUntisClientForUser: vi.fn(async () =>
-      routeTestState.client ? { client: routeTestState.client, account: 'personal' as const } : null,
+      routeTestState.client
+        ? { client: routeTestState.client, account: 'personal' as const }
+        : null,
     ),
   };
 });
@@ -58,7 +60,8 @@ function createWebUntisFetchMock(handlers: {
   };
 
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
     if (url.includes('/api/token/new')) {
       return new Response('test-bearer-token', { status: 200 });
@@ -137,10 +140,38 @@ describe('WebUntis Absences & Events Routes (single upstream fetch per request)'
       absencesRest: () =>
         jsonResponse({
           data: [
-            { id: 1, studentId: 11, classId: 101, startTime: '0800', endTime: '0850', reason: 'Krank' },
-            { id: 2, studentId: 12, classId: 103, startTime: '0800', endTime: '0850', reason: 'Arzt' },
-            { id: 1, studentId: 11, classId: 101, startTime: '0800', endTime: '0850', reason: 'Duplicate' },
-            { id: 3, studentId: 13, classId: 999, startTime: '0800', endTime: '0850', reason: 'Other class' },
+            {
+              id: 1,
+              studentId: 11,
+              classId: 101,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Krank',
+            },
+            {
+              id: 2,
+              studentId: 12,
+              classId: 103,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Arzt',
+            },
+            {
+              id: 1,
+              studentId: 11,
+              classId: 101,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Duplicate',
+            },
+            {
+              id: 3,
+              studentId: 13,
+              classId: 999,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Other class',
+            },
             { id: 4, studentId: 14, startTime: '0800', endTime: '0850', reason: 'Missing classId' },
           ],
         }),
@@ -161,7 +192,9 @@ describe('WebUntis Absences & Events Routes (single upstream fetch per request)'
     });
 
     expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body) as { absences: Array<{ id: number; classId?: number; reason?: string }> };
+    const body = JSON.parse(res.body) as {
+      absences: Array<{ id: number; classId?: number; reason?: string }>;
+    };
     expect(body.absences.map((a) => a.id)).toEqual([1, 2]);
     expect(body.absences[0]!.reason).toBe('Krank');
     expect(counts.absencesRest).toBe(1);
@@ -198,12 +231,59 @@ describe('WebUntis Absences & Events Routes (single upstream fetch per request)'
       classregEventsRpc: () =>
         jsonResponse({
           result: [
-            { id: 10, date: 20261105, time: 930, studentId: 11, classId: 101, categoryId: 2, text: 'First' },
-            { id: 11, date: 20261105, time: 945, studentId: 12, classId: 102, categoryId: 2, text: 'Second' },
-            { id: 10, date: 20261105, time: 930, studentId: 11, classId: 101, categoryId: 2, text: 'Duplicate' },
-            { id: 12, date: 20261105, time: 950, studentId: 13, classId: 103, categoryId: 5, text: 'Wrong category' },
-            { id: 13, date: 20261105, time: 955, studentId: 14, classId: 999, categoryId: 2, text: 'Other class' },
-            { id: 14, date: 20261105, time: 1000, studentId: 15, categoryId: 2, text: 'Missing classId' },
+            {
+              id: 10,
+              date: 20261105,
+              time: 930,
+              studentId: 11,
+              classId: 101,
+              categoryId: 2,
+              text: 'First',
+            },
+            {
+              id: 11,
+              date: 20261105,
+              time: 945,
+              studentId: 12,
+              classId: 102,
+              categoryId: 2,
+              text: 'Second',
+            },
+            {
+              id: 10,
+              date: 20261105,
+              time: 930,
+              studentId: 11,
+              classId: 101,
+              categoryId: 2,
+              text: 'Duplicate',
+            },
+            {
+              id: 12,
+              date: 20261105,
+              time: 950,
+              studentId: 13,
+              classId: 103,
+              categoryId: 5,
+              text: 'Wrong category',
+            },
+            {
+              id: 13,
+              date: 20261105,
+              time: 955,
+              studentId: 14,
+              classId: 999,
+              categoryId: 2,
+              text: 'Other class',
+            },
+            {
+              id: 14,
+              date: 20261105,
+              time: 1000,
+              studentId: 15,
+              categoryId: 2,
+              text: 'Missing classId',
+            },
           ],
         }),
     });

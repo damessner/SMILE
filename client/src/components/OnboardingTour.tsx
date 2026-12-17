@@ -369,8 +369,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
 
   const bewertungVisible = isTabVisible('bewertung');
-  const effectiveCanAccessConference =
-    canAccessConference ?? isSchoolLeadershipUser(currentUser);
+  const effectiveCanAccessConference = canAccessConference ?? isSchoolLeadershipUser(currentUser);
 
   const steps = useMemo(
     () =>
@@ -434,14 +433,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [
-    isOpen,
-    step,
-    activeTab,
-    setActiveTab,
-    schulalltagView,
-    setSchulalltagView,
-  ]);
+  }, [isOpen, step, activeTab, setActiveTab, schulalltagView, setSchulalltagView]);
 
   const { dialogRef, handleKeyDown: handleDialogKeyDown } = useDialogA11y({
     onClose: handleFinish,
@@ -454,6 +446,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   const finishButtonRef = useRef<HTMLButtonElement>(null);
   const pendingBoundaryFocusRef = useRef<'next' | 'finish' | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: safeStepIndex intentionally triggers boundary focus restoration after step transitions.
   useLayoutEffect(() => {
     if (!isOpen) return;
     const target = pendingBoundaryFocusRef.current;
@@ -498,10 +491,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     handleDialogKeyDown(event);
     if (event.key === 'ArrowRight' && safeStepIndex < steps.length - 1) {
       const nextIndex = safeStepIndex + 1;
-      if (
-        nextIndex === steps.length - 1 &&
-        document.activeElement === nextButtonRef.current
-      ) {
+      if (nextIndex === steps.length - 1 && document.activeElement === nextButtonRef.current) {
         pendingBoundaryFocusRef.current = 'finish';
       }
       setCurrentStep(nextIndex);
@@ -568,8 +558,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
     cutoutCenterX > vw - 150
       ? 'right-0'
       : cutoutCenterX < 150
-      ? 'left-0'
-      : 'left-1/2 -translate-x-1/2';
+        ? 'left-0'
+        : 'left-1/2 -translate-x-1/2';
 
   const tourContent = (
     <div className="fixed inset-0 z-50 animate-fade-in">
@@ -717,7 +707,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
           {/* Footer Navigation Bar */}
           <div className="flex items-center justify-between gap-3 px-5 py-3 bg-surface-1 border-t border-hairline rounded-b-2xl">
             {/* Progress Dots */}
-            <div
+            <nav
               className="flex items-center gap-0.5"
               aria-label={`Fortschritt: Schritt ${safeStepIndex + 1} von ${steps.length}`}
             >
@@ -739,7 +729,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   />
                 </button>
               ))}
-            </div>
+            </nav>
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2">

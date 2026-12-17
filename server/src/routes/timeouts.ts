@@ -2,28 +2,34 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, behaviorCards, teachers, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
+import {
+  auditLogs,
+  behaviorCards,
+  teachers,
+  timeoutEscalations,
+  timeoutIncidents,
+} from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { config } from '../config.js';
 import {
-assertPasswordCurrent,
-badRequest,
-findPupilInClass,
-forbid,
-getClassAccess,
-getPupil,
-getTeacher,
-hasPersistedTeacherActor,
-isHeadmasterUser,
-isSchoolLeader,
-mayRecordBehaviourSchoolWide,
-LW_CLASS_ID,
-MAX_POSTGRES_INTEGER,
-parseIdParam,
-parseUuidParam,
-requireAuth,
-safeTeacherId,
-type Identity,
+  assertPasswordCurrent,
+  badRequest,
+  findPupilInClass,
+  forbid,
+  getClassAccess,
+  getPupil,
+  getTeacher,
+  hasPersistedTeacherActor,
+  isHeadmasterUser,
+  isSchoolLeader,
+  mayRecordBehaviourSchoolWide,
+  LW_CLASS_ID,
+  MAX_POSTGRES_INTEGER,
+  parseIdParam,
+  parseUuidParam,
+  requireAuth,
+  safeTeacherId,
+  type Identity,
 } from '../lib/guards.js';
 import { canActOnTimeout, timeoutVisibility } from '../lib/lw-duty.js';
 import { timeoutExpiry } from '../lib/period-times.js';
@@ -50,7 +56,10 @@ type ContactChannel = 'phone' | 'email' | 'in_person' | 'other';
 
 function parseOptionalIsoDate(
   raw: string | null | undefined,
-): { provided: false } | { provided: true; invalid: true } | { provided: true; invalid: false; value: Date | null } {
+):
+  | { provided: false }
+  | { provided: true; invalid: true }
+  | { provided: true; invalid: false; value: Date | null } {
   if (raw === undefined) return { provided: false };
   if (raw === null || raw.trim() === '') return { provided: true, invalid: false, value: null };
   const parsed = new Date(raw);
@@ -163,362 +172,360 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (request, reply) => {
-    const user = requireAuth(request);
-    if (!assertPasswordCurrent(user, reply)) return;
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
       }
-    }
 
-    const {
-      pupilId,
-      classId,
-      kind: rawKind,
-      taskAssignment,
-      tagId,
-      retroactive,
-      retroactiveDate,
-      retroactivePeriod,
-    } = (request.body ?? {}) as {
-      pupilId?: number;
-      classId?: number;
-      kind?: 'timeout' | 'cooldown';
-      taskAssignment?: string | null;
-      tagId?: string | null;
-      retroactive?: boolean;
-      retroactiveDate?: string;
-      retroactivePeriod?: number;
-    };
-    const kind = rawKind ?? 'timeout';
-    const isCooldown = kind === 'cooldown';
-    const isRetroactive = retroactive === true;
-
-    if (!pupilId || !classId) {
-      return badRequest(reply, 'Schüler*in und Klasse sind zwingend erforderlich.');
-    }
-    if (isRetroactive && isCooldown) {
-      return badRequest(reply, 'Ein Cool-Down kann nicht nachträglich erfasst werden.');
-    }
-    let occurrence = null;
-    if (isRetroactive) {
-      if (!retroactiveDate || !retroactivePeriod) {
-        return badRequest(reply, 'Für einen Nachtrag sind Datum und Schulstunde erforderlich.');
-      }
-      const resolved = resolveRetroactiveOccurrence(
+      const {
+        pupilId,
+        classId,
+        kind: rawKind,
+        taskAssignment,
+        tagId,
+        retroactive,
         retroactiveDate,
         retroactivePeriod,
-        new Date(),
-        config.retroactiveTimeoutMaxDays,
-      );
-      if (!resolved.ok) return badRequest(reply, resolved.error);
-      occurrence = resolved.occurrence;
-    }
-    const cleanTask = taskAssignment?.trim() ?? '';
-    let selectedTag: { id: string; label: string } | null = null;
-    if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
-      const validation = await validateBehaviorTag(tagId, kind);
-      if (!validation.ok) {
-        return badRequest(reply, validation.error);
+      } = (request.body ?? {}) as {
+        pupilId?: number;
+        classId?: number;
+        kind?: 'timeout' | 'cooldown';
+        taskAssignment?: string | null;
+        tagId?: string | null;
+        retroactive?: boolean;
+        retroactiveDate?: string;
+        retroactivePeriod?: number;
+      };
+      const kind = rawKind ?? 'timeout';
+      const isCooldown = kind === 'cooldown';
+      const isRetroactive = retroactive === true;
+
+      if (!pupilId || !classId) {
+        return badRequest(reply, 'Schüler*in und Klasse sind zwingend erforderlich.');
       }
-      selectedTag = { id: validation.tag.id, label: validation.tag.label };
-    }
-    if (!isCooldown && !cleanTask && !selectedTag) {
-      return badRequest(
-        reply,
-        'Für ein Time-Out ist ein Verhaltenstag oder ein konkreter Arbeitsauftrag erforderlich.',
-      );
-    }
-    const storedTask = cleanTask || selectedTag?.label || 'Cool-Down';
-    const combinedNote = combineTagAndNote(selectedTag?.label, cleanTask) ?? storedTask;
-    if (storedTask.length > 2000) return badRequest(reply, 'Der Arbeitsauftrag ist zu lang.');
-
-    const access = await getClassAccess(user, classId);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-
-    // Same school-wide behaviour policy as the card route: supervision and break
-    // duty must be able to send a pupil from any class to the Lernwerkstatt. The
-    // audit row below records that this was a cross-class action.
-    const crossClass = !access.canRecord;
-    if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
-      return reply.status(403).send({
-        error: 'Sie unterrichten diese Klasse nicht und dürfen dort kein Time-Out auslösen.',
-      });
-    }
-
-    const pupil = await findPupilInClass(pupilId, classId);
-    if (!pupil) return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
-
-    // `behavior_cards.teacher_id` and `timeout_incidents.sent_by_teacher_id` are NOT NULL
-    // foreign keys. The former `?? 0` wrote a phantom teacher row instead of failing, so a
-    // card could be attributed to nobody. An account without a persisted teacher record
-    // cannot be the actor of this write, so refuse before anything is inserted.
-    // Bound to a const so the `is number` narrowing survives into the transaction callback.
-    const actorId = user.teacherId;
-    if (!hasPersistedTeacherActor(actorId)) {
-      return reply.status(503).send({
-        error:
-          'Das Auslösen eines Time-Outs ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-        code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-      });
-    }
-
-    let result: {
-      cooldownCard: typeof behaviorCards.$inferSelect | null;
-      incident: typeof timeoutIncidents.$inferSelect | undefined;
-      totalTimeouts: number;
-      isEscalationTriggered: boolean;
-    };
-    try {
-      result = await db.transaction(async (tx) => {
-        if (isRetroactive && occurrence) {
-          if (typeof (tx as { execute?: unknown }).execute === 'function') {
-            await tx.execute(sql`SELECT pg_advisory_xact_lock(${pupilId}, ${classId})`);
-          }
-          const [duplicate] = await tx
-            .select({ id: timeoutIncidents.id })
-            .from(timeoutIncidents)
-            .where(
-              and(
-                eq(timeoutIncidents.pupilId, pupilId),
-                eq(timeoutIncidents.classId, classId),
-                eq(timeoutIncidents.kind, 'timeout'),
-                eq(timeoutIncidents.sentAt, occurrence.occurredAt),
-              ),
-            )
-            .limit(1);
-          if (duplicate) {
-            throw new RetroactiveTimeoutAlreadyRecorded();
-          }
+      if (isRetroactive && isCooldown) {
+        return badRequest(reply, 'Ein Cool-Down kann nicht nachträglich erfasst werden.');
+      }
+      let occurrence = null;
+      if (isRetroactive) {
+        if (!retroactiveDate || !retroactivePeriod) {
+          return badRequest(reply, 'Für einen Nachtrag sind Datum und Schulstunde erforderlich.');
         }
-
-        // A Time-Out is its own consequence. It does NOT create a red card:
-        // only an explicit red card demotes the rank.
-        let cooldownCard: typeof behaviorCards.$inferSelect | null = null;
-
-      if (isCooldown) {
-        const [card] = await tx
-          .insert(behaviorCards)
-          .values({
-            pupilId,
-            classId,
-            teacherId: actorId,
-            cardType: 'cooldown',
-            tagId: selectedTag?.id ?? null,
-            note: cleanTask ? `[COOL-DOWN LW] ${cleanTask}` : '[COOL-DOWN LW]',
-          })
-          .returning();
-        cooldownCard = card ?? null;
+        const resolved = resolveRetroactiveOccurrence(
+          retroactiveDate,
+          retroactivePeriod,
+          new Date(),
+          config.retroactiveTimeoutMaxDays,
+        );
+        if (!resolved.ok) return badRequest(reply, resolved.error);
+        occurrence = resolved.occurrence;
       }
+      const cleanTask = taskAssignment?.trim() ?? '';
+      let selectedTag: { id: string; label: string } | null = null;
+      if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
+        const validation = await validateBehaviorTag(tagId, kind);
+        if (!validation.ok) {
+          return badRequest(reply, validation.error);
+        }
+        selectedTag = { id: validation.tag.id, label: validation.tag.label };
+      }
+      if (!isCooldown && !cleanTask && !selectedTag) {
+        return badRequest(
+          reply,
+          'Für ein Time-Out ist ein Verhaltenstag oder ein konkreter Arbeitsauftrag erforderlich.',
+        );
+      }
+      const storedTask = cleanTask || selectedTag?.label || 'Cool-Down';
+      const combinedNote = combineTagAndNote(selectedTag?.label, cleanTask) ?? storedTask;
+      if (storedTask.length > 2000) return badRequest(reply, 'Der Arbeitsauftrag ist zu lang.');
 
-      const [incident] = await tx
-        .insert(timeoutIncidents)
-        .values({
-          pupilId,
-          classId,
-          sentByTeacherId: actorId,
-          taskAssignment: storedTask,
-          tagId: selectedTag?.id ?? null,
-          kind,
-          status: isRetroactive ? 'resolved' : 'active',
-          redCardId: null,
-          ...(isRetroactive && occurrence
-            ? {
-                sentAt: occurrence.occurredAt,
-                recordedAt: new Date(),
-                retroactive: true,
-                resolvedAt: occurrence.periodEnd,
-                resolvedBy: actorId,
-                resolutionNote: 'Nachträglich erfasst',
-                expiresAt: occurrence.periodEnd,
-              }
-            : { expiresAt: timeoutExpiry() }),
-        })
-        .returning();
+      const access = await getClassAccess(user, classId);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
 
-      // A Cool-Down is intentionally consequence-free: it must not advance the
-      // 3/6/9 escalation ladder. Only real Time-Outs are counted.
-      const [countRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(timeoutIncidents)
-        .where(and(
-          eq(timeoutIncidents.pupilId, pupilId),
-          eq(timeoutIncidents.kind, 'timeout'),
-        ));
-      const totalTimeouts = countRow?.count ?? 0;
-      const isEscalationTriggered =
-        !isCooldown &&
-        totalTimeouts > 0 &&
-        totalTimeouts % config.escalationStep === 0;
-
-      await tx.insert(auditLogs).values({
-        actorId: safeTeacherId(user.teacherId),
-        action: isCooldown
-          ? 'COOLDOWN_ISSUED'
-          : isRetroactive
-            ? 'TIMEOUT_RETROACTIVE_RECORDED'
-            : 'TIMEOUT_ISSUED',
-        entity: 'pupil',
-        entityId: String(pupilId),
-        payload: {
-          classId,
-          kind,
-          taskAssignment: storedTask,
-          tagId: selectedTag?.id ?? null,
-          tagLabel: selectedTag?.label ?? null,
-          redCardId: null,
-          cooldownCardId: cooldownCard?.id ?? null,
-          totalTimeouts,
-          isEscalationTriggered,
-          retroactive: isRetroactive,
-          crossClass,
-          ...(occurrence
-            ? {
-                period: occurrence.period,
-                occurredAt: occurrence.occurredAt.toISOString(),
-                recordedAt: new Date().toISOString(),
-              }
-            : {}),
-        },
-      });
-
-        return { cooldownCard, incident, totalTimeouts, isEscalationTriggered };
-      });
-    } catch (error) {
-      if (
-        error instanceof RetroactiveTimeoutAlreadyRecorded ||
-        isUniqueConstraintError(error, 'timeout_incidents_retroactive_slot_uidx')
-      ) {
-        return reply.status(409).send({
-          error: 'Für diese Stunde ist für diesen Schüler bereits ein Time-Out erfasst.',
-          code: 'TIMEOUT_ALREADY_RECORDED',
+      // Same school-wide behaviour policy as the card route: supervision and break
+      // duty must be able to send a pupil from any class to the Lernwerkstatt. The
+      // audit row below records that this was a cross-class action.
+      const crossClass = !access.canRecord;
+      if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
+        return reply.status(403).send({
+          error: 'Sie unterrichten diese Klasse nicht und dürfen dort kein Time-Out auslösen.',
         });
       }
-      throw error;
-    }
 
-    if (!isCooldown) {
-      queueClassEventNotification({
-        type: 'timeout',
-        classId,
-        pupilId,
-        pupilName: pupil.fullName,
-        teacherId: actorId,
-        note: combinedNote,
-        occurredAt: occurrence?.occurredAt,
-        retroactive: isRetroactive,
-      });
+      const pupil = await findPupilInClass(pupilId, classId);
+      if (!pupil) return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
 
-      queueWebUntisClassregEvent({
-        pupilId,
-        classId,
-        type: 'timeout',
-        note: combinedNote,
-        occurredAt: occurrence?.occurredAt,
-        teacherUserId: user.id,
-        sourceId: result.incident?.id,
-      });
-    }
-    if (result.cooldownCard) {
+      // `behavior_cards.teacher_id` and `timeout_incidents.sent_by_teacher_id` are NOT NULL
+      // foreign keys. The former `?? 0` wrote a phantom teacher row instead of failing, so a
+      // card could be attributed to nobody. An account without a persisted teacher record
+      // cannot be the actor of this write, so refuse before anything is inserted.
+      // Bound to a const so the `is number` narrowing survives into the transaction callback.
+      const actorId = user.teacherId;
+      if (!hasPersistedTeacherActor(actorId)) {
+        return reply.status(503).send({
+          error:
+            'Das Auslösen eines Time-Outs ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+        });
+      }
+
+      let result: {
+        cooldownCard: typeof behaviorCards.$inferSelect | null;
+        incident: typeof timeoutIncidents.$inferSelect | undefined;
+        totalTimeouts: number;
+        isEscalationTriggered: boolean;
+      };
+      try {
+        result = await db.transaction(async (tx) => {
+          if (isRetroactive && occurrence) {
+            if (typeof (tx as { execute?: unknown }).execute === 'function') {
+              await tx.execute(sql`SELECT pg_advisory_xact_lock(${pupilId}, ${classId})`);
+            }
+            const [duplicate] = await tx
+              .select({ id: timeoutIncidents.id })
+              .from(timeoutIncidents)
+              .where(
+                and(
+                  eq(timeoutIncidents.pupilId, pupilId),
+                  eq(timeoutIncidents.classId, classId),
+                  eq(timeoutIncidents.kind, 'timeout'),
+                  eq(timeoutIncidents.sentAt, occurrence.occurredAt),
+                ),
+              )
+              .limit(1);
+            if (duplicate) {
+              throw new RetroactiveTimeoutAlreadyRecorded();
+            }
+          }
+
+          // A Time-Out is its own consequence. It does NOT create a red card:
+          // only an explicit red card demotes the rank.
+          let cooldownCard: typeof behaviorCards.$inferSelect | null = null;
+
+          if (isCooldown) {
+            const [card] = await tx
+              .insert(behaviorCards)
+              .values({
+                pupilId,
+                classId,
+                teacherId: actorId,
+                cardType: 'cooldown',
+                tagId: selectedTag?.id ?? null,
+                note: cleanTask ? `[COOL-DOWN LW] ${cleanTask}` : '[COOL-DOWN LW]',
+              })
+              .returning();
+            cooldownCard = card ?? null;
+          }
+
+          const [incident] = await tx
+            .insert(timeoutIncidents)
+            .values({
+              pupilId,
+              classId,
+              sentByTeacherId: actorId,
+              taskAssignment: storedTask,
+              tagId: selectedTag?.id ?? null,
+              kind,
+              status: isRetroactive ? 'resolved' : 'active',
+              redCardId: null,
+              ...(isRetroactive && occurrence
+                ? {
+                    sentAt: occurrence.occurredAt,
+                    recordedAt: new Date(),
+                    retroactive: true,
+                    resolvedAt: occurrence.periodEnd,
+                    resolvedBy: actorId,
+                    resolutionNote: 'Nachträglich erfasst',
+                    expiresAt: occurrence.periodEnd,
+                  }
+                : { expiresAt: timeoutExpiry() }),
+            })
+            .returning();
+
+          // A Cool-Down is intentionally consequence-free: it must not advance the
+          // 3/6/9 escalation ladder. Only real Time-Outs are counted.
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(timeoutIncidents)
+            .where(
+              and(eq(timeoutIncidents.pupilId, pupilId), eq(timeoutIncidents.kind, 'timeout')),
+            );
+          const totalTimeouts = countRow?.count ?? 0;
+          const isEscalationTriggered =
+            !isCooldown && totalTimeouts > 0 && totalTimeouts % config.escalationStep === 0;
+
+          await tx.insert(auditLogs).values({
+            actorId: safeTeacherId(user.teacherId),
+            action: isCooldown
+              ? 'COOLDOWN_ISSUED'
+              : isRetroactive
+                ? 'TIMEOUT_RETROACTIVE_RECORDED'
+                : 'TIMEOUT_ISSUED',
+            entity: 'pupil',
+            entityId: String(pupilId),
+            payload: {
+              classId,
+              kind,
+              taskAssignment: storedTask,
+              tagId: selectedTag?.id ?? null,
+              tagLabel: selectedTag?.label ?? null,
+              redCardId: null,
+              cooldownCardId: cooldownCard?.id ?? null,
+              totalTimeouts,
+              isEscalationTriggered,
+              retroactive: isRetroactive,
+              crossClass,
+              ...(occurrence
+                ? {
+                    period: occurrence.period,
+                    occurredAt: occurrence.occurredAt.toISOString(),
+                    recordedAt: new Date().toISOString(),
+                  }
+                : {}),
+            },
+          });
+
+          return { cooldownCard, incident, totalTimeouts, isEscalationTriggered };
+        });
+      } catch (error) {
+        if (
+          error instanceof RetroactiveTimeoutAlreadyRecorded ||
+          isUniqueConstraintError(error, 'timeout_incidents_retroactive_slot_uidx')
+        ) {
+          return reply.status(409).send({
+            error: 'Für diese Stunde ist für diesen Schüler bereits ein Time-Out erfasst.',
+            code: 'TIMEOUT_ALREADY_RECORDED',
+          });
+        }
+        throw error;
+      }
+
+      if (!isCooldown) {
+        queueClassEventNotification({
+          type: 'timeout',
+          classId,
+          pupilId,
+          pupilName: pupil.fullName,
+          teacherId: actorId,
+          note: combinedNote,
+          occurredAt: occurrence?.occurredAt,
+          retroactive: isRetroactive,
+        });
+
+        queueWebUntisClassregEvent({
+          pupilId,
+          classId,
+          type: 'timeout',
+          note: combinedNote,
+          occurredAt: occurrence?.occurredAt,
+          teacherUserId: user.id,
+          sourceId: result.incident?.id,
+        });
+      }
+      if (result.cooldownCard) {
+        broadcastToClass(classId, {
+          type: 'CARD_ISSUED',
+          card: { ...result.cooldownCard, tagLabel: selectedTag?.label ?? null },
+          alertTriggered: false,
+        });
+        queueClassEventNotification({
+          type: 'cooldown',
+          classId,
+          pupilId,
+          pupilName: pupil.fullName,
+          teacherId: actorId,
+          note: combineTagAndNote(selectedTag?.label, cleanTask),
+        });
+      }
+      if (result.isEscalationTriggered) {
+        queueTimeoutEscalationNotification({
+          classId,
+          pupilId,
+          pupilName: pupil.fullName,
+          teacherId: actorId,
+          totalTimeouts: result.totalTimeouts,
+          note: storedTask,
+          occurredAt: occurrence?.occurredAt,
+          retroactive: isRetroactive,
+        });
+      }
       broadcastToClass(classId, {
-        type: 'CARD_ISSUED',
-        card: { ...result.cooldownCard, tagLabel: selectedTag?.label ?? null },
-        alertTriggered: false,
-      });
-      queueClassEventNotification({
-        type: 'cooldown',
-        classId,
-        pupilId,
-        pupilName: pupil.fullName,
-        teacherId: actorId,
-        note: combineTagAndNote(selectedTag?.label, cleanTask),
-      });
-    }
-    if (result.isEscalationTriggered) {
-      queueTimeoutEscalationNotification({
-        classId,
-        pupilId,
-        pupilName: pupil.fullName,
-        teacherId: actorId,
+        type: 'TIMEOUT_ISSUED',
+        incident: result.incident,
+        redCard: null,
+        cooldownCard: result.cooldownCard,
+        kind,
         totalTimeouts: result.totalTimeouts,
-        note: storedTask,
-        occurredAt: occurrence?.occurredAt,
+        isEscalationTriggered: result.isEscalationTriggered,
+      });
+      broadcastToClass(LW_CLASS_ID, {
+        type: 'TIMEOUT_ISSUED',
+        incident: result.incident,
+        redCard: null,
+        cooldownCard: result.cooldownCard,
+        kind,
+        totalTimeouts: result.totalTimeouts,
+        isEscalationTriggered: result.isEscalationTriggered,
+      });
+
+      const responseBody = {
+        success: true,
+        kind,
         retroactive: isRetroactive,
-      });
+        incident: result.incident,
+        redCard: null,
+        cooldownCard: result.cooldownCard,
+        totalTimeouts: result.totalTimeouts,
+        isEscalationTriggered: result.isEscalationTriggered,
+      };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 201,
+          body: responseBody,
+        });
+      }
+
+      return reply.status(201).send(responseBody);
+    },
+  );
+
+  /**
+   * GET /api/timeouts/active — live LW list.
+   *
+   * The Lernwerkstatt is a room, not a class: pupils arrive there from whichever class
+   * the teacher who clicked was standing in. So school-wide visibility is granted by being
+   * on duty in the running period (`timetable_lessons`, class 999), not by teaching the
+   * offending class — see `lib/lw-duty.ts` for why the obvious alternative breaks the board.
+   * Every other teacher sees only their own classes, which is what `/history` already does.
+   *
+   * The scope is applied in SQL *before* `LIMIT`, never by filtering rows afterwards:
+   * filtering after the limit silently drops the caller's rows that fall outside the
+   * globally newest 100.
+   */
+  fastify.get('/active', { preValidation: [fastify.authenticate] }, async (request, reply) => {
+    const user = requireAuth(request);
+    const scope = await timeoutVisibility(user);
+    if (scope.forbidden) {
+      return forbid(reply);
     }
-    broadcastToClass(classId, {
-      type: 'TIMEOUT_ISSUED',
-      incident: result.incident,
-      redCard: null,
-      cooldownCard: result.cooldownCard,
-      kind,
-      totalTimeouts: result.totalTimeouts,
-      isEscalationTriggered: result.isEscalationTriggered,
-    });
-    broadcastToClass(LW_CLASS_ID, {
-      type: 'TIMEOUT_ISSUED',
-      incident: result.incident,
-      redCard: null,
-      cooldownCard: result.cooldownCard,
-      kind,
-      totalTimeouts: result.totalTimeouts,
-      isEscalationTriggered: result.isEscalationTriggered,
-    });
-
-    const responseBody = {
-      success: true,
-      kind,
-      retroactive: isRetroactive,
-      incident: result.incident,
-      redCard: null,
-      cooldownCard: result.cooldownCard,
-      totalTimeouts: result.totalTimeouts,
-      isEscalationTriggered: result.isEscalationTriggered,
-    };
-    if (idempotencyKey) {
-      await storeIdempotentResponse({
-        userId: user.id,
-        idempotencyKey,
-        method: request.method,
-        path: request.url,
-        statusCode: 201,
-        body: responseBody,
-      });
+    // A teacher who is not on duty and has no classes at all cannot be shown anything;
+    // answering without a query keeps "no access" indistinguishable from "nothing going on".
+    if (!scope.onDuty && scope.classIds?.length === 0) {
+      return reply.send([]);
     }
 
-    return reply.status(201).send(responseBody);
-  });
-
-/**
-* GET /api/timeouts/active — live LW list.
-*
-* The Lernwerkstatt is a room, not a class: pupils arrive there from whichever class
-* the teacher who clicked was standing in. So school-wide visibility is granted by being
-* on duty in the running period (`timetable_lessons`, class 999), not by teaching the
-* offending class — see `lib/lw-duty.ts` for why the obvious alternative breaks the board.
-* Every other teacher sees only their own classes, which is what `/history` already does.
-*
-* The scope is applied in SQL *before* `LIMIT`, never by filtering rows afterwards:
-* filtering after the limit silently drops the caller's rows that fall outside the
-* globally newest 100.
-*/
-fastify.get('/active', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-const user = requireAuth(request);
-const scope = await timeoutVisibility(user);
-if (scope.forbidden) {
-return forbid(reply);
-}
-// A teacher who is not on duty and has no classes at all cannot be shown anything;
-// answering without a query keeps "no access" indistinguishable from "nothing going on".
-if (!scope.onDuty && scope.classIds?.length === 0) {
-return reply.send([]);
-}
-
-const rows = await getPool().query(
-`SELECT ti.id,
+    const rows = await getPool().query(
+      `SELECT ti.id,
 ti.pupil_id,
 ti.class_id,
 ti.sent_by_teacher_id,
@@ -553,20 +560,20 @@ LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
  AND ($1::bool OR sc.id = ANY($2::int[]))
 ORDER BY ti.sent_at DESC
 LIMIT 100`,
-[scope.onDuty, scope.classIds],
-);
-return reply.send(rows.rows);
-});
+      [scope.onDuty, scope.classIds],
+    );
+    return reply.send(rows.rows);
+  });
 
-/**
-* POST /api/timeouts/:id/resolve — the duty teacher releases the pupil.
-*
-* Same rule as `GET /active`, deliberately: a supervisor who can see a pupil in the
-* room must be able to release them. The previous check was `getClassAccess(...).canRecord`,
-* which read as if any teacher could do this ("that is the LW duty roster") but in fact
-* refused the on-duty supervisor for every class they do not teach — the duty board showed
-* the pupil and then answered 403.
-*/
+  /**
+   * POST /api/timeouts/:id/resolve — the duty teacher releases the pupil.
+   *
+   * Same rule as `GET /active`, deliberately: a supervisor who can see a pupil in the
+   * room must be able to release them. The previous check was `getClassAccess(...).canRecord`,
+   * which read as if any teacher could do this ("that is the LW duty roster") but in fact
+   * refused the on-duty supervisor for every class they do not teach — the duty board showed
+   * the pupil and then answered 403.
+   */
   fastify.post(
     '/:id/resolve',
     {
@@ -582,117 +589,127 @@ return reply.send(rows.rows);
       },
     },
     async (request, reply) => {
-    const user = requireAuth(request);
-    if (!assertPasswordCurrent(user, reply)) return;
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
 
-    const { id } = request.params as { id: string };
-    if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
+      const { id } = request.params as { id: string };
+      if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
-    const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string };
-    const cleanNote = resolutionNote?.trim();
-    if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-
-    const [existing] = await db.select().from(timeoutIncidents).where(eq(timeoutIncidents.id, id)).limit(1);
-    if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
-
-    // The issuing teacher may always release the pupil they sent. Without this, a
-    // teacher using the school-wide "Alle Klassen" view could send a pupil to the
-    // Lernwerkstatt from a class they do not teach and then be unable to undo it: the
-    // duty/leadership rule below does not include them, so the undo toast would fail.
-    const isIssuer =
-      user.role !== 'pupil' &&
-      hasPersistedTeacherActor(user.teacherId) &&
-      existing.sentByTeacherId === user.teacherId;
-
-    if (existing.status !== 'active') {
+      const idempotencyKey = extractIdempotencyKey(request);
       if (idempotencyKey) {
-        if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-          return reply.status(403).send({
-            error:
-              'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-          });
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
         }
-        const replayBody = { success: true, incident: existing, idempotentReplay: true };
+      }
+
+      const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string };
+      const cleanNote = resolutionNote?.trim();
+      if (cleanNote && cleanNote.length > 2000)
+        return badRequest(reply, 'Der Hinweis ist zu lang.');
+
+      const [existing] = await db
+        .select()
+        .from(timeoutIncidents)
+        .where(eq(timeoutIncidents.id, id))
+        .limit(1);
+      if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+
+      // The issuing teacher may always release the pupil they sent. Without this, a
+      // teacher using the school-wide "Alle Klassen" view could send a pupil to the
+      // Lernwerkstatt from a class they do not teach and then be unable to undo it: the
+      // duty/leadership rule below does not include them, so the undo toast would fail.
+      const isIssuer =
+        user.role !== 'pupil' &&
+        hasPersistedTeacherActor(user.teacherId) &&
+        existing.sentByTeacherId === user.teacherId;
+
+      if (existing.status !== 'active') {
+        if (idempotencyKey) {
+          if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+            return reply.status(403).send({
+              error:
+                'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+            });
+          }
+          const replayBody = { success: true, incident: existing, idempotentReplay: true };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
+        }
+        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
+      }
+      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+        return reply.status(403).send({
+          error:
+            'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+        });
+      }
+
+      // Closing the pupil's time-out and recording who closed it are one write: a release
+      // with no audit row would let a pupil appear in the room without a trace of who
+      // ended it, and the audit row must not claim a release that rolled back.
+      const resolved = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(timeoutIncidents)
+          .set({
+            status: 'resolved',
+            resolvedAt: new Date(),
+            resolvedBy: safeTeacherId(user.teacherId),
+            resolutionNote:
+              cleanNote ||
+              (existing.kind === 'cooldown'
+                ? 'Cool-Down beendet'
+                : 'Arbeitsauftrag in Lernwerkstatt erledigt'),
+          })
+          .where(and(eq(timeoutIncidents.id, id), eq(timeoutIncidents.status, 'active')))
+          .returning();
+
+        if (!updated) return null;
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'TIMEOUT_RESOLVED',
+          entity: 'timeout_incident',
+          entityId: id,
+          payload: {
+            pupilId: existing.pupilId,
+            classId: existing.classId,
+            releasedByIssuer: isIssuer,
+          },
+        });
+
+        return updated;
+      });
+
+      if (!resolved) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
+
+      const meta = await loadTimeoutBroadcastMeta(resolved, safeTeacherId(user.teacherId));
+      const event = { type: 'TIMEOUT_RESOLVED' as const, incident: resolved, ...meta };
+      broadcastToClass(existing.classId, event);
+      broadcastToClass(LW_CLASS_ID, event);
+
+      const responseBody = { success: true, incident: resolved };
+      if (idempotencyKey) {
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
           statusCode: 200,
-          body: replayBody,
+          body: responseBody,
         });
-        return reply.send(replayBody);
       }
-      return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-    }
-    if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-      return reply.status(403).send({
-        error:
-          'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-      });
-    }
 
-    // Closing the pupil's time-out and recording who closed it are one write: a release
-    // with no audit row would let a pupil appear in the room without a trace of who
-    // ended it, and the audit row must not claim a release that rolled back.
-    const resolved = await db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(timeoutIncidents)
-        .set({
-          status: 'resolved',
-          resolvedAt: new Date(),
-          resolvedBy: safeTeacherId(user.teacherId),
-          resolutionNote:
-            cleanNote ||
-            (existing.kind === 'cooldown'
-              ? 'Cool-Down beendet'
-              : 'Arbeitsauftrag in Lernwerkstatt erledigt'),
-        })
-        .where(and(eq(timeoutIncidents.id, id), eq(timeoutIncidents.status, 'active')))
-        .returning();
-
-      if (!updated) return null;
-
-      await tx.insert(auditLogs).values({
-        actorId: safeTeacherId(user.teacherId),
-        action: 'TIMEOUT_RESOLVED',
-        entity: 'timeout_incident',
-        entityId: id,
-        payload: { pupilId: existing.pupilId, classId: existing.classId, releasedByIssuer: isIssuer },
-      });
-
-      return updated;
-    });
-
-    if (!resolved) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
-
-    const meta = await loadTimeoutBroadcastMeta(resolved, safeTeacherId(user.teacherId));
-    const event = { type: 'TIMEOUT_RESOLVED' as const, incident: resolved, ...meta };
-    broadcastToClass(existing.classId, event);
-    broadcastToClass(LW_CLASS_ID, event);
-
-    const responseBody = { success: true, incident: resolved };
-    if (idempotencyKey) {
-      await storeIdempotentResponse({
-        userId: user.id,
-        idempotencyKey,
-        method: request.method,
-        path: request.url,
-        statusCode: 200,
-        body: responseBody,
-      });
-    }
-
-    return reply.send(responseBody);
-  });
+      return reply.send(responseBody);
+    },
+  );
 
   /**
    * POST /api/timeouts/:id/check-in — confirm that a referred pupil arrived in the Lernwerkstatt.
@@ -814,7 +831,8 @@ return reply.send(rows.rows);
 
       const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string | null };
       const cleanNote = resolutionNote?.trim();
-      if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
+      if (cleanNote && cleanNote.length > 2000)
+        return badRequest(reply, 'Der Hinweis ist zu lang.');
 
       const [existing] = await db
         .select()
@@ -953,7 +971,9 @@ return reply.send(rows.rows);
 
     // The incident row alone is not trusted: it must still match a real pupil of its class.
     // Delete is a correction path, so it stays available for archived pupils.
-    const pupil = await findPupilInClass(existing.pupilId, existing.classId, { allowArchived: true });
+    const pupil = await findPupilInClass(existing.pupilId, existing.classId, {
+      allowArchived: true,
+    });
     if (!pupil) return reply.status(404).send({ error: 'Schüler nicht in dieser Klasse gefunden' });
 
     const deleted = await db.transaction(async (tx) => {
@@ -1071,9 +1091,7 @@ return reply.send(rows.rows);
         ) {
           return null;
         }
-        return bound === 'from'
-          ? `${raw}T00:00:00.000Z`
-          : `${raw}T23:59:59.999Z`;
+        return bound === 'from' ? `${raw}T00:00:00.000Z` : `${raw}T23:59:59.999Z`;
       }
       const parsed = Date.parse(raw);
       if (!Number.isFinite(parsed)) return null;
@@ -1226,18 +1244,21 @@ return reply.send(rows.rows);
    *
    * Scoped to teachers who have read access to the class.
    */
-  fastify.get('/class/:classId', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const { classId } = request.params as { classId: string };
-    const cid = parseIdParam(classId, 'classId');
-    if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
+  fastify.get(
+    '/class/:classId',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const { classId } = request.params as { classId: string };
+      const cid = parseIdParam(classId, 'classId');
+      if (!cid) return badRequest(reply, 'Ungültige Klassen-ID.');
 
-    const access = await getClassAccess(user, cid);
-    if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
-    if (!access.canRead) return forbid(reply);
+      const access = await getClassAccess(user, cid);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canRead) return forbid(reply);
 
-    const rows = await getPool().query(
-      `SELECT ti.id,
+      const rows = await getPool().query(
+        `SELECT ti.id,
               ti.pupil_id,
               ti.class_id,
               ti.sent_by_teacher_id,
@@ -1263,10 +1284,11 @@ return reply.send(rows.rows);
         WHERE ti.class_id = $1
         ORDER BY ti.sent_at DESC
         LIMIT 1000`,
-      [cid],
-    );
-    return reply.send(rows.rows);
-  });
+        [cid],
+      );
+      return reply.send(rows.rows);
+    },
+  );
 
   /**
    * GET /api/timeouts/escalations — pupils at 3, 6, 9, ... timeouts.
@@ -1278,7 +1300,9 @@ return reply.send(rows.rows);
     const user = requireAuth(request);
 
     if (!(await isSchoolLeader(user))) {
-      return reply.status(403).send({ error: 'Nur die Schulleitung darf die Eskalationsübersicht einsehen.' });
+      return reply
+        .status(403)
+        .send({ error: 'Nur die Schulleitung darf die Eskalationsübersicht einsehen.' });
     }
 
     // The escalation is a property of the PUPIL, not of one class.
@@ -1315,58 +1339,60 @@ return reply.send(rows.rows);
     // Bounded to the candidates. These two reads used to load the entire incident and
     // escalation history for the school and filter it in Node for every candidate.
     const reopenedTeacher = alias(teachers, 'reopened_by_teacher');
-    const allEscalations = candidatePupilIds.length === 0
-      ? []
-      : await db
-          .select({
-            id: timeoutEscalations.id,
-            pupilId: timeoutEscalations.pupilId,
-            milestoneCount: timeoutEscalations.milestoneCount,
-            handledBy: timeoutEscalations.handledBy,
-            handledAt: timeoutEscalations.handledAt,
-            handledByShort: teachers.shortName,
-            handledByName: teachers.fullName,
-            notes: timeoutEscalations.notes,
-            status: timeoutEscalations.status,
-            parentContactedAt: timeoutEscalations.parentContactedAt,
-            contactChannel: timeoutEscalations.contactChannel,
-            contactAttempts: timeoutEscalations.contactAttempts,
-            scheduledFor: timeoutEscalations.scheduledFor,
-            completedAt: timeoutEscalations.completedAt,
-            reopenedAt: timeoutEscalations.reopenedAt,
-            reopenedBy: timeoutEscalations.reopenedBy,
-            reopenedByShort: reopenedTeacher.shortName,
-            reopenReason: timeoutEscalations.reopenReason,
-            updatedAt: timeoutEscalations.updatedAt,
-          })
-          .from(timeoutEscalations)
-          .leftJoin(teachers, eq(teachers.id, timeoutEscalations.handledBy))
-          .leftJoin(reopenedTeacher, eq(reopenedTeacher.id, timeoutEscalations.reopenedBy))
-          .where(inArray(timeoutEscalations.pupilId, candidatePupilIds));
+    const allEscalations =
+      candidatePupilIds.length === 0
+        ? []
+        : await db
+            .select({
+              id: timeoutEscalations.id,
+              pupilId: timeoutEscalations.pupilId,
+              milestoneCount: timeoutEscalations.milestoneCount,
+              handledBy: timeoutEscalations.handledBy,
+              handledAt: timeoutEscalations.handledAt,
+              handledByShort: teachers.shortName,
+              handledByName: teachers.fullName,
+              notes: timeoutEscalations.notes,
+              status: timeoutEscalations.status,
+              parentContactedAt: timeoutEscalations.parentContactedAt,
+              contactChannel: timeoutEscalations.contactChannel,
+              contactAttempts: timeoutEscalations.contactAttempts,
+              scheduledFor: timeoutEscalations.scheduledFor,
+              completedAt: timeoutEscalations.completedAt,
+              reopenedAt: timeoutEscalations.reopenedAt,
+              reopenedBy: timeoutEscalations.reopenedBy,
+              reopenedByShort: reopenedTeacher.shortName,
+              reopenReason: timeoutEscalations.reopenReason,
+              updatedAt: timeoutEscalations.updatedAt,
+            })
+            .from(timeoutEscalations)
+            .leftJoin(teachers, eq(teachers.id, timeoutEscalations.handledBy))
+            .leftJoin(reopenedTeacher, eq(reopenedTeacher.id, timeoutEscalations.reopenedBy))
+            .where(inArray(timeoutEscalations.pupilId, candidatePupilIds));
 
     // Only disciplinary Time-Outs belong in the history a milestone is about; a Cool-Down
     // is deliberately consequence-free and must not appear as one of the "3".
-    const allTimeouts = candidatePupilIds.length === 0
-      ? []
-      : await db
-          .select({
-            id: timeoutIncidents.id,
-            pupilId: timeoutIncidents.pupilId,
-            sentAt: timeoutIncidents.sentAt,
-            taskAssignment: timeoutIncidents.taskAssignment,
-            status: timeoutIncidents.status,
-            resolvedAt: timeoutIncidents.resolvedAt,
-            sentByShort: teachers.shortName,
-          })
-          .from(timeoutIncidents)
-          .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
-          .where(
-            and(
-              inArray(timeoutIncidents.pupilId, candidatePupilIds),
-              eq(timeoutIncidents.kind, 'timeout'),
-            ),
-          )
-          .orderBy(desc(timeoutIncidents.sentAt));
+    const allTimeouts =
+      candidatePupilIds.length === 0
+        ? []
+        : await db
+            .select({
+              id: timeoutIncidents.id,
+              pupilId: timeoutIncidents.pupilId,
+              sentAt: timeoutIncidents.sentAt,
+              taskAssignment: timeoutIncidents.taskAssignment,
+              status: timeoutIncidents.status,
+              resolvedAt: timeoutIncidents.resolvedAt,
+              sentByShort: teachers.shortName,
+            })
+            .from(timeoutIncidents)
+            .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
+            .where(
+              and(
+                inArray(timeoutIncidents.pupilId, candidatePupilIds),
+                eq(timeoutIncidents.kind, 'timeout'),
+              ),
+            )
+            .orderBy(desc(timeoutIncidents.sentAt));
 
     const pendingEscalations: unknown[] = [];
     const handledEscalations: unknown[] = [];
@@ -1389,7 +1415,8 @@ return reply.send(rows.rows);
       for (let m = config.escalationStep; m <= total; m += config.escalationStep) {
         const record = pupilEscalations.find((e) => e.milestoneCount === m);
         const status: EscalationStatus = record?.status ?? (record ? 'completed' : 'open');
-        const completedAt = record?.completedAt ?? (status === 'completed' ? record?.handledAt ?? null : null);
+        const completedAt =
+          record?.completedAt ?? (status === 'completed' ? (record?.handledAt ?? null) : null);
 
         const item = {
           id: record?.id ?? null,
@@ -1447,7 +1474,12 @@ return reply.send(rows.rows);
           additionalProperties: false,
           properties: {
             pupilId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
-            milestoneCount: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER, multipleOf: config.escalationStep },
+            milestoneCount: {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_POSTGRES_INTEGER,
+              multipleOf: config.escalationStep,
+            },
             notes: { type: 'string', nullable: true, maxLength: 2000 },
             contactChannel: { enum: ['phone', 'email', 'in_person', 'other', null] },
             scheduledFor: { type: 'string', nullable: true, maxLength: 64 },
@@ -1460,14 +1492,15 @@ return reply.send(rows.rows);
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const { pupilId, milestoneCount, notes, contactChannel, scheduledFor, parentContactedAt } = (request.body ?? {}) as {
-        pupilId?: number;
-        milestoneCount?: number;
-        notes?: string | null;
-        contactChannel?: ContactChannel | null;
-        scheduledFor?: string | null;
-        parentContactedAt?: string | null;
-      };
+      const { pupilId, milestoneCount, notes, contactChannel, scheduledFor, parentContactedAt } =
+        (request.body ?? {}) as {
+          pupilId?: number;
+          milestoneCount?: number;
+          notes?: string | null;
+          contactChannel?: ContactChannel | null;
+          scheduledFor?: string | null;
+          parentContactedAt?: string | null;
+        };
 
       if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
         return badRequest(reply, 'PupilId und Meilenstein (3, 6, 9...) sind erforderlich.');
@@ -1478,12 +1511,16 @@ return reply.send(rows.rows);
         milestoneCount <= 0 ||
         milestoneCount % config.escalationStep !== 0
       ) {
-        return badRequest(reply, `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`);
+        return badRequest(
+          reply,
+          `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`,
+        );
       }
 
       if (!(await isSchoolLeader(user))) {
         return reply.status(403).send({
-          error: 'Nur die Schulleitung (SLC, MED) kann Elternverständigung & Nachholtermin bestätigen.',
+          error:
+            'Nur die Schulleitung (SLC, MED) kann Elternverständigung & Nachholtermin bestätigen.',
         });
       }
 
@@ -1491,7 +1528,8 @@ return reply.send(rows.rows);
       if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
 
       const cleanNotes = notes?.trim();
-      if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
+      if (cleanNotes && cleanNotes.length > 2000)
+        return badRequest(reply, 'Der Hinweis ist zu lang.');
 
       const parsedScheduled = parseOptionalIsoDate(scheduledFor);
       if (parsedScheduled.provided && parsedScheduled.invalid) {
@@ -1507,10 +1545,7 @@ return reply.send(rows.rows);
       const [countRow] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(timeoutIncidents)
-        .where(and(
-          eq(timeoutIncidents.pupilId, pupilId),
-          eq(timeoutIncidents.kind, 'timeout'),
-        ));
+        .where(and(eq(timeoutIncidents.pupilId, pupilId), eq(timeoutIncidents.kind, 'timeout')));
       const totalTimeouts = countRow?.count ?? 0;
       if (milestoneCount > totalTimeouts) {
         return badRequest(
@@ -1635,7 +1670,12 @@ return reply.send(rows.rows);
           additionalProperties: false,
           properties: {
             pupilId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
-            milestoneCount: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER, multipleOf: config.escalationStep },
+            milestoneCount: {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_POSTGRES_INTEGER,
+              multipleOf: config.escalationStep,
+            },
             status: { enum: ['open', 'contact_pending', 'scheduled', 'completed'] },
             contactChannel: { enum: ['phone', 'email', 'in_person', 'other', null] },
             parentContactedAt: { type: 'string', nullable: true, maxLength: 64 },
@@ -1700,9 +1740,11 @@ return reply.send(rows.rows);
       const pupil = await getPupil(pupilId);
       if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
 
-      const cleanNotes = notes === undefined ? undefined : (notes?.trim() || null);
-      if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-      const cleanReopenReason = reopenReason === undefined ? undefined : (reopenReason?.trim() || null);
+      const cleanNotes = notes === undefined ? undefined : notes?.trim() || null;
+      if (cleanNotes && cleanNotes.length > 2000)
+        return badRequest(reply, 'Der Hinweis ist zu lang.');
+      const cleanReopenReason =
+        reopenReason === undefined ? undefined : reopenReason?.trim() || null;
       if (cleanReopenReason && cleanReopenReason.length > 1000) {
         return badRequest(reply, 'Der Grund für die Wiederöffnung ist zu lang.');
       }
@@ -1719,12 +1761,7 @@ return reply.send(rows.rows);
       const [countRow] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(timeoutIncidents)
-        .where(
-          and(
-            eq(timeoutIncidents.pupilId, pupilId),
-            eq(timeoutIncidents.kind, 'timeout'),
-          ),
-        );
+        .where(and(eq(timeoutIncidents.pupilId, pupilId), eq(timeoutIncidents.kind, 'timeout')));
       const totalTimeouts = countRow?.count ?? 0;
       if (milestoneCount > totalTimeouts) {
         return badRequest(
@@ -1744,8 +1781,8 @@ return reply.send(rows.rows);
 
       const now = new Date();
 
-      const { saved, previousStatus, isReopen, isCompleting, scheduledChanged } = await db.transaction(
-        async (tx) => {
+      const { saved, previousStatus, isReopen, isCompleting, scheduledChanged } =
+        await db.transaction(async (tx) => {
           const [existing] = await tx
             .select()
             .from(timeoutEscalations)
@@ -1780,7 +1817,10 @@ return reply.send(rows.rows);
           let nextParentContactedAt = existing?.parentContactedAt ?? null;
           if (parsedContacted.provided) {
             nextParentContactedAt = parsedContacted.value;
-          } else if (logContactAttempt || (contactChannel !== undefined && contactChannel !== null && !nextParentContactedAt)) {
+          } else if (
+            logContactAttempt ||
+            (contactChannel !== undefined && contactChannel !== null && !nextParentContactedAt)
+          ) {
             nextParentContactedAt = now;
           }
 
@@ -1807,11 +1847,14 @@ return reply.send(rows.rows);
           const nextReopenedBy = reopening ? actorId : (existing?.reopenedBy ?? null);
           const nextReopenReason = reopening
             ? (cleanReopenReason ?? null)
-            : (cleanReopenReason !== undefined ? cleanReopenReason : (existing?.reopenReason ?? null));
+            : cleanReopenReason !== undefined
+              ? cleanReopenReason
+              : (existing?.reopenReason ?? null);
 
           const prevScheduledIso = toIsoOrNull(existing?.scheduledFor);
           const nextScheduledIso = toIsoOrNull(nextScheduledFor);
-          const didScheduleChange = nextScheduledIso !== null && nextScheduledIso !== prevScheduledIso;
+          const didScheduleChange =
+            nextScheduledIso !== null && nextScheduledIso !== prevScheduledIso;
 
           const rowValues = {
             pupilId,
@@ -1885,8 +1928,7 @@ return reply.send(rows.rows);
             isCompleting: completing,
             scheduledChanged: didScheduleChange,
           };
-        },
-      );
+        });
 
       const broadcastPayload = {
         type: 'TIMEOUT_ESCALATION_UPDATED' as const,

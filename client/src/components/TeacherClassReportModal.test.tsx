@@ -164,6 +164,7 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
       teacher: { id: 1, fullName: 'Max Mustermann', shortName: 'MM' },
     };
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for focus-restoration lifecycle.
     function Harness() {
       const [open, setOpen] = React.useState(false);
       return (
@@ -211,9 +212,7 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
   it('renders live roundName, submissionDeadline, and officialConferenceDate in de-AT and wraps comments for print', () => {
     const longComment =
       'Sehr zuverlässige Mitarbeit im Unterricht, hilft Mitschülerinnen und Mitschülern aktiv und zeigt konstant hohe Eigenständigkeit.';
-    const anna = pupil(1, 'Anna Multi', [
-      { ...evaluation('D'), comment: longComment },
-    ]);
+    const anna = pupil(1, 'Anna Multi', [{ ...evaluation('D'), comment: longComment }]);
     const currentClass: SchoolClass = {
       id: CLASS_ID,
       name: '3a',
@@ -256,7 +255,9 @@ describe('TeacherClassReportModal subject-scoped reports', () => {
 
     // Shared print shell classes
     expect(baseElement.querySelector('.max-h-\\[92vh\\].flex.flex-col')).not.toBeNull();
-    expect(baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible')).not.toBeNull();
+    expect(
+      baseElement.querySelector('.flex-1.overflow-y-auto.print\\:overflow-visible'),
+    ).not.toBeNull();
 
     // Comment cell overrides truncation for print media
     const commentCell = screen.getByText(longComment).closest('td');

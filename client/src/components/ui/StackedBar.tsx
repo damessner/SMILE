@@ -69,11 +69,7 @@ export const StackedBar: React.FC<StackedBarProps> = ({
                 style={{ '--meter-value': `${clampedPct}%` } as React.CSSProperties}
                 title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
               >
-                <Meter
-                  decorative
-                  value={100}
-                  className={`${seg.colorClass} ${segmentClassName}`}
-                />
+                <Meter decorative value={100} className={`${seg.colorClass} ${segmentClassName}`} />
                 {seg.pct >= inlineLabelMinPct && (
                   <span
                     aria-hidden="true"

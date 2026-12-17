@@ -24,7 +24,7 @@ describe('escapeCsvCell', () => {
   it('escapes embedded double quotes for both normal and neutralized strings', () => {
     expect(escapeCsvCell('Anna "A." Muster')).toBe('"Anna ""A."" Muster"');
     expect(escapeCsvCell('=HYPERLINK("http://example.com","click")')).toBe(
-      '"\'=HYPERLINK(""http://example.com"",""click"")"'
+      '"\'=HYPERLINK(""http://example.com"",""click"")"',
     );
   });
 

@@ -180,8 +180,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
       setConfirmPassword('');
       setView('login');
       setLoginNotice(
-        result.notice ||
-          'Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden.',
+        result.notice || 'Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden.',
       );
     } catch (err: unknown) {
       setError(
@@ -294,8 +293,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
             */}
             <div className="mt-8 pt-6 border-t border-hairline/80 text-center space-y-2">
               <p className="text-sm text-on-surface-muted">
-                Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim
-                ersten Anmelden geändert werden.
+                Zugangsdaten erhalten Sie von der Schulleitung. Das Startpasswort muss beim ersten
+                Anmelden geändert werden.
               </p>
               {resetEnabled ? (
                 <button
@@ -321,8 +320,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 Passwort zurücksetzen
               </h1>
               <p className="text-sm text-on-surface-muted">
-                Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie
-                erhalten einen 30 Minuten gültigen Link per E-Mail.
+                Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten
+                einen 30 Minuten gültigen Link per E-Mail.
               </p>
             </div>
 

@@ -131,10 +131,10 @@ describe('PupilProfileModal error recovery', () => {
       </ToastProvider>,
     );
 
-    await userEvent.click(
-      await screen.findByRole('tab', { name: /Karten- & Vorfallshistorie/i }),
-    );
-    expect(await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('tab', { name: /Karten- & Vorfallshistorie/i }));
+    expect(
+      await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Rückmeldung · von MUE:/)).toBeInTheDocument();
   });
 

@@ -35,12 +35,17 @@ export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, on
         </p>
         <p className="text-sm text-on-surface-muted mt-0.5">
           {notice.pendingSubjects ? (
-            <span>Offen: {notice.pendingSubjects.join(', ')}. Bitte ergänzen und erneut einreichen.</span>
+            <span>
+              Offen: {notice.pendingSubjects.join(', ')}. Bitte ergänzen und erneut einreichen.
+            </span>
           ) : notice.allDone ? (
-            <span className="text-caution font-bold">🎉 Alle Schüler dieser Klasse sind jetzt bewertet!</span>
+            <span className="text-caution font-bold">
+              🎉 Alle Schüler dieser Klasse sind jetzt bewertet!
+            </span>
           ) : (
             <span>
-              ➔ Automatisch weiter zu: <strong className="text-caution">{notice.nextPupilName}</strong>
+              ➔ Automatisch weiter zu:{' '}
+              <strong className="text-caution">{notice.nextPupilName}</strong>
             </span>
           )}
         </p>

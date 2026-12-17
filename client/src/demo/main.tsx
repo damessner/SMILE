@@ -32,7 +32,8 @@ function DemoRoot() {
     return (
       <div className="min-h-[100dvh] flex flex-col items-center gap-3 py-6 bg-surface-lowest">
         <p className="text-sm text-on-surface-variant">
-          Phone frame 390×844 — narrow the real window below 768px is not needed; the iframe has its own viewport.
+          Phone frame 390×844 — narrow the real window below 768px is not needed; the iframe has its
+          own viewport.
         </p>
         <iframe
           title="SMILE mobile demo"

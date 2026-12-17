@@ -159,7 +159,8 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
     status === 'completed' ||
     Boolean(item.parentContactedAt) ||
     (item.contactAttempts ?? 0) > 0;
-  const hasSchedule = status === 'scheduled' || status === 'completed' || Boolean(item.scheduledFor);
+  const hasSchedule =
+    status === 'scheduled' || status === 'completed' || Boolean(item.scheduledFor);
   const isCompleted = status === 'completed';
 
   const step1State = isCompleted || hasSchedule || hasOutreach ? 'done' : 'active';
@@ -271,7 +272,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         return initial;
       });
     } catch {
-      setError('Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut.');
+      setError(
+        'Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
+      );
     } finally {
       setLoading(false);
     }
@@ -321,7 +324,11 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const handleSaveProgress = async (
     item: EscalationItem,
-    options?: { forceCompleted?: boolean; logContactAttempt?: boolean; preserveCompleted?: boolean },
+    options?: {
+      forceCompleted?: boolean;
+      logContactAttempt?: boolean;
+      preserveCompleted?: boolean;
+    },
   ) => {
     const key = escalationKey(item);
     const draft = getDraft(item);
@@ -593,9 +600,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                     className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-positive text-on-accent hover:brightness-110 text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-50"
                   >
                     <Check className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {isSubmitting ? 'Speichere…' : 'Nachholtermin abgeschlossen'}
-                    </span>
+                    <span>{isSubmitting ? 'Speichere…' : 'Nachholtermin abgeschlossen'}</span>
                   </button>
                 </div>
               </div>

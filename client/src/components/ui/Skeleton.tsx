@@ -15,10 +15,10 @@ export const SkeletonText: React.FC<{ lines?: number; className?: string }> = ({
   className = '',
 }) => (
   <div aria-hidden="true" className={`space-y-2 ${className}`}>
-    {Array.from({ length: lines }).map((_, index) => (
+    {Array.from({ length: lines }, (_, idx) => idx + 1).map((lineNumber) => (
       <div
-        key={index}
-        className={`skeleton h-3.5 rounded-lg ${index === lines - 1 ? 'w-2/3' : 'w-full'}`}
+        key={`line-${lineNumber}`}
+        className={`skeleton h-3.5 rounded-lg ${lineNumber === lines ? 'w-2/3' : 'w-full'}`}
       />
     ))}
   </div>

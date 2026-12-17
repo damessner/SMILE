@@ -7,29 +7,116 @@ import { useDialogA11y } from './useDialogA11y';
 import { ToastProvider, useToast } from '../Toast';
 import { ConfirmProvider, useConfirm } from '../ConfirmDialog';
 
+function DialogToggleHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open dialog
+      </button>
+      {open && (
+        <Dialog onClose={() => setOpen(false)} labelledBy="test-dialog-title">
+          <h2 id="test-dialog-title">Dialog Title</h2>
+          <button type="button">First action</button>
+          <button type="button">Last action</button>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function AlertDialogHarness() {
+  const targetRef = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      onClose={vi.fn()}
+      role="alertdialog"
+      labelledBy="alert-title"
+      describedBy="alert-desc"
+      backdropId="custom-backdrop"
+      backdropClassName="z-[110] backdrop-blur-sm"
+      panelId="custom-panel"
+      panelClassName="max-w-md"
+      initialFocusRef={targetRef}
+    >
+      <h2 id="alert-title">Delete item</h2>
+      <p id="alert-desc">This cannot be undone.</p>
+      <button type="button">Confirm</button>
+      <button ref={targetRef} type="button">
+        Cancel
+      </button>
+    </Dialog>
+  );
+}
+
+function OpenLifecycleHarness() {
+  const [open, setOpen] = useState(false);
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    onClose: () => setOpen(false),
+    labelledBy: 'lifecycle-title',
+    open,
+  });
+
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Launch overlay
+      </button>
+      {open && (
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lifecycle-title"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+        >
+          <h2 id="lifecycle-title">Lifecycle Overlay</h2>
+          <button type="button" onClick={() => setOpen(false)}>
+            Done
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FocusLossHarness({ onClose }: { onClose: () => void }) {
+  const [showStepBtn, setShowStepBtn] = useState(true);
+  const [disableSave, setDisableSave] = useState(false);
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    onClose,
+    labelledBy: 'recovery-title',
+  });
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="recovery-title"
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+    >
+      <h2 id="recovery-title">Recovery Dialog</h2>
+      {showStepBtn && (
+        <button type="button" onClick={() => setShowStepBtn(false)}>
+          Unmount me
+        </button>
+      )}
+      <button type="button" disabled={disableSave} onClick={() => setDisableSave(true)}>
+        Disable me
+      </button>
+      <button type="button">Keep alive</button>
+    </div>
+  );
+}
+
 describe('Dialog', () => {
   it('exposes dialog semantics, traps Tab/Shift+Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            Open dialog
-          </button>
-          {open && (
-            <Dialog onClose={() => setOpen(false)} labelledBy="test-dialog-title">
-              <h2 id="test-dialog-title">Dialog Title</h2>
-              <button type="button">First action</button>
-              <button type="button">Last action</button>
-            </Dialog>
-          )}
-        </div>
-      );
-    }
-
-    render(<Harness />);
+    render(<DialogToggleHarness />);
     const trigger = screen.getByRole('button', { name: 'Open dialog' });
     await user.click(trigger);
 
@@ -59,31 +146,7 @@ describe('Dialog', () => {
   });
 
   it('supports alertdialog role, describedBy, backdropClassName, backdropId, panelId, and initialFocusRef', () => {
-    function Harness() {
-      const targetRef = useRef<HTMLButtonElement>(null);
-      return (
-        <Dialog
-          onClose={vi.fn()}
-          role="alertdialog"
-          labelledBy="alert-title"
-          describedBy="alert-desc"
-          backdropId="custom-backdrop"
-          backdropClassName="z-[110] backdrop-blur-sm"
-          panelId="custom-panel"
-          panelClassName="max-w-md"
-          initialFocusRef={targetRef}
-        >
-          <h2 id="alert-title">Delete item</h2>
-          <p id="alert-desc">This cannot be undone.</p>
-          <button type="button">Confirm</button>
-          <button ref={targetRef} type="button">
-            Cancel
-          </button>
-        </Dialog>
-      );
-    }
-
-    render(<Harness />);
+    render(<AlertDialogHarness />);
 
     const dialog = screen.getByRole('alertdialog', { name: 'Delete item' });
     expect(dialog).toHaveAttribute('id', 'custom-panel');
@@ -102,6 +165,7 @@ describe('Dialog', () => {
   it('mounts printIsolated dialogs via portal under document.body with data-print-modal-root="true" while preserving a11y', async () => {
     const user = userEvent.setup();
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for portal dialog lifecycle.
     function PortalHarness() {
       const [open, setOpen] = useState(false);
       return (
@@ -110,11 +174,7 @@ describe('Dialog', () => {
             Open print dialog
           </button>
           {open && (
-            <Dialog
-              onClose={() => setOpen(false)}
-              labelledBy="print-dialog-title"
-              printIsolated
-            >
+            <Dialog onClose={() => setOpen(false)} labelledBy="print-dialog-title" printIsolated>
               <h2 id="print-dialog-title">Printable Report</h2>
               <button type="button">Print</button>
               <button type="button">Close</button>
@@ -158,38 +218,6 @@ describe('useDialogA11y', () => {
   it('supports open lifecycle transitions (false -> true -> false) with focus capture and restoration', async () => {
     const user = userEvent.setup();
 
-    function OpenLifecycleHarness() {
-      const [open, setOpen] = useState(false);
-      const { dialogRef, handleKeyDown } = useDialogA11y({
-        onClose: () => setOpen(false),
-        labelledBy: 'lifecycle-title',
-        open,
-      });
-
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            Launch overlay
-          </button>
-          {open && (
-            <div
-              ref={dialogRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="lifecycle-title"
-              tabIndex={-1}
-              onKeyDown={handleKeyDown}
-            >
-              <h2 id="lifecycle-title">Lifecycle Overlay</h2>
-              <button type="button" onClick={() => setOpen(false)}>
-                Done
-              </button>
-            </div>
-          )}
-        </div>
-      );
-    }
-
     render(<OpenLifecycleHarness />);
     const launcher = screen.getByRole('button', { name: 'Launch overlay' });
     launcher.focus();
@@ -209,38 +237,7 @@ describe('useDialogA11y', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
 
-    function FocusLossHarness() {
-      const [showStepBtn, setShowStepBtn] = useState(true);
-      const [disableSave, setDisableSave] = useState(false);
-      const { dialogRef, handleKeyDown } = useDialogA11y({
-        onClose,
-        labelledBy: 'recovery-title',
-      });
-
-      return (
-        <div
-          ref={dialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="recovery-title"
-          tabIndex={-1}
-          onKeyDown={handleKeyDown}
-        >
-          <h2 id="recovery-title">Recovery Dialog</h2>
-          {showStepBtn && (
-            <button type="button" onClick={() => setShowStepBtn(false)}>
-              Unmount me
-            </button>
-          )}
-          <button type="button" disabled={disableSave} onClick={() => setDisableSave(true)}>
-            Disable me
-          </button>
-          <button type="button">Keep alive</button>
-        </div>
-      );
-    }
-
-    render(<FocusLossHarness />);
+    render(<FocusLossHarness onClose={onClose} />);
     const dialog = screen.getByRole('dialog', { name: 'Recovery Dialog' });
 
     // 1. Focused child unmounts -> focus recovers to dialog container
@@ -274,6 +271,7 @@ describe('dialogStack portal, inertness, and toast exemption', () => {
     siblingEl.setAttribute('aria-hidden', 'false');
     document.body.appendChild(siblingEl);
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for dialog inertness test.
     function Harness() {
       const [open, setOpen] = useState(false);
       return (
@@ -325,6 +323,7 @@ describe('dialogStack portal, inertness, and toast exemption', () => {
     rootEl.id = 'root';
     document.body.appendChild(rootEl);
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for stacked dialogs test.
     function StackedHarness() {
       const [parentOpen, setParentOpen] = useState(false);
       const confirm = useConfirm();
@@ -403,6 +402,7 @@ describe('dialogStack portal, inertness, and toast exemption', () => {
     rootEl.id = 'root';
     document.body.appendChild(rootEl);
 
+    // biome-ignore lint/correctness/noComponentHookFactories: Single-use test harness component for toast-over-dialog test.
     function ToastDialogHarness() {
       const [open, setOpen] = useState(true);
       const toast = useToast();

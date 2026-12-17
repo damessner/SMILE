@@ -30,6 +30,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
       select: () => ({
         from: () => ({
           limit: async () => [],
+          // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock is intentionally thenable.
           then: (fn: any) => Promise.resolve([]).then(fn),
         }),
       }),
@@ -65,7 +66,11 @@ beforeAll(async () => {
   Object.assign(process.env, TEST_ENV);
   const { buildServer } = await import('../index.js');
   try {
-    app = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    app = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     await app.ready();
   } finally {
     for (const key of Object.keys(process.env)) {
@@ -82,7 +87,14 @@ afterAll(async () => {
 
 function createToken(): string {
   return app!.jwt.sign(
-    { id: 'user-admin', username: 'admin_user', role: 'admin', teacherId: 1, mustChangePassword: false, sessionVersion: 0 },
+    {
+      id: 'user-admin',
+      username: 'admin_user',
+      role: 'admin',
+      teacherId: 1,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    },
     { expiresIn: '1h' },
   );
 }
@@ -124,14 +136,24 @@ beforeEach(() => {
   auditEntries.length = 0;
   execFileMock.mockReset();
   resetRestoreGateForTests();
-  scenario = { safetyDumpFails: false, forwardRestoreFails: false, rollbackFails: false, archiveInvalid: false };
+  scenario = {
+    safetyDumpFails: false,
+    forwardRestoreFails: false,
+    rollbackFails: false,
+    archiveInvalid: false,
+  };
   migrationsMock.calls = 0;
   migrationsMock.fail = false;
   backupFile = path.join(testBackupDir, 'smile_db_2026-10-12_rollback.dump');
   fs.writeFileSync(backupFile, 'archive');
 
   execFileMock.mockImplementation((command: string, args: string[], options: any, cb: any) => {
-    calls.push({ command, args: [...args], env: options?.env ?? {}, gateHeld: isRestoreInProgress() });
+    calls.push({
+      command,
+      args: [...args],
+      env: options?.env ?? {},
+      gateHeld: isRestoreInProgress(),
+    });
     const step = classify(command, args, backupFile);
     const failing =
       (step === 'safety' && scenario.safetyDumpFails) ||
@@ -144,9 +166,15 @@ beforeEach(() => {
       fs.writeFileSync(args[args.indexOf('-f') + 1], 'safety archive');
     }
     if (failing) {
-      const err = Object.assign(new Error(`Command failed: ${command} ${args.join(' ')}`), { code: 2 });
+      const err = Object.assign(new Error(`Command failed: ${command} ${args.join(' ')}`), {
+        code: 2,
+      });
       // Worst case: the tool echoes the credentialed URI and password on stderr.
-      cb(err, '', `pg_restore: error: connection failed for postgres://smile:${ENCODED}@127.0.0.1:1 (${PASSWORD})`);
+      cb(
+        err,
+        '',
+        `pg_restore: error: connection failed for postgres://smile:${ENCODED}@127.0.0.1:1 (${PASSWORD})`,
+      );
     } else {
       cb(null, '', '');
     }

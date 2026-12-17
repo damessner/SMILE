@@ -79,11 +79,7 @@ export function parseLocalDateBound(
     bound === 'start'
       ? new Date(year, month - 1, day, 0, 0, 0, 0)
       : new Date(year, month - 1, day, 23, 59, 59, 999);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
     return null;
   }
   const pad = (n: number, width: number) => String(n).padStart(width, '0');
@@ -134,7 +130,11 @@ function parseDateRangeQuery(
   return { ok: true, range: { startDate, endDate, startBound, endBound, startSql, endSql } };
 }
 
-function isWithinDateBounds(ts: Date | string, startBound: Date | null, endBound: Date | null): boolean {
+function isWithinDateBounds(
+  ts: Date | string,
+  startBound: Date | null,
+  endBound: Date | null,
+): boolean {
   const time = new Date(ts).getTime();
   if (startBound && time < startBound.getTime()) return false;
   if (endBound && time > endBound.getTime()) return false;
@@ -202,8 +202,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: parsedRange.error });
     }
     const { startDate, endDate, startBound, endBound, startSql, endSql } = parsedRange.range;
-    const dateRangeMeta =
-      startDate !== null || endDate !== null ? { startDate, endDate } : null;
+    const dateRangeMeta = startDate !== null || endDate !== null ? { startDate, endDate } : null;
     const trendAnchorMs = endBound ? endBound.getTime() : Date.now();
 
     const schoolWide = config.statisticsSchoolWide;
@@ -234,11 +233,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         .orderBy(desc(webuntisSyncOutbox.updatedAt))
         .limit(1),
       schoolClassesPromise,
-      db
-        .select()
-        .from(observationRounds)
-        .orderBy(desc(observationRounds.createdAt))
-        .limit(1),
+      db.select().from(observationRounds).orderBy(desc(observationRounds.createdAt)).limit(1),
       schoolWide
         ? Promise.resolve({ classIds: null as number[] | null })
         : getGlobalAccess(user, { schoolClassesPromise }),
@@ -246,7 +241,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     let lastUntisSyncAt: Date | null = null;
     for (const row of doneSyncs) {
       // Status and ordering are enforced in SQL; this keeps the result defensive under mocks too.
-      if (row.status === 'done' && row.updatedAt && (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)) {
+      if (
+        row.status === 'done' &&
+        row.updatedAt &&
+        (!lastUntisSyncAt || row.updatedAt > lastUntisSyncAt)
+      ) {
         lastUntisSyncAt = row.updatedAt;
       }
     }
@@ -333,7 +332,14 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
     if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
 
-    const [classPupils, rawActiveCards, rawClassTimeouts, classAssignments, allTeachers, allBehaviorTags] = await Promise.all([
+    const [
+      classPupils,
+      rawActiveCards,
+      rawClassTimeouts,
+      classAssignments,
+      allTeachers,
+      allBehaviorTags,
+    ] = await Promise.all([
       db
         .select({
           id: pupils.id,
@@ -397,14 +403,10 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     const targetClassSet = new Set(targetClassIds);
     // Date and class bounds are filtered in SQL; the JS guard keeps mocked unit tests consistent too.
     const activeCards = rawActiveCards.filter(
-      (c) =>
-        targetClassSet.has(c.classId) &&
-        isWithinDateBounds(c.createdAt, startBound, endBound),
+      (c) => targetClassSet.has(c.classId) && isWithinDateBounds(c.createdAt, startBound, endBound),
     );
     const classTimeouts = rawClassTimeouts.filter(
-      (t) =>
-        targetClassSet.has(t.classId) &&
-        isWithinDateBounds(t.sentAt, startBound, endBound),
+      (t) => targetClassSet.has(t.classId) && isWithinDateBounds(t.sentAt, startBound, endBound),
     );
 
     const pupilIds = classPupils.map((p) => p.id);
@@ -422,58 +424,65 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
     // Wave 3 (1 or 4 concurrent queries, only when pupilIds is non-empty):
     // latest behavior action per pupil, confirmed ranks, evaluations, and evaluation items.
-    const [behaviorActions, confirmedRanks, allEvals, allItems] = pupilIds.length > 0
-      ? await Promise.all([
-          // Latest behavior action (pädagogische Maßnahme) per pupil.
-          db
-            .selectDistinctOn([pupilBehaviorActions.pupilId], {
-              pupilId: pupilBehaviorActions.pupilId,
-              stageLevel: pupilBehaviorActions.stageLevel,
-              stageTitle: pupilBehaviorActions.stageTitle,
-              status: pupilBehaviorActions.status,
-              actionDate: pupilBehaviorActions.actionDate,
-              tagId: pupilBehaviorActions.tagId,
-              notes: pupilBehaviorActions.notes,
-              createdAt: pupilBehaviorActions.createdAt,
-            })
-            .from(pupilBehaviorActions)
-            .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
-            .orderBy(
-              pupilBehaviorActions.pupilId,
-              desc(pupilBehaviorActions.actionDate),
-              desc(pupilBehaviorActions.createdAt),
-            ),
-          // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
-          round
-            ? db
-                .select()
-                .from(finalRanks)
-                .where(and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)))
-            : Promise.resolve([]),
-          shouldLoadEvaluations
-            ? db
-                .select()
-                .from(evaluations)
-                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
-            : Promise.resolve([]),
-          shouldLoadEvaluations
-            ? db
-                .select({
-                  id: evaluationItems.id,
-                  evaluationId: evaluationItems.evaluationId,
-                  criterionId: evaluationItems.criterionId,
-                  itemKey: evaluationItems.itemKey,
-                  rating: evaluationItems.rating,
-                  version: evaluationItems.version,
-                  updatedByTeacherId: evaluationItems.updatedByTeacherId,
-                  updatedAt: evaluationItems.updatedAt,
-                })
-                .from(evaluationItems)
-                .innerJoin(evaluations, eq(evaluationItems.evaluationId, evaluations.id))
-                .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
-            : Promise.resolve([] as ItemRow[]),
-        ])
-      : [[], [], [], [] as ItemRow[]];
+    const [behaviorActions, confirmedRanks, allEvals, allItems] =
+      pupilIds.length > 0
+        ? await Promise.all([
+            // Latest behavior action (pädagogische Maßnahme) per pupil.
+            db
+              .selectDistinctOn([pupilBehaviorActions.pupilId], {
+                pupilId: pupilBehaviorActions.pupilId,
+                stageLevel: pupilBehaviorActions.stageLevel,
+                stageTitle: pupilBehaviorActions.stageTitle,
+                status: pupilBehaviorActions.status,
+                actionDate: pupilBehaviorActions.actionDate,
+                tagId: pupilBehaviorActions.tagId,
+                notes: pupilBehaviorActions.notes,
+                createdAt: pupilBehaviorActions.createdAt,
+              })
+              .from(pupilBehaviorActions)
+              .where(inArray(pupilBehaviorActions.pupilId, pupilIds))
+              .orderBy(
+                pupilBehaviorActions.pupilId,
+                desc(pupilBehaviorActions.actionDate),
+                desc(pupilBehaviorActions.createdAt),
+              ),
+            // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
+            round
+              ? db
+                  .select()
+                  .from(finalRanks)
+                  .where(
+                    and(inArray(finalRanks.pupilId, pupilIds), eq(finalRanks.roundId, round.id)),
+                  )
+              : Promise.resolve([]),
+            shouldLoadEvaluations
+              ? db
+                  .select()
+                  .from(evaluations)
+                  .where(
+                    and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)),
+                  )
+              : Promise.resolve([]),
+            shouldLoadEvaluations
+              ? db
+                  .select({
+                    id: evaluationItems.id,
+                    evaluationId: evaluationItems.evaluationId,
+                    criterionId: evaluationItems.criterionId,
+                    itemKey: evaluationItems.itemKey,
+                    rating: evaluationItems.rating,
+                    version: evaluationItems.version,
+                    updatedByTeacherId: evaluationItems.updatedByTeacherId,
+                    updatedAt: evaluationItems.updatedAt,
+                  })
+                  .from(evaluationItems)
+                  .innerJoin(evaluations, eq(evaluationItems.evaluationId, evaluations.id))
+                  .where(
+                    and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)),
+                  )
+              : Promise.resolve([] as ItemRow[]),
+          ])
+        : [[], [], [], [] as ItemRow[]];
 
     const tagById = new Map(allBehaviorTags.map((t) => [t.id, t]));
 
@@ -484,7 +493,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       const prevTime = prev ? new Date(prev.actionDate).getTime() : Number.NEGATIVE_INFINITY;
       const createdTime = new Date(action.createdAt).getTime();
       const prevCreated = prev ? new Date(prev.createdAt).getTime() : Number.NEGATIVE_INFINITY;
-      if (!prev || actionTime > prevTime || (actionTime === prevTime && createdTime > prevCreated)) {
+      if (
+        !prev ||
+        actionTime > prevTime ||
+        (actionTime === prevTime && createdTime > prevCreated)
+      ) {
         lastActionByPupil.set(action.pupilId, action);
       }
     }
@@ -523,7 +536,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         timeout,
         cooldown,
         total,
-        stage: { level: stage.currentStage, title: stage.stageInfo.title, type: stage.stageInfo.type },
+        stage: {
+          level: stage.currentStage,
+          title: stage.stageInfo.title,
+          type: stage.stageInfo.type,
+        },
         trend14d: computeTrend14d(incidentTimes, trendAnchorMs),
         lastAction: lastAction
           ? {
@@ -614,7 +631,10 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       itemsByEvalId.set(it.evaluationId, list);
     }
 
-    const assignmentsByClass = new Map<number, Array<{ subjectCode: string; subjectName: string }>>();
+    const assignmentsByClass = new Map<
+      number,
+      Array<{ subjectCode: string; subjectName: string }>
+    >();
     for (const a of classAssignments) {
       const list = assignmentsByClass.get(a.classId) ?? [];
       list.push(a);
@@ -704,9 +724,9 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     if (query.period !== undefined && query.period.trim() !== '') {
       const parsed = Number(query.period);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > PERIOD_TIMES.length) {
-        return reply
-          .status(400)
-          .send({ error: `Ungültige Unterrichtsstunde. Erwartet wird 1 bis ${PERIOD_TIMES.length}.` });
+        return reply.status(400).send({
+          error: `Ungültige Unterrichtsstunde. Erwartet wird 1 bis ${PERIOD_TIMES.length}.`,
+        });
       }
       periodFilter = parsed;
     }
@@ -972,7 +992,9 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       const pupil = pupilById.get(t.pupilId);
       const pupilName = pupil?.fullName ?? `Schüler #${t.pupilId}`;
       const className = pupil?.className ?? classNameById.get(t.classId) ?? String(t.classId);
-      const teacherShort = t.sentByTeacherId ? (teacherShortById.get(t.sentByTeacherId) ?? null) : null;
+      const teacherShort = t.sentByTeacherId
+        ? (teacherShortById.get(t.sentByTeacherId) ?? null)
+        : null;
       const tagLabel = t.tagId ? (tagLabelById.get(t.tagId) ?? null) : null;
 
       if (searchQ) {
@@ -1189,7 +1211,13 @@ function computeCardsSummary(
 
 function computeClassBreakdown(
   classes: Array<{ id: number; name: string; grade: number }>,
-  classPupils: Array<{ id: number; fullName: string; classId: number; className: string; grade: number }>,
+  classPupils: Array<{
+    id: number;
+    fullName: string;
+    classId: number;
+    className: string;
+    grade: number;
+  }>,
   activeCards: Array<{ classId: number; cardType: string }>,
   classTimeouts: Array<{ classId: number; kind: string }>,
   confirmedRanks: Array<{ pupilId: number; rank: string }>,
@@ -1263,7 +1291,10 @@ function computeTagBreakdown(
   activeCards: Array<{ cardType: string; tagId?: string | null }>,
   classTimeouts: Array<{ kind: string; tagId?: string | null }>,
   behaviorActions: Array<{ tagId?: string | null }>,
-  tagById: Map<string, { id: string; targetType: string; label: string; isActive: boolean; sortOrder: number }>,
+  tagById: Map<
+    string,
+    { id: string; targetType: string; label: string; isActive: boolean; sortOrder: number }
+  >,
 ) {
   const counts = new Map<string, number>();
   for (const card of activeCards) {

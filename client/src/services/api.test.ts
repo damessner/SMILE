@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, applyClassDefault, batchUpdateItems, changePassword, getClasses, getStatistics, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
+import {
+  ApiError,
+  apiFetch,
+  applyClassDefault,
+  batchUpdateItems,
+  changePassword,
+  getClasses,
+  getStatistics,
+  getYellowCardAlerts,
+  login,
+  logout,
+  saveEvaluationComment,
+  SESSION_EXPIRED_EVENT,
+} from './api';
 
 function response(status: number, body: unknown): Response {
   const mockedResponse = {
@@ -55,13 +68,16 @@ describe('API session and alert errors', () => {
   it('does not expire the session for an incorrect current password', async () => {
     const sessionExpired = vi.fn();
     window.addEventListener(SESSION_EXPIRED_EVENT, sessionExpired);
-    fetchMock.mockResolvedValue(response(401, {
-      error: 'Das aktuelle Passwort ist nicht korrekt.',
-      code: 'INVALID_CURRENT_PASSWORD',
-    }));
+    fetchMock.mockResolvedValue(
+      response(401, {
+        error: 'Das aktuelle Passwort ist nicht korrekt.',
+        code: 'INVALID_CURRENT_PASSWORD',
+      }),
+    );
 
-    await expect(changePassword('synthetic-wrong-password', 'SyntheticNewPassword123'))
-      .rejects.toMatchObject({ status: 401, code: 'INVALID_CURRENT_PASSWORD' });
+    await expect(
+      changePassword('synthetic-wrong-password', 'SyntheticNewPassword123'),
+    ).rejects.toMatchObject({ status: 401, code: 'INVALID_CURRENT_PASSWORD' });
 
     expect(sessionExpired).not.toHaveBeenCalled();
     window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpired);
@@ -70,12 +86,17 @@ describe('API session and alert errors', () => {
   it('expires the local session when the server requires a reset before data access', async () => {
     const sessionExpired = vi.fn();
     window.addEventListener(SESSION_EXPIRED_EVENT, sessionExpired);
-    fetchMock.mockResolvedValue(response(403, {
-      error: 'Bitte setzen Sie zuerst ein neues Passwort.',
-      code: 'PASSWORD_CHANGE_REQUIRED',
-    }));
+    fetchMock.mockResolvedValue(
+      response(403, {
+        error: 'Bitte setzen Sie zuerst ein neues Passwort.',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      }),
+    );
 
-    await expect(getClasses()).rejects.toMatchObject({ status: 403, code: 'PASSWORD_CHANGE_REQUIRED' });
+    await expect(getClasses()).rejects.toMatchObject({
+      status: 403,
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
 
     expect(sessionExpired).toHaveBeenCalledTimes(1);
     window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpired);
@@ -93,40 +114,48 @@ describe('API session and alert errors', () => {
   });
 
   it('ends the local session when the account was deactivated', async () => {
-    fetchMock.mockResolvedValue(response(403, {
-      error: 'Dieses Konto wurde deaktiviert.',
-      code: 'ACCOUNT_DEACTIVATED',
-    }));
+    fetchMock.mockResolvedValue(
+      response(403, {
+        error: 'Dieses Konto wurde deaktiviert.',
+        code: 'ACCOUNT_DEACTIVATED',
+      }),
+    );
 
     await expect(getClasses()).rejects.toBeInstanceOf(ApiError);
     expect(sessionExpired).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the session for a read-only "view as" refusal', async () => {
-    fetchMock.mockResolvedValue(response(403, {
-      error: 'Ansicht als Lehrkraft ist schreibgeschützt.',
-      code: 'VIEW_AS_READ_ONLY',
-    }));
+    fetchMock.mockResolvedValue(
+      response(403, {
+        error: 'Ansicht als Lehrkraft ist schreibgeschützt.',
+        code: 'VIEW_AS_READ_ONLY',
+      }),
+    );
 
     await expect(getClasses()).rejects.toBeInstanceOf(ApiError);
     expect(sessionExpired).not.toHaveBeenCalled();
   });
 
   it('preserves current rating data from an HTTP optimistic-concurrency conflict', async () => {
-    fetchMock.mockResolvedValue(response(409, {
-      error: 'Bewertung wurde zwischenzeitlich geändert.',
-      code: 'CONFLICT',
-      evaluationId: 'eval-1',
-      pupilId: 1,
-      itemKey: 'org_1',
-      subjectCode: 'M',
-      currentRating: 'sad',
-      currentVersion: 9,
-    }));
+    fetchMock.mockResolvedValue(
+      response(409, {
+        error: 'Bewertung wurde zwischenzeitlich geändert.',
+        code: 'CONFLICT',
+        evaluationId: 'eval-1',
+        pupilId: 1,
+        itemKey: 'org_1',
+        subjectCode: 'M',
+        currentRating: 'sad',
+        currentVersion: 9,
+      }),
+    );
 
-    await expect(batchUpdateItems(1, 3, 'M', [
-      { criterionId: 'criterion-1', itemKey: 'org_1', rating: 'smile', version: 7 },
-    ])).rejects.toMatchObject({
+    await expect(
+      batchUpdateItems(1, 3, 'M', [
+        { criterionId: 'criterion-1', itemKey: 'org_1', rating: 'smile', version: 7 },
+      ]),
+    ).rejects.toMatchObject({
       name: 'ApiError',
       status: 409,
       code: 'CONFLICT',
@@ -157,17 +186,18 @@ describe('API session and alert errors', () => {
     // (CLASS_CONFERENCE_LOCKED) instead of a bare status code, so callers can
     // tell the teacher the class is locked rather than asking for a retry that
     // can never succeed.
-    fetchMock.mockResolvedValue(response(423, {
-      error: 'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht geändert werden.',
-      code: 'CLASS_CONFERENCE_LOCKED',
-    }));
-
-    await expect(saveEvaluationComment(1, 501, 'D', 'Beschlussbegründung'))
-      .rejects.toMatchObject({
-        name: 'ApiError',
-        status: 423,
+    fetchMock.mockResolvedValue(
+      response(423, {
+        error: 'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht geändert werden.',
         code: 'CLASS_CONFERENCE_LOCKED',
-      });
+      }),
+    );
+
+    await expect(saveEvaluationComment(1, 501, 'D', 'Beschlussbegründung')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 423,
+      code: 'CLASS_CONFERENCE_LOCKED',
+    });
   });
 
   it('wraps non-timeout fetch network rejections into a German ApiError with NETWORK_ERROR', async () => {
@@ -246,7 +276,9 @@ describe('API session and alert errors', () => {
     fetchMock.mockResolvedValue(response(200, { classes: [] }));
 
     await getStatistics('all');
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/statistics/overview?classId=all&includeEvaluations=false');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/statistics/overview?classId=all&includeEvaluations=false',
+    );
 
     await getStatistics(10, { startDate: '2026-10-01', endDate: '2026-10-31' });
     expect(fetchMock.mock.calls[1][0]).toBe(

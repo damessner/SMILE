@@ -47,7 +47,9 @@ const failedOutbox: api.WebUntisOutboxResponse = {
 
 describe('isWebUntisAuthError', () => {
   it('detects missing connection and authentication errors', () => {
-    expect(isWebUntisAuthError('Die Lehrkraft hat kein persönliches WebUntis-Konto (mehr) verknüpft.')).toBe(true);
+    expect(
+      isWebUntisAuthError('Die Lehrkraft hat kein persönliches WebUntis-Konto (mehr) verknüpft.'),
+    ).toBe(true);
     expect(isWebUntisAuthError('WEBUNTIS_AUTH_FAILED: Ungültiges Passwort')).toBe(true);
     expect(isWebUntisAuthError('HTTP 401 Unauthorized')).toBe(true);
     expect(isWebUntisAuthError('WebUntis ist vorübergehend nicht erreichbar (502)')).toBe(false);

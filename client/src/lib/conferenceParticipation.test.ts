@@ -5,7 +5,7 @@ describe('describeParticipation', () => {
   it('counts only teachers who actually submitted', () => {
     const summary = describeParticipation(
       { submittedTeachers: 5, eligibleTeachers: 9, teachersMissing: 4 },
-      { pctLehrling: 0, pctGeselle: 100, pctMeister: 0, totalVotedHours: 8 }
+      { pctLehrling: 0, pctGeselle: 100, pctMeister: 0, totalVotedHours: 8 },
     );
 
     // The headline must not be restated as "5 of 9 agree" — 4 people never voted, which is
@@ -18,7 +18,7 @@ describe('describeParticipation', () => {
   it('refuses to present a share when nothing was submitted', () => {
     const summary = describeParticipation(
       { submittedTeachers: 0, eligibleTeachers: 9, teachersMissing: 9 },
-      undefined
+      undefined,
     );
 
     expect(summary.hasNoVotes).toBe(true);
@@ -30,7 +30,7 @@ describe('describeParticipation', () => {
   it('drops the missing note once everyone has voted', () => {
     const summary = describeParticipation(
       { submittedTeachers: 9, eligibleTeachers: 9, teachersMissing: 0 },
-      { pctLehrling: 50, pctGeselle: 50, pctMeister: 0 }
+      { pctLehrling: 50, pctGeselle: 50, pctMeister: 0 },
     );
 
     expect(summary.missing).toBe('');
@@ -47,7 +47,7 @@ describe('describeParticipation', () => {
   it('never reports more missing teachers than the roster holds', () => {
     const summary = describeParticipation(
       { submittedTeachers: 0, eligibleTeachers: 2, teachersMissing: 9 },
-      undefined
+      undefined,
     );
     expect(summary.missing).toBe('2 haben noch nicht abgegeben');
   });

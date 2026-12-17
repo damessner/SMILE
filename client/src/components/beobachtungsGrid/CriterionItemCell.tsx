@@ -11,42 +11,49 @@ const RATING_BUTTONS = [
         <span className="text-sm leading-none">😊</span>
       </div>
     ),
-    activeBg: 'bg-amber-400 text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
+    activeBg:
+      'bg-amber-400 text-on-accent font-bold shadow-md scale-105 border-2 border-amber-300 ring-2 ring-amber-400/40',
     title: 'Hervorragend (Krone)',
   },
   {
     val: 'smile',
     label: <span className="text-lg leading-none">😊</span>,
-    activeBg: 'bg-(--btn-success-bg) text-(--btn-success-fg) font-bold shadow-md scale-105 border-2 border-positive ring-2 ring-positive/40',
+    activeBg:
+      'bg-(--btn-success-bg) text-(--btn-success-fg) font-bold shadow-md scale-105 border-2 border-positive ring-2 ring-positive/40',
     title: 'Gut (😊)',
   },
   {
     val: 'struggle',
     label: <span className="text-lg leading-none">😖</span>,
-    activeBg: 'bg-(--btn-primary-bg) text-(--btn-primary-fg) font-bold shadow-md scale-105 border-2 border-accent ring-2 ring-accent/40',
+    activeBg:
+      'bg-(--btn-primary-bg) text-(--btn-primary-fg) font-bold shadow-md scale-105 border-2 border-accent ring-2 ring-accent/40',
     title: 'Mit Mühe (😖)',
   },
   {
     val: 'sad',
     label: <span className="text-lg leading-none">😢</span>,
-    activeBg: 'bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold shadow-md scale-105 border-2 border-critical ring-2 ring-critical/40',
+    activeBg:
+      'bg-(--btn-danger-bg) text-(--btn-danger-fg) font-bold shadow-md scale-105 border-2 border-critical ring-2 ring-critical/40',
     title: 'Traurig (😢)',
   },
   {
     val: 'newstart',
     label: <span className="text-lg leading-none">🔄</span>,
-    activeBg: 'bg-(--btn-info-bg) text-(--btn-info-fg) font-bold shadow-md scale-105 border-2 border-info ring-2 ring-info/40',
+    activeBg:
+      'bg-(--btn-info-bg) text-(--btn-info-fg) font-bold shadow-md scale-105 border-2 border-info ring-2 ring-info/40',
     title: 'Neustart (🔄)',
   },
 ];
 
 function isRatingActive(val: string, currentRating: string | undefined): boolean {
-  return currentRating === val ||
+  return (
+    currentRating === val ||
     (val === 'crown' && currentRating === '++') ||
     (val === 'smile' && currentRating === '+') ||
     (val === 'struggle' && (currentRating === 'strain' || currentRating === 'o')) ||
     (val === 'sad' && currentRating === '-') ||
-    (val === 'newstart' && currentRating === 'restart');
+    (val === 'newstart' && currentRating === 'restart')
+  );
 }
 
 interface CriterionItemCellProps {
@@ -92,6 +99,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Keyboard shortcut container (keys 1-4) for fast cell rating; child rating buttons handle pointer interaction.
     <div
       tabIndex={isLocked ? -1 : 0}
       onKeyDown={handleKeyDown}
@@ -131,7 +139,9 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
               key={btn.val}
               type="button"
               disabled={isLocked}
-              title={btn.title} aria-label={btn.title} aria-pressed={isActive}
+              title={btn.title}
+              aria-label={btn.title}
+              aria-pressed={isActive}
               onFocus={onFocus}
               onBlur={onBlur}
               onClick={() => {
@@ -155,7 +165,8 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
           <button
             type="button"
             disabled={isLocked}
-            title="Bewertung löschen (Leer)" aria-label="Bewertung löschen"
+            title="Bewertung löschen (Leer)"
+            aria-label="Bewertung löschen"
             onClick={() => onSelectRating('')}
             className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-surface-2/40 hover:bg-rose-500/20 text-on-surface-muted/80 hover:text-critical border border-hairline-strong/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
           >

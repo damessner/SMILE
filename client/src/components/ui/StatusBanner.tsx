@@ -32,8 +32,7 @@ function hasToken(className: string | undefined, pattern: RegExp): boolean {
   return Boolean(className && pattern.test(className));
 }
 
-export interface StatusBannerProps
-  extends Omit<React.HTMLAttributes<HTMLElement>, 'children'> {
+export interface StatusBannerProps extends Omit<React.HTMLAttributes<HTMLElement>, 'children'> {
   tone?: StatusBannerTone;
   density?: StatusBannerDensity;
   liveMode?: StatusBannerLiveMode;

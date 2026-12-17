@@ -55,7 +55,10 @@ export class ErrorBoundary extends Component<Props, State> {
                 <summary className="cursor-pointer text-sm font-medium text-on-surface-muted hover:text-on-surface select-none">
                   Technische Details
                 </summary>
+                {/* biome-ignore lint/a11y/useSemanticElements: Scrollable preformatted error region uses <pre> to preserve stack trace whitespace. */}
                 <pre
+                  role="region"
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable error output must be keyboard focusable (WCAG 2.1.1).
                   tabIndex={0}
                   aria-label="Fehlerdetails"
                   className="mt-2 text-2xs bg-surface-0 p-3 rounded-lg text-critical font-mono text-left overflow-auto max-h-36 border border-hairline focus-ring"
@@ -65,19 +68,11 @@ export class ErrorBoundary extends Component<Props, State> {
               </details>
             )}
             <div className="pt-2 flex flex-col gap-2">
-              <Button
-                variant="primary"
-                onClick={() => window.location.reload()}
-                className="w-full"
-              >
+              <Button variant="primary" onClick={() => window.location.reload()} className="w-full">
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 <span>Seite neu laden</span>
               </Button>
-              <Button
-                variant="secondary"
-                onClick={this.handleReset}
-                className="w-full"
-              >
+              <Button variant="secondary" onClick={this.handleReset} className="w-full">
                 Sitzung zurücksetzen (Abmelden & Neu laden)
               </Button>
             </div>

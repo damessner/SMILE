@@ -105,7 +105,10 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
               </div>
             ) : activeTimeouts.length === 0 ? (
               <div className="py-12 text-center text-on-surface-variant bg-surface-lowest/60 rounded-2xl border border-hairline">
-                <CheckCircle2 className="w-10 h-10 text-positive mx-auto mb-2 opacity-85" aria-hidden="true" />
+                <CheckCircle2
+                  className="w-10 h-10 text-positive mx-auto mb-2 opacity-85"
+                  aria-hidden="true"
+                />
                 <p className="font-bold text-on-surface text-base">
                   Aktuell keine Schüler im Time-Out oder Cool-Down!
                 </p>
@@ -190,8 +193,8 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                                   </>
                                 ) : (
                                   <>
-                                    <Footprints className="w-3 h-3" aria-hidden="true" />{' '}
-                                    Unterwegs · {elapsedMin} Min.
+                                    <Footprints className="w-3 h-3" aria-hidden="true" /> Unterwegs
+                                    · {elapsedMin} Min.
                                   </>
                                 )}
                               </span>

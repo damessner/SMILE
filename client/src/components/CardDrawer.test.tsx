@@ -52,9 +52,10 @@ describe('CardDrawer dialog shell', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-labelledby', 'card-drawer-title');
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Karte vergeben' }),
-    ).toHaveAttribute('id', 'card-drawer-title');
+    expect(screen.getByRole('heading', { level: 2, name: 'Karte vergeben' })).toHaveAttribute(
+      'id',
+      'card-drawer-title',
+    );
 
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
@@ -102,7 +103,9 @@ describe('CardDrawer dialog shell', () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i);
+    const noteInput = screen.getByLabelText(
+      /Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i,
+    );
     expect(noteInput).toHaveAttribute('type', 'text');
     expect(screen.getByRole('button', { name: /Grüne Karte/i })).toBeDisabled();
   });
@@ -125,7 +128,9 @@ describe('CardDrawer dialog shell', () => {
 
     const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
     fireEvent.change(noteInput, { target: { value: 'Hilfsbereit gewesen' } });
-    const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+    const retroCheckbox = screen.getByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement;
     if (retroCheckbox.checked) fireEvent.click(retroCheckbox);
 
     const tagBtn = await screen.findByRole('button', { name: 'Hilfsbereitschaft' });
@@ -190,7 +195,9 @@ describe('CardDrawer dialog shell', () => {
 
     const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
     fireEvent.change(noteInput, { target: { value: 'Starke Gruppenarbeit' } });
-    const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+    const retroCheckbox = screen.getByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement;
     if (retroCheckbox.checked) fireEvent.click(retroCheckbox);
 
     const tagBtn = await screen.findByRole('button', { name: 'Teamarbeit' });
@@ -205,7 +212,14 @@ describe('CardDrawer dialog shell', () => {
     fireEvent.click(retryBtn);
 
     await waitFor(() => {
-      expect(api.issueCard).toHaveBeenNthCalledWith(2, 1, 2, 'green', 'Starke Gruppenarbeit', 'tag-green-1');
+      expect(api.issueCard).toHaveBeenNthCalledWith(
+        2,
+        1,
+        2,
+        'green',
+        'Starke Gruppenarbeit',
+        'tag-green-1',
+      );
     });
   });
 });

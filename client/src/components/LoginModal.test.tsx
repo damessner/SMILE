@@ -94,9 +94,7 @@ describe('LoginModal', () => {
     const trigger = await screen.findByRole('button', { name: /passwort vergessen\?/i });
     await user.click(trigger);
 
-    expect(
-      screen.getByRole('heading', { name: /passwort zurücksetzen/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /passwort zurücksetzen/i })).toBeInTheDocument();
     expect(
       screen.getByText(/keine e-mail-adresse hinterlegt\? bitte die schulleitung kontaktieren\./i),
     ).toBeInTheDocument();
@@ -105,9 +103,7 @@ describe('LoginModal', () => {
     await user.type(input, 'ofj');
     await user.click(screen.getByRole('button', { name: /link zum zurücksetzen senden/i }));
 
-    await waitFor(() =>
-      expect(requestSelfServicePasswordReset).toHaveBeenCalledWith('ofj'),
-    );
+    await waitFor(() => expect(requestSelfServicePasswordReset).toHaveBeenCalledWith('ofj'));
     expect(screen.getByRole('status')).toHaveTextContent(
       /falls ein passendes konto mit hinterlegter e-mail-adresse existiert/i,
     );
@@ -121,9 +117,7 @@ describe('LoginModal', () => {
     render(<LoginModal onSuccess={vi.fn()} />);
 
     await waitFor(() => expect(getPasswordResetStatus).toHaveBeenCalled());
-    expect(
-      screen.queryByRole('button', { name: /passwort vergessen\?/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /passwort vergessen\?/i })).not.toBeInTheDocument();
     expect(
       screen.getByText(/passwort vergessen\? bitte die schulleitung kontaktieren\./i),
     ).toBeInTheDocument();
@@ -136,9 +130,7 @@ describe('LoginModal', () => {
     const user = userEvent.setup();
     render(<LoginModal onSuccess={vi.fn()} />);
 
-    expect(
-      screen.getByRole('heading', { name: /neues passwort festlegen/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /neues passwort festlegen/i })).toBeInTheDocument();
     expect(replaceSpy).toHaveBeenCalledWith(null, '', '/');
     expect(window.location.hash).toBe('');
 
@@ -199,9 +191,7 @@ describe('LoginModal', () => {
 
     const newLinkBtn = await screen.findByRole('button', { name: /neuen link anfordern/i });
     await user.click(newLinkBtn);
-    expect(
-      screen.getByRole('heading', { name: /passwort zurücksetzen/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /passwort zurücksetzen/i })).toBeInTheDocument();
   });
 
   it('submits normal login credentials and calls onSuccess', async () => {
@@ -217,6 +207,8 @@ describe('LoginModal', () => {
     await user.type(screen.getByLabelText(/passwort/i), 'MyPassword1234');
     await user.click(screen.getByRole('button', { name: /anmelden/i }));
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ username: 'ofj' })));
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ username: 'ofj' })),
+    );
   });
 });

@@ -81,7 +81,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
   const { PgDialect } = await import('drizzle-orm/pg-core');
   const dialect = new PgDialect();
 
-  function flattenSqlChunks(expr: any, out: Array<{ col?: string; val?: unknown; raw?: string }> = []) {
+  function flattenSqlChunks(
+    expr: any,
+    out: Array<{ col?: string; val?: unknown; raw?: string }> = [],
+  ) {
     if (!expr) return out;
     if (Array.isArray(expr.queryChunks)) {
       for (const chunk of expr.queryChunks) {
@@ -96,7 +99,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
           } else {
             out.push({ val: chunk.value });
           }
-        } else if (typeof chunk === 'string' || typeof chunk === 'number' || chunk instanceof Date) {
+        } else if (
+          typeof chunk === 'string' ||
+          typeof chunk === 'number' ||
+          chunk instanceof Date
+        ) {
           out.push({ val: chunk });
         }
       }
@@ -114,14 +121,22 @@ vi.mock('../db/index.js', async (importOriginal) => {
     return rows.filter((row) => {
       if (tableName === 'users') {
         if (cols.includes('username')) return row.username === vals[0];
-        if (cols.includes('email')) return typeof row.email === 'string' && row.email.toLowerCase() === String(vals[0]).toLowerCase();
+        if (cols.includes('email'))
+          return (
+            typeof row.email === 'string' &&
+            row.email.toLowerCase() === String(vals[0]).toLowerCase()
+          );
         if (cols.includes('id')) return row.id === vals[0];
       }
       if (tableName === 'teachers') {
         if (cols.includes('id')) return row.id === vals[0];
       }
       if (tableName === 'notification_preferences') {
-        if (cols.includes('email')) return typeof row.email === 'string' && row.email.toLowerCase() === String(vals[0]).toLowerCase();
+        if (cols.includes('email'))
+          return (
+            typeof row.email === 'string' &&
+            row.email.toLowerCase() === String(vals[0]).toLowerCase()
+          );
         if (cols.includes('user_id')) return row.userId === vals[0];
       }
       if (tableName === 'password_resets') {
@@ -130,13 +145,18 @@ vi.mock('../db/index.js', async (importOriginal) => {
           const nowVal = vals.find((v) => v instanceof Date) as Date | undefined;
           if (row.tokenHash !== hashVal) return false;
           if (row.completedAt !== null && row.completedAt !== undefined) return false;
-          if (nowVal && (!(row.expiresAt instanceof Date) || row.expiresAt.getTime() <= nowVal.getTime())) {
+          if (
+            nowVal &&
+            (!(row.expiresAt instanceof Date) || row.expiresAt.getTime() <= nowVal.getTime())
+          ) {
             return false;
           }
           return true;
         }
         if (cols.includes('user_id')) {
-          return row.userId === vals[0] && (row.completedAt === null || row.completedAt === undefined);
+          return (
+            row.userId === vals[0] && (row.completedAt === null || row.completedAt === undefined)
+          );
         }
       }
       return true;
@@ -197,7 +217,12 @@ vi.mock('../db/index.js', async (importOriginal) => {
           for (const [k, v] of Object.entries(patch)) {
             if (k === 'sessionVersion' && typeof v === 'object' && v !== null) {
               row.sessionVersion = (row.sessionVersion ?? 0) + 1;
-            } else if (k === 'completedAt' && typeof v === 'object' && v !== null && !(v instanceof Date)) {
+            } else if (
+              k === 'completedAt' &&
+              typeof v === 'object' &&
+              v !== null &&
+              !(v instanceof Date)
+            ) {
               row.completedAt = new Date(Date.now());
             } else {
               row[k] = v;
@@ -215,6 +240,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
           whereExpr = expr;
           return {
             returning: () => Promise.resolve(applyUpdate()),
+            // biome-ignore lint/suspicious/noThenProperty: Intentional thenable mock for Drizzle query builder.
             then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
               Promise.resolve(applyUpdate()).then(resolve, reject),
           };
@@ -236,6 +262,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
           if (bucket) bucket.push(record);
           return {
             returning: () => Promise.resolve([record]),
+            // biome-ignore lint/suspicious/noThenProperty: Intentional thenable mock for Drizzle query builder.
             then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
               Promise.resolve([record]).then(resolve, reject),
           };
@@ -289,7 +316,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // assertPasswordCurrent succeeds
     let rejected1 = false;
     const mockReplySuccess = {
-      status: () => ({ send: () => { rejected1 = true; } }),
+      status: () => ({
+        send: () => {
+          rejected1 = true;
+        },
+      }),
     } as unknown as FastifyReply;
     const allowed = assertPasswordCurrent(req1.authUser!, mockReplySuccess);
     expect(allowed).toBe(true);
@@ -345,7 +376,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     };
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
     expect(buildSessionGuard).toBeTypeOf('function');
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: false, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     const req = {
       authUser: fakePayload,
       method: 'POST',
@@ -365,7 +400,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     await guard(req, reply);
 
     expect(statusCode).toBe(401);
-    expect((reply.clearCookie as any)).toHaveBeenCalled();
+    expect(reply.clearCookie as any).toHaveBeenCalled();
   });
 
   it('rejects a valid token whose durable role no longer matches the claim', async () => {
@@ -407,7 +442,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     await guard(req, reply);
 
     expect(statusCode).toBe(401);
-    expect((reply.clearCookie as any)).toHaveBeenCalled();
+    expect(reply.clearCookie as any).toHaveBeenCalled();
   });
 
   it('allows a revoked token only into forced-password-change state while the DB reset is pending', async () => {
@@ -422,7 +457,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     clearUserMustChangePassword(userId);
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
     expect(buildSessionGuard).toBeTypeOf('function');
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: fakePayload,
       method: 'POST',
@@ -441,7 +480,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('blocks protected reads for a reset-pending stale token but permits the password endpoint', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -476,7 +519,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('permits /api/auth/me, /api/auth/session, and /api/auth/logout for mustChangePassword accounts with current sessionVersion', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
 
     for (const [method, url] of [
       ['GET', '/api/auth/me'],
@@ -511,7 +558,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('rejects /api/auth/me with 401 when mustChangePassword is true but token has stale sessionVersion', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: true,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -616,7 +667,11 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
   it('uses persisted account state instead of a stale worker-local reset flag', async () => {
     markUserMustChangePassword(userId);
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
-    const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: false, teacherActive: true }));
+    const guard = buildSessionGuard(async () => ({
+      sessionVersion: 4,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     const req = {
       authUser: {
         id: userId,
@@ -997,7 +1052,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('issues a random one-time credential and requires changing it', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(source);
+    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(
+      source,
+    );
     expect(issueRoute).toBeTruthy();
     const block = issueRoute![0];
 
@@ -1028,7 +1085,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     // Both branches must refuse a "change" that keeps the current hash: the client
     // checks this too, but a crafted request bypasses the UI, and whoever issued the
     // one-time credential would otherwise keep knowing an active password.
-    const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n    \} else \{/.exec(block);
+    const mustChangeBranch = /if \(user\.mustChangePassword\) \{([\s\S]*?)\n\s+\} else \{/.exec(
+      block,
+    );
     expect(mustChangeBranch).toBeTruthy();
     expect(mustChangeBranch![1]).toContain('verifyPassword(newPassword, user.passwordHash)');
     expect(mustChangeBranch![1]).toContain('muss sich vom bisherigen unterscheiden');
@@ -1065,7 +1124,9 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
 
   it('never logs the issued credential', () => {
     const source = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
-    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(source);
+    const issueRoute = /fastify\.post\(\s*['"]\/admin\/temporary-password['"][\s\S]*?\n  \);/.exec(
+      source,
+    );
     expect(issueRoute).toBeTruthy();
     const block = issueRoute![0];
     // The plaintext must reach exactly one destination: the response body.
@@ -1080,13 +1141,17 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     const authSource = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
 
     // /login response must not include token property
-    const loginHandlerMatch = authSource.match(/fastify\.post\(\s*['"]\/login['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/);
+    const loginHandlerMatch = authSource.match(
+      /fastify\.post\(\s*['"]\/login['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/,
+    );
     expect(loginHandlerMatch).toBeTruthy();
     const loginPayload = loginHandlerMatch![1];
     expect(loginPayload).not.toMatch(/\btoken\b/);
 
     // /password response must not include token property
-    const passwordHandlerMatch = authSource.match(/fastify\.post\(\s*['"]\/password['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/);
+    const passwordHandlerMatch = authSource.match(
+      /fastify\.post\(\s*['"]\/password['"][\s\S]*?return reply\.send\((\{[\s\S]*?\})\);/,
+    );
     expect(passwordHandlerMatch).toBeTruthy();
     const passwordPayload = passwordHandlerMatch![1];
     expect(passwordPayload).not.toMatch(/\btoken\b/);
@@ -1457,9 +1522,7 @@ describe('Self-service SMTP password reset flow', () => {
       { id: 10, shortName: 'OFJ', fullName: 'Johannes Ofer', active: true },
       { id: 11, shortName: 'ZIA', fullName: 'Alfred Zimmermann', active: true },
     ];
-    mockState.notification_preferences = [
-      { userId: 'u-teacher-2', email: 'zia.notify@schule.at' },
-    ];
+    mockState.notification_preferences = [{ userId: 'u-teacher-2', email: 'zia.notify@schule.at' }];
     mockState.password_resets = [
       {
         id: 'old-reset',
@@ -1520,9 +1583,7 @@ describe('Self-service SMTP password reset flow', () => {
         sessionVersion: 2,
       },
     ];
-    mockState.teachers = [
-      { id: 10, shortName: 'OFJ', fullName: 'Johannes Ofer', active: true },
-    ];
+    mockState.teachers = [{ id: 10, shortName: 'OFJ', fullName: 'Johannes Ofer', active: true }];
 
     // Request a reset token
     await app.inject({

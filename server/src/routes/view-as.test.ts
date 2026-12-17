@@ -185,7 +185,7 @@ describe('POST /api/auth/view-as', () => {
     ]);
   });
 
-  it('refuses to open the viewer\'s own account', async () => {
+  it("refuses to open the viewer's own account", async () => {
     state.users = [{ ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher' }];
     const res = await app.inject({
       method: 'POST',
@@ -226,7 +226,9 @@ describe('POST /api/auth/view-as/stop', () => {
       actUsername: 'med',
       mustChangePassword: false,
     };
-    state.users = [{ ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher', teacherId: 183 }];
+    state.users = [
+      { ...TARGET_ROW, id: 'med-user-id', username: 'med', role: 'head_teacher', teacherId: 183 },
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -299,14 +301,22 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
 
   it('blocks writes with VIEW_AS_READ_ONLY', async () => {
     const reply = replyStub();
-    await (guard as any)(request({ method: 'POST', url: '/api/evaluations/1/items' } as never) as never, reply as never, () => {});
+    await (guard as any)(
+      request({ method: 'POST', url: '/api/evaluations/1/items' } as never) as never,
+      reply as never,
+      () => {},
+    );
     expect(reply.statusCode).toBe(403);
     expect(reply.payload).toMatchObject({ code: 'VIEW_AS_READ_ONLY' });
   });
 
   it('allows the stop route', async () => {
     const reply = replyStub();
-    await (guard as any)(request({ method: 'POST', url: '/api/auth/view-as/stop' } as never) as never, reply as never, () => {});
+    await (guard as any)(
+      request({ method: 'POST', url: '/api/auth/view-as/stop' } as never) as never,
+      reply as never,
+      () => {},
+    );
     expect(reply.payload).toBeUndefined();
   });
 
@@ -324,13 +334,27 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('allows valid admin actors even when their placeholder teacher row is inactive', async () => {
     const adminGuard = buildSessionGuard(async (userId) =>
       userId === 'admin-1'
-        ? { sessionVersion: 1, mustChangePassword: false, teacherActive: false, role: 'admin', teacherId: 1, teacherShortName: 'ADM' }
+        ? {
+            sessionVersion: 1,
+            mustChangePassword: false,
+            teacherActive: false,
+            role: 'admin',
+            teacherId: 1,
+            teacherShortName: 'ADM',
+          }
         : targetState,
     );
     const reply = replyStub();
     await (adminGuard as any)(
       request({
-        authUser: { ...TARGET_USER, viewAs: true, act: 'admin-1', actUsername: 'admin', actSessionVersion: 1, sessionVersion: 3 },
+        authUser: {
+          ...TARGET_USER,
+          viewAs: true,
+          act: 'admin-1',
+          actUsername: 'admin',
+          actSessionVersion: 1,
+          sessionVersion: 3,
+        },
       } as never) as never,
       reply as never,
       () => {},
@@ -341,13 +365,27 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('allows valid SLC headmaster actors', async () => {
     const slcGuard = buildSessionGuard(async (userId) =>
       userId === 'slc-1'
-        ? { sessionVersion: 2, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 99, teacherShortName: 'SLC' }
+        ? {
+            sessionVersion: 2,
+            mustChangePassword: false,
+            teacherActive: true,
+            role: 'teacher',
+            teacherId: 99,
+            teacherShortName: 'SLC',
+          }
         : targetState,
     );
     const reply = replyStub();
     await (slcGuard as any)(
       request({
-        authUser: { ...TARGET_USER, viewAs: true, act: 'slc-1', actUsername: 'slc', actSessionVersion: 2, sessionVersion: 3 },
+        authUser: {
+          ...TARGET_USER,
+          viewAs: true,
+          act: 'slc-1',
+          actUsername: 'slc',
+          actSessionVersion: 2,
+          sessionVersion: 3,
+        },
       } as never) as never,
       reply as never,
       () => {},
@@ -358,14 +396,28 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('returns 401 and clears the cookie when the actor is demoted from admin to teacher', async () => {
     const demotedGuard = buildSessionGuard(async (userId) =>
       userId === 'admin-1'
-        ? { sessionVersion: 1, mustChangePassword: false, teacherActive: true, role: 'teacher', teacherId: 42, teacherShortName: 'XYZ' }
+        ? {
+            sessionVersion: 1,
+            mustChangePassword: false,
+            teacherActive: true,
+            role: 'teacher',
+            teacherId: 42,
+            teacherShortName: 'XYZ',
+          }
         : targetState,
     );
     const reply = replyStub();
     const clearCookieSpy = vi.spyOn(reply, 'clearCookie');
     await (demotedGuard as any)(
       request({
-        authUser: { ...TARGET_USER, viewAs: true, act: 'admin-1', actUsername: 'admin', actSessionVersion: 1, sessionVersion: 3 },
+        authUser: {
+          ...TARGET_USER,
+          viewAs: true,
+          act: 'admin-1',
+          actUsername: 'admin',
+          actSessionVersion: 1,
+          sessionVersion: 3,
+        },
       } as never) as never,
       reply as never,
       () => {},
@@ -378,7 +430,14 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('returns 401 and clears the cookie when the actor is re-linked away from SLC/MED', async () => {
     const relinkedGuard = buildSessionGuard(async (userId) =>
       userId === 'med-user-id'
-        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, role: 'head_teacher', teacherId: 200, teacherShortName: 'ZIA' }
+        ? {
+            sessionVersion: 3,
+            mustChangePassword: false,
+            teacherActive: true,
+            role: 'head_teacher',
+            teacherId: 200,
+            teacherShortName: 'ZIA',
+          }
         : targetState,
     );
     const reply = replyStub();
@@ -392,7 +451,14 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('returns 401 and clears the cookie when the actor is changed to pupil even if linked to MED', async () => {
     const pupilGuard = buildSessionGuard(async (userId) =>
       userId === 'med-user-id'
-        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, role: 'pupil', teacherId: 183, teacherShortName: 'MED' }
+        ? {
+            sessionVersion: 3,
+            mustChangePassword: false,
+            teacherActive: true,
+            role: 'pupil',
+            teacherId: 183,
+            teacherShortName: 'MED',
+          }
         : targetState,
     );
     const reply = replyStub();
@@ -406,7 +472,12 @@ describe('session guard: read-only while "Ansehen als" is active', () => {
   it('returns 401 and clears the cookie when the actor role is missing', async () => {
     const missingRoleGuard = buildSessionGuard(async (userId) =>
       userId === 'med-user-id'
-        ? { sessionVersion: 3, mustChangePassword: false, teacherActive: true, teacherShortName: 'MED' }
+        ? {
+            sessionVersion: 3,
+            mustChangePassword: false,
+            teacherActive: true,
+            teacherShortName: 'MED',
+          }
         : targetState,
     );
     const reply = replyStub();

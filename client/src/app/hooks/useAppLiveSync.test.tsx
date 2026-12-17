@@ -74,7 +74,12 @@ describe('useAppLiveSync reconnect reload', () => {
 
       const first = MockWebSocket.instances[0]!;
       act(() => {
-        first.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        first.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: false,
+          canRate: true,
+        });
       });
 
       expect(loadClassData).not.toHaveBeenCalled();
@@ -87,7 +92,12 @@ describe('useAppLiveSync reconnect reload', () => {
       expect(second).toBeDefined();
       act(() => second.onopen?.());
       act(() => {
-        second.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        second.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: false,
+          canRate: true,
+        });
       });
 
       expect(loadClassData).toHaveBeenCalledTimes(1);
@@ -279,7 +289,9 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
     MockWebSocket.instances = [];
   });
 
-  const wrapper = ({ children }: { children: ReactNode }) => <ToastProvider>{children}</ToastProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ToastProvider>{children}</ToastProvider>
+  );
 
   it('shows live toasts for TIMEOUT_RESOLVED, TIMEOUT_NO_SHOW, and TIMEOUT_OVERDUE targeting the class or teacher', async () => {
     const teacherUser: User = { ...mockUser, teacherId: 42 };

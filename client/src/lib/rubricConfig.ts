@@ -59,12 +59,17 @@ export function setActiveRubricConfig(config: unknown): void {
 
   const meister = typeof c.meister === 'number' && Number.isFinite(c.meister) ? c.meister : null;
   const geselle = typeof c.geselle === 'number' && Number.isFinite(c.geselle) ? c.geselle : null;
-  const itemCount = typeof c.itemCount === 'number' && Number.isFinite(c.itemCount) ? c.itemCount : null;
+  const itemCount =
+    typeof c.itemCount === 'number' && Number.isFinite(c.itemCount) ? c.itemCount : null;
 
   if (meister === null || geselle === null || geselle >= meister) return;
   if (itemCount !== null && itemCount <= 0) return;
 
-  active = { ...active, ...(meister !== null ? { meister } : {}), ...(geselle !== null ? { geselle } : {}) };
+  active = {
+    ...active,
+    ...(meister !== null ? { meister } : {}),
+    ...(geselle !== null ? { geselle } : {}),
+  };
   if (itemCount !== null) active.itemCount = itemCount;
   if (typeof c.aggregation === 'string') active.aggregation = c.aggregation;
 }

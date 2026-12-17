@@ -137,7 +137,9 @@ describe('MainContent lazy BeobachtungsGrid boundary', () => {
 
     rerender(<MainContent {...baseProps({ activeTab: 'bewertung' })} />);
 
-    expect(await screen.findByTestId('beobachtungs-grid')).toHaveTextContent('BeobachtungsGrid Loaded');
+    expect(await screen.findByTestId('beobachtungs-grid')).toHaveTextContent(
+      'BeobachtungsGrid Loaded',
+    );
     expect(gridFactorySpy).toHaveBeenCalledTimes(1);
     expect(gridRenderSpy).toHaveBeenCalledTimes(1);
   });

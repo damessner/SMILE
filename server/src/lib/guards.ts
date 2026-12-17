@@ -1,4 +1,9 @@
-import type { FastifyReply, FastifyRequest, preHandlerHookHandler, preValidationHookHandler } from 'fastify';
+import type {
+  FastifyReply,
+  FastifyRequest,
+  preHandlerHookHandler,
+  preValidationHookHandler,
+} from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
@@ -9,9 +14,18 @@ import {
   teachers,
   timetableLessons,
 } from '../db/schema.js';
-import { normalizeKnownSubject, normalizeSubject, type NormalizedSubject } from '../utils/subject.js';
+import {
+  normalizeKnownSubject,
+  normalizeSubject,
+  type NormalizedSubject,
+} from '../utils/subject.js';
 import { currentPeriod } from './period-times.js';
-import { clearSessionCookie, getPersistedUserSessionState, isUserForcedToChangePassword, type PersistedUserSessionState } from './session.js';
+import {
+  clearSessionCookie,
+  getPersistedUserSessionState,
+  isUserForcedToChangePassword,
+  type PersistedUserSessionState,
+} from './session.js';
 
 export type Role = 'admin' | 'head_teacher' | 'teacher' | 'pupil';
 
@@ -58,7 +72,9 @@ export const HEADMASTER_SHORTNAMES = new Set(['SLC', 'MED']);
  */
 export function requireAuth(request: FastifyRequest): AuthUser {
   if (!request.authUser) {
-    throw new Error('requireAuth() called on an unauthenticated route — add fastify.authenticate to preHandler.');
+    throw new Error(
+      'requireAuth() called on an unauthenticated route — add fastify.authenticate to preHandler.',
+    );
   }
   return request.authUser;
 }
@@ -136,7 +152,10 @@ export function kvFieldMatches(
   if (short && parenCodes.includes(short)) return true;
 
   // Several teachers in one field, separated by /, ; or |.
-  const parts = raw.split(/[/;,|]/).map((p) => p.trim().toUpperCase()).filter(Boolean);
+  const parts = raw
+    .split(/[/;,|]/)
+    .map((p) => p.trim().toUpperCase())
+    .filter(Boolean);
   if (parts.some((p) => p === short || p === full)) return true;
 
   // "Alfred Zimmermann ZIA" — trailing token is the short code.
@@ -178,48 +197,47 @@ export interface GlobalAccess {
   isHeadmaster: boolean;
   teacherId?: number;
   /** null = unrestricted (admin/headmaster); otherwise the explicit allowlist. */
-classIds: number[] | null;
+  classIds: number[] | null;
 }
 
 /**
-* The Lernwerkstatt "class" — a real `school_classes` row (name `LW`, `grade` 0) that is
-* filtered out of the normal class lists in `routes/classes.ts` and used instead as the
-* WebSocket room of the Lernwerkstatt. Pupils are never members of it; it exists so the
-* duty teacher has one place to be sent live updates.
-*/
+ * The Lernwerkstatt "class" — a real `school_classes` row (name `LW`, `grade` 0) that is
+ * filtered out of the normal class lists in `routes/classes.ts` and used instead as the
+ * WebSocket room of the Lernwerkstatt. Pupils are never members of it; it exists so the
+ * duty teacher has one place to be sent live updates.
+ */
 export const LW_CLASS_ID = 999;
 
 /** True for the administrator and the headmasters (SLC, MED). */
 export async function isSchoolLeader(user: Identity): Promise<boolean> {
-if (user.role === 'admin') return true;
-if (!user.teacherId) return false;
-return isHeadmasterUser(user, await getTeacher(user.teacherId));
+  if (user.role === 'admin') return true;
+  if (!user.teacherId) return false;
+  return isHeadmasterUser(user, await getTeacher(user.teacherId));
 }
 
-
 /**
-* Does this teacher hold the Lernwerkstatt slot in the period that is running right now?
-*
-* The duty roster is the timetable itself: `timetable_lessons` carries one LW lesson per
-* period (class 999), so "who is in the room" is a lookup rather than a separate table that
-* could fall out of step with the plan. Outside the bell schedule this is always false —
-* reading a roster at 22:00 must not match Monday's period 10.
-*/
+ * Does this teacher hold the Lernwerkstatt slot in the period that is running right now?
+ *
+ * The duty roster is the timetable itself: `timetable_lessons` carries one LW lesson per
+ * period (class 999), so "who is in the room" is a lookup rather than a separate table that
+ * could fall out of step with the plan. Outside the bell schedule this is always false —
+ * reading a roster at 22:00 must not match Monday's period 10.
+ */
 export async function hasLwDutySlot(teacherId: number, now: Date = new Date()): Promise<boolean> {
-const { dayOfWeek, period, isSchoolHours } = currentPeriod(now);
-if (!isSchoolHours) return false;
-const rows = await db
-.select({ teacherId: timetableLessons.teacherId })
-.from(timetableLessons)
-.where(
-and(
-eq(timetableLessons.classId, LW_CLASS_ID),
-eq(timetableLessons.dayOfWeek, dayOfWeek),
-eq(timetableLessons.period, period),
-),
-)
-.limit(1);
-return rows[0]?.teacherId === teacherId;
+  const { dayOfWeek, period, isSchoolHours } = currentPeriod(now);
+  if (!isSchoolHours) return false;
+  const rows = await db
+    .select({ teacherId: timetableLessons.teacherId })
+    .from(timetableLessons)
+    .where(
+      and(
+        eq(timetableLessons.classId, LW_CLASS_ID),
+        eq(timetableLessons.dayOfWeek, dayOfWeek),
+        eq(timetableLessons.period, period),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.teacherId === teacherId;
 }
 
 export interface GlobalAccessOptions {
@@ -490,10 +508,7 @@ export async function getClassAccessMap(
 
   const isHeadmaster = isHeadmasterUser(user, teacher);
   const isLwDuty =
-    !isHeadmaster &&
-    user.role !== 'pupil' &&
-    Boolean(user.teacherId) &&
-    classById.has(LW_CLASS_ID)
+    !isHeadmaster && user.role !== 'pupil' && Boolean(user.teacherId) && classById.has(LW_CLASS_ID)
       ? await hasLwDutySlot(user.teacherId!)
       : false;
 
@@ -921,10 +936,10 @@ export function buildSessionGuard(
 
     if (state.mustChangePassword) {
       const pathname = (request.url ?? '').split('?', 1)[0];
-      const isPasswordChangeRoute =
-        request.method === 'POST' && pathname === '/api/auth/password';
+      const isPasswordChangeRoute = request.method === 'POST' && pathname === '/api/auth/password';
       const isAuthStatusRoute =
-        (request.method === 'GET' && (pathname === '/api/auth/me' || pathname === '/api/auth/session')) ||
+        (request.method === 'GET' &&
+          (pathname === '/api/auth/me' || pathname === '/api/auth/session')) ||
         (request.method === 'POST' && pathname === '/api/auth/logout');
 
       if (isPasswordChangeRoute) {
@@ -971,7 +986,9 @@ export {
 export { isRank } from './ranking.js';
 
 export async function forbid(reply: FastifyReply, message?: string): Promise<FastifyReply> {
-  return reply.status(403).send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
+  return reply
+    .status(403)
+    .send({ error: message ?? 'Für diese Aktion fehlt Ihnen die Berechtigung.' });
 }
 
 export async function badRequest(reply: FastifyReply, message: string): Promise<FastifyReply> {
@@ -1040,7 +1057,9 @@ export function mayRecordBehaviourSchoolWide(
  * would attach ratings/ownership to a phantom teacher row instead of failing. Every
  * actor check funnels through here so the HTTP route and the WebSocket path agree.
  */
-export function hasPersistedTeacherActor(teacherId: number | null | undefined): teacherId is number {
+export function hasPersistedTeacherActor(
+  teacherId: number | null | undefined,
+): teacherId is number {
   return typeof teacherId === 'number' && Number.isSafeInteger(teacherId) && teacherId > 0;
 }
 

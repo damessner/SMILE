@@ -54,9 +54,7 @@ describe('LiveRegion primitive', () => {
   });
 
   it('debounces rapid updates when debounceMs is provided and flushes the latest value', () => {
-    const { rerender } = render(
-      <LiveRegion debounceMs={200}>10 Schüler*innen</LiveRegion>,
-    );
+    const { rerender } = render(<LiveRegion debounceMs={200}>10 Schüler*innen</LiveRegion>);
 
     const region = screen.getByRole('status');
     expect(region).toHaveTextContent('10 Schüler*innen');

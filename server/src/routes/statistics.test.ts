@@ -44,7 +44,9 @@ vi.mock('../db/index.js', async (importOriginal) => {
       if (record.table === 'webuntis_sync_outbox' && record.hasWhere) {
         rows = rows.filter((r: any) => r.status === 'done');
         if (record.orderByArgs.length > 0) {
-          rows.sort((a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+          rows.sort(
+            (a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
         }
       }
 
@@ -91,6 +93,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
         record.limitCount = count;
         return resolveRows();
       },
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
       then(resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) {
         return resolveRows().then(resolve, reject);
       },
@@ -198,12 +201,40 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 102, fullName: 'Ben Problem', classId: 10, className: '3a', grade: 3 },
     ];
     database.rowsByTable.behavior_cards = [
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date('2026-11-02T08:00:00Z'), revokedAt: null },
-      { id: 'c2', pupilId: 102, classId: 10, cardType: 'yellow', createdAt: new Date('2026-11-03T09:00:00Z'), revokedAt: null },
-      { id: 'c3', pupilId: 102, classId: 10, cardType: 'yellow', createdAt: new Date('2026-11-04T10:00:00Z'), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date('2026-11-02T08:00:00Z'),
+        revokedAt: null,
+      },
+      {
+        id: 'c2',
+        pupilId: 102,
+        classId: 10,
+        cardType: 'yellow',
+        createdAt: new Date('2026-11-03T09:00:00Z'),
+        revokedAt: null,
+      },
+      {
+        id: 'c3',
+        pupilId: 102,
+        classId: 10,
+        cardType: 'yellow',
+        createdAt: new Date('2026-11-04T10:00:00Z'),
+        revokedAt: null,
+      },
     ];
     database.rowsByTable.timeout_incidents = [
-      { id: 't1', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date('2026-11-05T11:00:00Z'), status: 'resolved' },
+      {
+        id: 't1',
+        pupilId: 102,
+        classId: 10,
+        kind: 'timeout',
+        sentAt: new Date('2026-11-05T11:00:00Z'),
+        status: 'resolved',
+      },
     ];
 
     const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
@@ -253,10 +284,24 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
     ];
     database.rowsByTable.behavior_cards = [
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'cooldown', createdAt: new Date('2026-11-02T08:00:00Z'), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'cooldown',
+        createdAt: new Date('2026-11-02T08:00:00Z'),
+        revokedAt: null,
+      },
     ];
     database.rowsByTable.timeout_incidents = [
-      { id: 't1', pupilId: 101, classId: 10, kind: 'cooldown', sentAt: new Date('2026-11-02T08:00:00Z'), status: 'resolved' },
+      {
+        id: 't1',
+        pupilId: 101,
+        classId: 10,
+        kind: 'cooldown',
+        sentAt: new Date('2026-11-02T08:00:00Z'),
+        status: 'resolved',
+      },
     ];
 
     const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
@@ -280,18 +325,63 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     const daysAgo = (n: number) => new Date(now - n * 24 * 60 * 60 * 1000);
     database.rowsByTable.behavior_cards = [
       // 3 days ago -> current 14d window
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: daysAgo(3), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'yellow',
+        createdAt: daysAgo(3),
+        revokedAt: null,
+      },
       // 20 days ago -> previous 14d window
-      { id: 'c2', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(20), revokedAt: null },
+      {
+        id: 'c2',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: daysAgo(20),
+        revokedAt: null,
+      },
       // 40 days ago -> outside both windows
-      { id: 'c3', pupilId: 101, classId: 10, cardType: 'red', createdAt: daysAgo(40), revokedAt: null },
+      {
+        id: 'c3',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'red',
+        createdAt: daysAgo(40),
+        revokedAt: null,
+      },
     ];
     database.rowsByTable.timeout_incidents = [
-      { id: 't1', pupilId: 101, classId: 10, kind: 'timeout', sentAt: daysAgo(5), recordedAt: daysAgo(5), status: 'active' },
+      {
+        id: 't1',
+        pupilId: 101,
+        classId: 10,
+        kind: 'timeout',
+        sentAt: daysAgo(5),
+        recordedAt: daysAgo(5),
+        status: 'active',
+      },
     ];
     database.rowsByTable.pupil_behavior_actions = [
-      { pupilId: 101, stageLevel: -5, stageTitle: 'Mahnstufe 1', status: 'completed', actionDate: daysAgo(30), notes: 'alt', createdAt: daysAgo(30) },
-      { pupilId: 101, stageLevel: -6, stageTitle: 'Mahnstufe 2', status: 'pending', actionDate: daysAgo(2), notes: 'neu', createdAt: daysAgo(2) },
+      {
+        pupilId: 101,
+        stageLevel: -5,
+        stageTitle: 'Mahnstufe 1',
+        status: 'completed',
+        actionDate: daysAgo(30),
+        notes: 'alt',
+        createdAt: daysAgo(30),
+      },
+      {
+        pupilId: 101,
+        stageLevel: -6,
+        stageTitle: 'Mahnstufe 2',
+        status: 'pending',
+        actionDate: daysAgo(2),
+        notes: 'neu',
+        createdAt: daysAgo(2),
+      },
     ];
     database.rowsByTable.webuntis_sync_outbox = [
       { updatedAt: daysAgo(10), status: 'done' },
@@ -346,11 +436,32 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 201, fullName: 'Clara Zwei', classId: 20, className: '2a', grade: 2 },
     ];
     database.rowsByTable.behavior_cards = [
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date('2026-11-02T08:00:00Z'), revokedAt: null },
-      { id: 'c2', pupilId: 201, classId: 20, cardType: 'red', createdAt: new Date('2026-11-03T09:00:00Z'), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date('2026-11-02T08:00:00Z'),
+        revokedAt: null,
+      },
+      {
+        id: 'c2',
+        pupilId: 201,
+        classId: 20,
+        cardType: 'red',
+        createdAt: new Date('2026-11-03T09:00:00Z'),
+        revokedAt: null,
+      },
     ];
     database.rowsByTable.timeout_incidents = [
-      { id: 't1', pupilId: 201, classId: 20, kind: 'timeout', sentAt: new Date('2026-11-04T10:00:00Z'), status: 'resolved' },
+      {
+        id: 't1',
+        pupilId: 201,
+        classId: 20,
+        kind: 'timeout',
+        sentAt: new Date('2026-11-04T10:00:00Z'),
+        status: 'resolved',
+      },
     ];
     database.rowsByTable.teaching_assignments = [
       { classId: 10, subjectCode: 'PH', subjectName: 'Physik' },
@@ -359,7 +470,14 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { classId: 10, subjectCode: 'M', subjectName: 'Mathematik' },
     ];
     database.rowsByTable.evaluations = [
-      { id: 'ev-1', pupilId: 101, classId: 10, subjectCode: 'BO', teacherId: 1, updatedAt: new Date('2026-11-02T08:00:00Z') },
+      {
+        id: 'ev-1',
+        pupilId: 101,
+        classId: 10,
+        subjectCode: 'BO',
+        teacherId: 1,
+        updatedAt: new Date('2026-11-02T08:00:00Z'),
+      },
     ];
 
     const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
@@ -368,19 +486,50 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(response.statusCode).toBe(200);
 
     // Class breakdown preserves class ordering and handles empty class 3a cleanly
-    expect(data.classBreakdown.map((c: { className: string }) => c.className)).toEqual(['1a', '2a', '3a']);
-    expect(data.classBreakdown[0]).toMatchObject({ pupilCount: 2, green: 1, red: 0, timeout: 0, totalCards: 1 });
-    expect(data.classBreakdown[1]).toMatchObject({ pupilCount: 1, green: 0, red: 1, timeout: 1, totalCards: 2 });
-    expect(data.classBreakdown[2]).toMatchObject({ pupilCount: 0, green: 0, red: 0, timeout: 0, totalCards: 0 });
+    expect(data.classBreakdown.map((c: { className: string }) => c.className)).toEqual([
+      '1a',
+      '2a',
+      '3a',
+    ]);
+    expect(data.classBreakdown[0]).toMatchObject({
+      pupilCount: 2,
+      green: 1,
+      red: 0,
+      timeout: 0,
+      totalCards: 1,
+    });
+    expect(data.classBreakdown[1]).toMatchObject({
+      pupilCount: 1,
+      green: 0,
+      red: 1,
+      timeout: 1,
+      totalCards: 2,
+    });
+    expect(data.classBreakdown[2]).toMatchObject({
+      pupilCount: 0,
+      green: 0,
+      red: 0,
+      timeout: 0,
+      totalCards: 0,
+    });
 
     // Pupil card stats preserve pupil ordering and handle pupil 102 with zero cards/timeouts
     expect(data.pupilCardStats.map((p: { id: number }) => p.id)).toEqual([101, 102, 201]);
     expect(data.pupilCardStats[0]).toMatchObject({ green: 1, total: 1 });
-    expect(data.pupilCardStats[1]).toMatchObject({ green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0, total: 0 });
+    expect(data.pupilCardStats[1]).toMatchObject({
+      green: 0,
+      yellow: 0,
+      red: 0,
+      timeout: 0,
+      cooldown: 0,
+      total: 0,
+    });
     expect(data.pupilCardStats[2]).toMatchObject({ red: 1, timeout: 1, total: 2 });
 
     // Subject results keep D, M, E, then alphabetical ordering including unassigned evaluation subject BO
-    const annaSubjects = data.pupils[0].subjectResults.map((s: { subjectCode: string }) => s.subjectCode);
+    const annaSubjects = data.pupils[0].subjectResults.map(
+      (s: { subjectCode: string }) => s.subjectCode,
+    );
     expect(annaSubjects).toEqual(['D', 'M', 'E', 'BO', 'PH']);
   });
 
@@ -460,14 +609,27 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
     ];
     database.rowsByTable.evaluations = [
-      { id: 'eval-1', pupilId: 101, classId: 10, roundId: 'round-1', subjectCode: 'D', teacherId: 1 },
+      {
+        id: 'eval-1',
+        pupilId: 101,
+        classId: 10,
+        roundId: 'round-1',
+        subjectCode: 'D',
+        teacherId: 1,
+      },
     ];
 
     // Barrier per wave: every query in a wave must START before any query in that wave resolves.
     // If any query in Waves 1, 2, or 3 is awaited sequentially, its barrier never releases and the test fails.
     const waves: Array<Set<string>> = [
       new Set(['webuntis_sync_outbox', 'school_classes', 'observation_rounds']),
-      new Set(['pupils', 'behavior_cards', 'timeout_incidents', 'teaching_assignments', 'teachers']),
+      new Set([
+        'pupils',
+        'behavior_cards',
+        'timeout_incidents',
+        'teaching_assignments',
+        'teachers',
+      ]),
       new Set(['pupil_behavior_actions', 'final_ranks', 'evaluations', 'evaluation_items']),
     ];
 
@@ -558,23 +720,79 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     ];
     database.rowsByTable.behavior_cards = [
       // Before range (Sept 30) -> excluded
-      { id: 'c-before', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 8, 30, 23, 59, 59, 999), revokedAt: null },
+      {
+        id: 'c-before',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date(2026, 8, 30, 23, 59, 59, 999),
+        revokedAt: null,
+      },
       // Start boundary (Oct 1 00:00) -> included
-      { id: 'c-start', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 1, 0, 0, 0, 0), revokedAt: null },
+      {
+        id: 'c-start',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date(2026, 9, 1, 0, 0, 0, 0),
+        revokedAt: null,
+      },
       // Inside range (Oct 15 09:50) -> included
-      { id: 'c-mid', pupilId: 102, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 9, 15, 9, 50, 0, 0), revokedAt: null },
+      {
+        id: 'c-mid',
+        pupilId: 102,
+        classId: 10,
+        cardType: 'yellow',
+        createdAt: new Date(2026, 9, 15, 9, 50, 0, 0),
+        revokedAt: null,
+      },
       // End boundary (Oct 31 23:59:59.999) -> included
-      { id: 'c-end', pupilId: 102, classId: 10, cardType: 'red', createdAt: new Date(2026, 9, 31, 23, 59, 59, 999), revokedAt: null },
+      {
+        id: 'c-end',
+        pupilId: 102,
+        classId: 10,
+        cardType: 'red',
+        createdAt: new Date(2026, 9, 31, 23, 59, 59, 999),
+        revokedAt: null,
+      },
       // After range (Nov 1 00:00) -> excluded
-      { id: 'c-after', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 10, 1, 0, 0, 0, 0), revokedAt: null },
+      {
+        id: 'c-after',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date(2026, 10, 1, 0, 0, 0, 0),
+        revokedAt: null,
+      },
     ];
     database.rowsByTable.timeout_incidents = [
       // Before range -> excluded
-      { id: 't-before', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 8, 25, 10, 0, 0, 0), status: 'resolved' },
+      {
+        id: 't-before',
+        pupilId: 102,
+        classId: 10,
+        kind: 'timeout',
+        sentAt: new Date(2026, 8, 25, 10, 0, 0, 0),
+        status: 'resolved',
+      },
       // Inside range (Oct 20 10:00) -> included
-      { id: 't-mid', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 9, 20, 10, 0, 0, 0), status: 'resolved' },
+      {
+        id: 't-mid',
+        pupilId: 102,
+        classId: 10,
+        kind: 'timeout',
+        sentAt: new Date(2026, 9, 20, 10, 0, 0, 0),
+        status: 'resolved',
+      },
       // After range -> excluded
-      { id: 't-after', pupilId: 102, classId: 10, kind: 'timeout', sentAt: new Date(2026, 10, 2, 10, 0, 0, 0), status: 'resolved' },
+      {
+        id: 't-after',
+        pupilId: 102,
+        classId: 10,
+        kind: 'timeout',
+        sentAt: new Date(2026, 10, 2, 10, 0, 0, 0),
+        status: 'resolved',
+      },
     ];
 
     const response = await app!.inject({
@@ -617,7 +835,14 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
     ];
     database.rowsByTable.behavior_cards = [
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 10, 9, 0, 0), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date(2026, 9, 10, 9, 0, 0),
+        revokedAt: null,
+      },
     ];
 
     const response = await app!.inject({
@@ -639,8 +864,22 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       { id: 101, fullName: 'Anna Muster', classId: 10, className: '3a', grade: 3 },
     ];
     database.rowsByTable.behavior_cards = [
-      { id: 'c1', pupilId: 101, classId: 10, cardType: 'green', createdAt: new Date(2026, 9, 5, 9, 0, 0), revokedAt: null },
-      { id: 'c2', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 9, 25, 9, 0, 0), revokedAt: null },
+      {
+        id: 'c1',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'green',
+        createdAt: new Date(2026, 9, 5, 9, 0, 0),
+        revokedAt: null,
+      },
+      {
+        id: 'c2',
+        pupilId: 101,
+        classId: 10,
+        cardType: 'yellow',
+        createdAt: new Date(2026, 9, 25, 9, 0, 0),
+        revokedAt: null,
+      },
     ];
 
     const startOnly = await app!.inject({
@@ -719,7 +958,14 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
         { id: 1, shortName: 'MUS', fullName: 'Max Muster (MUS)', active: true },
       ];
       database.rowsByTable.evaluations = [
-        { id: 'ev-1', pupilId: 101, classId: 10, roundId: 'round-1', subjectCode: 'D', teacherId: 1 },
+        {
+          id: 'ev-1',
+          pupilId: 101,
+          classId: 10,
+          roundId: 'round-1',
+          subjectCode: 'D',
+          teacherId: 1,
+        },
       ];
       database.rowsByTable.evaluation_items = [
         {
@@ -742,7 +988,9 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
       ]);
       database.onQuery = (record) => {
         if (forbiddenTables.has(record.table)) {
-          throw new Error(`Unexpected query to ${record.table} when includeEvaluations=${flagValue}`);
+          throw new Error(
+            `Unexpected query to ${record.table} when includeEvaluations=${flagValue}`,
+          );
         }
       };
 

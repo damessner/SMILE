@@ -122,9 +122,8 @@ describe('App session and alert recovery', () => {
     localStorage.clear();
     window.history.replaceState(null, '', '/');
     setTabVisibilityOverrideForTests(null);
+    resetActiveRubricConfig();
   });
-
-  afterEach(() => resetActiveRubricConfig());
 
   it('shows an alert-load error and a retry action instead of an empty-state silence', async () => {
     vi.mocked(api.getYellowCardAlerts).mockRejectedValue(new Error('Alerts unavailable'));
@@ -171,32 +170,55 @@ describe('App session and alert recovery', () => {
       canAccessRaster: true,
       mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
     };
-    const initialPupils = [{
-      id: 7,
-      classId: 1,
-      fullName: 'Anna Muster',
-      isArchived: false,
-      evaluations: [{
-        id: 'eval-d', roundId: 'round-1', pupilId: 7, classId: 1, subjectCode: 'D',
-        teacherId: 1, isSubmitted: false, items: [{ itemKey: 'org_1', rating: 'sad', version: 1 }],
-      }],
-      cards: [],
-      greenCardCount: 0,
-      yellowCardCount: 0,
-      redCardCount: 0,
-    }];
-    const refreshedPupils = [{
-      ...initialPupils[0],
-      evaluations: [{
-        ...initialPupils[0].evaluations[0],
-        items: [{ itemKey: 'org_1', rating: 'smile', version: 2 }],
-      }],
-    }];
+    const initialPupils = [
+      {
+        id: 7,
+        classId: 1,
+        fullName: 'Anna Muster',
+        isArchived: false,
+        evaluations: [
+          {
+            id: 'eval-d',
+            roundId: 'round-1',
+            pupilId: 7,
+            classId: 1,
+            subjectCode: 'D',
+            teacherId: 1,
+            isSubmitted: false,
+            items: [{ itemKey: 'org_1', rating: 'sad', version: 1 }],
+          },
+        ],
+        cards: [],
+        greenCardCount: 0,
+        yellowCardCount: 0,
+        redCardCount: 0,
+      },
+    ];
+    const refreshedPupils = [
+      {
+        ...initialPupils[0],
+        evaluations: [
+          {
+            ...initialPupils[0].evaluations[0],
+            items: [{ itemKey: 'org_1', rating: 'smile', version: 2 }],
+          },
+        ],
+      },
+    ];
     vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
     vi.mocked(api.getClassPupils)
-      .mockResolvedValueOnce({ pupils: initialPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any)
-      .mockResolvedValueOnce({ pupils: refreshedPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any)
-      .mockResolvedValue({ pupils: refreshedPupils, submissionDeadline: '2099-01-01T00:00:00.000Z' } as any);
+      .mockResolvedValueOnce({
+        pupils: initialPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any)
+      .mockResolvedValueOnce({
+        pupils: refreshedPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any)
+      .mockResolvedValue({
+        pupils: refreshedPupils,
+        submissionDeadline: '2099-01-01T00:00:00.000Z',
+      } as any);
     vi.mocked(api.getClassRubric).mockResolvedValue({
       criteria: [{ id: 'org', name: 'Organisation', position: 1, items: [{ key: 'org_1' }] }],
     } as any);
@@ -307,17 +329,19 @@ describe('App session and alert recovery', () => {
     };
     vi.mocked(api.getClasses).mockResolvedValue([schoolClass] as any);
     vi.mocked(api.getClassPupils).mockResolvedValue({
-      pupils: [{
-        id: 7,
-        classId: 1,
-        fullName: 'Anna Muster',
-        isArchived: false,
-        evaluations: [],
-        cards: [],
-        greenCardCount: 0,
-        yellowCardCount: 0,
-        redCardCount: 0,
-      }],
+      pupils: [
+        {
+          id: 7,
+          classId: 1,
+          fullName: 'Anna Muster',
+          isArchived: false,
+          evaluations: [],
+          cards: [],
+          greenCardCount: 0,
+          yellowCardCount: 0,
+          redCardCount: 0,
+        },
+      ],
       submissionDeadline: '2099-01-01T00:00:00.000Z',
       roundId: 'round-1',
       isLockedByConference: false,
@@ -344,7 +368,9 @@ describe('App session and alert recovery', () => {
     expect(screen.getByRole('menuitem', { name: 'Abmelden' })).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('menu', { name: 'Konto- und Systemwerkzeuge' }),
+    ).not.toBeInTheDocument();
   });
 
   it('falls back to Schulalltag when the URL names a hidden module tab', async () => {
@@ -378,22 +404,25 @@ describe('App session and alert recovery', () => {
       mySubjects: [{ code: 'M', name: 'Mathematik', isCoreSmile: true }],
     };
     vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
-    vi.mocked(api.getClassPupils).mockImplementation(async (classId: number) => ({
-      pupils: [
-        {
-          id: classId === 1 ? 101 : 202,
-          classId,
-          fullName: classId === 1 ? 'Anna 1A' : 'Berta 2B',
-          isArchived: false,
-          evaluations: [],
-          cards: [],
-          greenCardCount: 0,
-          yellowCardCount: 0,
-          redCardCount: 0,
-        },
-      ],
-      submissionDeadline: '2099-01-01T00:00:00.000Z',
-    }) as any);
+    vi.mocked(api.getClassPupils).mockImplementation(
+      async (classId: number) =>
+        ({
+          pupils: [
+            {
+              id: classId === 1 ? 101 : 202,
+              classId,
+              fullName: classId === 1 ? 'Anna 1A' : 'Berta 2B',
+              isArchived: false,
+              evaluations: [],
+              cards: [],
+              greenCardCount: 0,
+              yellowCardCount: 0,
+              redCardCount: 0,
+            },
+          ],
+          submissionDeadline: '2099-01-01T00:00:00.000Z',
+        }) as any,
+    );
     vi.mocked(api.getClassRubric).mockResolvedValue({
       criteria: [{ id: 'org', name: 'Organisation', position: 1, items: [{ key: 'org_1' }] }],
     } as any);
@@ -408,12 +437,29 @@ describe('App session and alert recovery', () => {
     // Click 2B pill in ClassNavBar -> stays on Einstufung and loads 2B roster
     fireEvent.click(screen.getByRole('button', { name: /^2B/ }));
     expect((await screen.findAllByText('Berta 2B')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('button', { name: 'Einstufung' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Einstufung' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
   });
 
   it('uses ClassNavBar as the single switcher on Statistik, keeps Statistik active on Alle Klassen, and preserves class context back to Schulalltag', async () => {
-    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
-    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class1A = {
+      id: 1,
+      name: '1A',
+      grade: 1,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
+    const class2B = {
+      id: 2,
+      name: '2B',
+      grade: 2,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
     vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
     vi.mocked(api.getClassPupils).mockResolvedValue({
       pupils: [
@@ -462,7 +508,9 @@ describe('App session and alert recovery', () => {
     // Alle Klassen is visible and highlighted by default; single-class pills and pupil count are cleared
     const allPill = within(classNav).getByRole('button', { name: /Alle Klassen/i });
     expect(allPill).toHaveAttribute('aria-current', 'true');
-    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute('aria-current');
+    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute(
+      'aria-current',
+    );
     expect(within(classNav).queryByText(/Schüler\*innen/)).toBeNull();
 
     // Extra leadership class returned by getStatistics() is merged into ClassNavBar
@@ -480,7 +528,10 @@ describe('App session and alert recovery', () => {
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenCalledWith('2');
     });
-    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     expect(pill2B).toHaveAttribute('aria-current', 'true');
     expect(allPill).not.toHaveAttribute('aria-current');
 
@@ -489,7 +540,10 @@ describe('App session and alert recovery', () => {
     await waitFor(() => {
       expect(api.getStatistics).toHaveBeenLastCalledWith('all');
     });
-    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Statistik' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     expect(allPill).toHaveAttribute('aria-current', 'true');
     expect(pill2B).not.toHaveAttribute('aria-current');
 
@@ -501,17 +555,40 @@ describe('App session and alert recovery', () => {
     const mainNav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
     fireEvent.click(mainNav.getByRole('button', { name: 'Schulalltag' }));
     await waitFor(() => {
-      expect(mainNav.getByRole('button', { name: 'Schulalltag' })).toHaveAttribute('aria-current', 'true');
-      expect(within(classNav).getByRole('button', { name: /^2B/ })).toHaveAttribute('aria-current', 'true');
+      expect(mainNav.getByRole('button', { name: 'Schulalltag' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      expect(within(classNav).getByRole('button', { name: /^2B/ })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
     });
   });
 
   it('switches between AllClassesBehaviorPanel, class view, and Lernwerkstatt via ClassNavBar on Schulalltag', async () => {
-    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
-    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class1A = {
+      id: 1,
+      name: '1A',
+      grade: 1,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
+    const class2B = {
+      id: 2,
+      name: '2B',
+      grade: 2,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
     vi.mocked(api.getMe).mockResolvedValue({ ...user, schoolWideBehaviour: true } as any);
     vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
-    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      submissionDeadline: null,
+    } as any);
     vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
     vi.mocked(api.getBehaviorOverview).mockResolvedValue({
       schoolWide: true,
@@ -532,7 +609,9 @@ describe('App session and alert recovery', () => {
     fireEvent.click(allPill);
     await screen.findByRole('textbox', { name: 'Schüler suchen' });
     expect(allPill).toHaveAttribute('aria-current', 'true');
-    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute('aria-current');
+    expect(within(classNav).getByRole('button', { name: /^1A/ })).not.toHaveAttribute(
+      'aria-current',
+    );
     expect(screen.queryByRole('group', { name: 'Klasse auswählen' })).toBeNull();
 
     // Clicking a class pill returns to single-class Schulalltag view
@@ -553,10 +632,27 @@ describe('App session and alert recovery', () => {
   });
 
   it('keeps WebUntis active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
-    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
-    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class1A = {
+      id: 1,
+      name: '1A',
+      grade: 1,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
+    const class2B = {
+      id: 2,
+      name: '2B',
+      grade: 2,
+      canRate: true,
+      canAccessRaster: true,
+      mySubjects: [],
+    };
     vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
-    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({
+      pupils: [],
+      submissionDeadline: null,
+    } as any);
     vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
     vi.mocked(api.getWebUntisStatus).mockResolvedValue({
       connected: true,
@@ -569,7 +665,11 @@ describe('App session and alert recovery', () => {
     vi.mocked(api.getWebUntisTimetable).mockResolvedValue({ lessons: [] } as any);
     vi.mocked(api.getWebUntisAbsences).mockResolvedValue({ absences: [] } as any);
     vi.mocked(api.getWebUntisEvents).mockResolvedValue({ events: [] } as any);
-    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({ items: [], pendingCount: 0, failedCount: 0 } as any);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({
+      items: [],
+      pendingCount: 0,
+      failedCount: 0,
+    } as any);
 
     renderApp();
 
@@ -588,7 +688,10 @@ describe('App session and alert recovery', () => {
     await waitFor(() => {
       expect(filterSelect.value).toBe('2');
     });
-    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
 
     // Switch WebUntis back to 'all', then click already-selected 2B pill again
     fireEvent.change(filterSelect, { target: { value: 'all' } });
@@ -598,7 +701,10 @@ describe('App session and alert recovery', () => {
     await waitFor(() => {
       expect(filterSelect.value).toBe('2');
     });
-    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'WebUntis' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
   });
 
   it('reveals the skip link on first Tab and moves focus to #main-content on Enter', async () => {
@@ -658,7 +764,10 @@ describe('App document title updates', () => {
   it('sets loading and login titles before authentication completes', async () => {
     let resolveAuth: (value: unknown) => void = () => {};
     vi.mocked(api.getMe).mockImplementation(
-      () => new Promise((resolve) => { resolveAuth = resolve; }) as any,
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve;
+        }) as any,
     );
 
     const { unmount } = renderApp();
@@ -719,13 +828,19 @@ describe('App offline banner and reconnect outbox', () => {
 
     try {
       act(() => {
-        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
+        Object.defineProperty(navigator, 'onLine', {
+          value: false,
+          configurable: true,
+          writable: true,
+        });
         window.dispatchEvent(new Event('offline'));
       });
 
       const reconnectBannerBtn = await screen.findByRole('button', { name: 'Jetzt verbinden' });
       expect(reconnectBannerBtn).toBeInTheDocument();
-      const headerStatusBtn = screen.getByRole('button', { name: /Offline – tippen zum erneuten Verbinden/ });
+      const headerStatusBtn = screen.getByRole('button', {
+        name: /Offline – tippen zum erneuten Verbinden/,
+      });
       expect(headerStatusBtn).toHaveTextContent('Störung');
 
       vi.mocked(api.apiJson).mockClear();
@@ -748,7 +863,9 @@ describe('App offline banner and reconnect outbox', () => {
 
       // Open and verify the interactive queue drawer from the banner.
       fireEvent.click(screen.getByRole('button', { name: 'Warteschlange anzeigen' }));
-      expect(screen.getByRole('dialog', { name: /Offline-Warteschlange \(1\)/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: /Offline-Warteschlange \(1\)/ }),
+      ).toBeInTheDocument();
       expect(screen.getByText('Lukas Berger · 1a')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Warteschlange schließen' }));
 
@@ -759,7 +876,11 @@ describe('App offline banner and reconnect outbox', () => {
       expect(liveSyncMock.reconnect).toHaveBeenCalledTimes(2);
 
       act(() => {
-        Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+        Object.defineProperty(navigator, 'onLine', {
+          value: true,
+          configurable: true,
+          writable: true,
+        });
         window.dispatchEvent(new Event('online'));
       });
 
@@ -773,11 +894,17 @@ describe('App offline banner and reconnect outbox', () => {
       );
       const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
       expect(
-        await within(toastViewport).findByText('1 gespeicherter Eintrag wurde erfolgreich gesendet.'),
+        await within(toastViewport).findByText(
+          '1 gespeicherter Eintrag wurde erfolgreich gesendet.',
+        ),
       ).toBeInTheDocument();
     } finally {
       offlineOutbox.clear();
-      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+      Object.defineProperty(navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
     }
   });
 

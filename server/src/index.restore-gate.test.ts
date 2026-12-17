@@ -19,7 +19,11 @@ const TEST_ENV: Record<string, string> = {
 };
 
 let app: FastifyInstance | null = null;
-const sessionStateReader = vi.fn(async (_userId: string) => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+const sessionStateReader = vi.fn(async (_userId: string) => ({
+  sessionVersion: 0,
+  mustChangePassword: false,
+  teacherActive: true,
+}));
 
 beforeAll(async () => {
   const saved = { ...process.env };

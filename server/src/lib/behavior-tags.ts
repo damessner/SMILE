@@ -88,10 +88,7 @@ export async function validateBehaviorTag(
  * Combines a preset behavior tag label and an optional free-text note into a
  * single readable string for WebUntis class-register mirroring and notifications.
  */
-export function combineTagAndNote(
-  tagLabel?: string | null,
-  note?: string | null,
-): string | null {
+export function combineTagAndNote(tagLabel?: string | null, note?: string | null): string | null {
   const cleanTag = tagLabel?.trim() || '';
   const cleanNote = note?.trim() || '';
   if (cleanTag && cleanNote) {

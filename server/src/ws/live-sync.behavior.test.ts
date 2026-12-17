@@ -110,7 +110,10 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültiges Unterrichtsfach.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültiges Unterrichtsfach.',
+    });
   });
 
   it('echoes a safe mutation id when rejecting a live rating before database access', async () => {
@@ -196,18 +199,25 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Bewertungsversion.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültige Bewertungsversion.',
+    });
   });
 
   it('rejects a live rating write with no expectedVersion', async () => {
     const socket = new TestSocket();
-    handleWebSocketConnection(socket, {
-      id: 'teacher-1',
-      username: 'teacher',
-      role: 'teacher',
-      teacherId: 1,
-      mustChangePassword: false,
-    }, 'Lehrkraft');
+    handleWebSocketConnection(
+      socket,
+      {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+      },
+      'Lehrkraft',
+    );
 
     await socket.receive({
       type: 'UPDATE_RATING',
@@ -220,7 +230,10 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Bewertungsversion.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültige Bewertungsversion.',
+    });
   });
 
   it('rejects a non-string subject instead of silently defaulting the write to Deutsch', async () => {
@@ -246,18 +259,25 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültiges Unterrichtsfach.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültiges Unterrichtsfach.',
+    });
   });
 
   it('rejects a live rating write with no subject instead of silently defaulting to Deutsch', async () => {
     const socket = new TestSocket();
-    handleWebSocketConnection(socket, {
-      id: 'teacher-1',
-      username: 'teacher',
-      role: 'teacher',
-      teacherId: 1,
-      mustChangePassword: false,
-    }, 'Lehrkraft');
+    handleWebSocketConnection(
+      socket,
+      {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+      },
+      'Lehrkraft',
+    );
 
     await socket.receive({
       type: 'UPDATE_RATING',
@@ -270,7 +290,10 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültiges Unterrichtsfach.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültiges Unterrichtsfach.',
+    });
   });
 
   it('rejects unknown UPDATE_RATING fields before room authorization or database access', async () => {
@@ -297,7 +320,10 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Unbekanntes Feld in Bewertung.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Unbekanntes Feld in Bewertung.',
+    });
   });
 
   it('bounds the ignored criterionId retained for client compatibility', async () => {
@@ -324,7 +350,10 @@ describe('live UPDATE_RATING subject validation', () => {
       },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Bewertungsnachricht.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültige Bewertungsnachricht.',
+    });
   });
 
   it('rejects unknown SUBSCRIBE_CLASS fields before class lookup', async () => {
@@ -343,7 +372,10 @@ describe('live UPDATE_RATING subject validation', () => {
       payload: { classId: 1, role: 'admin' },
     });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Klassenanmeldung.' });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Ungültige Klassenanmeldung.',
+    });
   });
 
   it('ignores unknown event payloads without changing room membership', async () => {
@@ -364,31 +396,38 @@ describe('live UPDATE_RATING subject validation', () => {
     expect(socket.messages).toEqual([]);
   });
 
-  it.each(['1junk', 1.5, 2147483648])('rejects malformed class identifiers on subscribe: %s', async (classId) => {
-    const socket = new TestSocket();
-    const user: AuthUser = {
-      id: 'teacher-1',
-      username: 'teacher',
-      role: 'teacher',
-      teacherId: 1,
-      mustChangePassword: false,
-    };
-    handleWebSocketConnection(socket, user, 'Lehrkraft');
+  it.each(['1junk', 1.5, 2147483648])(
+    'rejects malformed class identifiers on subscribe: %s',
+    async (classId) => {
+      const socket = new TestSocket();
+      const user: AuthUser = {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+      };
+      handleWebSocketConnection(socket, user, 'Lehrkraft');
 
-    await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId } });
+      await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId } });
 
-    expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Klassen-ID.' });
-  });
+      expect(socket.messages).toContainEqual({ type: 'ERROR', message: 'Ungültige Klassen-ID.' });
+    },
+  );
 
   it('drops messages once the socket bucket is empty, reports RATE_LIMITED once, then closes after repeated violations', async () => {
     const socket = new TestSocket();
-    handleWebSocketConnection(socket, {
-      id: 'teacher-1',
-      username: 'teacher',
-      role: 'teacher',
-      teacherId: 1,
-      mustChangePassword: false,
-    }, 'Lehrkraft');
+    handleWebSocketConnection(
+      socket,
+      {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+      },
+      'Lehrkraft',
+    );
 
     // The default burst is 40; consume it with messages that have no side effects.
     for (let i = 0; i < 40; i += 1) {
@@ -417,13 +456,17 @@ describe('live UPDATE_RATING subject validation', () => {
       teacherActive: false,
     });
     const socket = new TestSocket();
-    handleWebSocketConnection(socket, {
-      id: 'teacher-1',
-      username: 'teacher',
-      role: 'teacher',
-      teacherId: 1,
-      mustChangePassword: false,
-    }, 'Lehrkraft');
+    handleWebSocketConnection(
+      socket,
+      {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+      },
+      'Lehrkraft',
+    );
 
     await socket.receive({ type: 'UNRECOGNIZED_EVENT', payload: {} });
 
