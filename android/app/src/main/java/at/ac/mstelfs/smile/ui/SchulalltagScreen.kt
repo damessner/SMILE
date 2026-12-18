@@ -94,7 +94,6 @@ import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -316,13 +315,6 @@ fun SchulalltagScreen(
     LaunchedEffect(outboxSnapshot.lastFlushedAt) {
         if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
             viewModel.loadClassDetails(selectedClassId)
-        }
-    }
-    LaunchedEffect(viewModel) {
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            viewModel.refreshFromServer()
         }
     }
 

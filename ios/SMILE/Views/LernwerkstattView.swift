@@ -23,9 +23,11 @@ private enum HistoryDatePreset: String, CaseIterable, Identifiable {
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
     var isReadOnly: Bool = false
+    var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
 
     private static let historyPageSize = 50
+    @State private var lastHandledRefreshTick = 0
 
     @State private var activeItems: [TimeoutIncident] = []
     @State private var historyItems: [TimeoutIncident] = []
@@ -298,12 +300,10 @@ struct LernwerkstattView: View {
         .task {
             await loadData()
         }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard !Task.isCancelled else { break }
-                await loadData()
-            }
+        .task(id: refreshTick) {
+            guard refreshTick > lastHandledRefreshTick else { return }
+            lastHandledRefreshTick = refreshTick
+            await loadData()
         }
     }
 

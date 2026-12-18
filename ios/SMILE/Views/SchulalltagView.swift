@@ -49,7 +49,10 @@ func buildRowSummaries(
 struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
+    var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
+
+    @State private var lastHandledRefreshTick = 0
 
     @State private var classes: [SchoolClass] = []
     @State private var selectedClassId: Int?
@@ -464,14 +467,10 @@ struct SchulalltagView: View {
         .task {
             await loadInitialData()
         }
-        .task {
-            // Lightweight live refresh: another teacher's cards/time-outs appear
-            // without leaving the class. Pull-to-refresh remains available.
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard !Task.isCancelled else { break }
-                await refreshFromServer()
-            }
+        .task(id: refreshTick) {
+            guard refreshTick > lastHandledRefreshTick else { return }
+            lastHandledRefreshTick = refreshTick
+            await refreshFromServer()
         }
         .task(id: classAbsences.isEmpty) {
             // Re-evaluate active absence windows every 60s while visible.
@@ -1228,34 +1227,54 @@ struct SchulalltagView: View {
         }
     }
 
-    /// Refresh the timetable, the Lernwerkstatt badge and the open class in a single
-    /// parallel wave without showing the full-screen loading state.
-    private func refreshFromServer() async {
-        do {
-            let result = try await SchulalltagLoader.refresh(
-                api: api,
-                selectedClassId: selectedClassId
-            )
-            if let loadedTimetable = result.timetable {
-                self.timetable = loadedTimetable
+    /// Executes a single periodic refresh wave for Schulalltag without duplicating
+    /// `getActiveTimeouts()` inside the class-details reload.
+    @MainActor
+    static func performServerRefresh(
+        selectedClassId: Int?,
+        fetchTimetable: @escaping @MainActor () async -> TimetableResponse?,
+        fetchActiveTimeouts: @escaping @MainActor () async -> [TimeoutIncident]?,
+        loadClassDetailsWithoutActiveTimeouts: @escaping @MainActor (Int) async -> Void,
+        onTimetableLoaded: (TimetableResponse) -> Void,
+        onActiveCountChanged: (Int) -> Void
+    ) async {
+        async let timetableReq = fetchTimetable()
+        async let activeReq = fetchActiveTimeouts()
+        if let cid = selectedClassId {
+            async let detailsReq: Void = loadClassDetailsWithoutActiveTimeouts(cid)
+            let (loadedTimetable, activeTimeouts, _) = await (timetableReq, activeReq, detailsReq)
+            if let loadedTimetable {
+                onTimetableLoaded(loadedTimetable)
             }
-            if let active = result.activeTimeouts {
+            if let active = activeTimeouts {
                 onActiveCountChanged(active.count)
             }
-            if let cid = result.classId,
-               let details = result.classDetails,
-               self.selectedClassId == cid {
-                self.pupils = details.pupils
-                self.classCards = details.cards
-                self.classTimeouts = details.timeouts
-                self.rowSummaries = buildRowSummaries(cards: details.cards, timeouts: details.timeouts)
-                self.classAbsences = details.absences
-                self.absencesStatus = details.absencesStatus
-                self.absenceClockTick = Date()
+        } else {
+            let (loadedTimetable, activeTimeouts) = await (timetableReq, activeReq)
+            if let loadedTimetable {
+                onTimetableLoaded(loadedTimetable)
             }
-        } catch {
-            errorMessage = error.localizedDescription
+            if let active = activeTimeouts {
+                onActiveCountChanged(active.count)
+            }
         }
+    }
+
+    /// Refresh the timetable, the Lernwerkstatt badge and the open class without
+    /// showing the full-screen loading state.
+    private func refreshFromServer() async {
+        await Self.performServerRefresh(
+            selectedClassId: selectedClassId,
+            fetchTimetable: { try? await api.getCurrentTimetable() },
+            fetchActiveTimeouts: { try? await api.getActiveTimeouts() },
+            loadClassDetailsWithoutActiveTimeouts: { cid in
+                await loadClassDetails(classId: cid, includeActiveTimeouts: false)
+            },
+            onTimetableLoaded: { loadedTimetable in
+                self.timetable = loadedTimetable
+            },
+            onActiveCountChanged: onActiveCountChanged
+        )
     }
 }
 
@@ -1367,6 +1386,28 @@ enum SchulalltagLoader {
             async let activeRes = try? api.getActiveTimeouts()
             async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
 
+            let (pData, cData, tData, activeData, absencesData) = try await (
+                pupilsRes,
+                cardsRes,
+                timeoutsRes,
+                activeRes,
+                absencesRes
+            )
+            return ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: activeData,
+                absences: absencesData.absences,
+                absencesStatus: absencesData.status
+            )
+        } else {
+            async let pupilsRes = api.getClassPupils(classId: classId)
+            async let cardsRes = api.getClassCards(classId: classId)
+            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+            async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
+
+            let (pData, cData, tData, absencesData) = try await (pupilsRes, cardsRes, timeoutsRes, absencesRes)
             return ClassDetailsResult(
                 pupils: pData.pupils,
                 cards: cData,

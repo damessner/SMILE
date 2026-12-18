@@ -10,6 +10,8 @@ struct MainTabView: View {
     @State private var pendingEscalationCount: Int = 0
     @State private var escalationsForbidden = false
     @State private var showEscalationsSheet = false
+    @State private var schulalltagRefreshTick: Int = 0
+    @State private var lernwerkstattRefreshTick: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
     @State private var showOutboxSheet = false
@@ -24,11 +26,17 @@ struct MainTabView: View {
         case statistik
     }
 
+    struct PollingKey: Equatable {
+        let isActive: Bool
+        let selectedTab: AppTab
+    }
+
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
                 SchulalltagView(
                     user: user,
+                    refreshTick: schulalltagRefreshTick,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
                 )
                 .toolbar { accountToolbarItem }
@@ -41,6 +49,7 @@ struct MainTabView: View {
             NavigationStack {
                 LernwerkstattView(
                     isReadOnly: user.viewAs == true,
+                    refreshTick: lernwerkstattRefreshTick,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
                 )
                 .toolbar { accountToolbarItem }
@@ -104,18 +113,24 @@ struct MainTabView: View {
                 ReleaseNotesStore.markSeen(username: user.username)
                 showWhatsNew = true
             }
-            await refreshActiveBadge()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                if Task.isCancelled { break }
-                await refreshActiveBadge()
+        }
+        .task(id: PollingKey(isActive: scenePhase == .active, selectedTab: selectedTab)) {
+            await MainTabPollingScheduler.runPollingLoop(
+                isActive: scenePhase == .active,
+                selectedTab: selectedTab
+            ) { tab in
+                await dispatchRefresh(for: tab)
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task {
+                    let previousFlush = api.outbox.lastFlushedAt
                     await api.flushOutbox()
-                    await refreshActiveBadge()
+                    let didFlushOutbox = api.outbox.lastFlushedAt != previousFlush
+                    if !(didFlushOutbox && selectedTab == .schulalltag) {
+                        await dispatchRefresh(for: selectedTab)
+                    }
                 }
             }
         }
@@ -179,6 +194,15 @@ struct MainTabView: View {
         }
     }
 
+    private func dispatchRefresh(for tab: AppTab) async {
+        await MainTabPollingScheduler.dispatchTick(
+            for: tab,
+            onSchulalltag: { schulalltagRefreshTick += 1 },
+            onLernwerkstatt: { lernwerkstattRefreshTick += 1 },
+            onStatistik: { await refreshActiveBadge() }
+        )
+    }
+
     private func refreshActiveBadge() async {
         if let active = try? await api.getActiveTimeouts() {
             activeTimeoutCount = active.count
@@ -195,6 +219,41 @@ struct MainTabView: View {
             } catch {
                 // Keep previous badge on transient network errors
             }
+        }
+    }
+}
+
+@MainActor
+enum MainTabPollingScheduler {
+    static func dispatchTick(
+        for tab: MainTabView.AppTab,
+        onSchulalltag: () -> Void,
+        onLernwerkstatt: () -> Void,
+        onStatistik: () async -> Void
+    ) async {
+        switch tab {
+        case .schulalltag:
+            onSchulalltag()
+        case .lernwerkstatt:
+            onLernwerkstatt()
+        case .statistik:
+            await onStatistik()
+        }
+    }
+
+    static func runPollingLoop(
+        isActive: Bool,
+        selectedTab: MainTabView.AppTab,
+        sleep: () async -> Void = {
+            try? await Task.sleep(for: .seconds(30))
+        },
+        onTick: (MainTabView.AppTab) async -> Void
+    ) async {
+        guard isActive else { return }
+        while !Task.isCancelled {
+            await sleep()
+            guard !Task.isCancelled else { break }
+            await onTick(selectedTab)
         }
     }
 }
