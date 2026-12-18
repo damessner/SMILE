@@ -1779,10 +1779,12 @@ return reply.send(rows.rows);
             ? parsedScheduled.value
             : (existing?.scheduledFor ?? null);
 
+          const shouldLogContactAttempt = Boolean(logContactAttempt && nextChannel !== null);
+
           let nextAttempts = existing?.contactAttempts ?? 0;
           if (contactAttempts !== undefined) {
             nextAttempts = contactAttempts;
-          } else if (logContactAttempt) {
+          } else if (shouldLogContactAttempt) {
             nextAttempts += 1;
           } else if (
             contactChannel !== undefined &&
@@ -1795,7 +1797,10 @@ return reply.send(rows.rows);
           let nextParentContactedAt = existing?.parentContactedAt ?? null;
           if (parsedContacted.provided) {
             nextParentContactedAt = parsedContacted.value;
-          } else if (logContactAttempt || (contactChannel !== undefined && contactChannel !== null && !nextParentContactedAt)) {
+          } else if (
+            shouldLogContactAttempt ||
+            (contactChannel !== undefined && contactChannel !== null && !nextParentContactedAt)
+          ) {
             nextParentContactedAt = now;
           }
 
