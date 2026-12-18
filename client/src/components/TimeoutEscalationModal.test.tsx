@@ -10,7 +10,6 @@ import { getTimeoutEscalations, updateTimeoutEscalation } from '../services/api'
 
 vi.mock('../services/api', () => ({
   getTimeoutEscalations: vi.fn(),
-  acknowledgeTimeoutEscalation: vi.fn(),
   updateTimeoutEscalation: vi.fn(),
 }));
 
