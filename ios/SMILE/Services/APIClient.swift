@@ -789,6 +789,81 @@ final class APIClient: ObservableObject {
         _ = try await request("/timeouts/\(id)/no-show", method: "POST", body: body) as NoShowResponse
     }
 
+    // MARK: - Timeout Escalations (Schulleitung)
+
+    func getTimeoutEscalations() async throws -> TimeoutEscalationsResponse {
+        if isDemoMode { return demoService.getTimeoutEscalations() }
+        return try await request("/timeouts/escalations")
+    }
+
+    @discardableResult
+    func updateTimeoutEscalation(
+        _ payload: UpdateTimeoutEscalationRequest
+    ) async throws -> EscalationMutationResponse {
+        if isDemoMode { return try demoService.updateTimeoutEscalation(payload) }
+        var body: [String: Any] = [
+            "pupilId": payload.pupilId,
+            "milestoneCount": payload.milestoneCount
+        ]
+        if let status = payload.status {
+            body["status"] = status.rawValue
+        }
+        if payload.includeContactChannel {
+            body["contactChannel"] = payload.contactChannel?.rawValue ?? NSNull()
+        }
+        if payload.includeParentContactedAt {
+            let trimmed = payload.parentContactedAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["parentContactedAt"] = (trimmed?.isEmpty == false) ? trimmed! : NSNull()
+        }
+        if let logAttempt = payload.logContactAttempt {
+            body["logContactAttempt"] = logAttempt
+        }
+        if let attempts = payload.contactAttempts {
+            body["contactAttempts"] = min(100, max(0, attempts))
+        }
+        if payload.includeScheduledFor {
+            let trimmed = payload.scheduledFor?.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["scheduledFor"] = (trimmed?.isEmpty == false) ? trimmed! : NSNull()
+        }
+        if payload.includeNotes {
+            let trimmed = payload.notes?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(EscalationLimits.maxNotesLength)
+            body["notes"] = (trimmed?.isEmpty == false) ? String(trimmed!) : NSNull()
+        }
+        if payload.includeReopenReason {
+            let trimmed = payload.reopenReason?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(EscalationLimits.maxReopenReasonLength)
+            body["reopenReason"] = (trimmed?.isEmpty == false) ? String(trimmed!) : NSNull()
+        }
+        return try await request("/timeouts/escalations", method: "PATCH", body: body)
+    }
+
+    @discardableResult
+    func acknowledgeTimeoutEscalation(
+        _ payload: AcknowledgeTimeoutEscalationRequest
+    ) async throws -> EscalationMutationResponse {
+        if isDemoMode { return try demoService.acknowledgeTimeoutEscalation(payload) }
+        var body: [String: Any] = [
+            "pupilId": payload.pupilId,
+            "milestoneCount": payload.milestoneCount
+        ]
+        if let notes = payload.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+            body["notes"] = String(notes.prefix(EscalationLimits.maxNotesLength))
+        }
+        if let channel = payload.contactChannel {
+            body["contactChannel"] = channel.rawValue
+        }
+        if let scheduledFor = payload.scheduledFor?.trimmingCharacters(in: .whitespacesAndNewlines), !scheduledFor.isEmpty {
+            body["scheduledFor"] = scheduledFor
+        }
+        if let contactedAt = payload.parentContactedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !contactedAt.isEmpty {
+            body["parentContactedAt"] = contactedAt
+        }
+        return try await request("/timeouts/escalations/acknowledge", method: "POST", body: body)
+    }
+
     // MARK: - Schulstatistik
 
     func getStatistics(

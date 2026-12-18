@@ -187,4 +187,32 @@ class DemoReviewServiceTest {
         val restored = demo.getStatistics("all", startDate = null, endDate = null)
         assertEquals(fullTotal, restored.cardsSummary?.totals?.total)
     }
+
+    @Test
+    fun timeoutEscalationsFixturesSupportFullLifecycleAndAcknowledge() {
+        val demo = DemoReviewService()
+        val initial = demo.getTimeoutEscalations()
+
+        assertEquals(2, initial.totalPendingCount)
+        assertEquals(2, initial.pendingEscalations.size)
+        assertEquals(1, initial.handledEscalations.size)
+        assertTrue(initial.pendingEscalations.all { it.timeoutsHistory.isNotEmpty() })
+
+        val openItem = initial.pendingEscalations.first { it.resolvedStatus == EscalationStatus.Open }
+        demo.acknowledgeTimeoutEscalation(
+            AcknowledgeTimeoutEscalationRequest(
+                pupilId = openItem.pupilId,
+                milestoneCount = openItem.milestoneCount,
+                notes = "Direkt bestätigt",
+                contactChannel = EscalationContactChannel.Phone,
+            )
+        )
+
+        val afterAck = demo.getTimeoutEscalations()
+        assertEquals(1, afterAck.totalPendingCount)
+        assertEquals(2, afterAck.handledEscalations.size)
+        val completed = afterAck.handledEscalations.first { it.stableKey == openItem.stableKey }
+        assertEquals(EscalationStatus.Completed, completed.resolvedStatus)
+        assertEquals("Direkt bestätigt", completed.notes)
+    }
 }
