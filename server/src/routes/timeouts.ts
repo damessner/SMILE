@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
@@ -127,6 +127,263 @@ async function loadTimeoutBroadcastMeta(
     resolvedByShort,
     resolutionNote: incident.resolutionNote ?? null,
   };
+}
+
+type TimeoutIncidentRow = typeof timeoutIncidents.$inferSelect;
+type TimeoutEscalationRow = typeof timeoutEscalations.$inferSelect;
+
+const TIMEOUT_FORBIDDEN_ERROR =
+  'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.';
+
+function isTimeoutIssuer(
+  user: Identity,
+  incident: Pick<TimeoutIncidentRow, 'sentByTeacherId'>,
+): boolean {
+  return (
+    user.role !== 'pupil' &&
+    hasPersistedTeacherActor(user.teacherId) &&
+    incident.sentByTeacherId === user.teacherId
+  );
+}
+
+async function prepareActiveTimeoutTransition(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  options?: { allowIdempotency?: boolean; parseResolutionNote?: boolean },
+) {
+  const user = requireAuth(request);
+  if (!assertPasswordCurrent(user, reply)) return null;
+
+  const { id } = request.params as { id: string };
+  if (!parseUuidParam(id)) {
+    badRequest(reply, 'Ungültige Time-Out-ID.');
+    return null;
+  }
+
+  const idempotencyKey = options?.allowIdempotency ? extractIdempotencyKey(request) : null;
+  if (idempotencyKey) {
+    const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+    if (cached) {
+      reply.status(cached.statusCode).send(cached.body);
+      return null;
+    }
+  }
+
+  let cleanNote: string | undefined;
+  if (options?.parseResolutionNote) {
+    const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string | null };
+    cleanNote = resolutionNote?.trim();
+    if (cleanNote && cleanNote.length > 2000) {
+      badRequest(reply, 'Der Hinweis ist zu lang.');
+      return null;
+    }
+  }
+
+  const [existing] = await db
+    .select()
+    .from(timeoutIncidents)
+    .where(eq(timeoutIncidents.id, id))
+    .limit(1);
+  if (!existing) {
+    reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+    return null;
+  }
+
+  // The issuing teacher may always transition the pupil they sent (e.g., undo from
+  // the school-wide "Alle Klassen" view). Pupil-role accounts never qualify as issuer.
+  const isIssuer = isTimeoutIssuer(user, existing);
+
+  if (existing.status !== 'active') {
+    if (idempotencyKey) {
+      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+        reply.status(403).send({ error: TIMEOUT_FORBIDDEN_ERROR });
+        return null;
+      }
+      const replayBody = { success: true, incident: existing, idempotentReplay: true };
+      await storeIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        statusCode: 200,
+        body: replayBody,
+      });
+      reply.send(replayBody);
+      return null;
+    }
+    badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
+    return null;
+  }
+
+  if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+    reply.status(403).send({ error: TIMEOUT_FORBIDDEN_ERROR });
+    return null;
+  }
+
+  return { user, id, existing, isIssuer, idempotencyKey, cleanNote };
+}
+
+async function broadcastTimeoutIncidentEvent(
+  payload: {
+    type: 'TIMEOUT_RESOLVED' | 'TIMEOUT_CHECKED_IN' | 'TIMEOUT_NO_SHOW';
+    incident: TimeoutIncidentRow;
+  },
+  actorTeacherId: number | null | undefined,
+): Promise<void> {
+  const meta = await loadTimeoutBroadcastMeta(payload.incident, actorTeacherId);
+  const event = { ...payload, ...meta };
+  broadcastToClass(payload.incident.classId, event);
+  broadcastToClass(LW_CLASS_ID, event);
+}
+
+async function prepareEscalationMutation(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  options: { forbiddenError: string; missingActorError: string },
+) {
+  const user = requireAuth(request);
+  if (!assertPasswordCurrent(user, reply)) return null;
+
+  const { pupilId, milestoneCount, notes, reopenReason, scheduledFor, parentContactedAt } =
+    (request.body ?? {}) as {
+      pupilId?: number;
+      milestoneCount?: number;
+      notes?: string | null;
+      reopenReason?: string | null;
+      scheduledFor?: string | null;
+      parentContactedAt?: string | null;
+    };
+
+  if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
+    badRequest(reply, 'PupilId und Meilenstein (3, 6, 9...) sind erforderlich.');
+    return null;
+  }
+  if (
+    typeof milestoneCount !== 'number' ||
+    !Number.isSafeInteger(milestoneCount) ||
+    milestoneCount <= 0 ||
+    milestoneCount % config.escalationStep !== 0
+  ) {
+    badRequest(
+      reply,
+      `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`,
+    );
+    return null;
+  }
+
+  if (!(await isSchoolLeader(user))) {
+    reply.status(403).send({ error: options.forbiddenError });
+    return null;
+  }
+
+  const pupil = await getPupil(pupilId);
+  if (!pupil) {
+    reply.status(404).send({ error: 'Schüler nicht gefunden' });
+    return null;
+  }
+
+  const cleanNotes = notes === undefined ? undefined : (notes?.trim() || null);
+  if (cleanNotes && cleanNotes.length > 2000) {
+    badRequest(reply, 'Der Hinweis ist zu lang.');
+    return null;
+  }
+  const cleanReopenReason = reopenReason === undefined ? undefined : (reopenReason?.trim() || null);
+  if (cleanReopenReason && cleanReopenReason.length > 1000) {
+    badRequest(reply, 'Der Grund für die Wiederöffnung ist zu lang.');
+    return null;
+  }
+
+  const parsedScheduled = parseOptionalIsoDate(scheduledFor);
+  if (parsedScheduled.provided && parsedScheduled.invalid) {
+    badRequest(reply, 'Ungültiges Datum für den Nachholtermin.');
+    return null;
+  }
+  const parsedContacted = parseOptionalIsoDate(parentContactedAt);
+  if (parsedContacted.provided && parsedContacted.invalid) {
+    badRequest(reply, 'Ungültiges Datum für den Elternkontakt.');
+    return null;
+  }
+
+  // A leader must not be able to record a parent-contact milestone the pupil
+  // never reached (for example 999). Count only disciplinary Time-Outs (not Cool-Downs).
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(timeoutIncidents)
+    .where(and(eq(timeoutIncidents.pupilId, pupilId), eq(timeoutIncidents.kind, 'timeout')));
+  const totalTimeouts = countRow?.count ?? 0;
+  if (milestoneCount > totalTimeouts) {
+    badRequest(
+      reply,
+      `Meilenstein ${milestoneCount} wurde noch nicht erreicht (${totalTimeouts} Time-Outs).`,
+    );
+    return null;
+  }
+
+  // `handled_by` is a NOT NULL foreign key. An administrator without a linked teacher
+  // record (the old code wrote `?? 0`) would otherwise record the acknowledgement as
+  // handled by a phantom row, which is indistinguishable from a real teacher.
+  const actorId = user.teacherId;
+  if (!hasPersistedTeacherActor(actorId)) {
+    reply.status(503).send({
+      error: options.missingActorError,
+      code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+    });
+    return null;
+  }
+
+  return {
+    user,
+    pupil,
+    pupilId,
+    milestoneCount,
+    actorId,
+    cleanNotes,
+    cleanReopenReason,
+    parsedScheduled,
+    parsedContacted,
+  };
+}
+
+function publishEscalationUpdate(params: {
+  pupil: { classId: number | null; fullName?: string | null };
+  pupilId: number;
+  milestoneCount: number;
+  actorId: number;
+  escalation: TimeoutEscalationRow;
+  notifyAction: TimeoutEscalationUpdateAction | null;
+  occurredAt: Date;
+}): void {
+  const { pupil, pupilId, milestoneCount, actorId, escalation, notifyAction, occurredAt } = params;
+  const broadcastPayload = {
+    type: 'TIMEOUT_ESCALATION_UPDATED' as const,
+    classId: pupil.classId,
+    pupilId,
+    milestoneCount,
+    status: escalation.status ?? 'completed',
+    escalation,
+  };
+  if (pupil.classId) {
+    broadcastToClass(pupil.classId, broadcastPayload);
+  }
+  broadcastToClass(LW_CLASS_ID, broadcastPayload);
+
+  if (notifyAction && pupil.classId) {
+    queueTimeoutEscalationUpdateNotification({
+      action: notifyAction,
+      classId: pupil.classId,
+      pupilId,
+      pupilName: pupil.fullName ?? `Schüler #${pupilId}`,
+      milestoneCount,
+      teacherId: actorId,
+      contactChannel: escalation.contactChannel ?? null,
+      scheduledFor: escalation.scheduledFor ?? null,
+      notes: escalation.notes ?? null,
+      ...(escalation.reopenReason !== undefined
+        ? { reopenReason: escalation.reopenReason ?? null }
+        : {}),
+      occurredAt,
+    });
+  }
 }
 
 export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
@@ -593,63 +850,12 @@ return reply.send(rows.rows);
       },
     },
     async (request, reply) => {
-    const user = requireAuth(request);
-    if (!assertPasswordCurrent(user, reply)) return;
-
-    const { id } = request.params as { id: string };
-    if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
-
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
-    const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string };
-    const cleanNote = resolutionNote?.trim();
-    if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-
-    const [existing] = await db.select().from(timeoutIncidents).where(eq(timeoutIncidents.id, id)).limit(1);
-    if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
-
-    // The issuing teacher may always release the pupil they sent. Without this, a
-    // teacher using the school-wide "Alle Klassen" view could send a pupil to the
-    // Lernwerkstatt from a class they do not teach and then be unable to undo it: the
-    // duty/leadership rule below does not include them, so the undo toast would fail.
-    const isIssuer =
-      user.role !== 'pupil' &&
-      hasPersistedTeacherActor(user.teacherId) &&
-      existing.sentByTeacherId === user.teacherId;
-
-    if (existing.status !== 'active') {
-      if (idempotencyKey) {
-        if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-          return reply.status(403).send({
-            error:
-              'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-          });
-        }
-        const replayBody = { success: true, incident: existing, idempotentReplay: true };
-        await storeIdempotentResponse({
-          userId: user.id,
-          idempotencyKey,
-          method: request.method,
-          path: request.url,
-          statusCode: 200,
-          body: replayBody,
-        });
-        return reply.send(replayBody);
-      }
-      return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-    }
-    if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-      return reply.status(403).send({
-        error:
-          'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-      });
-    }
+    const ctx = await prepareActiveTimeoutTransition(request, reply, {
+      allowIdempotency: true,
+      parseResolutionNote: true,
+    });
+    if (!ctx) return;
+    const { user, id, existing, isIssuer, idempotencyKey, cleanNote } = ctx;
 
     // Closing the pupil's time-out and recording who closed it are one write: a release
     // with no audit row would let a pupil appear in the room without a trace of who
@@ -685,10 +891,10 @@ return reply.send(rows.rows);
 
     if (!resolved) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
 
-    const meta = await loadTimeoutBroadcastMeta(resolved, safeTeacherId(user.teacherId));
-    const event = { type: 'TIMEOUT_RESOLVED' as const, incident: resolved, ...meta };
-    broadcastToClass(existing.classId, event);
-    broadcastToClass(LW_CLASS_ID, event);
+    await broadcastTimeoutIncidentEvent(
+      { type: 'TIMEOUT_RESOLVED', incident: resolved },
+      safeTeacherId(user.teacherId),
+    );
 
     const responseBody = { success: true, incident: resolved };
     if (idempotencyKey) {
@@ -714,30 +920,9 @@ return reply.send(rows.rows);
     '/:id/check-in',
     { preValidation: [fastify.authenticate] },
     async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
-
-      const { id } = request.params as { id: string };
-      if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
-
-      const [existing] = await db
-        .select()
-        .from(timeoutIncidents)
-        .where(eq(timeoutIncidents.id, id))
-        .limit(1);
-      if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
-      if (existing.status !== 'active') {
-        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-      }
-
-      const isIssuer =
-        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
-      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-        return reply.status(403).send({
-          error:
-            'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-        });
-      }
+      const ctx = await prepareActiveTimeoutTransition(request, reply);
+      if (!ctx) return;
+      const { user, id, existing, isIssuer } = ctx;
 
       if (existing.arrivedAt) {
         return reply.send({ success: true, incident: existing });
@@ -788,10 +973,10 @@ return reply.send(rows.rows);
         return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
       }
 
-      const meta = await loadTimeoutBroadcastMeta(checkedIn, safeTeacherId(user.teacherId));
-      const event = { type: 'TIMEOUT_CHECKED_IN' as const, incident: checkedIn, ...meta };
-      broadcastToClass(existing.classId, event);
-      broadcastToClass(LW_CLASS_ID, event);
+      await broadcastTimeoutIncidentEvent(
+        { type: 'TIMEOUT_CHECKED_IN', incident: checkedIn },
+        safeTeacherId(user.teacherId),
+      );
 
       return reply.send({ success: true, incident: checkedIn });
     },
@@ -817,34 +1002,11 @@ return reply.send(rows.rows);
       },
     },
     async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
-
-      const { id } = request.params as { id: string };
-      if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
-
-      const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string | null };
-      const cleanNote = resolutionNote?.trim();
-      if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-
-      const [existing] = await db
-        .select()
-        .from(timeoutIncidents)
-        .where(eq(timeoutIncidents.id, id))
-        .limit(1);
-      if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
-      if (existing.status !== 'active') {
-        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-      }
-
-      const isIssuer =
-        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
-      if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-        return reply.status(403).send({
-          error:
-            'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-        });
-      }
+      const ctx = await prepareActiveTimeoutTransition(request, reply, {
+        parseResolutionNote: true,
+      });
+      if (!ctx) return;
+      const { user, id, existing, isIssuer, cleanNote } = ctx;
 
       const noShow = await db.transaction(async (tx) => {
         const [updated] = await tx
@@ -877,10 +1039,10 @@ return reply.send(rows.rows);
 
       if (!noShow) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
 
-      const meta = await loadTimeoutBroadcastMeta(noShow, safeTeacherId(user.teacherId));
-      const event = { type: 'TIMEOUT_NO_SHOW' as const, incident: noShow, ...meta };
-      broadcastToClass(existing.classId, event);
-      broadcastToClass(LW_CLASS_ID, event);
+      await broadcastTimeoutIncidentEvent(
+        { type: 'TIMEOUT_NO_SHOW', incident: noShow },
+        safeTeacherId(user.teacherId),
+      );
 
       return reply.send({ success: true, incident: noShow });
     },
@@ -949,10 +1111,7 @@ return reply.send(rows.rows);
       return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
     }
 
-    const isIssuer =
-      user.role !== 'pupil' &&
-      hasPersistedTeacherActor(user.teacherId) &&
-      existing.sentByTeacherId === user.teacherId;
+    const isIssuer = isTimeoutIssuer(user, existing);
     const isLeadership =
       user.role === 'admin' || isHeadmasterUser(user) || (await isSchoolLeader(user));
     if (!isIssuer && !isLeadership) {
@@ -1472,79 +1631,16 @@ return reply.send(rows.rows);
       },
     },
     async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
+      const ctx = await prepareEscalationMutation(request, reply, {
+        forbiddenError:
+          'Nur die Schulleitung (SLC, MED) kann Elternverständigung & Nachholtermin bestätigen.',
+        missingActorError:
+          'Das Bestätigen einer Eskalation ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+      });
+      if (!ctx) return;
 
-      const { pupilId, milestoneCount, notes, contactChannel, scheduledFor, parentContactedAt } = (request.body ?? {}) as {
-        pupilId?: number;
-        milestoneCount?: number;
-        notes?: string | null;
-        contactChannel?: ContactChannel | null;
-        scheduledFor?: string | null;
-        parentContactedAt?: string | null;
-      };
-
-      if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
-        return badRequest(reply, 'PupilId und Meilenstein (3, 6, 9...) sind erforderlich.');
-      }
-      if (
-        typeof milestoneCount !== 'number' ||
-        !Number.isSafeInteger(milestoneCount) ||
-        milestoneCount <= 0 ||
-        milestoneCount % config.escalationStep !== 0
-      ) {
-        return badRequest(reply, `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`);
-      }
-
-      if (!(await isSchoolLeader(user))) {
-        return reply.status(403).send({
-          error: 'Nur die Schulleitung (SLC, MED) kann Elternverständigung & Nachholtermin bestätigen.',
-        });
-      }
-
-      const pupil = await getPupil(pupilId);
-      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
-
-      const cleanNotes = notes?.trim();
-      if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-
-      const parsedScheduled = parseOptionalIsoDate(scheduledFor);
-      if (parsedScheduled.provided && parsedScheduled.invalid) {
-        return badRequest(reply, 'Ungültiges Datum für den Nachholtermin.');
-      }
-      const parsedContacted = parseOptionalIsoDate(parentContactedAt);
-      if (parsedContacted.provided && parsedContacted.invalid) {
-        return badRequest(reply, 'Ungültiges Datum für den Elternkontakt.');
-      }
-
-      // A leader must not be able to record a parent-contact milestone the pupil
-      // never reached (for example 999). Count only disciplinary Time-Outs (not Cool-Downs).
-      const [countRow] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(timeoutIncidents)
-        .where(and(
-          eq(timeoutIncidents.pupilId, pupilId),
-          eq(timeoutIncidents.kind, 'timeout'),
-        ));
-      const totalTimeouts = countRow?.count ?? 0;
-      if (milestoneCount > totalTimeouts) {
-        return badRequest(
-          reply,
-          `Meilenstein ${milestoneCount} wurde noch nicht erreicht (${totalTimeouts} Time-Outs).`,
-        );
-      }
-
-      // `handled_by` is a NOT NULL foreign key. An administrator without a linked teacher
-      // record (the old code wrote `?? 0`) would otherwise record the acknowledgement as
-      // handled by a phantom row, which is indistinguishable from a real teacher.
-      const actorId = user.teacherId;
-      if (!hasPersistedTeacherActor(actorId)) {
-        return reply.status(503).send({
-          error:
-            'Das Bestätigen einer Eskalation ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-        });
-      }
+      const { user, pupil, pupilId, milestoneCount, actorId, cleanNotes, parsedScheduled, parsedContacted } = ctx;
+      const { contactChannel } = (request.body ?? {}) as { contactChannel?: ContactChannel | null };
 
       const now = new Date();
 
@@ -1603,33 +1699,15 @@ return reply.send(rows.rows);
         return acknowledged;
       });
 
-      const broadcastPayload = {
-        type: 'TIMEOUT_ESCALATION_UPDATED' as const,
-        classId: pupil.classId,
+      publishEscalationUpdate({
+        pupil,
         pupilId,
         milestoneCount,
-        status: escalation.status ?? 'completed',
+        actorId,
         escalation,
-      };
-      if (pupil.classId) {
-        broadcastToClass(pupil.classId, broadcastPayload);
-      }
-      broadcastToClass(LW_CLASS_ID, broadcastPayload);
-
-      if (pupil.classId) {
-        queueTimeoutEscalationUpdateNotification({
-          action: 'completed',
-          classId: pupil.classId,
-          pupilId,
-          pupilName: pupil.fullName ?? `Schüler #${pupilId}`,
-          milestoneCount,
-          teacherId: actorId,
-          contactChannel: escalation.contactChannel ?? null,
-          scheduledFor: escalation.scheduledFor ?? null,
-          notes: escalation.notes ?? null,
-          occurredAt: now,
-        });
-      }
+        notifyAction: 'completed',
+        occurredAt: now,
+      });
 
       return reply.status(201).send({ success: true, escalation });
     },
@@ -1664,98 +1742,36 @@ return reply.send(rows.rows);
       },
     },
     async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
+      const ctx = await prepareEscalationMutation(request, reply, {
+        forbiddenError: 'Nur die Schulleitung kann Time-Out-Eskalationen bearbeiten.',
+        missingActorError:
+          'Das Bearbeiten einer Eskalation ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
+      });
+      if (!ctx) return;
 
       const {
+        user,
+        pupil,
         pupilId,
         milestoneCount,
+        actorId,
+        cleanNotes,
+        cleanReopenReason,
+        parsedScheduled,
+        parsedContacted,
+      } = ctx;
+
+      const {
         status: requestedStatus,
         contactChannel,
-        parentContactedAt,
         logContactAttempt,
         contactAttempts,
-        scheduledFor,
-        notes,
-        reopenReason,
       } = (request.body ?? {}) as {
-        pupilId?: number;
-        milestoneCount?: number;
         status?: EscalationStatus;
         contactChannel?: ContactChannel | null;
-        parentContactedAt?: string | null;
         logContactAttempt?: boolean;
         contactAttempts?: number;
-        scheduledFor?: string | null;
-        notes?: string | null;
-        reopenReason?: string | null;
       };
-
-      if (!pupilId || milestoneCount === undefined || milestoneCount === null) {
-        return badRequest(reply, 'PupilId und Meilenstein (3, 6, 9...) sind erforderlich.');
-      }
-      if (
-        typeof milestoneCount !== 'number' ||
-        !Number.isSafeInteger(milestoneCount) ||
-        milestoneCount <= 0 ||
-        milestoneCount % config.escalationStep !== 0
-      ) {
-        return badRequest(
-          reply,
-          `Der Meilenstein muss eine positive Zahl und ein Vielfaches von ${config.escalationStep} sein.`,
-        );
-      }
-
-      if (!(await isSchoolLeader(user))) {
-        return reply.status(403).send({
-          error: 'Nur die Schulleitung kann Time-Out-Eskalationen bearbeiten.',
-        });
-      }
-
-      const pupil = await getPupil(pupilId);
-      if (!pupil) return reply.status(404).send({ error: 'Schüler nicht gefunden' });
-
-      const cleanNotes = notes === undefined ? undefined : (notes?.trim() || null);
-      if (cleanNotes && cleanNotes.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
-      const cleanReopenReason = reopenReason === undefined ? undefined : (reopenReason?.trim() || null);
-      if (cleanReopenReason && cleanReopenReason.length > 1000) {
-        return badRequest(reply, 'Der Grund für die Wiederöffnung ist zu lang.');
-      }
-
-      const parsedScheduled = parseOptionalIsoDate(scheduledFor);
-      if (parsedScheduled.provided && parsedScheduled.invalid) {
-        return badRequest(reply, 'Ungültiges Datum für den Nachholtermin.');
-      }
-      const parsedContacted = parseOptionalIsoDate(parentContactedAt);
-      if (parsedContacted.provided && parsedContacted.invalid) {
-        return badRequest(reply, 'Ungültiges Datum für den Elternkontakt.');
-      }
-
-      const [countRow] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(timeoutIncidents)
-        .where(
-          and(
-            eq(timeoutIncidents.pupilId, pupilId),
-            eq(timeoutIncidents.kind, 'timeout'),
-          ),
-        );
-      const totalTimeouts = countRow?.count ?? 0;
-      if (milestoneCount > totalTimeouts) {
-        return badRequest(
-          reply,
-          `Meilenstein ${milestoneCount} wurde noch nicht erreicht (${totalTimeouts} Time-Outs).`,
-        );
-      }
-
-      const actorId = user.teacherId;
-      if (!hasPersistedTeacherActor(actorId)) {
-        return reply.status(503).send({
-          error:
-            'Das Bearbeiten einer Eskalation ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
-          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-        });
-      }
 
       const now = new Date();
 
@@ -1903,19 +1919,6 @@ return reply.send(rows.rows);
         },
       );
 
-      const broadcastPayload = {
-        type: 'TIMEOUT_ESCALATION_UPDATED' as const,
-        classId: pupil.classId,
-        pupilId,
-        milestoneCount,
-        status: saved.status,
-        escalation: saved,
-      };
-      if (pupil.classId) {
-        broadcastToClass(pupil.classId, broadcastPayload);
-      }
-      broadcastToClass(LW_CLASS_ID, broadcastPayload);
-
       let notifyAction: TimeoutEscalationUpdateAction | null = null;
       if (isReopen) {
         notifyAction = 'reopened';
@@ -1928,21 +1931,15 @@ return reply.send(rows.rows);
         notifyAction = 'scheduled';
       }
 
-      if (notifyAction && pupil.classId) {
-        queueTimeoutEscalationUpdateNotification({
-          action: notifyAction,
-          classId: pupil.classId,
-          pupilId,
-          pupilName: pupil.fullName ?? `Schüler #${pupilId}`,
-          milestoneCount,
-          teacherId: actorId,
-          contactChannel: saved.contactChannel ?? null,
-          scheduledFor: saved.scheduledFor ?? null,
-          notes: saved.notes ?? null,
-          reopenReason: saved.reopenReason ?? null,
-          occurredAt: now,
-        });
-      }
+      publishEscalationUpdate({
+        pupil,
+        pupilId,
+        milestoneCount,
+        actorId,
+        escalation: saved,
+        notifyAction,
+        occurredAt: now,
+      });
 
       return reply.send({ success: true, escalation: saved });
     },
