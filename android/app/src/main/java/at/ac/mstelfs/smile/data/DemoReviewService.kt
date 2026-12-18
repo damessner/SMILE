@@ -61,6 +61,7 @@ class DemoReviewService {
     private val cards = mutableListOf<ClassCardItem>()
     private val timeouts = mutableListOf<TimeoutIncident>()
     private val evaluations = mutableListOf<Evaluation>()
+    private val escalations = mutableListOf<TimeoutEscalationItem>()
     private var nextIdCounter = 100
 
     private val behaviorTags = listOf(
@@ -90,6 +91,9 @@ class DemoReviewService {
         val now = isoString(Instant.now())
         val earlier = isoString(Instant.now().minus(1, ChronoUnit.HOURS))
         val yesterday = isoString(Instant.now().minus(1, ChronoUnit.DAYS))
+        val twoDaysAgo = isoString(Instant.now().minus(2, ChronoUnit.DAYS))
+        val fourDaysAgo = isoString(Instant.now().minus(4, ChronoUnit.DAYS))
+        val tomorrowAfternoon = isoString(Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS))
 
         cards.clear()
         cards.addAll(
@@ -136,6 +140,139 @@ class DemoReviewService {
             )
         )
 
+        escalations.clear()
+        escalations.addAll(
+            listOf(
+                TimeoutEscalationItem(
+                    id = null,
+                    pupilId = 104,
+                    pupilName = "Probe Noah",
+                    classId = 1,
+                    className = "3a",
+                    milestoneCount = 3,
+                    totalTimeouts = 3,
+                    status = EscalationStatus.Open.wireValue,
+                    contactAttempts = 0,
+                    timeoutsHistory = listOf(
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-1",
+                            pupilId = 104,
+                            sentAt = earlier,
+                            taskAssignment = "Arbeitsauftrag S. 42 Nr. 1–4 selbstständig fertigstellen",
+                            status = "active",
+                            sentByShort = "MES",
+                        ),
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-1b",
+                            pupilId = 104,
+                            sentAt = twoDaysAgo,
+                            taskAssignment = "Reflexionsbogen ausfüllen",
+                            status = "resolved",
+                            resolvedAt = yesterday,
+                            sentByShort = "HUB",
+                        ),
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-1c",
+                            pupilId = 104,
+                            sentAt = fourDaysAgo,
+                            taskAssignment = "Übungsblatt Bruchrechnen abschließen",
+                            status = "resolved",
+                            resolvedAt = fourDaysAgo,
+                            sentByShort = "MES",
+                        ),
+                    ),
+                ),
+                TimeoutEscalationItem(
+                    id = "demo-esc-202-3",
+                    pupilId = 202,
+                    pupilName = "Test Jonas",
+                    classId = 2,
+                    className = "3b",
+                    milestoneCount = 3,
+                    totalTimeouts = 4,
+                    status = EscalationStatus.Scheduled.wireValue,
+                    handledAt = yesterday,
+                    handledByShort = "MED",
+                    handledByName = "Schulleitung Demo",
+                    notes = "Mutter telefonisch informiert, Nachholtermin vereinbart",
+                    parentContactedAt = yesterday,
+                    contactChannel = EscalationContactChannel.Phone.wireValue,
+                    contactAttempts = 1,
+                    scheduledFor = tomorrowAfternoon,
+                    updatedAt = yesterday,
+                    timeoutsHistory = listOf(
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-2",
+                            pupilId = 202,
+                            sentAt = yesterday,
+                            taskAssignment = "Reflexionsbogen ausgefüllt",
+                            status = "resolved",
+                            resolvedAt = earlier,
+                            sentByShort = "MES",
+                        ),
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-2b",
+                            pupilId = 202,
+                            sentAt = twoDaysAgo,
+                            taskAssignment = "Textverständnis S. 18 bearbeiten",
+                            status = "resolved",
+                            resolvedAt = twoDaysAgo,
+                            sentByShort = "SCH",
+                        ),
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-2c",
+                            pupilId = 202,
+                            sentAt = fourDaysAgo,
+                            taskAssignment = "Vokabelübung Unit 3",
+                            status = "resolved",
+                            resolvedAt = fourDaysAgo,
+                            sentByShort = "MAY",
+                        ),
+                    ),
+                ),
+                TimeoutEscalationItem(
+                    id = "demo-esc-102-3",
+                    pupilId = 102,
+                    pupilName = "Beispiel Lukas",
+                    classId = 1,
+                    className = "3a",
+                    milestoneCount = 3,
+                    totalTimeouts = 3,
+                    status = EscalationStatus.Completed.wireValue,
+                    handledAt = yesterday,
+                    handledByShort = "MED",
+                    handledByName = "Schulleitung Demo",
+                    notes = "Elterngespräch und Nachholtermin erfolgreich absolviert",
+                    parentContactedAt = twoDaysAgo,
+                    contactChannel = EscalationContactChannel.InPerson.wireValue,
+                    contactAttempts = 2,
+                    scheduledFor = yesterday,
+                    completedAt = yesterday,
+                    updatedAt = yesterday,
+                    timeoutsHistory = listOf(
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-3a",
+                            pupilId = 102,
+                            sentAt = twoDaysAgo,
+                            taskAssignment = "Mathe-Aufgaben nacharbeiten",
+                            status = "resolved",
+                            resolvedAt = twoDaysAgo,
+                            sentByShort = "MES",
+                        ),
+                        EscalationTimeoutHistoryRow(
+                            id = "demo-to-3b",
+                            pupilId = 102,
+                            sentAt = fourDaysAgo,
+                            taskAssignment = "Deutsch-Arbeitsblatt fertigstellen",
+                            status = "resolved",
+                            resolvedAt = fourDaysAgo,
+                            sentByShort = "HUB",
+                        ),
+                    ),
+                ),
+            )
+        )
+
         nextIdCounter = 100
     }
 
@@ -179,6 +316,119 @@ class DemoReviewService {
     fun getActiveTimeouts(): List<TimeoutIncident> = timeouts.filter { it.status == "active" }
 
     fun getTimeoutHistory(): List<TimeoutIncident> = timeouts.filter { it.status == "resolved" }
+
+    fun getTimeoutEscalations(): TimeoutEscalationsResponse {
+        val pending = escalations.filter { it.resolvedStatus != EscalationStatus.Completed }
+        val handled = escalations.filter { it.resolvedStatus == EscalationStatus.Completed }
+        return TimeoutEscalationsResponse(
+            pendingEscalations = pending,
+            handledEscalations = handled,
+            totalPendingCount = pending.size,
+        )
+    }
+
+    fun updateTimeoutEscalation(request: UpdateTimeoutEscalationRequest): EscalationMutationResponse {
+        val idx = escalations.indexOfFirst {
+            it.pupilId == request.pupilId && it.milestoneCount == request.milestoneCount
+        }
+        if (idx < 0) {
+            throw ApiException.ServerError(404, "Eskalation nicht gefunden.", null)
+        }
+        val existing = escalations[idx]
+        val now = isoString(Instant.now())
+        val prevStatus = existing.resolvedStatus
+
+        val nextChannel = if (request.includeContactChannel) {
+            request.contactChannel?.wireValue
+        } else {
+            existing.contactChannel
+        }
+        val nextScheduledFor = if (request.includeScheduledFor) {
+            request.scheduledFor?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            existing.scheduledFor
+        }
+
+        var nextAttempts = existing.contactAttempts
+        if (request.contactAttempts != null) {
+            nextAttempts = request.contactAttempts.coerceIn(0, 100)
+        } else if (request.logContactAttempt == true) {
+            nextAttempts += 1
+        } else if (request.includeContactChannel && nextChannel != null && nextAttempts == 0) {
+            nextAttempts = 1
+        }
+
+        val nextParentContactedAt = when {
+            request.includeParentContactedAt -> request.parentContactedAt?.trim()?.takeIf { it.isNotEmpty() }
+            request.logContactAttempt == true || (request.includeContactChannel && nextChannel != null && existing.parentContactedAt == null) -> now
+            else -> existing.parentContactedAt
+        }
+
+        val nextNotes = if (request.includeNotes) {
+            request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }
+        } else {
+            existing.notes
+        }
+
+        val nextStatus = when {
+            request.status != null -> request.status
+            prevStatus == EscalationStatus.Completed -> EscalationStatus.Completed
+            nextScheduledFor != null -> EscalationStatus.Scheduled
+            nextChannel != null || nextParentContactedAt != null || nextAttempts > 0 || nextNotes != null -> EscalationStatus.ContactPending
+            else -> EscalationStatus.Open
+        }
+
+        val reopening = prevStatus == EscalationStatus.Completed && nextStatus != EscalationStatus.Completed
+        val nextCompletedAt = if (nextStatus == EscalationStatus.Completed) existing.completedAt ?: now else null
+        val nextReopenedAt = if (reopening) now else existing.reopenedAt
+        val nextReopenedByShort = if (reopening) demoUser.shortBadge else existing.reopenedByShort
+        val nextReopenReason = if (reopening) {
+            request.reopenReason?.trim()?.take(EscalationLimits.MAX_REOPEN_REASON_LENGTH)?.takeIf { it.isNotEmpty() }
+        } else if (request.includeReopenReason) {
+            request.reopenReason?.trim()?.take(EscalationLimits.MAX_REOPEN_REASON_LENGTH)?.takeIf { it.isNotEmpty() }
+        } else {
+            existing.reopenReason
+        }
+
+        escalations[idx] = existing.copy(
+            id = existing.id ?: "demo-esc-${existing.pupilId}-${existing.milestoneCount}",
+            status = nextStatus.wireValue,
+            handledAt = now,
+            handledByShort = demoUser.shortBadge,
+            handledByName = demoUser.displayName,
+            notes = nextNotes,
+            parentContactedAt = nextParentContactedAt,
+            contactChannel = nextChannel,
+            contactAttempts = nextAttempts,
+            scheduledFor = nextScheduledFor,
+            completedAt = nextCompletedAt,
+            reopenedAt = nextReopenedAt,
+            reopenedByShort = nextReopenedByShort,
+            reopenReason = nextReopenReason,
+            updatedAt = now,
+        )
+        return EscalationMutationResponse(success = true)
+    }
+
+    fun acknowledgeTimeoutEscalation(request: AcknowledgeTimeoutEscalationRequest): EscalationMutationResponse {
+        val notes = request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }
+            ?: "Eltern verständigt & Nachholtermin am Nachmittag vereinbart"
+        return updateTimeoutEscalation(
+            UpdateTimeoutEscalationRequest(
+                pupilId = request.pupilId,
+                milestoneCount = request.milestoneCount,
+                status = EscalationStatus.Completed,
+                contactChannel = request.contactChannel,
+                includeContactChannel = request.contactChannel != null,
+                parentContactedAt = request.parentContactedAt ?: isoString(Instant.now()),
+                includeParentContactedAt = true,
+                scheduledFor = request.scheduledFor,
+                includeScheduledFor = request.scheduledFor != null,
+                notes = notes,
+                includeNotes = true,
+            )
+        )
+    }
 
     fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
         if (targetType.isNullOrBlank()) return behaviorTags.filter { it.isActive }

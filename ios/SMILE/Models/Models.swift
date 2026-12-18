@@ -22,6 +22,18 @@ struct User: Codable, Identifiable, Equatable {
     var shortBadge: String {
         teacher?.shortName ?? username.uppercased()
     }
+
+    /// School leadership = Schulleitung (SLC, MED) plus the system administrator.
+    /// Mirrors `client/src/app/helpers.ts` (`isSchoolLeadershipUser`) and
+    /// `server/src/lib/guards.ts` (`isSchoolLeader`).
+    var isSchoolLeadership: Bool {
+        if role == "pupil" { return false }
+        if role == "admin" { return true }
+        let teacherShort = teacher?.shortName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        return teacherShort == "MED" || teacherShort == "SLC"
+    }
 }
 
 struct TeacherInfo: Codable, Equatable {
@@ -587,4 +599,124 @@ struct PupilBehaviorProfile: Codable, Equatable {
     let pupil: PupilBehaviorProfileSummary
     let calculation: PupilStageCalculation
     let actions: [PupilBehaviorActionItem]?
+}
+
+// MARK: - Timeout Escalations (Schulleitung)
+
+enum EscalationStatus: String, Codable, CaseIterable, Equatable {
+    case open = "open"
+    case contactPending = "contact_pending"
+    case scheduled = "scheduled"
+    case completed = "completed"
+}
+
+enum EscalationContactChannel: String, Codable, CaseIterable, Identifiable, Equatable {
+    case phone = "phone"
+    case email = "email"
+    case inPerson = "in_person"
+    case other = "other"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .phone: return "Telefon"
+        case .email: return "E-Mail"
+        case .inPerson: return "Persönlich"
+        case .other: return "Sonstiges"
+        }
+    }
+}
+
+struct EscalationTimeoutHistoryRow: Codable, Identifiable, Equatable {
+    let id: String
+    let pupilId: Int?
+    let sentAt: String
+    let taskAssignment: String
+    let status: String
+    let resolvedAt: String?
+    let sentByShort: String?
+}
+
+struct TimeoutEscalationItem: Codable, Identifiable, Equatable {
+    let id: String?
+    let pupilId: Int
+    let pupilName: String
+    let classId: Int?
+    let className: String
+    let milestoneCount: Int
+    let totalTimeouts: Int
+    let status: String?
+    let handledAt: String?
+    let handledByShort: String?
+    let handledByName: String?
+    let notes: String?
+    let parentContactedAt: String?
+    let contactChannel: String?
+    let contactAttempts: Int?
+    let scheduledFor: String?
+    let completedAt: String?
+    let reopenedAt: String?
+    let reopenedBy: Int?
+    let reopenedByShort: String?
+    let reopenReason: String?
+    let updatedAt: String?
+    let timeoutsHistory: [EscalationTimeoutHistoryRow]?
+
+    /// Stable identifier matching web `pupilId-milestoneCount` (`id` is nil before first save).
+    var stableKey: String { "\(pupilId)-\(milestoneCount)" }
+    var resolvedStatus: EscalationStatus {
+        EscalationStatus(rawValue: status ?? "open") ?? .open
+    }
+    var resolvedContactChannel: EscalationContactChannel? {
+        guard let raw = contactChannel else { return nil }
+        return EscalationContactChannel(rawValue: raw)
+    }
+    var resolvedAttempts: Int { contactAttempts ?? 0 }
+}
+
+extension TimeoutEscalationItem {
+    var idForList: String { stableKey }
+}
+
+struct TimeoutEscalationsResponse: Codable, Equatable {
+    let pendingEscalations: [TimeoutEscalationItem]
+    let handledEscalations: [TimeoutEscalationItem]
+    let totalPendingCount: Int
+}
+
+struct UpdateTimeoutEscalationRequest: Equatable {
+    let pupilId: Int
+    let milestoneCount: Int
+    var status: EscalationStatus? = nil
+    var contactChannel: EscalationContactChannel? = nil
+    var includeContactChannel: Bool = false
+    var parentContactedAt: String? = nil
+    var includeParentContactedAt: Bool = false
+    var logContactAttempt: Bool? = nil
+    var contactAttempts: Int? = nil
+    var scheduledFor: String? = nil
+    var includeScheduledFor: Bool = false
+    var notes: String? = nil
+    var includeNotes: Bool = false
+    var reopenReason: String? = nil
+    var includeReopenReason: Bool = false
+}
+
+struct AcknowledgeTimeoutEscalationRequest: Equatable {
+    let pupilId: Int
+    let milestoneCount: Int
+    var notes: String? = nil
+    var contactChannel: EscalationContactChannel? = nil
+    var scheduledFor: String? = nil
+    var parentContactedAt: String? = nil
+}
+
+struct EscalationMutationResponse: Codable, Equatable {
+    let success: Bool?
+}
+
+enum EscalationLimits {
+    static let maxNotesLength = 2000
+    static let maxReopenReasonLength = 1000
 }

@@ -7,8 +7,15 @@ struct MainTabView: View {
 
     @State private var selectedTab: AppTab = .schulalltag
     @State private var activeTimeoutCount: Int = 0
+    @State private var pendingEscalationCount: Int = 0
+    @State private var escalationsForbidden = false
+    @State private var showEscalationsSheet = false
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
+
+    private var canShowEscalations: Bool {
+        (user.isSchoolLeadership || api.isDemoMode) && !escalationsForbidden
+    }
 
     enum AppTab: Hashable {
         case schulalltag
@@ -67,6 +74,20 @@ struct MainTabView: View {
                 .background(Color.orange.opacity(0.30))
             }
         }
+        .sheet(isPresented: $showEscalationsSheet) {
+            EscalationsSheet(
+                isReadOnly: user.viewAs == true,
+                readOnlyUsername: user.actUsername ?? user.username,
+                onPendingCountChanged: { count in
+                    pendingEscalationCount = count
+                },
+                onForbidden: {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            )
+            .environmentObject(api)
+        }
         .sheet(isPresented: $showAccountSheet) {
             AccountSheetView(user: user)
                 .environmentObject(api)
@@ -102,25 +123,52 @@ struct MainTabView: View {
             OutboxStatusPill(outbox: api.outbox)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                showAccountSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.blue.opacity(0.25))
-                        .frame(width: 28, height: 28)
-                        .overlay(
-                            Text(user.shortBadge.prefix(3))
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.blue)
-                        )
-                    Text(user.shortBadge)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
+            HStack(spacing: 8) {
+                if canShowEscalations {
+                    Button {
+                        showEscalationsSheet = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Mahnungen")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.84))
+                            if pendingEscalationCount > 0 {
+                                Text("\(pendingEscalationCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color(red: 0.36, green: 0.0, blue: 0.03))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color(red: 1.0, green: 0.33, blue: 0.32), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(red: 0.58, green: 0.0, blue: 0.04), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mahnungen öffnen, \(pendingEscalationCount) offen")
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.white.opacity(0.06), in: Capsule())
+
+                Button {
+                    showAccountSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.blue.opacity(0.25))
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Text(user.shortBadge.prefix(3))
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.blue)
+                            )
+                        Text(user.shortBadge)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                }
             }
         }
     }
@@ -128,6 +176,19 @@ struct MainTabView: View {
     private func refreshActiveBadge() async {
         if let active = try? await api.getActiveTimeouts() {
             activeTimeoutCount = active.count
+        }
+        if canShowEscalations {
+            do {
+                let res = try await api.getTimeoutEscalations()
+                pendingEscalationCount = res.totalPendingCount
+            } catch let apiError as APIError {
+                if case .serverError(let status, _, _) = apiError, status == 403 {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            } catch {
+                // Keep previous badge on transient network errors
+            }
         }
     }
 }
