@@ -88,8 +88,8 @@ const FORBIDDEN_PATH_RULES = [
   },
   {
     id: 'forbidden-key-material',
-    test: (p) => /\.(?:pem|key|p12)$/i.test(p),
-    reason: 'Private keys and certificates (*.pem, *.key, *.p12) must never be committed.',
+    test: (p) => /\.(?:pem|key|p12|p8)$/i.test(p),
+    reason: 'Private keys and certificates (*.pem, *.key, *.p12, *.p8) must never be committed.',
   },
   {
     id: 'forbidden-github-token',
@@ -98,8 +98,22 @@ const FORBIDDEN_PATH_RULES = [
   },
   {
     id: 'forbidden-ios-signing',
-    test: (p) => /(?:^|\/)ios_signing(?:\/|$)/.test(p),
-    reason: 'iOS signing material (ios_signing/) must never be committed.',
+    test: (p) =>
+      /(?:^|\/)ios_signing(?:\/|$)/.test(p) || /\.(?:mobileprovision|certSigningRequest)$/i.test(p),
+    reason:
+      'iOS signing material (ios_signing/, *.mobileprovision, *.certSigningRequest) must never be committed.',
+  },
+  {
+    id: 'forbidden-android-keystore',
+    test: (p) => /\.(?:jks|keystore)$/i.test(p) || /(?:^|\/)keystore\.properties$/i.test(p),
+    reason:
+      'Android keystores and signing configs (*.jks, *.keystore, keystore.properties) must never be committed.',
+  },
+  {
+    id: 'forbidden-rclone-config',
+    test: (p) => /(?:^|\/)generated_rclone\.conf$/i.test(p),
+    reason:
+      'Generated rclone configuration (generated_rclone.conf) contains OAuth tokens/credentials and must never be committed.',
   },
 ];
 
@@ -156,12 +170,32 @@ const HARDCODED_JWT_SECRET_RE =
 const HARDCODED_DB_URI_RE =
   /\bpostgres(?:ql)?:\/\/[^:\s/'"]+:([^@\s/'"]+)@[^/\s'"]+\/[^\s'"]+/i;
 
+const HARDCODED_KEYSTORE_PASSWORD_RE =
+  /\b(?:storePassword|keyPassword)\s*[:=]\s*(?:(['"])([^'"]+)\1|([^\s'",;#`]+))/g;
+
+const RCLONE_TOKEN_LINE_RE = /^\s*token\s*=\s*\{/;
+const RCLONE_TOKEN_FIELD_RE = /"(?:access_token|refresh_token)"\s*:\s*"([^"]+)"/g;
+const RCLONE_CREDENTIAL_RE =
+  /^\s*(?:password2|client_secret)\s*=\s*(?:(['"])([^'"]+)\1|([^\s,;#]+))/;
+const RCLONE_OBSCURED_PASSWORD_RE = /^\s*password\s*=\s*([A-Za-z0-9_-]{22,})\s*$/;
+
 function isSafePlaceholderValue(val) {
   if (!val) return true;
-  if (val.startsWith('${') || val.startsWith('$') || val.startsWith('<') || val.includes('process.env')) {
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (
+    trimmed.startsWith('${') ||
+    trimmed.startsWith('$') ||
+    trimmed.startsWith('<') ||
+    trimmed.includes('process.env') ||
+    trimmed.includes('System.getenv') ||
+    trimmed.includes('getProperty(') ||
+    /^\.{3,}$/.test(trimmed) ||
+    /^\*+$/.test(trimmed)
+  ) {
     return true;
   }
-  if (PLACEHOLDER_RE.test(val)) return true;
+  if (PLACEHOLDER_RE.test(trimmed)) return true;
   return false;
 }
 
@@ -230,6 +264,48 @@ export function scanAddedLineForSecrets(line, filePath = '') {
         message: 'Contains a PostgreSQL connection string with a hardcoded password (value redacted).',
       });
     }
+  }
+
+  for (const ksMatch of line.matchAll(HARDCODED_KEYSTORE_PASSWORD_RE)) {
+    const candidate = ksMatch[2] ?? ksMatch[3];
+    if (!isSafePlaceholderValue(candidate)) {
+      findings.push({
+        rule: 'secret-keystore-password',
+        message: 'Contains a hardcoded Android keystore password (value redacted).',
+      });
+      break;
+    }
+  }
+
+  let hasRcloneCredential = false;
+  if (RCLONE_TOKEN_LINE_RE.test(line)) {
+    for (const tokenMatch of line.matchAll(RCLONE_TOKEN_FIELD_RE)) {
+      if (!isSafePlaceholderValue(tokenMatch[1])) {
+        hasRcloneCredential = true;
+        break;
+      }
+    }
+  }
+  if (!hasRcloneCredential) {
+    const rcloneCredMatch = RCLONE_CREDENTIAL_RE.exec(line);
+    if (rcloneCredMatch) {
+      const candidate = rcloneCredMatch[2] ?? rcloneCredMatch[3];
+      if (!isSafePlaceholderValue(candidate)) {
+        hasRcloneCredential = true;
+      }
+    }
+  }
+  if (!hasRcloneCredential) {
+    const rcloneObscuredMatch = RCLONE_OBSCURED_PASSWORD_RE.exec(line);
+    if (rcloneObscuredMatch && !isSafePlaceholderValue(rcloneObscuredMatch[1])) {
+      hasRcloneCredential = true;
+    }
+  }
+  if (hasRcloneCredential) {
+    findings.push({
+      rule: 'secret-rclone-credential',
+      message: 'Contains hardcoded rclone credentials or OAuth token material (value redacted).',
+    });
   }
 
   return findings;
