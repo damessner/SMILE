@@ -1114,6 +1114,19 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
     expect(res.statusCode).toBe(403);
   });
 
+  it('refuses check-in for a pupil-role account even when its teacherId matches sentByTeacherId', async () => {
+    currentUser = { id: 'pupil-user-1', username: 'pupil_linked', role: 'pupil', teacherId: 42 };
+    dbSelectMock.mockReturnValue([{ ...activeIncident, sentByTeacherId: 42 }]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in`, payload: {} });
+    expect(res.statusCode).toBe(403);
+    expect(canActOnTimeout).toHaveBeenCalledWith(currentUser, activeIncident.classId);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+    expect(dbInsertValuesMock).not.toHaveBeenCalled();
+  });
+
   it('marks an active timeout as no_show, writes TIMEOUT_NO_SHOW audit, and broadcasts enriched alert', async () => {
     dbSelectMock.mockReturnValue([activeIncident]);
     canActOnTimeout.mockResolvedValue(true);
@@ -1163,5 +1176,22 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
 
     const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/no-show`, payload: {} });
     expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses no-show for a pupil-role account even when its teacherId matches sentByTeacherId', async () => {
+    currentUser = { id: 'pupil-user-1', username: 'pupil_linked', role: 'pupil', teacherId: 42 };
+    dbSelectMock.mockReturnValue([{ ...activeIncident, sentByTeacherId: 42 }]);
+    canActOnTimeout.mockResolvedValue(false);
+
+    const res = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${VALID_ID}/no-show`,
+      payload: { resolutionNote: 'check-marker' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(canActOnTimeout).toHaveBeenCalledWith(currentUser, activeIncident.classId);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+    expect(dbInsertValuesMock).not.toHaveBeenCalled();
   });
 });

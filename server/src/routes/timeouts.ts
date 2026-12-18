@@ -79,6 +79,14 @@ function isUniqueConstraintError(error: unknown, indexName: string): boolean {
   return pg.code === '23505' && (!pg.constraint || pg.constraint === indexName);
 }
 
+function isIssuingTeacher(user: Identity, sentByTeacherId: number | null | undefined): boolean {
+  return (
+    user.role !== 'pupil' &&
+    hasPersistedTeacherActor(user.teacherId) &&
+    sentByTeacherId === user.teacherId
+  );
+}
+
 interface TimeoutBroadcastMeta {
   pupilName: string | null;
   className: string | null;
@@ -618,10 +626,7 @@ return reply.send(rows.rows);
     // teacher using the school-wide "Alle Klassen" view could send a pupil to the
     // Lernwerkstatt from a class they do not teach and then be unable to undo it: the
     // duty/leadership rule below does not include them, so the undo toast would fail.
-    const isIssuer =
-      user.role !== 'pupil' &&
-      hasPersistedTeacherActor(user.teacherId) &&
-      existing.sentByTeacherId === user.teacherId;
+    const isIssuer = isIssuingTeacher(user, existing.sentByTeacherId);
 
     if (existing.status !== 'active') {
       if (idempotencyKey) {
@@ -730,8 +735,7 @@ return reply.send(rows.rows);
         return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
       }
 
-      const isIssuer =
-        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+      const isIssuer = isIssuingTeacher(user, existing.sentByTeacherId);
       if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
         return reply.status(403).send({
           error:
@@ -837,8 +841,7 @@ return reply.send(rows.rows);
         return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
       }
 
-      const isIssuer =
-        hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
+      const isIssuer = isIssuingTeacher(user, existing.sentByTeacherId);
       if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
         return reply.status(403).send({
           error:
@@ -949,10 +952,7 @@ return reply.send(rows.rows);
       return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
     }
 
-    const isIssuer =
-      user.role !== 'pupil' &&
-      hasPersistedTeacherActor(user.teacherId) &&
-      existing.sentByTeacherId === user.teacherId;
+    const isIssuer = isIssuingTeacher(user, existing.sentByTeacherId);
     const isLeadership =
       user.role === 'admin' || isHeadmasterUser(user) || (await isSchoolLeader(user));
     if (!isIssuer && !isLeadership) {
