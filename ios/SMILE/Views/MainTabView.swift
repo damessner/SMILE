@@ -12,6 +12,7 @@ struct MainTabView: View {
     @State private var showEscalationsSheet = false
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
+    @State private var showOutboxSheet = false
 
     private var canShowEscalations: Bool {
         (user.isSchoolLeadership || api.isDemoMode) && !escalationsForbidden
@@ -95,6 +96,9 @@ struct MainTabView: View {
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewSheet()
         }
+        .sheet(isPresented: $showOutboxSheet) {
+            OfflineOutboxSheetView(outbox: api.outbox)
+        }
         .task {
             if user.viewAs != true, !ReleaseNotesStore.hasSeen(username: user.username) {
                 ReleaseNotesStore.markSeen(username: user.username)
@@ -120,7 +124,9 @@ struct MainTabView: View {
     @ToolbarContentBuilder
     private var accountToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            OutboxStatusPill(outbox: api.outbox)
+            OutboxStatusPill(outbox: api.outbox) {
+                showOutboxSheet = true
+            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 8) {
@@ -304,36 +310,57 @@ struct AccountSheetView: View {
 
 private struct OutboxStatusPill: View {
     @ObservedObject var outbox: OfflineOutboxStore
+    let onTap: () -> Void
 
     var body: some View {
-        if outbox.pendingCount > 0 || outbox.isFlushing {
-            Button {
-                Task { await outbox.flush() }
-            } label: {
+        if outbox.totalCount > 0 || outbox.isFlushing {
+            let hasFailed = outbox.failedCount > 0
+            let foreground = hasFailed
+                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                : Color(red: 0.98, green: 0.75, blue: 0.14)
+            let background = hasFailed
+                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.45)
+                : Color.orange.opacity(0.18)
+            let stroke = hasFailed
+                ? Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.55)
+                : Color.orange.opacity(0.45)
+            let labelText: String = {
+                if outbox.isFlushing {
+                    return "Synchronisiere…"
+                }
+                if hasFailed && outbox.pendingCount > 0 {
+                    return "\(outbox.failedCount) fehlgeschl. · \(outbox.pendingCount)"
+                }
+                if hasFailed {
+                    return "\(outbox.failedCount) fehlgeschlagen"
+                }
+                return "\(outbox.pendingCount) ausstehend"
+            }()
+
+            Button(action: onTap) {
                 HStack(spacing: 5) {
                     if outbox.isFlushing {
                         ProgressView()
                             .controlSize(.mini)
-                            .tint(.orange)
+                            .tint(foreground)
                     } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(systemName: hasFailed ? "exclamationmark.circle.fill" : "arrow.triangle.2.circlepath")
                             .font(.caption2.weight(.bold))
                     }
-                    Text(outbox.isFlushing ? "Synchronisiere…" : "\(outbox.pendingCount) ausstehend")
+                    Text(labelText)
                         .font(.caption2.weight(.bold))
                 }
-                .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                .foregroundStyle(foreground)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.orange.opacity(0.18), in: Capsule())
+                .background(background, in: Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                        .stroke(stroke, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
-            .disabled(outbox.isFlushing)
-            .accessibilityLabel("Ausstehende Offline-Änderungen synchronisieren")
+            .accessibilityLabel("Offline-Warteschlange öffnen")
         }
     }
 }

@@ -936,12 +936,28 @@ return reply.send(rows.rows);
     '/:id/check-in',
     { preValidation: [fastify.authenticate] },
     async (request, reply) => {
-      const ctx = await prepareActiveTimeoutTransition(request, reply);
+      const ctx = await prepareActiveTimeoutTransition(request, reply, {
+        allowIdempotency: true,
+      });
       if (!ctx) return;
-      const { user, id, existing, isIssuer } = ctx;
+      const { user, id, existing, isIssuer, idempotencyKey, requestHash } = ctx;
 
       if (existing.arrivedAt) {
-        return reply.send({ success: true, incident: existing });
+        const replayBody = idempotencyKey
+          ? { success: true, incident: existing, idempotentReplay: true }
+          : { success: true, incident: existing };
+        if (idempotencyKey && requestHash) {
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            requestHash,
+            statusCode: 200,
+            body: replayBody,
+          });
+        }
+        return reply.send(replayBody);
       }
 
       const checkedIn = await db.transaction(async (tx) => {
@@ -984,7 +1000,21 @@ return reply.send(rows.rows);
           .where(eq(timeoutIncidents.id, id))
           .limit(1);
         if (current && current.status === 'active' && current.arrivedAt) {
-          return reply.send({ success: true, incident: current });
+          const replayBody = idempotencyKey
+            ? { success: true, incident: current, idempotentReplay: true }
+            : { success: true, incident: current };
+          if (idempotencyKey && requestHash) {
+            await storeIdempotentResponse({
+              userId: user.id,
+              idempotencyKey,
+              method: request.method,
+              path: request.url,
+              requestHash,
+              statusCode: 200,
+              body: replayBody,
+            });
+          }
+          return reply.send(replayBody);
         }
         return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
       }
@@ -994,7 +1024,20 @@ return reply.send(rows.rows);
         safeTeacherId(user.teacherId),
       );
 
-      return reply.send({ success: true, incident: checkedIn });
+      const responseBody = { success: true, incident: checkedIn };
+      if (idempotencyKey && requestHash) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 
@@ -1019,10 +1062,11 @@ return reply.send(rows.rows);
     },
     async (request, reply) => {
       const ctx = await prepareActiveTimeoutTransition(request, reply, {
+        allowIdempotency: true,
         parseResolutionNote: true,
       });
       if (!ctx) return;
-      const { user, id, existing, isIssuer, cleanNote } = ctx;
+      const { user, id, existing, isIssuer, idempotencyKey, requestHash, cleanNote } = ctx;
 
       const noShow = await db.transaction(async (tx) => {
         const [updated] = await tx
@@ -1060,7 +1104,20 @@ return reply.send(rows.rows);
         safeTeacherId(user.teacherId),
       );
 
-      return reply.send({ success: true, incident: noShow });
+      const responseBody = { success: true, incident: noShow };
+      if (idempotencyKey && requestHash) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 

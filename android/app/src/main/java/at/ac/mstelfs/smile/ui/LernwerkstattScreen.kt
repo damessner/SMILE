@@ -385,7 +385,11 @@ fun LernwerkstattScreen(
                                     scope.launch {
                                         actionError = null
                                         try {
-                                            api.checkInTimeout(item.id)
+                                            api.checkInTimeout(
+                                                item.id,
+                                                pupilName = item.pupilName,
+                                                className = item.className,
+                                            )
                                             Haptics.run { view.notify(true) }
                                             viewModel.loadData()
                                         } catch (e: Exception) {
@@ -467,7 +471,11 @@ fun LernwerkstattScreen(
                         scope.launch {
                             resolveError = null
                             try {
-                                api.markTimeoutNoShow(item.id)
+                                api.markTimeoutNoShow(
+                                    item.id,
+                                    pupilName = item.pupilName,
+                                    className = item.className,
+                                )
                                 Haptics.run { view.notify(true) }
                                 noShowItem = null
                                 viewModel.loadData()
@@ -519,7 +527,12 @@ fun LernwerkstattScreen(
                         scope.launch {
                             resolveError = null
                             try {
-                                api.resolveTimeout(item.id, resolutionNote)
+                                api.resolveTimeout(
+                                    item.id,
+                                    resolutionNote,
+                                    pupilName = item.pupilName,
+                                    className = item.className,
+                                )
                                 Haptics.run { view.notify(true) }
                                 resolvingItem = null
                                 viewModel.loadData()

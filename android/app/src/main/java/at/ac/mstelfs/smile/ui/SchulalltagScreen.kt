@@ -743,7 +743,7 @@ fun SchulalltagScreen(
                     if (!isReadOnly) {
                         scope.launch {
                             try {
-                                api.revokeCard(cardId)
+                                api.revokeCard(cardId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
                                 historyPupil = null
                                 selectedClassId?.let { viewModel.loadClassDetails(it) }
@@ -758,7 +758,7 @@ fun SchulalltagScreen(
                     if (!isReadOnly) {
                         scope.launch {
                             try {
-                                api.deleteTimeout(timeoutId)
+                                api.deleteTimeout(timeoutId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
                                 selectedClassId?.let { viewModel.loadClassDetails(it) }
                             } catch (e: Exception) {
@@ -1470,20 +1470,21 @@ private fun ActionConfirmContent(
                 val periodVal = if (isRetroactive) retroactivePeriod else null
                 when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.Timeout -> {
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
                             tagId = selectedTagId,
+                            pupilName = action.pupil.fullName,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
-                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId)
+                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId, pupilName = action.pupil.fullName)
                 }
                 Haptics.run { view.notify(true) }
                 onSuccess()

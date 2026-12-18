@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
@@ -121,6 +122,7 @@ fun MainScreen(api: ApiClient, user: User) {
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    var showOutboxSheet by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
     val isDemoMode by api.isDemoMode.collectAsState()
     val canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden
@@ -177,26 +179,40 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    if (outboxSnapshot.pendingCount > 0) {
+                    if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing) {
+                        val hasFailed = outboxSnapshot.failedCount > 0
+                        val pillBg = if (hasFailed) {
+                            Color(0xFF93000A).copy(alpha = 0.45f)
+                        } else {
+                            Color(0xFFCA8100).copy(alpha = 0.22f)
+                        }
+                        val pillTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
+                        val pillText = when {
+                            outboxSnapshot.isFlushing -> "Synchronisiere…"
+                            hasFailed && outboxSnapshot.pendingCount > 0 ->
+                                "${outboxSnapshot.failedCount} fehlgeschl. · ${outboxSnapshot.pendingCount}"
+                            hasFailed -> "${outboxSnapshot.failedCount} fehlgeschlagen"
+                            else -> "${outboxSnapshot.pendingCount} ausstehend"
+                        }
                         Row(
                             modifier = Modifier
                                 .padding(start = 8.dp)
-                                .background(Color(0xFFCA8100).copy(alpha = 0.22f), CircleShape)
-                                .clickable { scope.launch { api.outbox.flush() } }
+                                .clip(CircleShape)
+                                .background(pillBg, CircleShape)
+                                .clickable { showOutboxSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                Icons.Default.CloudSync,
-                                contentDescription = "Ausstehende Synchronisation",
-                                tint = Color(0xFFFFB95F),
+                                if (hasFailed) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
+                                contentDescription = "Offline-Warteschlange öffnen",
+                                tint = pillTint,
                                 modifier = Modifier.padding(0.dp),
                             )
                             Text(
-                                if (outboxSnapshot.isFlushing) "Synchronisiere…"
-                                else "${outboxSnapshot.pendingCount} ausstehend",
-                                color = Color(0xFFFFB95F),
+                                pillText,
+                                color = pillTint,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -379,6 +395,23 @@ fun MainScreen(api: ApiClient, user: User) {
             containerColor = SmileBackground,
         ) {
             WhatsNewContent(onDismiss = { showWhatsNew = false })
+        }
+    }
+
+    if (showOutboxSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showOutboxSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileSurfaceCard,
+        ) {
+            OfflineOutboxSheetContent(
+                snapshot = outboxSnapshot,
+                onClose = { showOutboxSheet = false },
+                onRetryEntry = { id -> scope.launch { api.outbox.retryEntry(id) } },
+                onDiscardEntry = { id -> api.outbox.remove(id) },
+                onSendAll = { scope.launch { api.outbox.retryAll() } },
+                onClearFailed = { api.outbox.clearFailed() },
+            )
         }
     }
 }
