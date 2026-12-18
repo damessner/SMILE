@@ -188,6 +188,62 @@ function getHeadingLevel(tag) {
 
 const HAIRLINE_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?hairline(?:-strong)?(?:\/\d+)?$/;
 const LOW_OPACITY_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?[a-z0-9-]+\/(\d+)$/;
+const ACTIVE_OPACITY_RE = /^(?:(?:sm|md|lg|xl|2xl):)?opacity-(\d+)$/;
+
+const INTERACTIVE_TAGS = new Set([
+  'a',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  'Button',
+  'IconButton',
+]);
+
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'checkbox',
+  'link',
+  'menuitem',
+  'option',
+  'radio',
+  'switch',
+  'tab',
+]);
+
+const TEXT_OR_CONTAINER_TAGS = new Set([
+  'article',
+  'aside',
+  'dd',
+  'div',
+  'dt',
+  'em',
+  'fieldset',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'label',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'section',
+  'small',
+  'span',
+  'strong',
+  'td',
+  'th',
+  'tr',
+  'ul',
+]);
 
 function collectClassNameTokens(attrs) {
   const classAttr = getAttr(attrs, 'className');
@@ -234,6 +290,52 @@ function isInteractiveBorderedControl(tag, attrs) {
   if (tag === 'select' || tag === 'textarea') return true;
   const roleAttr = getAttr(attrs, 'role');
   return getStaticStringValue(roleAttr) === 'checkbox';
+}
+
+function isAriaHiddenAttr(attrs) {
+  const attr = getAttr(attrs, 'aria-hidden');
+  if (!attr) return false;
+  if (!attr.initializer) return true;
+  const staticVal = getStaticStringValue(attr);
+  if (staticVal === 'true') return true;
+  return isTruthyBooleanAttr(attr);
+}
+
+function findActiveLowOpacityUtilities(attrs) {
+  const bad = [];
+  for (const token of collectClassNameTokens(attrs)) {
+    const match = ACTIVE_OPACITY_RE.exec(token);
+    if (match) {
+      const value = Number(match[1]);
+      if (value > 0 && value < 100) {
+        bad.push(token);
+      }
+    }
+  }
+  return bad;
+}
+
+function isInteractiveElement(tag, attrs) {
+  if (INTERACTIVE_TAGS.has(tag)) return true;
+  if (getAttr(attrs, 'onClick')) return true;
+  const roleVal = getStaticStringValue(getAttr(attrs, 'role'));
+  return Boolean(roleVal && INTERACTIVE_ROLES.has(roleVal));
+}
+
+function hasInteractiveDescendant(node) {
+  let found = false;
+  function walkChildren(n) {
+    if (found) return;
+    if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
+      if (isInteractiveElement(n.tagName.getText(), n.attributes)) {
+        found = true;
+        return;
+      }
+    }
+    ts.forEachChild(n, walkChildren);
+  }
+  ts.forEachChild(node, walkChildren);
+  return found;
 }
 
 function hasCaptionChild(children) {
@@ -376,6 +478,22 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       const attrs = node.openingElement.attributes;
       const at = `${rel}:${lineOf(node)}`;
       const nextInsideDialog = recordHeadingAndDialogMeta(node, tag, attrs, ctx);
+      const nextInsideAriaHidden = ctx.insideAriaHidden || isAriaHiddenAttr(attrs);
+
+      if (!nextInsideAriaHidden) {
+        const badOpacity = findActiveLowOpacityUtilities(attrs);
+        if (badOpacity.length > 0) {
+          const isInteractive = isInteractiveElement(tag, attrs);
+          const isActiveTextOrContainer =
+            TEXT_OR_CONTAINER_TAGS.has(tag) &&
+            (hasVisibleTextOrNonIconChild(node.children) || hasInteractiveDescendant(node));
+          if (isInteractive || isActiveTextOrContainer) {
+            fileViolations.push(
+              `${at}  <${tag}> uses active opacity utility (${badOpacity.join(', ')}) — use opaque semantic tokens/state classes instead of dimming active content (WCAG 1.4.3)`,
+            );
+          }
+        }
+      }
 
       if (tag === 'label') {
         const hasFor = Boolean(getAttr(attrs, 'htmlFor'));
@@ -479,6 +597,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           ...ctx,
           directChildOfFormField: false,
           insideDialog: nextInsideDialog,
+          insideAriaHidden: nextInsideAriaHidden,
         });
       }
       return;
@@ -489,6 +608,16 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       const attrs = node.attributes;
       const at = `${rel}:${lineOf(node)}`;
       recordHeadingAndDialogMeta(node, tag, attrs, ctx);
+      const isHiddenSelf = ctx.insideAriaHidden || isAriaHiddenAttr(attrs);
+
+      if (!isHiddenSelf && isInteractiveElement(tag, attrs)) {
+        const badOpacity = findActiveLowOpacityUtilities(attrs);
+        if (badOpacity.length > 0) {
+          fileViolations.push(
+            `${at}  <${tag}> uses active opacity utility (${badOpacity.join(', ')}) — use opaque semantic tokens/state classes or disabled:opacity-* (WCAG 1.4.3)`,
+          );
+        }
+      }
 
       if (tag === 'table') {
         const hasAccessibleName =
@@ -554,6 +683,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       directChildOfFormField: false,
       insideDialog: false,
       insideMap: false,
+      insideAriaHidden: false,
       headingScope: { lastLevel: null },
     });
   }

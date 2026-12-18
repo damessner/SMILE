@@ -2471,7 +2471,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lernende suchen..."
                   aria-label="Lernende suchen"
-                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
+                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl text-sm focus:border-accent transition selectable"
                 />
                 {searchQuery ? (
                   <button
@@ -2513,7 +2513,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <span className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`} aria-hidden="true" />
                     )}
                     <span>{seg.label}</span>
-                    <span className="tabular opacity-70 font-semibold">{seg.count}</span>
+                    <span
+                      className={`tabular font-semibold ${
+                        seg.active ? 'text-on-surface-variant' : 'text-on-surface-muted'
+                      }`}
+                    >
+                      {seg.count}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -2744,7 +2750,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         /* ===================================================================== */
         <>
           {/* Column headers (desktop ledger). "Schüler*in & Rang" sorts by rank. */}
-          <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-variant/70">
+          <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
             <div className="col-span-5">
               <button
                 type="button"
@@ -2889,11 +2895,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     className={`rounded-2xl border transition-all ${
                       isSelected
                         ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
+                        : isAbsent
+                        ? `row-absent ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
+                            isExpanded ? 'shadow-md overflow-hidden' : 'shadow-sm hover:shadow-md'
+                          }`
                         : `${rankBorder} ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
                             isExpanded
                               ? 'bg-surface-2 shadow-md overflow-hidden'
                               : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
-                          } ${isAbsent ? 'opacity-60 hover:opacity-90' : ''}`
+                          }`
                     }`}
                   >
                     {/* Main row */}
@@ -2956,16 +2966,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               {rankLabel}
                             </Chip>
                             {activeAbsence && (
-                              <span
+                              <Chip
+                                tone="muted"
                                 data-testid="pupil-absent-badge"
                                 title={absenceTooltip}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
+                                icon={<CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                                className="rounded-full font-semibold tabular"
                               >
-                                <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                <span>
-                                  Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
-                                </span>
-                              </span>
+                                Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                              </Chip>
                             )}
                             {activeTimeoutIncident && (
                               <span
@@ -3005,9 +3014,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className={`lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5 transition-opacity ${
-                          multiSelectMode ? 'opacity-50' : ''
-                        }`}
+                        className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5"
                       >
                         {/* No "Rückkehr" button here on purpose: it shifted the whole
                             row. Return from LW happens in the active-intervention bar
@@ -3028,7 +3035,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ],
                             });
                           }}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-green'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`
@@ -3074,7 +3083,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ],
                             });
                           }}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-yellow'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`
@@ -3108,7 +3119,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenRedCardModal(pupil)}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-red'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
@@ -3142,7 +3155,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-timeout transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-timeout'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
@@ -3176,7 +3191,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-cooldown transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-cooldown'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
@@ -3337,7 +3354,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                             <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
                                           )}
                                         </span>
-                                        <span className="opacity-80 tabular shrink-0">
+                                        <span className="tabular shrink-0">
                                           {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
                                           {new Date(c.created_at).toLocaleTimeString('de-AT', {
                                             hour: '2-digit',
@@ -3391,7 +3408,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                       e.stopPropagation();
                                       handleRevokeCard(c);
                                     }}
-                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg hover:bg-black/15 transition shrink-0"
                                     title="Karte zurücknehmen"
                                     aria-label="Karte zurücknehmen"
                                   >
@@ -3440,7 +3457,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                           Nachtrag
                                         </span>
                                       )}
-                                      <span className="opacity-80 tabular">
+                                      <span className="text-on-surface-muted tabular">
                                         {ti.sent_by_short ?? 'SL'} ·{' '}
                                         {new Date(ti.sent_at).toLocaleDateString('de-AT')}{' '}
                                         {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
@@ -3460,7 +3477,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         e.stopPropagation();
                                         handleDeleteTimeout(ti.id, pupil.fullName);
                                       }}
-                                      className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                      className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-black/15 transition shrink-0"
                                       title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
                                       aria-label={`Time-Out vom ${new Date(ti.sent_at).toLocaleDateString('de-AT')} löschen`}
                                     >

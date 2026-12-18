@@ -130,7 +130,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
             variant="ghost"
             label={dismissLabel}
             onClick={onDismiss}
-            className="text-current opacity-80 hover:opacity-100"
+            className="text-current"
           >
             <X className="h-3 w-3" />
           </IconButton>
@@ -188,7 +188,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
                   type="button"
                   onClick={onDismiss}
                   aria-label={dismissLabel}
-                  className="focus-ring rounded-lg p-1 text-current opacity-80 transition hover:opacity-100"
+                  className="focus-ring rounded-lg p-1 text-current transition hover:bg-surface-2"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

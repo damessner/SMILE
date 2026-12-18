@@ -2816,7 +2816,8 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const absentRow = screen.getByText('Noah Abwesend').closest<HTMLElement>('[data-absent="true"]');
       expect(absentRow).not.toBeNull();
-      expect(absentRow?.className).toContain('opacity-60');
+      expect(absentRow?.className).toContain('row-absent');
+      expect(absentRow?.className).not.toContain('opacity-60');
 
       // Individual card action on absent pupil stays enabled (not blocked)
       const greenBtn = screen.getByRole('button', { name: 'Grüne Karte für Noah Abwesend' });
