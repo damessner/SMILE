@@ -671,6 +671,53 @@ final class APIClient: ObservableObject {
         return try await request("/timeouts/history")
     }
 
+    func getTimeoutHistory(
+        q: String? = nil,
+        from: String? = nil,
+        to: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0,
+        includeMeta: Bool = true
+    ) async throws -> TimeoutHistoryPage {
+        if isDemoMode {
+            return demoService.getTimeoutHistoryPage(
+                q: q,
+                from: from,
+                to: to,
+                limit: limit,
+                offset: offset
+            )
+        }
+        var queryItems: [String] = []
+        if let q = q?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty,
+           let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("q=\(encoded)")
+        }
+        if let from = from?.trimmingCharacters(in: .whitespacesAndNewlines), !from.isEmpty {
+            queryItems.append("from=\(from)")
+        }
+        if let to = to?.trimmingCharacters(in: .whitespacesAndNewlines), !to.isEmpty {
+            queryItems.append("to=\(to)")
+        }
+        queryItems.append("limit=\(limit)")
+        queryItems.append("offset=\(offset)")
+        if includeMeta {
+            queryItems.append("includeMeta=true")
+        }
+        let path = "/timeouts/history?\(queryItems.joined(separator: "&"))"
+        if includeMeta {
+            return try await request(path)
+        }
+        let rows: [TimeoutIncident] = try await request(path)
+        return TimeoutHistoryPage(
+            items: rows,
+            total: offset + rows.count,
+            limit: limit,
+            offset: offset,
+            hasMore: false
+        )
+    }
+
     func sendToTimeout(
         pupilId: Int,
         classId: Int,

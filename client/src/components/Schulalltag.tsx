@@ -219,6 +219,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     cardsError,
     activeTimeouts,
     timeoutHistory,
+    timeoutHistoryTotal,
+    timeoutHistoryHasMore,
     loadingTimeouts,
     timeoutsError,
     loadClassCards,
@@ -2708,7 +2710,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           >
             <LernwerkstattPanel
               activeTimeouts={activeTimeouts}
-              timeoutHistory={[]}
               loadingTimeouts={loadingTimeouts}
               timeoutsError={timeoutsError}
               onRefresh={(options) => {
@@ -2728,6 +2729,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           <LernwerkstattHistoryPanel
             defaultHistory={timeoutHistory}
+            defaultTotal={timeoutHistoryTotal}
+            defaultHasMore={timeoutHistoryHasMore}
             classes={classes}
             refreshKey={historyRefreshKey}
             canDeleteTimeout={canDeleteTimeout}

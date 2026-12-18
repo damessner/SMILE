@@ -280,6 +280,217 @@ describe('GET /api/timeouts/history — scoping', () => {
     expect(res.statusCode).toBe(403);
     expect(queryMock).not.toHaveBeenCalled();
   });
+
+  it('returns pagination metadata envelope when includeMeta=true', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+    const sampleRows = [
+      { id: 'h1', pupil_name: 'Lukas Gruber', class_name: '3B' },
+      { id: 'h2', pupil_name: 'Hannah Berger', class_name: '3B' },
+    ];
+    queryMock
+      .mockResolvedValueOnce({ rows: sampleRows })
+      .mockResolvedValueOnce({ rows: [{ total: 64 }] });
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/timeouts/history?includeMeta=true&limit=50&offset=0&classId=3&kind=timeout&from=2026-09-01&to=2026-12-15&q=Lukas',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: sampleRows,
+      total: 64,
+      limit: 50,
+      offset: 0,
+      hasMore: true,
+    });
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    const [selectSql, selectParams] = queryMock.mock.calls[0]!;
+    const [countSql, countParams] = queryMock.mock.calls[1]!;
+    expect(selectSql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(countSql).toContain('SELECT COUNT(*)::int AS total');
+    expect(countSql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(selectParams).toEqual([
+      false,
+      [3, 4],
+      '2026-09-01T00:00:00.000Z',
+      '2026-12-15T23:59:59.999Z',
+      '%Lukas%',
+      3,
+      'timeout',
+      50,
+      0,
+    ]);
+    expect(countParams).toEqual([
+      false,
+      [3, 4],
+      '2026-09-01T00:00:00.000Z',
+      '2026-12-15T23:59:59.999Z',
+      '%Lukas%',
+      3,
+      'timeout',
+    ]);
+  });
+
+  it('computes hasMore=false on the final page when includeMeta=true', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    queryMock
+      .mockResolvedValueOnce({ rows: [{ id: 'h3' }, { id: 'h4' }] })
+      .mockResolvedValueOnce({ rows: [{ total: 52 }] });
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/timeouts/history?includeMeta=true&limit=50&offset=50',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: [{ id: 'h3' }, { id: 'h4' }],
+      total: 52,
+      limit: 50,
+      offset: 50,
+      hasMore: false,
+    });
+  });
+
+  it('short-circuits with empty metadata envelope when includeMeta=true and caller has no classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/timeouts/history?includeMeta=true&limit=25&offset=0',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: [],
+      total: 0,
+      limit: 25,
+      offset: 0,
+      hasMore: false,
+    });
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/timeouts/history/export — CSV export, escaping, scoping & ceiling', () => {
+  const getExport = (qs = '') =>
+    app!.inject({ method: 'GET', url: qs ? `/api/timeouts/history/export?${qs}` : '/api/timeouts/history/export' });
+
+  it('refuses a pupil caller with 403 without querying', async () => {
+    currentUser = { id: 'p1', username: 'pupil', role: 'pupil', teacherId: 7 };
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: null, forbidden: true });
+
+    const res = await getExport();
+    expect(res.statusCode).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects inverted date range (from > to) with 400 without querying', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+
+    const res = await getExport('from=2026-12-15&to=2026-09-01');
+    expect(res.statusCode).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('returns header-only BOM CSV without querying when non-duty teacher has no classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getExport();
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="lernwerkstatt_verlauf_\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.body.startsWith('\ufeff')).toBe(true);
+    expect(res.body).toBe(
+      '\ufeff"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"\r\n',
+    );
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('streams UTF-8 BOM semicolon CRLF CSV with formula-injection escaping and enforces class scoping', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3] });
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_name: '=CMD() Weber',
+          class_name: '3B',
+          kind: 'timeout',
+          sent_at: '2026-10-12T08:10:00.000Z',
+          sent_by_short: 'MEY',
+          task_assignment: '+1+1 "Aufgabe"',
+          resolved_at: '2026-10-12T08:35:00.000Z',
+          resolved_by_short: '-HUB',
+          resolution_note: '  @SUM(A1) erledigt',
+        },
+        {
+          pupil_name: 'Hannah Berger',
+          class_name: '3B',
+          kind: 'cooldown',
+          sent_at: '2026-10-11T09:00:00.000Z',
+          sent_by_short: 'KO',
+          task_assignment: 'Kurze Auszeit',
+          resolved_at: null,
+          resolved_by_short: null,
+          resolution_note: null,
+        },
+      ],
+    });
+
+    const res = await getExport('from=2026-09-01&to=2026-12-15&classId=3');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['x-export-truncated']).toBeUndefined();
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(params).toEqual([
+      false,
+      [3],
+      '2026-09-01T00:00:00.000Z',
+      '2026-12-15T23:59:59.999Z',
+      3,
+      10001,
+    ]);
+
+    expect(res.body.startsWith('\ufeff')).toBe(true);
+    const lines = res.body.slice(1).split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(
+      '"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"',
+    );
+    expect(lines[1]).toContain('"\'=CMD() Weber"');
+    expect(lines[1]).toContain('"\'+1+1 ""Aufgabe"""');
+    expect(lines[1]).toContain('"\'-HUB"');
+    expect(lines[1]).toContain('"\'  @SUM(A1) erledigt"');
+    expect(lines[1]).toContain('"Time-Out"');
+    expect(lines[2]).toContain('"Hannah Berger"');
+    expect(lines[2]).toContain('"Cool-Down"');
+  });
+
+  it('caps export at 10,000 rows and sets X-Export-Truncated: true when safety ceiling is reached', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const oversizedRows = Array.from({ length: 10_001 }, (_, idx) => ({
+      pupil_name: `Pupil ${idx}`,
+      class_name: '3B',
+      kind: 'timeout',
+      sent_at: '2026-10-12T08:10:00.000Z',
+      sent_by_short: 'ME',
+      task_assignment: 'Aufgabe',
+      resolved_at: null,
+      resolved_by_short: null,
+      resolution_note: null,
+    }));
+    queryMock.mockResolvedValueOnce({ rows: oversizedRows });
+
+    const res = await getExport();
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-export-truncated']).toBe('true');
+
+    const lines = res.body.slice(1).split('\r\n');
+    // 1 header line + 10,000 data rows
+    expect(lines).toHaveLength(10_001);
+  });
 });
 
 describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused', () => {

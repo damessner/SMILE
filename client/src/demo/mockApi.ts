@@ -415,7 +415,47 @@ const FIXTURES: Record<string, unknown> = {
   getYellowCardAlerts: [{ pupil_id: 103, pupil_name: 'Anna Hofer', class_name: '3a', yellow_count: 2 }],
   getCurrentTimetable: TIMETABLE,
   getActiveTimeouts: ACTIVE_TIMEOUTS,
-  getTimeoutHistory: TIMEOUT_HISTORY,
+  getTimeoutHistory: (params?: {
+    q?: string;
+    classId?: number;
+    kind?: 'timeout' | 'cooldown';
+    limit?: number;
+    offset?: number;
+    includeMeta?: boolean;
+  }) => {
+    let items = [...TIMEOUT_HISTORY];
+    if (params?.q?.trim()) {
+      const needle = params.q.trim().toLowerCase();
+      items = items.filter((item) => item.pupil_name.toLowerCase().includes(needle));
+    }
+    if (params?.classId !== undefined) {
+      items = items.filter((item) => item.class_id === params.classId);
+    }
+    if (params?.kind) {
+      items = items.filter((item) => item.kind === params.kind);
+    }
+    const limit = params?.limit ?? 50;
+    const offset = params?.offset ?? 0;
+    const pageItems = items.slice(offset, offset + limit);
+    if (params?.includeMeta) {
+      return {
+        items: pageItems,
+        total: items.length,
+        limit,
+        offset,
+        hasMore: offset + pageItems.length < items.length,
+      };
+    }
+    return pageItems;
+  },
+  exportTimeoutHistoryCsv: () => ({
+    blob: new Blob(
+      ['\ufeff"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"\r\n'],
+      { type: 'text/csv;charset=utf-8' },
+    ),
+    filename: `lernwerkstatt_verlauf_${new Date().toISOString().slice(0, 10)}.csv`,
+    truncated: false,
+  }),
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
   getTimeoutEscalations: { totalPendingCount: 2, escalations: [] },
   getStatistics: STATISTICS,
@@ -712,6 +752,7 @@ export const deleteTimeout = stub('deleteTimeout');
 export const checkInTimeout = stub('checkInTimeout');
 export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
+export const exportTimeoutHistoryCsv = stub('exportTimeoutHistoryCsv');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
 export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');

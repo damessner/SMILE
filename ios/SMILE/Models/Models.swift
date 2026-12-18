@@ -393,6 +393,14 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
     }
 }
 
+struct TimeoutHistoryPage: Codable, Equatable {
+    let items: [TimeoutIncident]
+    let total: Int
+    let limit: Int
+    let offset: Int
+    let hasMore: Bool
+}
+
 // MARK: - School-Wide Behavior Tags & Bulk Cards
 
 struct BehaviorTag: Codable, Identifiable, Equatable {
