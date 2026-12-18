@@ -211,4 +211,172 @@ describe('useClassData', () => {
     expect(api.getClassRubric).toHaveBeenCalledTimes(4);
     expect(api.getClassRubric).toHaveBeenLastCalledWith(3);
   });
+
+  it('selects nextLesson on initial load during a free period when currentLesson is null', async () => {
+    vi.mocked(api.getClasses).mockResolvedValue([
+      { id: 1, name: '1a', grade: 1, canRate: true },
+      { id: 2, name: '2b', grade: 2, canRate: true },
+      { id: 3, name: '3a', grade: 3, canRate: true },
+    ]);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      isTeacher: true,
+      dayOfWeek: 2,
+      period: 2,
+      periodInfo: { period: 2, start: '08:40', end: '09:30' },
+      isSchoolHours: true,
+      currentLesson: null,
+      nextLesson: { id: 10, classId: 3, className: '3a', subjectCode: 'D', period: 3 },
+      todayLessons: [{ id: 10, classId: 3, className: '3a', subjectCode: 'D', period: 3 }],
+    });
+
+    const { result } = renderHook(() =>
+      useClassData({
+        refreshYellowCardAlerts: vi.fn().mockResolvedValue(undefined),
+        seedClassSyncState: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.loadClasses(testUser);
+    });
+
+    expect(result.current.selectedClassId).toBe(3);
+  });
+
+  it('refreshes timetable once across periodInfo.end without changing a manually selected class', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 9, 13, 10, 34, 30));
+
+      vi.mocked(api.getClasses).mockResolvedValue([
+        { id: 1, name: '1a', grade: 1, canRate: true },
+        { id: 2, name: '2b', grade: 2, canRate: true },
+        { id: 3, name: '3a', grade: 3, canRate: true },
+      ]);
+
+      vi.mocked(api.getCurrentTimetable)
+        .mockResolvedValueOnce({
+          isTeacher: true,
+          dayOfWeek: 2,
+          period: 3,
+          periodInfo: { period: 3, start: '09:45', end: '10:35' },
+          isSchoolHours: true,
+          currentLesson: { id: 10, classId: 3, className: '3a', subjectCode: 'D', period: 3 },
+          nextLesson: { id: 11, classId: 2, className: '2b', subjectCode: 'M', period: 4 },
+          todayLessons: [
+            { id: 10, classId: 3, className: '3a', subjectCode: 'D', period: 3 },
+            { id: 11, classId: 2, className: '2b', subjectCode: 'M', period: 4 },
+          ],
+        })
+        .mockResolvedValueOnce({
+          isTeacher: true,
+          dayOfWeek: 2,
+          period: 4,
+          periodInfo: { period: 4, start: '10:40', end: '11:30' },
+          isSchoolHours: true,
+          currentLesson: { id: 11, classId: 2, className: '2b', subjectCode: 'M', period: 4 },
+          nextLesson: null,
+          todayLessons: [
+            { id: 10, classId: 3, className: '3a', subjectCode: 'D', period: 3 },
+            { id: 11, classId: 2, className: '2b', subjectCode: 'M', period: 4 },
+          ],
+        });
+
+      const { result } = renderHook(() =>
+        useClassData({
+          refreshYellowCardAlerts: vi.fn().mockResolvedValue(undefined),
+          seedClassSyncState: vi.fn(),
+        }),
+      );
+
+      await act(async () => {
+        await result.current.loadClasses(testUser);
+      });
+
+      expect(result.current.selectedClassId).toBe(3);
+      expect(api.getCurrentTimetable).toHaveBeenCalledTimes(1);
+
+      // Teacher manually selects class 1a before the bell rings.
+      act(() => {
+        result.current.setSelectedClassId(1);
+      });
+      expect(result.current.selectedClassId).toBe(1);
+
+      // Advance past 10:36:01 (end-inclusive period 3 boundary).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(92_000);
+      });
+
+      expect(api.getCurrentTimetable).toHaveBeenCalledTimes(2);
+      expect(result.current.timetableSnapshot?.period).toBe(4);
+      expect(result.current.timetableSnapshot?.currentLesson?.classId).toBe(2);
+      // Manual selection must remain untouched.
+      expect(result.current.selectedClassId).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes timetable on browser visibilitychange without overwriting manual selection', async () => {
+    vi.mocked(api.getClasses).mockResolvedValue([
+      { id: 1, name: '1a', grade: 1, canRate: true },
+      { id: 2, name: '2b', grade: 2, canRate: true },
+    ]);
+    vi.mocked(api.getCurrentTimetable)
+      .mockResolvedValueOnce({
+        isTeacher: true,
+        dayOfWeek: 2,
+        period: 1,
+        isSchoolHours: false,
+        currentLesson: { id: 1, classId: 1, className: '1a', subjectCode: 'D', period: 1 },
+        nextLesson: { id: 2, classId: 2, className: '2b', subjectCode: 'M', period: 2 },
+        todayLessons: [
+          { id: 1, classId: 1, className: '1a', subjectCode: 'D', period: 1 },
+          { id: 2, classId: 2, className: '2b', subjectCode: 'M', period: 2 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        isTeacher: true,
+        dayOfWeek: 2,
+        period: 2,
+        isSchoolHours: false,
+        currentLesson: { id: 2, classId: 2, className: '2b', subjectCode: 'M', period: 2 },
+        nextLesson: null,
+        todayLessons: [
+          { id: 1, classId: 1, className: '1a', subjectCode: 'D', period: 1 },
+          { id: 2, classId: 2, className: '2b', subjectCode: 'M', period: 2 },
+        ],
+      });
+
+    const { result } = renderHook(() =>
+      useClassData({
+        refreshYellowCardAlerts: vi.fn().mockResolvedValue(undefined),
+        seedClassSyncState: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.loadClasses(testUser);
+    });
+
+    act(() => {
+      result.current.setSelectedClassId(1);
+    });
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(api.getCurrentTimetable).toHaveBeenCalledTimes(2);
+    });
+    expect(result.current.timetableSnapshot?.period).toBe(2);
+    expect(result.current.selectedClassId).toBe(1);
+  });
 });

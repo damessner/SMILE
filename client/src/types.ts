@@ -307,3 +307,40 @@ export interface ConferenceSummaryResponse {
   canRate: boolean;
   summary: ConferencePupilSummary[];
 }
+
+export interface TimetablePeriodInfo {
+  period: number;
+  start: string;
+  end: string;
+  startMin?: number;
+  endMin?: number;
+  label?: string;
+}
+
+export interface TimetableLesson {
+  id?: number;
+  classId?: number;
+  class_id?: number;
+  className?: string;
+  class_name?: string;
+  teacherId?: number;
+  teacherShort?: string;
+  subjectCode?: string;
+  subject_code?: string;
+  subjectName?: string;
+  room?: string | null;
+  dayOfWeek?: number;
+  period: number;
+}
+
+export interface TimetableResponse {
+  isTeacher?: boolean;
+  dayOfWeek?: number;
+  period?: number;
+  periodInfo?: TimetablePeriodInfo | null;
+  isSchoolHours?: boolean;
+  currentLesson?: TimetableLesson | null;
+  nextLesson?: TimetableLesson | null;
+  todayLessons?: TimetableLesson[];
+  weekLessonsCount?: number;
+}

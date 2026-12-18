@@ -113,6 +113,28 @@ struct TimetableResponse: Codable {
     let nextLesson: TimetableLesson?
     let todayLessons: [TimetableLesson]
     let weekLessonsCount: Int
+
+    /// Picks the initial class to open: `currentLesson` first, then `nextLesson`,
+    /// before falling back to an existing valid selection or the first class.
+    static func resolveInitialClassId(
+        classes: [SchoolClass],
+        timetable: TimetableResponse?,
+        currentSelectedClassId: Int?
+    ) -> Int? {
+        if let currentClassId = timetable?.currentLesson?.classId,
+           classes.contains(where: { $0.id == currentClassId }) {
+            return currentClassId
+        }
+        if let nextClassId = timetable?.nextLesson?.classId,
+           classes.contains(where: { $0.id == nextClassId }) {
+            return nextClassId
+        }
+        if let currentSelectedClassId,
+           classes.contains(where: { $0.id == currentSelectedClassId }) {
+            return currentSelectedClassId
+        }
+        return classes.first?.id
+    }
 }
 
 // MARK: - Pupils, Evaluations & Cards
