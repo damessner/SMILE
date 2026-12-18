@@ -517,6 +517,7 @@ export const config = {
       maxAttempts: readInt('WEBUNTIS_SYNC_MAX_ATTEMPTS', 8),
       /** Stop retrying an item older than this; it is reported as failed instead. */
       maxAgeMs: readInt('WEBUNTIS_SYNC_MAX_AGE_MS', 7 * 24 * 60 * 60 * 1000),
+      concurrency: readInt('WEBUNTIS_SYNC_CONCURRENCY', 5),
     },
   },
 } as const;
@@ -555,6 +556,7 @@ export function assertServerConfig(): void {
     ['WEBUNTIS_SYNC_INTERVAL_MS', config.webuntis.sync.intervalMs],
     ['WEBUNTIS_SYNC_MAX_ATTEMPTS', config.webuntis.sync.maxAttempts],
     ['WEBUNTIS_SYNC_MAX_AGE_MS', config.webuntis.sync.maxAgeMs],
+    ['WEBUNTIS_SYNC_CONCURRENCY', config.webuntis.sync.concurrency],
   ];
   for (const [name, value] of positiveSettings) {
     if (value <= 0) {

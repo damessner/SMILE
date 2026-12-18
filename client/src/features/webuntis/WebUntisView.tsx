@@ -264,6 +264,8 @@ export function WebUntisView({
   // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
   const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
   const [retryingOutbox, setRetryingOutbox] = useState<boolean>(false);
+  const [outboxRetryNotice, setOutboxRetryNotice] = useState<string | null>(null);
+  const retryPollTimerRef = useRef<number | null>(null);
 
   // Request generation counters discard stale responses across rapid filter/date switches.
   const lessonsReqRef = useRef(0);
@@ -373,22 +375,67 @@ export function WebUntisView({
   };
 
   // Load Outbox
-  const loadOutbox = async () => {
+  const loadOutbox = async (): Promise<WebUntisOutboxResponse | null> => {
     try {
       const res = await getWebUntisOutbox();
       setOutbox(res);
+      return res;
     } catch {
       // Non-fatal: outbox visibility shouldn't block timetable/event views.
+      return null;
     }
   };
 
+  useEffect(
+    () => () => {
+      if (retryPollTimerRef.current !== null) {
+        window.clearTimeout(retryPollTimerRef.current);
+        retryPollTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
   // Retry failed outbox items
   const handleRetryOutbox = async () => {
+    if (retryPollTimerRef.current !== null) {
+      window.clearTimeout(retryPollTimerRef.current);
+      retryPollTimerRef.current = null;
+    }
     try {
       setRetryingOutbox(true);
       setSaveError(null);
-      await retryWebUntisOutbox();
-      await Promise.all([loadOutbox(), loadEvents()]);
+      setOutboxRetryNotice(null);
+      const res = await retryWebUntisOutbox();
+      const latestOutbox = await loadOutbox();
+      const requeued = res?.requeued ?? 0;
+      const queued = Boolean(res?.queued ?? requeued > 0);
+
+      if (queued && (latestOutbox?.pendingCount ?? 0) > 0) {
+        setOutboxRetryNotice(
+          requeued === 1
+            ? '1 Eintrag wurde zum erneuten Senden eingereiht.'
+            : `${requeued} Einträge wurden zum erneuten Senden eingereiht.`,
+        );
+        let attempts = 0;
+        const scheduleFollowUp = () => {
+          retryPollTimerRef.current = window.setTimeout(() => {
+            retryPollTimerRef.current = null;
+            attempts += 1;
+            void loadOutbox().then((next) => {
+              if (next && next.pendingCount > 0 && attempts < 10) {
+                scheduleFollowUp();
+              } else {
+                setOutboxRetryNotice(null);
+                void loadEvents();
+              }
+            });
+          }, 1_500);
+        };
+        scheduleFollowUp();
+      } else {
+        await loadEvents();
+      }
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -1043,6 +1090,9 @@ export function WebUntisView({
                 {outbox.pendingCount > 0 ? `${outbox.pendingCount} ausstehend` : ''}
               </span>
             </p>
+            {outboxRetryNotice && (
+              <p className="text-2xs opacity-90">{outboxRetryNotice}</p>
+            )}
             {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError && (
               <p className="text-2xs opacity-80">
                 Letzter Fehler: {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError}

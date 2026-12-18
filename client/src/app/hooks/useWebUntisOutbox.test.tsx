@@ -62,8 +62,8 @@ describe('useWebUntisOutbox', () => {
     vi.mocked(api.getWebUntisAccount).mockResolvedValue({ connected: true });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValue({
       success: true,
+      queued: true,
       requeued: 1,
-      result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
     });
   });
 
@@ -151,5 +151,70 @@ describe('useWebUntisOutbox', () => {
     rerender({ user: null });
     expect(result.current.outbox).toBeNull();
     expect(result.current.accountStatus).toBeNull();
+  });
+
+  it('reports queued retries and polls until pendingCount reaches 0', async () => {
+    vi.useFakeTimers();
+    const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
+    const pendingOutbox: api.WebUntisOutboxResponse = {
+      items: [
+        {
+          ...failedOutbox.items[0]!,
+          status: 'pending',
+          lastError: null,
+        },
+      ],
+      pendingCount: 1,
+      failedCount: 0,
+    };
+
+    vi.mocked(api.getWebUntisOutbox)
+      .mockResolvedValueOnce(failedOutbox)
+      .mockResolvedValueOnce(pendingOutbox)
+      .mockResolvedValueOnce(pendingOutbox)
+      .mockResolvedValueOnce(emptyOutbox);
+    vi.mocked(api.retryWebUntisOutbox).mockResolvedValueOnce({
+      success: true,
+      queued: true,
+      requeued: 1,
+    });
+
+    const { result, unmount } = renderHook(() => useWebUntisOutbox(teacherUser, toast));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.outbox?.failedCount).toBe(1);
+
+    await act(async () => {
+      await result.current.retryOutbox();
+    });
+
+    expect(api.retryWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith('1 WebUntis-Eintrag wurde zum erneuten Senden eingereiht.');
+    expect(result.current.outbox?.pendingCount).toBe(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1_500);
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(3);
+    expect(result.current.outbox?.pendingCount).toBe(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1_500);
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(4);
+    expect(result.current.outbox?.pendingCount).toBe(0);
+
+    // No further short follow-up polls once pendingCount reaches 0
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(4);
+
+    unmount();
   });
 });
