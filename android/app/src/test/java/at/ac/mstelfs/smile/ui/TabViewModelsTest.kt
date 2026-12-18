@@ -213,8 +213,8 @@ class TabViewModelsTest {
         val state = vm.uiState.value
         assertEquals(listOf(2, 1, 3), state.classes.map { it.id })
         assertEquals(1, state.yellowAlerts.size)
-        assertEquals(1, state.escalations.size)
-        assertTrue(state.escalationsReadOnly)
+        assertEquals(1, state.escalations?.pendingEscalations?.size)
+        assertEquals(true, state.escalations?.readOnly)
     }
 
     // MARK: - LernwerkstattViewModel tests

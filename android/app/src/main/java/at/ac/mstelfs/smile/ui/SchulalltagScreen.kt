@@ -97,6 +97,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 // MARK: - Rank & card colors (mirror the iOS palette)
 
@@ -2219,7 +2220,7 @@ private fun KvDigestBottomSheetContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    formatIsoDateTime(card.createdAt),
+                                    formatKvCardTime(card.createdAt, todayOnly = dateWindow == "today"),
                                     color = Color.White.copy(alpha = 0.6f),
                                     fontSize = 11.sp,
                                 )
@@ -2258,4 +2259,10 @@ private fun KvDigestBottomSheetContent(
             }
         }
     }
+}
+
+private fun formatKvCardTime(iso: String, todayOnly: Boolean): String {
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16)
+    val pattern = if (todayOnly) "HH:mm" else "dd.MM. HH:mm"
+    return DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault()).format(instant)
 }
