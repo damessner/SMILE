@@ -10,6 +10,7 @@ import {
   type RefreshCoordinator,
   type RunRefreshOptions,
 } from '../refreshCoordinator';
+import type { TimeoutsUpdatedEventDetail } from './useAppLiveSync';
 
 export interface BehaviorCardItem {
   id: string;
@@ -249,12 +250,16 @@ export function useBehaviorData({
   useEffect(() => {
     if (!enabled || !hasSelectedClass) return;
     void loadTimeoutsData();
-    const handleTimeoutsUpdated = () => {
+    const handleTimeoutsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<TimeoutsUpdatedEventDetail | null | undefined>).detail;
       void loadTimeoutsData({ rerunIfInFlight: true });
       const classId = selectedClassIdRef.current;
-      if (classId) {
+      if (!classId) return;
+      if (detail?.classId == null || detail.classId === classId) {
         void loadClassTimeouts(classId, { rerunIfInFlight: true });
-        void loadClassCards(classId, { rerunIfInFlight: true });
+        if (!detail?.eventType || detail.eventType === 'TIMEOUT_ISSUED') {
+          void loadClassCards(classId, { rerunIfInFlight: true });
+        }
       }
     };
     const handleCardsUpdated = () => {

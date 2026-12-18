@@ -231,7 +231,7 @@ async function broadcastTimeoutIncidentEvent(
   actorTeacherId: number | null | undefined,
 ): Promise<void> {
   const meta = await loadTimeoutBroadcastMeta(payload.incident, actorTeacherId);
-  const event = { ...payload, ...meta };
+  const event = { ...payload, classId: payload.incident.classId, ...meta };
   broadcastToClass(payload.incident.classId, event);
   broadcastToClass(LW_CLASS_ID, event);
 }
@@ -717,24 +717,18 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         retroactive: isRetroactive,
       });
     }
-    broadcastToClass(classId, {
-      type: 'TIMEOUT_ISSUED',
+    const issuedEvent = {
+      type: 'TIMEOUT_ISSUED' as const,
+      classId,
       incident: result.incident,
       redCard: null,
       cooldownCard: result.cooldownCard,
       kind,
       totalTimeouts: result.totalTimeouts,
       isEscalationTriggered: result.isEscalationTriggered,
-    });
-    broadcastToClass(LW_CLASS_ID, {
-      type: 'TIMEOUT_ISSUED',
-      incident: result.incident,
-      redCard: null,
-      cooldownCard: result.cooldownCard,
-      kind,
-      totalTimeouts: result.totalTimeouts,
-      isEscalationTriggered: result.isEscalationTriggered,
-    });
+    };
+    broadcastToClass(classId, issuedEvent);
+    broadcastToClass(LW_CLASS_ID, issuedEvent);
 
     const responseBody = {
       success: true,

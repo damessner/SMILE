@@ -168,6 +168,7 @@ export async function sweepExpiredTimeouts(now: Date = new Date()): Promise<numb
       namesByKey.get(`${incident.pupilId}:${incident.classId}`) ?? EMPTY_INCIDENT_NAMES;
     const event = {
       type: 'TIMEOUT_RESOLVED' as const,
+      classId: incident.classId,
       incident,
       pupilName,
       className,
@@ -184,6 +185,7 @@ export async function sweepExpiredTimeouts(now: Date = new Date()): Promise<numb
       namesByKey.get(`${incident.pupilId}:${incident.classId}`) ?? EMPTY_INCIDENT_NAMES;
     const event = {
       type: 'TIMEOUT_NO_SHOW' as const,
+      classId: incident.classId,
       incident,
       pupilName,
       className,
@@ -242,6 +244,7 @@ export async function sweepOverdueTimeouts(
 
     const event = {
       type: 'TIMEOUT_OVERDUE' as const,
+      classId: row.incident.classId,
       incident: row.incident,
       pupilName: row.pupilName,
       className: row.className,
