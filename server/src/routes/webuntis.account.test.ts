@@ -22,7 +22,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
       select: () => ({
         from: (tbl: unknown) => ({
           where: () => ({
-            limit: () => (tbl === userWebuntisAccounts && mockState.accountRow ? [mockState.accountRow] : []),
+            limit: () => {
+              if (tbl === userWebuntisAccounts && mockState.accountRow) return [mockState.accountRow];
+              if (tbl === webuntisSyncOutbox) return mockState.requeuedIds.map((r) => ({ id: r.id, payload: {} }));
+              return [];
+            },
           }),
         }),
       }),

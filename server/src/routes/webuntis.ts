@@ -866,12 +866,12 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           action: 'WEBUNTIS_OUTBOX_RETRY',
           entity: 'user',
           entityId: user.id,
-          payload: { requeued: 0, processed: 0, succeeded: 0, failed: 0 },
+          payload: { requeued: 0 },
         });
         return reply.send({
           success: true,
+          queued: false,
           requeued: 0,
-          result: { processed: 0, succeeded: 0, retried: 0, failed: 0 },
         });
       }
 

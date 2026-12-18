@@ -1842,6 +1842,8 @@ describe('Recovery email lifecycle routes', () => {
   beforeEach(() => {
     emailMocks.smtpConfigured = true;
     emailMocks.sentMails = [];
+    emailMocks.sendMailDelayMs = 0;
+    emailMocks.sendMailError = null;
     mockState.password_resets = [];
     mockState.audit_logs = [];
     mockState.teachers = [
@@ -2087,7 +2089,12 @@ describe('Recovery email lifecycle routes', () => {
       payload: { identifier: 'ber' },
     });
     expect(forgotRes.statusCode).toBe(200);
-    expect(emailMocks.sentMails).toHaveLength(1);
+    await vi.waitFor(
+      () => {
+        expect(emailMocks.sentMails).toHaveLength(1);
+      },
+      { timeout: 2000 },
+    );
     expect(emailMocks.sentMails[0].to).toEqual(['anna.berger@schule.at']);
   });
 
