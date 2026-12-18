@@ -1,7 +1,9 @@
 package at.ac.mstelfs.smile.ui
 
+import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.AssessmentRank
 import at.ac.mstelfs.smile.data.BehaviorTag
+import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.ClassPupilsResponse
 import at.ac.mstelfs.smile.data.PupilWithData
@@ -14,6 +16,8 @@ import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableLesson
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
+import at.ac.mstelfs.smile.data.WebUntisAbsenceItem
+import at.ac.mstelfs.smile.data.WebUntisAbsencesResponse
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,7 +58,7 @@ class TabViewModelsTest {
             elapsedMs < delayMs * 4,
         )
 
-        // Exact request counts: 7 total (Wave 1 includes getBehaviorTags), with getActiveTimeouts called only once.
+        // Exact request counts: 8 total (Wave 1 includes getBehaviorTags, Wave 2 includes WebUntis absences), with getActiveTimeouts called only once.
         assertEquals(1, api.classesCalls.get())
         assertEquals(1, api.timetableCalls.get())
         assertEquals(1, api.activeTimeoutsCalls.get())
@@ -62,7 +66,8 @@ class TabViewModelsTest {
         assertEquals(1, api.classPupilsCalls.get())
         assertEquals(1, api.classCardsCalls.get())
         assertEquals(1, api.classTimeoutsCalls.get())
-        assertEquals(7, api.totalCalls())
+        assertEquals(1, api.webUntisAbsencesCalls.get())
+        assertEquals(8, api.totalCalls())
 
         val state = vm.uiState.value
         assertTrue(state.hasLoadedInitialData)
@@ -72,6 +77,7 @@ class TabViewModelsTest {
         assertEquals(1, state.pupils.size)
         assertEquals(1, state.classCards.size)
         assertEquals(1, state.classTimeouts.size)
+        assertEquals(ClassAbsencesStatus.Loaded, state.absencesStatus)
         assertEquals(listOf(2), emittedBadgeCounts)
     }
 
@@ -120,7 +126,8 @@ class TabViewModelsTest {
         assertEquals(1, api.classPupilsCalls.get())
         assertEquals(1, api.classCardsCalls.get())
         assertEquals(1, api.classTimeoutsCalls.get())
-        assertEquals(5, api.totalCalls())
+        assertEquals(1, api.webUntisAbsencesCalls.get())
+        assertEquals(6, api.totalCalls())
     }
 
     @Test
@@ -143,7 +150,8 @@ class TabViewModelsTest {
         assertEquals(1, api.classCardsCalls.get())
         assertEquals(1, api.classTimeoutsCalls.get())
         assertEquals(1, api.activeTimeoutsCalls.get())
-        assertEquals(4, api.totalCalls())
+        assertEquals(1, api.webUntisAbsencesCalls.get())
+        assertEquals(5, api.totalCalls())
     }
 
     @Test
@@ -187,6 +195,51 @@ class TabViewModelsTest {
 
         assertNull(vm.uiState.value.errorMessage)
         assertEquals(2, vm.uiState.value.behaviorTags.size)
+    }
+
+    @Test
+    fun schulalltagAbsencesFailOpenOn409AndNetworkErrorsAndClearOnClassSwitch() = runBlocking {
+        // 409 WEBUNTIS_NOT_CONNECTED -> Disconnected status, roster still loads cleanly
+        val disconnectedApi = FakeSmileApi(
+            delayMs = 10L,
+            absencesError = ApiException.ServerError(409, "Nicht verbunden", "WEBUNTIS_NOT_CONNECTED"),
+        )
+        val vmDisconnected = SchulalltagViewModel(disconnectedApi)
+        vmDisconnected.ensureInitialLoaded()
+        assertNull(vmDisconnected.uiState.value.errorMessage)
+        assertEquals(1, vmDisconnected.uiState.value.pupils.size)
+        assertTrue(vmDisconnected.uiState.value.absences.isEmpty())
+        assertEquals(ClassAbsencesStatus.Disconnected, vmDisconnected.uiState.value.absencesStatus)
+
+        // Network/5xx error -> Unavailable status, roster still loads cleanly
+        val unavailableApi = FakeSmileApi(
+            delayMs = 10L,
+            absencesError = ApiException.NetworkError("Timeout"),
+        )
+        val vmUnavailable = SchulalltagViewModel(unavailableApi)
+        vmUnavailable.ensureInitialLoaded()
+        assertNull(vmUnavailable.uiState.value.errorMessage)
+        assertEquals(1, vmUnavailable.uiState.value.pupils.size)
+        assertTrue(vmUnavailable.uiState.value.absences.isEmpty())
+        assertEquals(ClassAbsencesStatus.Unavailable, vmUnavailable.uiState.value.absencesStatus)
+
+        // Switching classes clears stale absences and loads the new class's absences
+        val classScopedApi = FakeSmileApi(
+            delayMs = 10L,
+            absencesByClass = mapOf(
+                2 to listOf(WebUntisAbsenceItem(id = 1, studentId = 101, startTime = "08:00", endTime = "12:00", excused = true)),
+                1 to emptyList(),
+            ),
+        )
+        val vmSwitch = SchulalltagViewModel(classScopedApi)
+        vmSwitch.ensureInitialLoaded()
+        assertEquals(1, vmSwitch.uiState.value.absences.size)
+        assertEquals(ClassAbsencesStatus.Loaded, vmSwitch.uiState.value.absencesStatus)
+
+        vmSwitch.selectClass(1)
+        assertEquals(1, vmSwitch.uiState.value.selectedClassId)
+        assertTrue(vmSwitch.uiState.value.absences.isEmpty())
+        assertEquals(ClassAbsencesStatus.Loaded, vmSwitch.uiState.value.absencesStatus)
     }
 
     // MARK: - LernwerkstattViewModel tests
@@ -393,6 +446,8 @@ class TabViewModelsTest {
         private val failTimeoutHistory: Boolean = false,
         private val historyPageProvider: ((Int) -> TimeoutHistoryPage)? = null,
         var failBehaviorTags: Boolean = false,
+        private val absencesError: Throwable? = null,
+        private val absencesByClass: Map<Int, List<WebUntisAbsenceItem>> = emptyMap(),
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
@@ -402,6 +457,7 @@ class TabViewModelsTest {
         val classPupilsCalls = AtomicInteger(0)
         val classCardsCalls = AtomicInteger(0)
         val classTimeoutsCalls = AtomicInteger(0)
+        val webUntisAbsencesCalls = AtomicInteger(0)
         val statisticsCalls = AtomicInteger(0)
         var lastStatisticsClassId: String? = null
         var lastHistoryQuery: String? = null
@@ -418,6 +474,7 @@ class TabViewModelsTest {
                 classPupilsCalls.get() +
                 classCardsCalls.get() +
                 classTimeoutsCalls.get() +
+                webUntisAbsencesCalls.get() +
                 statisticsCalls.get()
 
         fun resetCounters() {
@@ -429,6 +486,7 @@ class TabViewModelsTest {
             classPupilsCalls.set(0)
             classCardsCalls.set(0)
             classTimeoutsCalls.set(0)
+            webUntisAbsencesCalls.set(0)
             statisticsCalls.set(0)
         }
 
@@ -583,6 +641,14 @@ class TabViewModelsTest {
                 offset = offset,
                 hasMore = false,
             )
+        }
+
+        override suspend fun getWebUntisAbsences(date: String, classId: Int?): WebUntisAbsencesResponse {
+            webUntisAbsencesCalls.incrementAndGet()
+            if (delayMs > 0) delay(delayMs)
+            absencesError?.let { throw it }
+            val items = if (classId != null) absencesByClass[classId].orEmpty() else emptyList()
+            return WebUntisAbsencesResponse(absences = items)
         }
 
         override suspend fun getStatistics(classId: String): StatisticsResponse {

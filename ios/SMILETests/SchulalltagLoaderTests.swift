@@ -96,6 +96,10 @@ final class SchulalltagLoaderTests: XCTestCase {
             classTimeoutsCalls += 1
             return try await simulateRequest { demo.getClassTimeouts(classId: classId) }
         }
+
+        func getWebUntisAbsences(date: String, classId: Int?) async throws -> WebUntisAbsencesResponse {
+            return try await simulateRequest { WebUntisAbsencesResponse(absences: []) }
+        }
     }
 
     func testInitialLoadCallsActiveTimeoutsOnceAcrossTwoParallelWaves() async throws {

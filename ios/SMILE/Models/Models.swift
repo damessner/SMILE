@@ -564,3 +564,118 @@ struct PupilBehaviorProfile: Codable, Equatable {
     let calculation: PupilStageCalculation
     let actions: [PupilBehaviorActionItem]?
 }
+
+// MARK: - WebUntis Absences
+
+struct WebUntisAbsenceItem: Codable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let studentId: Int
+    let studentName: String?
+    let classId: Int?
+    let className: String?
+    let startTime: String?
+    let endTime: String?
+    let startDate: String?
+    let endDate: String?
+    let reason: String?
+    let excused: Bool
+    let text: String?
+
+    init(
+        id: Int,
+        studentId: Int,
+        studentName: String? = nil,
+        classId: Int? = nil,
+        className: String? = nil,
+        startTime: String? = nil,
+        endTime: String? = nil,
+        startDate: String? = nil,
+        endDate: String? = nil,
+        reason: String? = nil,
+        excused: Bool = false,
+        text: String? = nil
+    ) {
+        self.id = id
+        self.studentId = studentId
+        self.studentName = studentName
+        self.classId = classId
+        self.className = className
+        self.startTime = startTime
+        self.endTime = endTime
+        self.startDate = startDate
+        self.endDate = endDate
+        self.reason = reason
+        self.excused = excused
+        self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case studentId
+        case studentName
+        case classId
+        case className
+        case startTime
+        case endTime
+        case startDate
+        case endDate
+        case reason
+        case excused
+        case text
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(Int.self, forKey: .id)
+        self.studentId = try container.decode(Int.self, forKey: .studentId)
+        self.studentName = try container.decodeIfPresent(String.self, forKey: .studentName)
+        self.classId = try container.decodeIfPresent(Int.self, forKey: .classId)
+        self.className = try container.decodeIfPresent(String.self, forKey: .className)
+        self.startTime = try container.decodeIfPresent(String.self, forKey: .startTime)
+        self.endTime = try container.decodeIfPresent(String.self, forKey: .endTime)
+        self.startDate = try container.decodeIfPresent(String.self, forKey: .startDate)
+        self.endDate = try container.decodeIfPresent(String.self, forKey: .endDate)
+        self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        self.excused = try container.decodeIfPresent(Bool.self, forKey: .excused) ?? false
+        self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    }
+}
+
+struct WebUntisAbsencesResponse: Codable, Equatable, Sendable {
+    let absences: [WebUntisAbsenceItem]
+
+    init(absences: [WebUntisAbsenceItem] = []) {
+        self.absences = absences
+    }
+}
+
+enum ClassAbsencesStatus: Equatable, Sendable {
+    case idle
+    case loading
+    case loaded
+    case disconnected
+    case unavailable
+}
+
+struct ActivePupilAbsence: Equatable, Sendable {
+    let studentId: Int
+    let absence: WebUntisAbsenceItem
+    let timeRangeLabel: String?
+    let excused: Bool
+    let reason: String?
+
+    var pillDetails: String {
+        var parts: [String] = []
+        if let timeRangeLabel, !timeRangeLabel.isEmpty {
+            parts.append(timeRangeLabel)
+        }
+        parts.append(excused ? "Entschuldigt" : "Unentschuldigt")
+        return parts.joined(separator: " · ")
+    }
+
+    var pillLabel: String {
+        let details = pillDetails
+        return details.isEmpty ? "Abwesend" : "Abwesend · \(details)"
+    }
+}
+

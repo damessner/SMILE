@@ -494,6 +494,21 @@ final class APIClient: ObservableObject {
         return try await request("/classes/\(classId)/pupils")
     }
 
+    func getWebUntisAbsences(date: String, classId: Int? = nil) async throws -> WebUntisAbsencesResponse {
+        if isDemoMode { return WebUntisAbsencesResponse(absences: []) }
+        var queryItems: [String] = []
+        let trimmedDate = date.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedDate.isEmpty,
+           let encoded = trimmedDate.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("date=\(encoded)")
+        }
+        if let classId {
+            queryItems.append("classId=\(classId)")
+        }
+        let query = queryItems.isEmpty ? "" : "?\(queryItems.joined(separator: "&"))"
+        return try await request("/webuntis/absences\(query)")
+    }
+
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
 
     func getBehaviorTags(targetType: String? = nil) async throws -> [BehaviorTag] {

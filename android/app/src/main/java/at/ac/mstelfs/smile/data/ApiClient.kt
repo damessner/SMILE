@@ -83,6 +83,8 @@ interface SmileApi {
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse
     suspend fun getStatistics(classId: String, startDate: String?, endDate: String?): StatisticsResponse =
         getStatistics(classId)
+    suspend fun getWebUntisAbsences(date: String, classId: Int? = null): WebUntisAbsencesResponse =
+        WebUntisAbsencesResponse()
 }
 
 /**
@@ -565,6 +567,16 @@ class ApiClient(private val appContext: Context) : SmileApi {
     override suspend fun getClassPupils(classId: Int): ClassPupilsResponse {
         if (isDemoMode.value) return demoService.getClassPupils(classId)
         return request("/classes/$classId/pupils")
+    }
+
+    override suspend fun getWebUntisAbsences(date: String, classId: Int?): WebUntisAbsencesResponse {
+        if (isDemoMode.value) return WebUntisAbsencesResponse()
+        val params = buildList {
+            if (date.isNotBlank()) add("date=$date")
+            if (classId != null) add("classId=$classId")
+        }.joinToString("&")
+        val suffix = if (params.isEmpty()) "" else "?$params"
+        return request("/webuntis/absences$suffix")
     }
 
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
