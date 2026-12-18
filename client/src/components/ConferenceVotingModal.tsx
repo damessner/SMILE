@@ -419,10 +419,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       aria-labelledby="conference-mode-title"
       tabIndex={-1}
       onKeyDown={handleDialogKeyDown}
-      className="fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
+      className="fullscreen-modal-shell fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
     >
       {/* Top Vollbild Header Bar */}
-      <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
+      <div className="p-3.5 px-3 sm:px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
@@ -490,7 +490,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         </div>
 
         {/* Right Action Controls & View Switcher */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="hidden lg:flex items-center gap-3 text-sm text-on-surface-muted tabular">
             <span className="flex items-center gap-1.5 text-caution font-bold bg-amber-400/10 px-2.5 py-1 rounded-xl border border-amber-400/20">
               <Calendar className="w-3.5 h-3.5" />
@@ -616,7 +616,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         /* ========================================================================= */
         /* WALKTHROUGH PRESENTATION MODE (Schüler für Schüler Beamer-Präsentation)   */
         /* ========================================================================= */
-        <div data-mode="beamer" className="flex-1 flex flex-col justify-between overflow-y-auto p-4 md:p-6 max-w-6xl w-full mx-auto">
+        <div data-mode="beamer" className="fullscreen-modal-pane flex-1 flex flex-col justify-between overflow-y-auto p-4 md:p-6 max-w-6xl w-full mx-auto">
           {(() => {
             const p = currentPupil;
             const cur = pupilVotes[p.id] || {
@@ -1133,8 +1133,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         /* ========================================================================= */
         /* TABLE OVERVIEW MODE                                                       */
         /* ========================================================================= */
-        <div className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80">
-          <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
+        <div className="fullscreen-modal-pane flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80">
+          <div className="fullscreen-modal-sticky sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
                 <h4 className="text-sm font-extrabold text-on-surface">

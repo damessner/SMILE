@@ -288,7 +288,11 @@ const MiniBars: React.FC<{
               <span className={`text-sm font-bold mt-2 ${isSelected ? 'text-accent' : 'text-on-surface-variant'}`}>
                 {d.label}
               </span>
-              {d.sub && <span className="text-2xs text-on-surface-muted truncate max-w-full">{d.sub}</span>}
+              {d.sub && (
+                <span className="text-2xs text-on-surface-muted break-words text-center max-w-full">
+                  {d.sub}
+                </span>
+              )}
               <span
                 className={`text-2xs font-bold tabular mt-0.5 ${
                   d.count > 0 ? 'text-on-surface' : 'text-on-surface-muted'
@@ -1901,7 +1905,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             {weekdayItems.length > 0 ? (
               <MiniBars
                 items={weekdayItems}
-                colsClass="grid-cols-5"
+                colsClass="grid-cols-3 sm:grid-cols-5"
                 activeClass="bg-accent"
                 selectedKey={drilldown?.day ?? null}
                 onSelect={handleToggleWeekday}
@@ -1926,7 +1930,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             {periodItems.length > 0 ? (
               <MiniBars
                 items={periodItems}
-                colsClass="grid-cols-6"
+                colsClass="grid-cols-3 sm:grid-cols-6"
                 activeClass="bg-orange-500"
                 selectedKey={drilldown?.period ?? null}
                 onSelect={handleTogglePeriod}

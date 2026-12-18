@@ -137,3 +137,68 @@ describe('lint-a11y heading hierarchy rules', () => {
     assert.match(violations[2], /<h1> inside \.map\(\) callback/);
   });
 });
+
+describe('lint-a11y WCAG 1.4.10 reflow guardrails', () => {
+  it('allows responsive 5/6-column grids, fullscreen-modal-shell, and responsive date grids', () => {
+    const code = `
+      export function ReflowSafeView() {
+        return (
+          <div className="fullscreen-modal-shell fixed inset-0 flex flex-col h-screen overflow-hidden">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2" />
+            <MiniBars colsClass="grid-cols-3 sm:grid-cols-5" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="d1" type="date" />
+            </div>
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'ReflowSafeView.tsx'), []);
+  });
+
+  it('flags unguarded grid-cols-5 and grid-cols-6 in className and colsClass', () => {
+    const code = `
+      export function FixedGrids() {
+        return (
+          <div>
+            <div className="grid grid-cols-5 gap-1.5" />
+            <MiniBars colsClass="grid-cols-6" />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'FixedGrids.tsx');
+    assert.equal(violations.length, 2);
+    assert.match(violations[0], /unguarded grid-cols-5/);
+    assert.match(violations[1], /unguarded grid-cols-6/);
+  });
+
+  it('flags h-screen overflow-hidden containers missing fullscreen-modal-shell', () => {
+    const code = `
+      export function LockedModal() {
+        return <div className="fixed inset-0 h-screen overflow-hidden flex flex-col" />;
+      }
+    `;
+    const violations = lintSourceText(code, 'LockedModal.tsx');
+    assert.equal(violations.length, 1);
+    assert.match(violations[0], /h-screen overflow-hidden without fullscreen-modal-shell/);
+  });
+
+  it('flags <input type="date"> inside unguarded grid-cols-2 containers', () => {
+    const code = `
+      export function SqueezedDatePicker() {
+        return (
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              Datum
+              <input type="date" />
+            </label>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'SqueezedDatePicker.tsx');
+    assert.equal(violations.length, 1);
+    assert.match(violations[0], /<input type="date"> inside unguarded grid-cols-2/);
+  });
+});
