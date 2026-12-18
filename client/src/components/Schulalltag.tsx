@@ -53,7 +53,7 @@ import {
 } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { LiveRegion } from './ui';
+import { hasOpenDialog, LiveRegion } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
@@ -2002,18 +2002,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // the first visible row in filteredPupils when nothing is expanded.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Never hijack typing.
+      if (e.defaultPrevented || e.isComposing) return;
+      // Never hijack typing, native select type-ahead, or keyboard interaction inside dialogs.
       const el = e.target as HTMLElement | null;
       if (
         el &&
         (el.tagName === 'INPUT' ||
           el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
+          el.tagName === 'SELECT' ||
+          el.isContentEditable ||
+          (el instanceof Element &&
+            Boolean(el.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'))))
       ) {
         return;
       }
       // A modal is open: the dialog owns the keyboard.
-      if (activeCardModal || redCardTarget || timeoutTarget || activeProfilePupilId !== null) return;
+      if (
+        activeCardModal ||
+        redCardTarget ||
+        timeoutTarget ||
+        resolveTarget ||
+        activeProfilePupilId !== null ||
+        hasOpenDialog()
+      ) {
+        return;
+      }
       if (isLwView || isAllClassesView) return;
 
       // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
@@ -2110,6 +2123,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     activeCardModal,
     redCardTarget,
     timeoutTarget,
+    resolveTarget,
     activeProfilePupilId,
     isLwView,
     isAllClassesView,

@@ -2,7 +2,7 @@ import { StrictMode, useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Dialog } from './Dialog';
+import { Dialog, hasOpenDialog } from './index';
 import { useDialogA11y } from './useDialogA11y';
 import { ToastProvider, useToast } from '../Toast';
 import { ConfirmProvider, useConfirm } from '../ConfirmDialog';
@@ -263,6 +263,35 @@ describe('useDialogA11y', () => {
   });
 });
 
+function NestedDialogsHarness() {
+  const [parentOpen, setParentOpen] = useState(false);
+  const [childOpen, setChildOpen] = useState(false);
+
+  return (
+    <div>
+      <button type="button" onClick={() => setParentOpen(true)}>
+        Open parent
+      </button>
+      {parentOpen && (
+        <Dialog onClose={() => setParentOpen(false)} labelledBy="has-open-parent-title">
+          <h2 id="has-open-parent-title">Parent Dialog</h2>
+          <button type="button" onClick={() => setChildOpen(true)}>
+            Open child
+          </button>
+        </Dialog>
+      )}
+      {childOpen && (
+        <Dialog onClose={() => setChildOpen(false)} labelledBy="has-open-child-title">
+          <h2 id="has-open-child-title">Child Dialog</h2>
+          <button type="button" onClick={() => setChildOpen(false)}>
+            Close child
+          </button>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
 describe('dialogStack portal, inertness, and toast exemption', () => {
   it('portals Dialog to document.body, sets inert and aria-hidden="true" on #root, and restores exact prior attributes on close', async () => {
     const user = userEvent.setup();
@@ -489,5 +518,40 @@ describe('dialogStack portal, inertness, and toast exemption', () => {
     } finally {
       rootEl.remove();
     }
+  });
+
+  it('tracks hasOpenDialog across single and nested dialog mount and unmount cycles', async () => {
+    const user = userEvent.setup();
+
+    expect(hasOpenDialog()).toBe(false);
+    const { unmount } = render(<NestedDialogsHarness />);
+    expect(hasOpenDialog()).toBe(false);
+
+    // Mount single dialog -> true
+    await user.click(screen.getByRole('button', { name: 'Open parent' }));
+    expect(screen.getByRole('dialog', { name: 'Parent Dialog' })).toBeInTheDocument();
+    expect(hasOpenDialog()).toBe(true);
+
+    // Mount nested dialog -> still true
+    await user.click(screen.getByRole('button', { name: 'Open child' }));
+    expect(screen.getByRole('dialog', { name: 'Child Dialog' })).toBeInTheDocument();
+    expect(hasOpenDialog()).toBe(true);
+
+    // Close nested dialog -> still true while parent remains open
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Child Dialog' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Parent Dialog' })).toBeInTheDocument();
+    expect(hasOpenDialog()).toBe(true);
+
+    // Close parent dialog -> false
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(hasOpenDialog()).toBe(false);
+
+    // Re-open and unmount host directly -> cleanup sets hasOpenDialog back to false
+    await user.click(screen.getByRole('button', { name: 'Open parent' }));
+    expect(hasOpenDialog()).toBe(true);
+    unmount();
+    expect(hasOpenDialog()).toBe(false);
   });
 });
