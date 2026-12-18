@@ -28,6 +28,7 @@ import { evaluationRoutes } from './routes/evaluations.js';
 import { conferenceRoutes } from './routes/conferences.js';
 import { backupRoutes } from './routes/backup.js';
 import { webuntisRoutes } from './routes/webuntis.js';
+import { docsRoutes } from './routes/docs.js';
 import { statisticsRoutes } from './routes/statistics.js';
 import { timetableRoutes } from './routes/timetable.js';
 import { timeoutRoutes } from './routes/timeouts.js';
@@ -272,6 +273,9 @@ export async function buildServer(
   await fastify.register(backupRoutes, { prefix: '/api/backup' });
   await fastify.register(webuntisRoutes, { prefix: '/api/webuntis' });
 
+  // --- Public user documentation ------------------------------------------
+  await fastify.register(docsRoutes, { prefix: '/docs' });
+
   // --- Static client ------------------------------------------------------
   const clientDistPath = path.resolve(
     options?.clientDistPath ?? path.resolve(__dirname, '../../client/dist'),
@@ -313,7 +317,9 @@ export async function buildServer(
 
     fastify.setNotFoundHandler((request, reply) => {
       const url = request.raw.url ?? '';
-      if (!url.startsWith('/api') && !url.startsWith('/ws')) {
+      const pathname = url.split('?', 1)[0] ?? '';
+      const isDocsPath = pathname === '/docs' || pathname.startsWith('/docs/');
+      if (!url.startsWith('/api') && !url.startsWith('/ws') && !isDocsPath) {
         reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
         return reply.sendFile('index.html');
       }

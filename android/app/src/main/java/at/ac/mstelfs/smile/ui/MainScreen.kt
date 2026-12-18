@@ -1,19 +1,31 @@
 package at.ac.mstelfs.smile.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
@@ -57,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
+import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
@@ -313,9 +326,13 @@ private fun AccountSheetContent(
         return
     }
 
+    val isDemoMode by api.isDemoMode.collectAsState()
+    val docsBaseUrl = if (isDemoMode) null else ServerAddress.normalizeServerURL(api.baseURL)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -323,12 +340,51 @@ private fun AccountSheetContent(
         AccountRow("Name", user.displayName)
         AccountRow("Kürzel / Login", user.shortBadge)
         AccountRow("Rolle", roleLabel(user.role))
-        AccountRow("Server", if (api.isDemoMode.value) "Demo-Modus (Offline)" else api.baseURL)
+        AccountRow("Server", if (isDemoMode) "Demo-Modus (Offline)" else api.baseURL)
         AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(vertical = 8.dp))
+        Spacer(modifier = Modifier.padding(vertical = 8.dp))
         androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
             Icon(Icons.Default.Refresh, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
             Text("Versionsverlauf")
+        }
+        Spacer(modifier = Modifier.padding(vertical = 4.dp))
+        Text(
+            "Hilfe & Support",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+        )
+        if (docsBaseUrl != null) {
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/SMILE_Benutzerhandbuch.pdf") },
+            ) {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Benutzerhandbuch (PDF)")
+            }
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/SMILE_Bewertungs_Guide.pdf") },
+            ) {
+                Icon(Icons.Default.Description, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Bewertungs-Guide (PDF)")
+            }
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/support.html") },
+            ) {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("FAQ & Support-Seite")
+            }
+        }
+        androidx.compose.material3.TextButton(
+            onClick = { openExternalUri(context, "mailto:smile@ms-telfs.at") },
+        ) {
+            Icon(Icons.Default.Email, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Support per E-Mail (smile@ms-telfs.at)")
         }
         if (hasSavedCredentials) {
             androidx.compose.material3.TextButton(onClick = {
@@ -355,6 +411,15 @@ private fun AccountRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun openExternalUri(context: Context, uriString: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString))
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // No browser or mail client available on this device.
     }
 }
 
