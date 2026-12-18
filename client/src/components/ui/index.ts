@@ -21,6 +21,7 @@ export {
 export { Skeleton, SkeletonText } from './Skeleton';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Dialog, type DialogProps } from './Dialog';
+export { hasOpenDialog } from './dialogStack';
 export { useDialogA11y, type DialogA11yOptions } from './useDialogA11y';
 export { useMenuA11y, type MenuA11yOptions } from './useMenuA11y';
 export { SortableHeader, type SortableHeaderProps, type SortDirection } from './SortableHeader';
