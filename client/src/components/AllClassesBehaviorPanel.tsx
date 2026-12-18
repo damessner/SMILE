@@ -521,9 +521,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`flex flex-wrap sm:flex-nowrap gap-1.5 w-full lg:w-auto shrink-0 transition-opacity ${
-                        multiSelectMode ? 'opacity-50' : ''
-                      }`}
+                      className="flex flex-wrap sm:flex-nowrap gap-1.5 w-full lg:w-auto shrink-0"
                     >
                       {ACTION_STYLES.map((style) => (
                         <button
@@ -533,7 +531,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                           disabled={!pupil.canRecord}
                           title={pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'}
                           aria-label={`${style.label} für ${pupil.fullName} – ${style.title}`}
-                          className={`pressable focus-ring min-h-[48px] flex-1 basis-[calc(33%-0.25rem)] sm:flex-none sm:min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${style.className}`}
+                          className={`pressable focus-ring min-h-[48px] flex-1 basis-[calc(33%-0.25rem)] sm:flex-none sm:min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${
+                            multiSelectMode ? 'card-action-muted' : style.className
+                          }`}
                         >
                           {style.icon}
                           <span>{style.label}</span>

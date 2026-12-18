@@ -149,7 +149,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
           >
             {isAllSubjectsMode ? <Sparkles className="w-3.5 h-3.5 text-caution shrink-0" /> : <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />}
             <span>{isAllSubjectsMode ? '🌟 Gesamtbewertung' : mySubject.name}</span>
-            <span className="font-mono text-2xs opacity-75">
+            <span className="font-mono text-2xs">
               [{isAllSubjectsMode ? mySubjects.map((s) => s.code).join(' + ') : mySubject.code}]
             </span>
           </div>

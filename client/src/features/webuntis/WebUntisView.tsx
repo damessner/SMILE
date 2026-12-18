@@ -1091,10 +1091,10 @@ export function WebUntisView({
               </span>
             </p>
             {outboxRetryNotice && (
-              <p className="text-2xs opacity-90">{outboxRetryNotice}</p>
+              <p className="text-2xs">{outboxRetryNotice}</p>
             )}
             {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError && (
-              <p className="text-2xs opacity-80">
+              <p className="text-2xs">
                 Letzter Fehler: {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError}
               </p>
             )}

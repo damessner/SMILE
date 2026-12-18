@@ -332,3 +332,54 @@ describe('lint-a11y WCAG 1.4.10 reflow guardrails', () => {
     assert.match(violations[0], /<input type="date"> inside unguarded grid-cols-2/);
   });
 });
+
+describe('lint-a11y active opacity contrast rules', () => {
+  it('flags opacity-50 and opacity-60 on interactive containers and active text elements', () => {
+    const code = `
+      export function DimmedControls({ multiSelectMode, isAbsent }: { multiSelectMode: boolean; isAbsent: boolean }) {
+        return (
+          <div>
+            <div className={isAbsent ? 'opacity-60' : ''}>
+              <span>Noah Abwesend</span>
+            </div>
+            <div className={multiSelectMode ? 'opacity-50' : ''}>
+              <button type="button">Grün</button>
+            </div>
+            <span className="tabular opacity-70">12</span>
+            <p className="text-2xs opacity-80">Hinweis</p>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'DimmedControls.tsx');
+    assert.equal(violations.length, 4);
+    assert.match(violations[0], /opacity-60/);
+    assert.match(violations[1], /opacity-50/);
+    assert.match(violations[2], /opacity-70/);
+    assert.match(violations[3], /opacity-80/);
+  });
+
+  it('allows disabled:opacity-*, aria-hidden="true" elements, opacity-0, and opacity-100', () => {
+    const code = `
+      export function AllowedOpacity({ hidden }: { hidden: boolean }) {
+        return (
+          <div>
+            <button type="button" disabled className="disabled:opacity-40 disabled:cursor-not-allowed">
+              Speichern
+            </button>
+            <span aria-hidden="true" className="opacity-60">
+              0
+            </span>
+            <div aria-hidden="true">
+              <span className="opacity-75">Dekorativ</span>
+            </div>
+            <div className={hidden ? 'opacity-0' : 'opacity-100'}>
+              <span>Sichtbar</span>
+            </div>
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'AllowedOpacity.tsx'), []);
+  });
+});
