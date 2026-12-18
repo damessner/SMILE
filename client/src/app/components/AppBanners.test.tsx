@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebUntisOutboxResponse } from '../../services/api';
+import type { HandoffAlert } from '../hooks/useHandoffAlerts';
 import { AppBanners } from './AppBanners';
 
 function makeOutbox(overrides: Partial<WebUntisOutboxResponse> = {}): WebUntisOutboxResponse {
@@ -118,5 +119,108 @@ describe('AppBanners WebUntis sync error banner', () => {
     expect(loadingBtn).toBeDisabled();
     // Auth error while connected shows both Erneut senden and WebUntis verknüpfen
     expect(screen.getByRole('button', { name: 'WebUntis verknüpfen' })).toBeInTheDocument();
+  });
+});
+
+function makeHandoffAlert(overrides: Partial<HandoffAlert> = {}): HandoffAlert {
+  return {
+    id: 'ha-1',
+    status: 'no_show',
+    pupilName: 'Lukas Berger',
+    className: '3B',
+    resolvedAt: '2026-12-18T08:18:00.000Z',
+    resolutionNote: 'Nicht in der Lernwerkstatt erschienen · bitte Verbleib prüfen',
+    resolvedByShort: null,
+    ...overrides,
+  };
+}
+
+describe('AppBanners Lernwerkstatt handoff alerts', () => {
+  it('renders no_show (critical) and resolved (positive) handoff banners with Verstanden actions', () => {
+    const onDismiss = vi.fn();
+    const onDismissAll = vi.fn();
+    const alerts: HandoffAlert[] = [
+      makeHandoffAlert({ id: 'ha-noshow', status: 'no_show' }),
+      makeHandoffAlert({
+        id: 'ha-resolved',
+        status: 'resolved',
+        pupilName: 'Mia Gruber',
+        className: '3B',
+        resolvedAt: '2026-12-18T08:14:00.000Z',
+        resolutionNote: 'Arbeitsauftrag vollständig erledigt, ruhig zurückgekehrt',
+      }),
+    ];
+
+    render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        handoffAlerts={alerts}
+        onDismissHandoffAlert={onDismiss}
+        onDismissAllHandoffAlerts={onDismissAll}
+      />,
+    );
+
+    const noShowBanner = screen.getByRole('alert');
+    expect(noShowBanner).toHaveTextContent('Nicht erschienen: Lukas Berger (Klasse 3B)');
+    expect(noShowBanner).toHaveTextContent(
+      'Nicht in der Lernwerkstatt erschienen · bitte Verbleib prüfen',
+    );
+
+    const resolvedBanner = screen.getByRole('status');
+    expect(resolvedBanner).toHaveTextContent(
+      'Rückkehr aus der Lernwerkstatt: Mia Gruber (Klasse 3B)',
+    );
+    expect(resolvedBanner).toHaveTextContent(
+      'Rückmeldung: Arbeitsauftrag vollständig erledigt, ruhig zurückgekehrt',
+    );
+
+    const dismissButtons = screen.getAllByRole('button', { name: 'Verstanden' });
+    expect(dismissButtons).toHaveLength(2);
+    fireEvent.click(dismissButtons[0]!);
+    expect(onDismiss).toHaveBeenCalledWith('ha-noshow');
+
+    const dismissAllBtn = screen.getByRole('button', { name: 'Alle bestätigen (2)' });
+    fireEvent.click(dismissAllBtn);
+    expect(onDismissAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits visible handoff alerts to 3 and expands additional items on toggle', () => {
+    const alerts: HandoffAlert[] = [
+      makeHandoffAlert({ id: 'h-1', pupilName: 'Kind 1', status: 'no_show' }),
+      makeHandoffAlert({ id: 'h-2', pupilName: 'Kind 2', status: 'resolved' }),
+      makeHandoffAlert({ id: 'h-3', pupilName: 'Kind 3', status: 'resolved' }),
+      makeHandoffAlert({ id: 'h-4', pupilName: 'Kind 4', status: 'resolved' }),
+      makeHandoffAlert({ id: 'h-5', pupilName: 'Kind 5', status: 'resolved' }),
+    ];
+
+    render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        handoffAlerts={alerts}
+        onDismissHandoffAlert={vi.fn()}
+        onDismissAllHandoffAlerts={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Kind 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Kind 3/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kind 4/)).toBeNull();
+    expect(screen.queryByText(/Kind 5/)).toBeNull();
+
+    const expandBtn = screen.getByRole('button', { name: 'Weitere 2 Meldungen anzeigen' });
+    fireEvent.click(expandBtn);
+
+    expect(screen.getByText(/Kind 4/)).toBeInTheDocument();
+    expect(screen.getByText(/Kind 5/)).toBeInTheDocument();
+
+    const collapseBtn = screen.getByRole('button', { name: 'Weniger anzeigen' });
+    fireEvent.click(collapseBtn);
+    expect(screen.queryByText(/Kind 4/)).toBeNull();
   });
 });

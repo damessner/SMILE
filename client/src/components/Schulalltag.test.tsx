@@ -1837,12 +1837,14 @@ describe('Schulalltag timeout polling gating (connection, visibility, view, in-f
     expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
 
     // Returning to the tab triggers an immediate refresh
+    vi.mocked(api.getClassTimeouts).mockClear();
     setVisibilityState('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
     });
     expect(api.getActiveTimeouts).toHaveBeenCalledTimes(2);
+    expect(api.getClassTimeouts).toHaveBeenCalledTimes(1);
   });
 
   it('deduplicates overlapping poll ticks and coalesces concurrent events into one follow-up fetch', async () => {

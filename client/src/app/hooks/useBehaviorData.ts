@@ -264,6 +264,10 @@ export function useBehaviorData({
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         void loadTimeoutsData({ rerunIfInFlight: true });
+        const classId = selectedClassIdRef.current;
+        if (classId) {
+          void loadClassTimeouts(classId, { rerunIfInFlight: true });
+        }
       }
     };
     window.addEventListener('smile:timeouts-updated', handleTimeoutsUpdated);
@@ -286,6 +290,10 @@ export function useBehaviorData({
     if (isLiveConnected) {
       if (!wasConnected && document.visibilityState === 'visible') {
         void loadTimeoutsData({ rerunIfInFlight: true });
+        const classId = selectedClassIdRef.current;
+        if (classId) {
+          void loadClassTimeouts(classId, { rerunIfInFlight: true });
+        }
       }
       return;
     }
@@ -300,7 +308,7 @@ export function useBehaviorData({
     return () => {
       clearInterval(interval);
     };
-  }, [enabled, hasSelectedClass, isLiveConnected, loadTimeoutsData]);
+  }, [enabled, hasSelectedClass, isLiveConnected, loadClassTimeouts, loadTimeoutsData]);
 
   const clearBehaviorState = useCallback(() => {
     classCardsGenerationRef.current += 1;
