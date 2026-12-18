@@ -748,7 +748,9 @@ describe('App offline banner and reconnect outbox', () => {
 
       // Open and verify the interactive queue drawer from the banner.
       fireEvent.click(screen.getByRole('button', { name: 'Warteschlange anzeigen' }));
-      expect(screen.getByRole('dialog', { name: /Offline-Warteschlange \(1\)/ })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('dialog', { name: /Offline-Warteschlange \(1\)/ }),
+      ).toBeInTheDocument();
       expect(screen.getByText('Lukas Berger · 1a')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Warteschlange schließen' }));
 

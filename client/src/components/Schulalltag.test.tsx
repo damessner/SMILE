@@ -1307,7 +1307,8 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
       await userEvent.click(returnBtn);
 
-      const dialog = await screen.findByRole('dialog');
+      await screen.findByText('Zurück in die Klasse');
+      const dialog = screen.getByRole('dialog');
       expect(within(dialog).getByText('Zurück in die Klasse')).toBeInTheDocument();
       expect(within(dialog).getByText(/Anna Multi · Klasse 3a · Time-Out/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Arbeitsblatt/)).toBeInTheDocument();
