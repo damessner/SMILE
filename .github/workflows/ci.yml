@@ -74,8 +74,8 @@ jobs:
       - run: npm run lint:a11y --workspace=client
       - name: Accessibility linter unit tests
         run: npm run test:a11y-lint --workspace=client
-      - name: 'Enforce node: import protocol'
-        run: npx biome lint --only=style/useNodejsImportProtocol .
+      - name: 'Enforce import guardrails (node: protocol and restricted imports)'
+        run: npx biome lint --only=style/useNodejsImportProtocol --only=style/noRestrictedImports .
       - run: npm run typecheck
       - name: Shell syntax
         run: find scripts -name '*.sh' -exec bash -n {} +

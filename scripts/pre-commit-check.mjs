@@ -19,9 +19,8 @@
 import { execFileSync } from 'node:child_process';
 import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const defaultRoot = resolve(import.meta.dirname, '..');
 const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const ZERO_SHA = '0000000000000000000000000000000000000000';
 const MAX_DIFF_BUFFER = 50 * 1024 * 1024;
@@ -702,6 +701,7 @@ export function runQualityChecks(
           'biome',
           'lint',
           '--only=style/useNodejsImportProtocol',
+          '--only=style/noRestrictedImports',
           '--no-errors-on-unmatched',
           ...jsTsFiles,
         ],
@@ -710,9 +710,11 @@ export function runQualityChecks(
     } catch (err) {
       const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
       failures.push({
-        check: 'biome-nodejs-import-protocol',
+        check: 'biome-import-rules',
         file: jsTsFiles.join(', '),
-        message: output || 'Node.js built-in imports must use the node: protocol.',
+        message:
+          output ||
+          'Node.js built-in imports must use the node: protocol and avoid restricted imports such as fileURLToPath.',
       });
     }
   }
@@ -846,7 +848,7 @@ function parseCliArgs(argv) {
 
 const isDirectRun =
   process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  resolve(process.argv[1]) === resolve(import.meta.filename);
 
 if (isDirectRun) {
   const opts = parseCliArgs(process.argv.slice(2));

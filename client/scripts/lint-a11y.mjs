@@ -21,10 +21,9 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const SRC = fileURLToPath(new URL('../src', import.meta.url));
+const SRC = resolve(import.meta.dirname, '../src');
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -574,7 +573,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
 }
 
 const isCliEntry =
-  Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  Boolean(process.argv[1]) && resolve(process.argv[1]) === import.meta.filename;
 
 if (isCliEntry) {
   const violations = [];

@@ -12,8 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { delimiter, join, resolve } from 'node:path';
 
 import {
   RUFF_PIPX_SPEC,
@@ -28,7 +27,7 @@ import {
 } from '../pre-commit-check.mjs';
 import { installHooks, shouldSkipHookInstall } from '../install-hooks.mjs';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const CHECK_SCRIPT = join(REPO_ROOT, 'scripts', 'pre-commit-check.mjs');
 const HOOK_SCRIPT = join(REPO_ROOT, '.githooks', 'pre-commit');
 

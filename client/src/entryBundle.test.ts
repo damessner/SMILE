@@ -1,10 +1,9 @@
 // @vitest-environment node
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
 
-const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const clientRoot = path.resolve(import.meta.dirname, '..');
 
 describe('Production entry bundle hygiene', () => {
   it('emits a separate vendor-react chunk and excludes tailwind-merge, RELEASES, auth screens, BehaviorTagPicker, and Lernwerkstatt from index-*.js', async () => {
