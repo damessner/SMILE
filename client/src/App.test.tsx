@@ -27,6 +27,8 @@ vi.mock('./services/api', () => ({
   getTimeoutEscalations: vi.fn(),
   getNotificationPreferences: vi.fn(),
   saveNotificationPreferences: vi.fn(),
+  getPasswordResetStatus: vi.fn().mockResolvedValue({ enabled: false }),
+  updateMyEmail: vi.fn(),
   getClassCards: vi.fn().mockResolvedValue([]),
   getClassTimeouts: vi.fn().mockResolvedValue([]),
   getActiveTimeouts: vi.fn().mockResolvedValue([]),

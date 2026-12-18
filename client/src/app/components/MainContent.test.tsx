@@ -59,6 +59,8 @@ function createModals(): AppModals {
     setReleaseHistoryOpen: vi.fn(),
     notificationSettingsOpen: false,
     setNotificationSettingsOpen: vi.fn(),
+    accountEmailOpen: false,
+    setAccountEmailOpen: vi.fn(),
     behaviorTagManagerOpen: false,
     setBehaviorTagManagerOpen: vi.fn(),
     webUntisConnectOpen: false,

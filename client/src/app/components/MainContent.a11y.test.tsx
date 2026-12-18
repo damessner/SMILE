@@ -86,6 +86,8 @@ const mockModals: AppModals = {
   setReleaseHistoryOpen: vi.fn(),
   notificationSettingsOpen: false,
   setNotificationSettingsOpen: vi.fn(),
+  accountEmailOpen: false,
+  setAccountEmailOpen: vi.fn(),
   onboardingOpen: false,
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,

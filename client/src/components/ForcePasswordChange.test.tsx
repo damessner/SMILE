@@ -6,6 +6,7 @@ import * as api from '../services/api';
 
 vi.mock('../services/api', () => ({
   changePassword: vi.fn(),
+  getPasswordResetStatus: vi.fn(),
   ApiError: class ApiError extends Error {},
 }));
 
@@ -19,6 +20,7 @@ const mockUser = {
 describe('ForcePasswordChange', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.getPasswordResetStatus).mockResolvedValue({ enabled: false });
   });
 
   it('renders inside a main landmark and links the 12-character hint to the new password input', () => {
@@ -84,5 +86,32 @@ describe('ForcePasswordChange', () => {
       expect(curInput).toBeInvalid();
     });
     expect(curInput).toHaveAccessibleDescription('Das bisherige Passwort ist falsch.');
+  });
+
+  it('offers an optional recovery email field when SMTP password reset is enabled', async () => {
+    vi.mocked(api.getPasswordResetStatus).mockResolvedValueOnce({ enabled: true });
+    vi.mocked(api.changePassword).mockResolvedValueOnce({
+      success: true,
+      user: { ...mockUser, mustChangePassword: false, email: 'o.fischer@schule.at' },
+    });
+    const onChanged = vi.fn();
+
+    render(<ForcePasswordChange user={mockUser} onChanged={onChanged} onLogout={vi.fn()} />);
+
+    const emailInput = await screen.findByLabelText('E-Mail-Adresse für Passwort-Reset (optional)');
+    await userEvent.type(screen.getByLabelText('Bisheriges Passwort'), 'OldStartPass1');
+    await userEvent.type(screen.getByLabelText('Neues Passwort'), 'StrongPassword123');
+    await userEvent.type(screen.getByLabelText('Neues Passwort bestätigen'), 'StrongPassword123');
+    await userEvent.type(emailInput, 'O.Fischer@Schule.AT');
+    await userEvent.click(screen.getByRole('button', { name: 'Passwort ändern' }));
+
+    await waitFor(() => {
+      expect(api.changePassword).toHaveBeenCalledWith(
+        'OldStartPass1',
+        'StrongPassword123',
+        'o.fischer@schule.at',
+      );
+    });
+    expect(onChanged).toHaveBeenCalled();
   });
 });

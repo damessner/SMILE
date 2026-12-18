@@ -40,6 +40,7 @@ const dayOfWeek = (() => {
 export const DEMO_USER = {
   id: 'u-med',
   username: 'med',
+  email: 'med@ms-telfs.at',
   role: 'head_teacher',
   teacherId: 7,
   teacher: { id: 7, shortName: 'MED', fullName: 'Maria Einfalt' },
@@ -644,8 +645,26 @@ export const login = stub('login');
 export const logout = stub('logout');
 export const getMe = stub('getMe');
 export const changePassword = stub('changePassword');
+export const updateMyEmail = async (
+  email: string | null,
+): Promise<{ success: boolean; email: string | null }> => ({
+  success: true,
+  email: email?.trim().toLowerCase() || null,
+});
 export const requestPasswordReset = stub('requestPasswordReset');
 export const getAdminUsers = stub('getAdminUsers');
+export const updateAdminUserEmail = async (
+  username: string,
+  email: string | null,
+): Promise<{ success: boolean; username: string; email: string | null; hasRecoveryEmail: boolean }> => {
+  const clean = email?.trim().toLowerCase() || null;
+  return {
+    success: true,
+    username,
+    email: clean,
+    hasRecoveryEmail: Boolean(clean),
+  };
+};
 export const startViewAs = stub('startViewAs');
 export const stopViewAs = stub('stopViewAs');
 export const resetStartPassword = stub('resetStartPassword');

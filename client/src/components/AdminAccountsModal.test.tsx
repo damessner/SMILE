@@ -9,6 +9,7 @@ import {
   resetStartPassword,
   requestPasswordReset,
   startViewAs,
+  updateAdminUserEmail,
 } from '../services/api';
 
 vi.mock('../services/api', () => ({
@@ -16,12 +17,15 @@ vi.mock('../services/api', () => ({
   resetStartPassword: vi.fn(),
   requestPasswordReset: vi.fn(),
   startViewAs: vi.fn(),
+  updateAdminUserEmail: vi.fn(),
 }));
 
 const ACCOUNTS = [
   {
     id: 'u1',
     username: 'admin',
+    email: 'admin@schule.at',
+    hasRecoveryEmail: true,
     role: 'admin' as const,
     teacherId: 1,
     teacherShort: 'ADM',
@@ -31,6 +35,8 @@ const ACCOUNTS = [
   {
     id: 'u2',
     username: 'maria',
+    email: null,
+    hasRecoveryEmail: false,
     role: 'teacher' as const,
     teacherId: 42,
     teacherShort: 'MED',
@@ -175,5 +181,48 @@ describe('AdminAccountsModal', () => {
     const confirmDialog = screen.getByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: /ansicht öffnen/i }));
     await waitFor(() => expect(startViewAs).toHaveBeenCalledWith('maria'));
+  });
+
+  it('displays stored email or missing-email prompt and supports inline recovery email editing', async () => {
+    vi.mocked(updateAdminUserEmail).mockResolvedValueOnce({
+      success: true,
+      username: 'maria',
+      email: 'maria.meier@schule.at',
+      hasRecoveryEmail: true,
+    });
+    const user = userEvent.setup();
+    renderModal();
+
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
+    expect(screen.getByText('admin@schule.at')).toBeInTheDocument();
+    expect(screen.getByText('Keine E-Mail hinterlegt')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /E-Mail-Adresse für maria hinterlegen/i }));
+    const emailInput = screen.getByLabelText('E-Mail-Adresse für maria');
+    await user.type(emailInput, 'Maria.Meier@Schule.AT');
+    await user.click(screen.getByRole('button', { name: /^Speichern$/i }));
+
+    await waitFor(() =>
+      expect(updateAdminUserEmail).toHaveBeenCalledWith('maria', 'maria.meier@schule.at'),
+    );
+    expect(screen.getByText('maria.meier@schule.at')).toBeInTheDocument();
+  });
+
+  it('hides email edit button on admin row for non-admin leadership', async () => {
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <AdminAccountsModal currentUserRole="head_teacher" onClose={() => {}} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('admin')).toBeInTheDocument());
+    expect(
+      screen.queryByRole('button', { name: /E-Mail-Adresse für admin/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /E-Mail-Adresse für maria hinterlegen/i }),
+    ).toBeInTheDocument();
   });
 });

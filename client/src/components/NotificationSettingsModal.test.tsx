@@ -227,4 +227,15 @@ describe('NotificationSettingsModal', () => {
       expect(th).toHaveAttribute('scope');
     }
   });
+
+  it('pre-fills email from accountEmail when no notification email is stored yet', async () => {
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal accountEmail="o.fischer@schule.at" onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('1A');
+    expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('o.fischer@schule.at');
+  });
 });

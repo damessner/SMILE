@@ -17,6 +17,7 @@ export function useAppModals() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false);
   const [notificationSettingsOpen, setNotificationSettingsOpen] = useState(false);
+  const [accountEmailOpen, setAccountEmailOpen] = useState(false);
   const [behaviorTagManagerOpen, setBehaviorTagManagerOpen] = useState(false);
   const [webUntisConnectOpen, setWebUntisConnectOpen] = useState(false);
 
@@ -39,6 +40,7 @@ export function useAppModals() {
     setWhatsNewOpen(false);
     setReleaseHistoryOpen(false);
     setNotificationSettingsOpen(false);
+    setAccountEmailOpen(false);
     setBehaviorTagManagerOpen(false);
     setWebUntisConnectOpen(false);
   }, []);
@@ -71,6 +73,8 @@ export function useAppModals() {
     setReleaseHistoryOpen,
     notificationSettingsOpen,
     setNotificationSettingsOpen,
+    accountEmailOpen,
+    setAccountEmailOpen,
     behaviorTagManagerOpen,
     setBehaviorTagManagerOpen,
     webUntisConnectOpen,

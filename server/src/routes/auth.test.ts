@@ -113,6 +113,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
     return rows.filter((row) => {
       if (tableName === 'users') {
+        if (cols.includes('email') && cols.includes('id')) {
+          const emailVal = String(vals[0]).toLowerCase();
+          const excludeId = vals[1];
+          return typeof row.email === 'string' && row.email.toLowerCase() === emailVal && row.id !== excludeId;
+        }
         if (cols.includes('username')) return row.username === vals[0];
         if (cols.includes('email')) return typeof row.email === 'string' && row.email.toLowerCase() === String(vals[0]).toLowerCase();
         if (cols.includes('id')) return row.id === vals[0];
@@ -144,20 +149,47 @@ vi.mock('../db/index.js', async (importOriginal) => {
   }
 
   const dbMock: any = {
-    select() {
+    select(projection?: Record<string, any>) {
       let tableName = '';
       let whereExpr: any = null;
+      const joins: string[] = [];
+      const resolveRows = () => {
+        const base = matchRows(tableName, whereExpr);
+        if (tableName === 'users' && joins.length > 0 && projection) {
+          return base.map((u) => {
+            const teacher = mockState.teachers.find((t) => t.id === u.teacherId);
+            const pref = mockState.notification_preferences.find((p) => p.userId === u.id);
+            return {
+              ...u,
+              teacherShort: teacher?.shortName ?? null,
+              teacherName: teacher?.fullName ?? null,
+              notificationEmail: pref?.email ?? null,
+            };
+          });
+        }
+        return base;
+      };
       const chain: any = {
         from(table: unknown) {
           tableName = getTableName(table as never);
+          return chain;
+        },
+        leftJoin(table: unknown) {
+          joins.push(getTableName(table as never));
           return chain;
         },
         where(expr: any) {
           whereExpr = expr;
           return chain;
         },
+        orderBy() {
+          const sorted = resolveRows().sort((a, b) =>
+            String(a.username ?? '').localeCompare(String(b.username ?? '')),
+          );
+          return Promise.resolve(sorted);
+        },
         limit(count: number) {
-          return Promise.resolve(matchRows(tableName, whereExpr).slice(0, count));
+          return Promise.resolve(resolveRows().slice(0, count));
         },
       };
       return chain;
@@ -1060,7 +1092,7 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
       txCount += 1;
       expect(match[2]).not.toMatch(/\b(hashPassword|verifyPassword|bcrypt\.(hash|compare))\b/);
     }
-    expect(txCount).toBe(4);
+    expect(txCount).toBe(6);
   });
 
   it('never logs the issued credential', () => {
@@ -1624,5 +1656,276 @@ describe('Self-service SMTP password reset flow', () => {
       payload: { token: 'invalid-token-value-123456', newPassword: 'SicheresPasswort2026' },
     });
     expect(blockedReset.statusCode).toBe(429);
+  });
+});
+
+describe('Dedicated recovery email management endpoints', () => {
+  let app: FastifyInstance;
+  let activeAuthUser: AuthUser | null = null;
+
+  beforeAll(async () => {
+    const Fastify = (await import('fastify')).default;
+    const cookie = (await import('@fastify/cookie')).default;
+    const jwt = (await import('@fastify/jwt')).default;
+    const rateLimit = (await import('@fastify/rate-limit')).default;
+    const { authRoutes } = await import('./auth.js');
+
+    app = Fastify();
+    await app.register(cookie);
+    await app.register(jwt, { secret: 'recovery-email-test-secret-0123456789' });
+    await app.register(rateLimit, { global: false });
+    app.decorate('rateLimitLoginMax', 50);
+    app.decorate('rateLimitLoginWindowSeconds', 60);
+    app.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!activeAuthUser) return reply.status(401).send({ error: 'Nicht angemeldet' });
+      (request as FastifyRequest & { authUser?: AuthUser }).authUser = activeAuthUser;
+    });
+    app.decorate('requireRole', () => async () => {});
+    app.decorate('requireAccountAdministrator', async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!activeAuthUser) return reply.status(401).send({ error: 'Nicht angemeldet' });
+      const isLeadership =
+        activeAuthUser.role === 'admin' ||
+        activeAuthUser.username === 'slc' ||
+        activeAuthUser.username === 'med';
+      if (!isLeadership) return reply.status(403).send({ error: 'Keine Berechtigung' });
+      (request as FastifyRequest & { authUser?: AuthUser }).authUser = activeAuthUser;
+    });
+    await app.register(authRoutes, { prefix: '/api/auth' });
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    activeAuthUser = null;
+    mockState.users = [
+      {
+        id: 'u-admin',
+        username: 'admin',
+        email: 'admin@schule.at',
+        role: 'admin',
+        teacherId: 1,
+        pupilId: null,
+        mustChangePassword: false,
+        sessionVersion: 0,
+        passwordHash: '$2a$04$dummyhash0000000000000000000000000000000000000000000',
+      },
+      {
+        id: 'u-slc',
+        username: 'slc',
+        email: null,
+        role: 'head_teacher',
+        teacherId: 2,
+        pupilId: null,
+        mustChangePassword: false,
+        sessionVersion: 0,
+        passwordHash: '$2a$04$dummyhash0000000000000000000000000000000000000000000',
+      },
+      {
+        id: 'u-ofj',
+        username: 'ofj',
+        email: null,
+        role: 'teacher',
+        teacherId: 10,
+        pupilId: null,
+        mustChangePassword: false,
+        sessionVersion: 0,
+        passwordHash: '$2a$04$dummyhash0000000000000000000000000000000000000000000',
+      },
+      {
+        id: 'u-mho',
+        username: 'mho',
+        email: null,
+        role: 'teacher',
+        teacherId: 11,
+        pupilId: null,
+        mustChangePassword: true,
+        sessionVersion: 0,
+        passwordHash: '$2a$04$dummyhash0000000000000000000000000000000000000000000',
+      },
+      {
+        id: 'u-pupil',
+        username: 'schueler1',
+        email: null,
+        role: 'pupil',
+        teacherId: null,
+        pupilId: 500,
+        mustChangePassword: false,
+        sessionVersion: 0,
+        passwordHash: '$2a$04$dummyhash0000000000000000000000000000000000000000000',
+      },
+    ];
+    mockState.teachers = [
+      { id: 1, shortName: 'ADM', fullName: 'Administrator', active: false },
+      { id: 2, shortName: 'SLC', fullName: 'Schulleitung', active: true },
+      { id: 10, shortName: 'OFJ', fullName: 'Otto Fischer', active: true },
+      { id: 11, shortName: 'MHO', fullName: 'Maria Hofer', active: true },
+    ];
+    mockState.notification_preferences = [{ userId: 'u-slc', email: 'slc-notif@schule.at' }];
+    mockState.password_resets = [];
+    mockState.audit_logs = [];
+    emailMocks.smtpConfigured = true;
+    emailMocks.sentMails = [];
+  });
+
+  it('returns email and hasRecoveryEmail in GET /api/auth/users and email in GET /api/auth/me', async () => {
+    activeAuthUser = {
+      id: 'u-admin',
+      username: 'admin',
+      role: 'admin',
+      teacherId: 1,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    };
+
+    const usersRes = await app.inject({ method: 'GET', url: '/api/auth/users' });
+    expect(usersRes.statusCode).toBe(200);
+    const list = usersRes.json().users as Array<Record<string, unknown>>;
+    const adminRow = list.find((u) => u.username === 'admin');
+    const slcRow = list.find((u) => u.username === 'slc');
+    const ofjRow = list.find((u) => u.username === 'ofj');
+    expect(adminRow).toMatchObject({ email: 'admin@schule.at', hasRecoveryEmail: true });
+    expect(slcRow).toMatchObject({ email: null, hasRecoveryEmail: true });
+    expect(ofjRow).toMatchObject({ email: null, hasRecoveryEmail: false });
+
+    const meRes = await app.inject({ method: 'GET', url: '/api/auth/me' });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().email).toBe('admin@schule.at');
+  });
+
+  it('lets school leadership set/clear teacher email, writes audit log, and blocks non-admin leadership from editing admin email (403)', async () => {
+    activeAuthUser = {
+      id: 'u-slc',
+      username: 'slc',
+      role: 'head_teacher',
+      teacherId: 2,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    };
+
+    // Set teacher email (trimmed + lowercased)
+    const setRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/users/ofj/email',
+      payload: { email: '  O.Fischer@Schule.AT  ' },
+    });
+    expect(setRes.statusCode).toBe(200);
+    expect(setRes.json()).toMatchObject({
+      success: true,
+      username: 'ofj',
+      email: 'o.fischer@schule.at',
+      hasRecoveryEmail: true,
+    });
+    expect(mockState.users.find((u) => u.username === 'ofj')?.email).toBe('o.fischer@schule.at');
+    expect(mockState.audit_logs.some((a) => a.action === 'ACCOUNT_EMAIL_UPDATED')).toBe(true);
+
+    // Duplicate email rejected with 409
+    const dupRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/users/mho/email',
+      payload: { email: 'o.fischer@schule.at' },
+    });
+    expect(dupRes.statusCode).toBe(409);
+    expect(dupRes.json().error).toContain('bereits von einem anderen Konto');
+
+    // Malformed email rejected with 400
+    const badRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/users/mho/email',
+      payload: { email: 'nicht-gueltig' },
+    });
+    expect(badRes.statusCode).toBe(400);
+
+    // Non-admin leadership receives 403 when attempting to modify an admin account email
+    const forbidAdminRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/users/admin/email',
+      payload: { email: 'other@schule.at' },
+    });
+    expect(forbidAdminRes.statusCode).toBe(403);
+
+    // Clearing teacher email sets null
+    const clearRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/users/ofj/email',
+      payload: { email: '' },
+    });
+    expect(clearRes.statusCode).toBe(200);
+    expect(clearRes.json().email).toBeNull();
+    expect(mockState.users.find((u) => u.username === 'ofj')?.email).toBeNull();
+  });
+
+  it('lets teachers manage their own recovery email via PATCH /api/auth/me/email and immediately use forgot-password without notification subscriptions', async () => {
+    activeAuthUser = {
+      id: 'u-ofj',
+      username: 'ofj',
+      role: 'teacher',
+      teacherId: 10,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    };
+
+    const saveRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/me/email',
+      payload: { email: '  O.Fischer@Schule.AT ' },
+    });
+    expect(saveRes.statusCode).toBe(200);
+    expect(saveRes.json()).toEqual({ success: true, email: 'o.fischer@schule.at' });
+    expect(mockState.audit_logs.some((a) => a.action === 'SELF_EMAIL_UPDATED')).toBe(true);
+
+    // Trigger forgot-password with no notificationPreferences row
+    const forgotRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      remoteAddress: '10.0.8.1',
+      payload: { identifier: 'ofj' },
+    });
+    expect(forgotRes.statusCode).toBe(200);
+    expect(emailMocks.sentMails).toHaveLength(1);
+    expect(emailMocks.sentMails[0].to).toEqual(['o.fischer@schule.at']);
+
+    // Duplicate against admin email returns 409
+    const dupRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/me/email',
+      payload: { email: 'ADMIN@schule.at' },
+    });
+    expect(dupRes.statusCode).toBe(409);
+
+    // Pupils are forbidden (403)
+    activeAuthUser = {
+      id: 'u-pupil',
+      username: 'schueler1',
+      role: 'pupil',
+      pupilId: 500,
+      mustChangePassword: false,
+      sessionVersion: 0,
+    };
+    const pupilRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/me/email',
+      payload: { email: 'pupil@schule.at' },
+    });
+    expect(pupilRes.statusCode).toBe(403);
+
+    // Accounts with mustChangePassword cannot call standalone /me/email
+    activeAuthUser = {
+      id: 'u-mho',
+      username: 'mho',
+      role: 'teacher',
+      teacherId: 11,
+      mustChangePassword: true,
+      sessionVersion: 0,
+    };
+    const mustChangeRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/auth/me/email',
+      payload: { email: 'm.hofer@schule.at' },
+    });
+    expect(mustChangeRes.statusCode).toBe(403);
+    expect(mustChangeRes.json().code).toBe('PASSWORD_CHANGE_REQUIRED');
   });
 });
