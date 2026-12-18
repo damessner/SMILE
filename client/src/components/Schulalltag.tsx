@@ -187,6 +187,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   classes,
   pupils,
   currentUser,
+  onSelectClass,
   onRefreshClassData,
   criteria,
   timetableSnapshot = null,
@@ -211,10 +212,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Unified view mode (class roster | Lernwerkstatt LW | school-wide Alle Klassen)
   const [internalViewMode, setInternalViewMode] = useState<'class' | 'lw' | 'all'>('class');
   const activeViewMode = viewMode ?? internalViewMode;
-  const setViewMode = (next: 'class' | 'lw' | 'all') => {
-    setInternalViewMode(next);
-    onViewModeChange?.(next);
-  };
+  const setViewMode = useCallback(
+    (next: 'class' | 'lw' | 'all') => {
+      setInternalViewMode(next);
+      onViewModeChange?.(next);
+    },
+    [onViewModeChange],
+  );
   const isAllClassesView = activeViewMode === 'all';
   const isLwView = activeViewMode === 'lw';
 
@@ -1312,6 +1316,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       });
     },
     [],
+  );
+
+  /** Open a pupil's profile modal directly from the school-wide panel. */
+  const handleAllClassesOpenProfile = useCallback((pupilId: number) => {
+    setActiveProfilePupilId(pupilId);
+  }, []);
+
+  /** Switch from the school-wide panel straight to a single-class ledger. */
+  const handleAllClassesSelectClass = useCallback(
+    (classId: number) => {
+      onSelectClass(classId);
+      setViewMode('class');
+    },
+    [onSelectClass, setViewMode],
   );
 
   // Open structured resolution modal for an active Time-Out / Cool-Down
@@ -2814,7 +2832,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               onRefresh={handleRefreshAllClasses}
               onAction={handleAllClassesAction}
               onBulkAction={handleAllClassesBulkAction}
-              onOpenProfile={setActiveProfilePupilId}
+              onOpenProfile={handleAllClassesOpenProfile}
+              onSelectClass={handleAllClassesSelectClass}
               selectionResetKey={allClassesSelectionResetKey}
             />
           </Suspense>
@@ -3744,7 +3763,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           <PupilProfileModal
             pupilId={activeProfilePupilId}
             currentUser={currentUser}
-            isKv={currentClass?.isKv}
+            isKv={
+              isAllClassesView
+                ? (() => {
+                    const overviewPupil = allClassesData?.pupils.find(
+                      (p) => p.id === activeProfilePupilId,
+                    );
+                    if (!overviewPupil) return currentClass?.isKv;
+                    return classes.find((c) => c.id === overviewPupil.classId)?.isKv ?? false;
+                  })()
+                : currentClass?.isKv
+            }
             onClose={() => setActiveProfilePupilId(null)}
             onRefreshParent={() => {
               if (currentClass) {
@@ -3755,6 +3784,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 handleRefreshAllClasses();
               }
               onRefreshClassData();
+              if (isAllClassesView) {
+                void loadAllClasses({ rerunIfInFlight: true });
+              }
             }}
           />
         )}
