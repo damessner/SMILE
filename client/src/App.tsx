@@ -14,6 +14,7 @@ import { useModuleVisibility } from './app/hooks/useModuleVisibility';
 import { useYellowCardAlerts } from './app/hooks/useYellowCardAlerts';
 import { useClassData } from './app/hooks/useClassData';
 import { useBehaviorData, type BehaviorCardItem } from './app/hooks/useBehaviorData';
+import { useHandoffAlerts } from './app/hooks/useHandoffAlerts';
 import { useAuthSession } from './app/hooks/useAuthSession';
 import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
@@ -188,6 +189,15 @@ export function App() {
     isLwView: schulalltagView === 'lw',
   });
   clearBehaviorStateRef.current = behaviorData.clearBehaviorState;
+
+  const { handoffAlerts, dismissHandoffAlert, dismissAllHandoffAlerts } = useHandoffAlerts({
+    classTimeouts: behaviorData.classTimeouts,
+    timeoutHistory: behaviorData.timeoutHistory,
+    pupils,
+    classes,
+    selectedClassId,
+    currentUser,
+  });
 
   // Modal state and offline outbox can hold pupil entries. Hydrate persisted entries
   // for the signed-in user on reload, and purge immediately on logout or user switch.
@@ -589,6 +599,9 @@ export function App() {
         onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
         onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
+        handoffAlerts={handoffAlerts}
+        onDismissHandoffAlert={dismissHandoffAlert}
+        onDismissAllHandoffAlerts={dismissAllHandoffAlerts}
       />
 
       <OfflineOutboxDrawer

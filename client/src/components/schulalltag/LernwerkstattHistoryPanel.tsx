@@ -326,6 +326,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
               : null;
             const sentDate = new Date(h.sent_at).toLocaleDateString('de-AT');
             const isResolved = h.status === 'resolved';
+            const isNoShow = h.status === 'no_show';
             const cleanResolutionNote = h.resolution_note?.trim();
 
             return (
@@ -358,13 +359,25 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                     &bdquo;{h.task_assignment}&ldquo;
                   </p>
 
-                  {isResolved && (cleanResolutionNote || h.resolved_by_short) && (
-                    <div className="text-xs text-positive flex items-start gap-1.5 pt-0.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  {(isResolved || isNoShow) && (cleanResolutionNote || h.resolved_by_short) && (
+                    <div
+                      className={`text-xs flex items-start gap-1.5 pt-0.5 ${
+                        isNoShow ? 'text-critical-soft' : 'text-positive'
+                      }`}
+                    >
+                      {isNoShow ? (
+                        <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      )}
                       <span className="selectable">
                         {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
                         {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
-                        {h.resolved_by_short ? `Erledigt von ${h.resolved_by_short}` : null}
+                        {h.resolved_by_short
+                          ? isNoShow
+                            ? `Gemeldet von ${h.resolved_by_short}`
+                            : `Erledigt von ${h.resolved_by_short}`
+                          : null}
                       </span>
                     </div>
                   )}

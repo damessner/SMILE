@@ -66,6 +66,31 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(getTimeoutHistoryMock).not.toHaveBeenCalled();
   });
 
+  it('displays Nicht erschienen and resolution_note for no_show rows', () => {
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[
+          makeHistoryItem({
+            id: 'h-ns',
+            pupil_name: 'Lukas Berger',
+            status: 'no_show',
+            resolution_note: 'Nicht in der Lernwerkstatt erschienen',
+            resolved_by_short: null,
+          }),
+        ]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Nicht erschienen')).toHaveClass('text-critical-soft');
+    expect(
+      screen.getByText(/Rückmeldung: Nicht in der Lernwerkstatt erschienen/),
+    ).toBeInTheDocument();
+  });
+
   it('queries backend with filter params when class, kind, date preset, or search changes', async () => {
     const filteredRow = makeHistoryItem({
       id: 'h2',

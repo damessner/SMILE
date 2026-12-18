@@ -295,55 +295,86 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
           </h2>
 
           <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-            {timeoutHistory.map((h) => (
-              <div
-                key={h.id}
-                className="p-3 rounded-xl bg-surface-2 border border-hairline/70 text-sm flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-on-surface">
-                    {h.pupil_name} ({h.class_name})
-                    <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}
-                    >
-                      {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
-                    </span>
-                    {h.retroactive && (
-                      <span className="ml-1 rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
-                        Nachtrag
-                      </span>
-                    )}
-                    <span className="ml-2 text-on-surface-variant font-normal text-2xs">
-                      von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')}{' '}
-                      {new Date(h.sent_at).toLocaleTimeString('de-AT', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                  <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
-                    &bdquo;{h.task_assignment}&ldquo;
-                  </p>
-                </div>
+            {timeoutHistory.map((h) => {
+              const isNoShow = h.status === 'no_show';
+              const isResolved = h.status === 'resolved';
+              const cleanResolutionNote = h.resolution_note?.trim();
+              const statusLabel = isNoShow
+                ? 'Nicht erschienen'
+                : isResolved
+                  ? 'Erledigt'
+                  : 'Aktiv';
+              const statusColorClass = isNoShow
+                ? 'text-critical-soft'
+                : isResolved
+                  ? 'text-positive'
+                  : 'text-accent';
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-right text-2xs text-positive font-bold">
-                    {h.status === 'resolved' ? 'Erledigt' : 'Aktiv'}
-                  </span>
-                  {canDeleteTimeout(h) && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTimeout(h.id, h.pupil_name)}
-                      className="icon-button pressable focus-ring text-critical-soft"
-                      title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
-                      aria-label={`Time-Out von ${h.pupil_name} löschen`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+              return (
+                <div
+                  key={h.id}
+                  className="p-3 rounded-xl bg-surface-2 border border-hairline/70 text-sm flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-on-surface">
+                      {h.pupil_name} ({h.class_name})
+                      <span
+                        className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}
+                      >
+                        {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
+                      </span>
+                      {h.retroactive && (
+                        <span className="ml-1 rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
+                          Nachtrag
+                        </span>
+                      )}
+                      <span className="ml-2 text-on-surface-variant font-normal text-2xs tabular">
+                        von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')}{' '}
+                        {new Date(h.sent_at).toLocaleTimeString('de-AT', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
+                      &bdquo;{h.task_assignment}&ldquo;
+                    </p>
+                    {(cleanResolutionNote || h.resolved_by_short) && (
+                      <p
+                        className={`text-2xs mt-1 selectable ${
+                          isNoShow ? 'text-critical-soft' : 'text-positive'
+                        }`}
+                      >
+                        {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
+                        {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
+                        {h.resolved_by_short
+                          ? isNoShow
+                            ? `Gemeldet von ${h.resolved_by_short}`
+                            : `Erledigt von ${h.resolved_by_short}`
+                          : null}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-right text-2xs font-bold ${statusColorClass}`}>
+                      {statusLabel}
+                    </span>
+                    {canDeleteTimeout(h) && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTimeout(h.id, h.pupil_name)}
+                        className="icon-button pressable focus-ring text-critical-soft"
+                        title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
+                        aria-label={`Time-Out von ${h.pupil_name} löschen`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

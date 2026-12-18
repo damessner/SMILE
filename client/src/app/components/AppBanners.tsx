@@ -1,7 +1,20 @@
-import { AlertTriangle, WifiOff, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, WifiOff, RefreshCw } from 'lucide-react';
 import { StatusBanner } from '../../components/ui/StatusBanner';
 import type { WebUntisOutboxResponse } from '../../services/api';
+import type { HandoffAlert } from '../hooks/useHandoffAlerts';
 import { isWebUntisAuthError } from '../hooks/useWebUntisOutbox';
+
+const MAX_VISIBLE_HANDOFFS = 3;
+
+function formatHandoffTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.toLocaleTimeString('de-AT', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })} Uhr`;
+}
 
 export interface YellowCardAlert {
   pupil_id: number;
@@ -28,9 +41,12 @@ export interface AppBannersProps {
   onRetryWebUntisOutbox?: () => void;
   onOpenWebUntisConnect?: () => void;
   onOpenQueueDrawer?: () => void;
+  handoffAlerts?: HandoffAlert[];
+  onDismissHandoffAlert?: (id: string) => void;
+  onDismissAllHandoffAlerts?: () => void;
 }
 
-/** Alert-load failure, offline/reconnect outbox, WebUntis sync error, and conference-lock notices shown above the main content. */
+/** Alert-load failure, offline/reconnect outbox, WebUntis sync error, handoff, and conference-lock notices shown above the main content. */
 export function AppBanners({
   yellowAlertError,
   onRetryAlerts,
@@ -48,7 +64,11 @@ export function AppBanners({
   onRetryWebUntisOutbox,
   onOpenWebUntisConnect,
   onOpenQueueDrawer,
+  handoffAlerts = [],
+  onDismissHandoffAlert,
+  onDismissAllHandoffAlerts,
 }: AppBannersProps) {
+  const [handoffsExpanded, setHandoffsExpanded] = useState(false);
   const showReconnectBanner = !isOnline || Boolean(connectionError) || queuedCount > 0;
   const activePending = pendingCount ?? Math.max(0, queuedCount - failedCount);
   const savedLabel =
@@ -211,6 +231,145 @@ export function AppBanners({
           Änderungen sind deaktiviert.
         </StatusBanner>
       )}
+
+      {/* Persistent Lernwerkstatt Handoff Alerts (no_show & resolved) */}
+      {handoffAlerts.length > 0 && (() => {
+        const hasOverflow = handoffAlerts.length > MAX_VISIBLE_HANDOFFS;
+        const visibleAlerts =
+          hasOverflow && !handoffsExpanded
+            ? handoffAlerts.slice(0, MAX_VISIBLE_HANDOFFS)
+            : handoffAlerts;
+        const hiddenCount = handoffAlerts.length - visibleAlerts.length;
+
+        return (
+          <section
+            aria-label="Lernwerkstatt Übergabe-Meldungen"
+            className="max-w-[1600px] w-full mx-auto px-3 sm:px-6 pt-3 space-y-2.5"
+          >
+            {visibleAlerts.map((alert) => {
+              const isNoShow = alert.status === 'no_show';
+              const classSuffix = alert.className ? ` (Klasse ${alert.className})` : '';
+              const formattedTime = formatHandoffTime(alert.resolvedAt);
+              const heading = isNoShow
+                ? `Nicht erschienen: ${alert.pupilName}${classSuffix}`
+                : `Rückkehr aus der Lernwerkstatt: ${alert.pupilName}${classSuffix}`;
+              const noteText = alert.resolutionNote
+                ? isNoShow
+                  ? alert.resolutionNote
+                  : `Rückmeldung: ${alert.resolutionNote}`
+                : isNoShow
+                  ? 'Nicht in der Lernwerkstatt erschienen · bitte Verbleib prüfen'
+                  : 'Zurück in der Klasse';
+
+              return (
+                <StatusBanner
+                  key={alert.id}
+                  tone={isNoShow ? 'error' : 'success'}
+                  liveMode={isNoShow ? 'assertive' : 'polite'}
+                  icon={
+                    <span
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                        isNoShow
+                          ? 'bg-critical/15 border-critical/30 text-critical'
+                          : 'bg-positive/15 border-positive/30 text-positive'
+                      }`}
+                    >
+                      {isNoShow ? (
+                        <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </span>
+                  }
+                  action={
+                    onDismissHandoffAlert ? (
+                      <button
+                        type="button"
+                        onClick={() => onDismissHandoffAlert(alert.id)}
+                        className={`pressable focus-ring min-h-[44px] px-4 py-2 rounded-full border font-semibold text-sm transition shrink-0 ${
+                          isNoShow
+                            ? 'bg-critical/15 hover:bg-critical/25 border-critical/40 text-critical-soft'
+                            : 'bg-positive/15 hover:bg-positive/25 border-positive/35 text-positive'
+                        }`}
+                      >
+                        Verstanden
+                      </button>
+                    ) : undefined
+                  }
+                  className={`px-4 py-3 text-on-surface flex-wrap sm:flex-nowrap ${
+                    isNoShow
+                      ? 'bg-critical/10 border-critical/35'
+                      : 'bg-positive/10 border-positive/35'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+                    <span
+                      className={`text-sm font-bold ${
+                        isNoShow ? 'text-critical-soft' : 'text-positive'
+                      }`}
+                    >
+                      {heading}
+                    </span>
+                    {formattedTime && (
+                      <span
+                        className={`text-2xs font-medium tabular ${
+                          isNoShow ? 'text-critical-soft' : 'text-positive'
+                        }`}
+                      >
+                        {formattedTime}
+                      </span>
+                    )}
+                    <span className="text-sm text-on-surface selectable">
+                      {noteText}
+                    </span>
+                  </div>
+                </StatusBanner>
+              );
+            })}
+
+            {(hasOverflow || (handoffAlerts.length > 1 && onDismissAllHandoffAlerts)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                {hasOverflow ? (
+                  <button
+                    type="button"
+                    onClick={() => setHandoffsExpanded((prev) => !prev)}
+                    aria-expanded={handoffsExpanded}
+                    className="pressable focus-ring min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface-variant hover:text-on-surface text-sm font-semibold inline-flex items-center gap-1.5 transition"
+                  >
+                    {handoffsExpanded ? (
+                      <>
+                        <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                        <span>Weniger anzeigen</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {hiddenCount === 1
+                            ? 'Weitere 1 Meldung anzeigen'
+                            : `Weitere ${hiddenCount} Meldungen anzeigen`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                {handoffAlerts.length > 1 && onDismissAllHandoffAlerts && (
+                  <button
+                    type="button"
+                    onClick={onDismissAllHandoffAlerts}
+                    className="pressable focus-ring min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-sm font-semibold transition"
+                  >
+                    Alle bestätigen ({handoffAlerts.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </>
   );
 }
