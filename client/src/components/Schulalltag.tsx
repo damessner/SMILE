@@ -60,7 +60,7 @@ import { Chip } from './ui/Chip';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { useClassAbsences } from '../hooks/useClassAbsences';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { formatElapsedMinutes } from './schulalltag/dateHelpers';
+import { ElapsedMinutes } from './schulalltag/ElapsedMinutes';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
 import type {
   ActiveCardModalState,
@@ -2361,7 +2361,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         {currentClassIntervention.pupil_name}
                       </p>
                       <p className="text-2xs text-on-surface-variant truncate tabular">
-                        seit {formatElapsedMinutes(currentClassIntervention.sent_at)} · {currentClassIntervention.task_assignment}
+                        seit <ElapsedMinutes sentAt={currentClassIntervention.sent_at} /> · {currentClassIntervention.task_assignment}
                       </p>
                     </div>
                   </div>
@@ -2687,7 +2687,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           >
             <LernwerkstattPanel
               activeTimeouts={activeTimeouts}
-              timeoutHistory={[]}
               loadingTimeouts={loadingTimeouts}
               timeoutsError={timeoutsError}
               onRefresh={(options) => {
@@ -2982,7 +2981,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 )}
                                 <span>
                                   {activeTimeoutIncident.kind === 'cooldown' ? 'CD' : 'LW'} ·{' '}
-                                  {formatElapsedMinutes(activeTimeoutIncident.sent_at)}
+                                  <ElapsedMinutes sentAt={activeTimeoutIncident.sent_at} />
                                 </span>
                               </span>
                             )}
