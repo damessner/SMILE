@@ -55,3 +55,9 @@ export {
   type LiveRegionProps,
   type LiveRegionPoliteness,
 } from './LiveRegion';
+export { SearchInput, type SearchInputProps } from './SearchInput';
+export {
+  focusSafeTarget,
+  useFocusHandoff,
+  useFocusOnChange,
+} from './useFocusHandoff';

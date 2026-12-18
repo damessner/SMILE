@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
@@ -328,6 +329,93 @@ describe('Toast', () => {
     // Clicking the retry action invokes the callback.
     fireEvent.click(retryBtn);
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to the next remaining toast primary button, then restores prior external focus on keyboard dismiss', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerErrorBtn = screen.getByRole('button', { name: 'Trigger Error' });
+    const triggerActionBtn = screen.getByRole('button', { name: 'Trigger Action' });
+
+    await user.click(triggerErrorBtn);
+    await user.click(triggerActionBtn);
+    expect(document.activeElement).toBe(triggerActionBtn);
+
+    // Focus and dismiss the first toast via keyboard -> focus moves to the remaining toast's primary action button ("Rückgängig").
+    const closeButtons = within(viewport).getAllByRole('button', { name: 'Meldung schließen' });
+    closeButtons[0]!.focus();
+    expect(document.activeElement).toBe(closeButtons[0]);
+    await user.keyboard('{Enter}');
+
+    const undoBtn = within(viewport).getByRole('button', { name: 'Rückgängig' });
+    expect(document.activeElement).toBe(undoBtn);
+
+    // Activate the last toast's action via keyboard -> restores focus to the last focused external button.
+    await user.keyboard('{Enter}');
+    expect(within(viewport).queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerActionBtn);
+  });
+
+  it('falls back to an open dialog instead of an inert external element when dismissing a focused toast', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <div data-testid="background-root">
+          <ToastHarness />
+        </div>
+        <div role="dialog" aria-modal="true" tabIndex={-1} aria-label="Offener Dialog">
+          <button type="button">Dialog Aktion</button>
+        </div>
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerErrorBtn = screen.getByRole('button', { name: 'Trigger Error' });
+
+    // Focus external button, trigger toast, then mark the background inert as dialogStack.ts does.
+    await user.click(triggerErrorBtn);
+    const backgroundRoot = screen.getByTestId('background-root');
+    backgroundRoot.setAttribute('inert', '');
+
+    const closeBtn = within(viewport).getByRole('button', { name: 'Meldung schließen' });
+    closeBtn.focus();
+    await user.keyboard('{Enter}');
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dialog Aktion' }));
+    expect(document.activeElement).not.toBe(triggerErrorBtn);
+  });
+
+  it('never steals focus when an unfocused toast auto-dismisses', () => {
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerSuccessBtn = screen.getByRole('button', { name: 'Trigger Success' });
+    const triggerInfoBtn = screen.getByRole('button', { name: 'Trigger Info' });
+
+    fireEvent.click(triggerSuccessBtn);
+    expect(within(viewport).getByText('Gespeichert.')).toBeInTheDocument();
+
+    triggerInfoBtn.focus();
+    expect(document.activeElement).toBe(triggerInfoBtn);
+
+    act(() => {
+      vi.advanceTimersByTime(4_250);
+    });
+
+    expect(within(viewport).queryByText('Gespeichert.')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerInfoBtn);
   });
 });
 

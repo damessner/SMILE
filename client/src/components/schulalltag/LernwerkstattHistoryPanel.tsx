@@ -5,10 +5,8 @@ import {
   Clock,
   Download,
   Loader2,
-  Search,
   Trash2,
   TriangleAlert,
-  X,
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
@@ -20,7 +18,7 @@ import {
   type TimeoutHistoryPageResponse,
   type TimeoutHistoryParams,
 } from '../../services/api';
-import { IconButton, LiveRegion, formatCountStatus } from '../ui';
+import { LiveRegion, SearchInput, formatCountStatus } from '../ui';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year' | 'custom';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -478,34 +476,20 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       {/* Filter Toolbar */}
       <div className="px-4 sm:px-5 py-3 bg-surface-lowest/45 border-b border-hairline flex flex-wrap items-center gap-2.5">
         {/* Pupil search */}
-        <div className="relative flex-1 min-w-[200px]">
-          <Search
-            className="w-3.5 h-3.5 text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Schüler*in suchen…"
-            aria-label="Schüler*in im Verlauf suchen"
-            className="field focus-ring w-full h-9 pl-8 pr-8 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted transition"
-          />
-          {searchInput && (
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label="Suche leeren"
-              onClick={() => {
-                setSearchInput('');
-                setDebouncedSearch('');
-              }}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
-            >
-              <X className="w-3.5 h-3.5" />
-            </IconButton>
-          )}
-        </div>
+        <SearchInput
+          value={searchInput}
+          onChange={setSearchInput}
+          onClear={() => {
+            setSearchInput('');
+            setDebouncedSearch('');
+          }}
+          placeholder="Schüler*in suchen…"
+          aria-label="Schüler*in im Verlauf suchen"
+          clearLabel="Suche leeren"
+          className="relative flex-1 min-w-[200px]"
+          inputClassName="field focus-ring w-full h-9 pl-8 pr-8 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted transition"
+          clearButtonClassName="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 min-w-6 min-h-6 rounded-lg text-on-surface-variant hover:text-on-surface"
+        />
 
         {/* Class filter */}
         <select

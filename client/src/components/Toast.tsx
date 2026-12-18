@@ -11,6 +11,7 @@ import React, {
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, X, Undo2 } from 'lucide-react';
 import { DIALOG_INERT_EXEMPT_ATTR, hasOpenDialog } from './ui/dialogStack';
+import { focusSafeTarget } from './ui/useFocusHandoff';
 
 /**
  * Toast system.
@@ -203,6 +204,47 @@ const VARIANT_STYLE: Record<ToastVariant, { wrap: string; icon: React.ReactNode 
   },
 };
 
+const DIALOG_FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function isTrackableExternalElement(
+  element: EventTarget | null,
+  viewport: HTMLElement | null,
+): element is HTMLElement {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element === document.body || element === document.documentElement) return false;
+  if (viewport?.contains(element)) return false;
+  return true;
+}
+
+function restoreFocusAfterToast(lastExternalFocus: HTMLElement | null): void {
+  if (focusSafeTarget(lastExternalFocus)) return;
+  if (typeof document === 'undefined') return;
+
+  const openDialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+    (dialog) => dialog.isConnected && dialog.closest('[inert]') === null,
+  );
+  const topDialog = openDialogs[openDialogs.length - 1];
+  if (topDialog) {
+    const firstFocusable = topDialog.querySelector<HTMLElement>(DIALOG_FOCUSABLE_SELECTOR);
+    if (focusSafeTarget(firstFocusable) || focusSafeTarget(topDialog)) return;
+  }
+
+  const main = document.querySelector<HTMLElement>('main');
+  if (main && main.isConnected && main.closest('[inert]') === null) {
+    if (!main.hasAttribute('tabindex')) {
+      main.setAttribute('tabindex', '-1');
+    }
+    focusSafeTarget(main);
+  }
+}
+
 function ToastViewport({
   toasts,
   onDismiss,
@@ -210,8 +252,11 @@ function ToastViewport({
   toasts: Toast[];
   onDismiss: (id: number) => void;
 }) {
-  const viewportRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const hasToasts = toasts.length > 0;
+  const lastExternalFocusRef = useRef<HTMLElement | null>(null);
+  const hadFocusInsideViewportRef = useRef(false);
+  const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   useLayoutEffect(() => {
     if (typeof document === 'undefined') return;
@@ -258,6 +303,85 @@ function ToastViewport({
     };
   }, [hasToasts]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFocusIn = (event: FocusEvent) => {
+      if (isTrackableExternalElement(event.target, viewportRef.current)) {
+        lastExternalFocusRef.current = event.target;
+      }
+    };
+    document.addEventListener('focusin', handleFocusIn);
+    return () => document.removeEventListener('focusin', handleFocusIn);
+  }, []);
+
+  const registerRowRef = useCallback((id: number, node: HTMLDivElement | null) => {
+    if (node) {
+      rowRefs.current.set(id, node);
+    } else {
+      rowRefs.current.delete(id);
+    }
+  }, []);
+
+  const focusToastPrimaryButton = useCallback((toastId: number): boolean => {
+    const row = rowRefs.current.get(toastId);
+    if (!row) return false;
+    const primaryButton = row.querySelector<HTMLElement>('button:not([disabled])');
+    return focusSafeTarget(primaryButton);
+  }, []);
+
+  const handleViewportFocusCapture = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
+    hadFocusInsideViewportRef.current = true;
+    if (isTrackableExternalElement(event.relatedTarget, viewportRef.current)) {
+      lastExternalFocusRef.current = event.relatedTarget;
+    }
+  }, []);
+
+  const handleViewportBlurCapture = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
+    const nextFocused = event.relatedTarget;
+    if (!(nextFocused instanceof Node && viewportRef.current?.contains(nextFocused))) {
+      hadFocusInsideViewportRef.current = false;
+    }
+  }, []);
+
+  const handleDismiss = useCallback(
+    (id: number) => {
+      const row = rowRefs.current.get(id);
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      const rowHadFocus = Boolean(row && active instanceof Node && row.contains(active));
+
+      if (rowHadFocus) {
+        const index = toasts.findIndex((t) => t.id === id);
+        const nextToast =
+          index !== -1 ? (toasts[index + 1] ?? toasts[index - 1] ?? null) : null;
+
+        if (!nextToast || !focusToastPrimaryButton(nextToast.id)) {
+          hadFocusInsideViewportRef.current = false;
+          restoreFocusAfterToast(lastExternalFocusRef.current);
+        }
+      }
+
+      onDismiss(id);
+    },
+    [toasts, onDismiss, focusToastPrimaryButton],
+  );
+
+  // Fallback when a focused toast unmounts externally (e.g. toast.dismiss(id) or MAX_VISIBLE).
+  useLayoutEffect(() => {
+    if (!hadFocusInsideViewportRef.current || typeof document === 'undefined') return;
+    const active = document.activeElement;
+    const focusDropped =
+      active === null || active === document.body || active === document.documentElement;
+    if (!focusDropped) return;
+
+    const firstRemaining = toasts[0];
+    if (firstRemaining && focusToastPrimaryButton(firstRemaining.id)) {
+      return;
+    }
+
+    hadFocusInsideViewportRef.current = false;
+    restoreFocusAfterToast(lastExternalFocusRef.current);
+  }, [toasts, focusToastPrimaryButton]);
+
   const viewport = (
     <div
       ref={viewportRef}
@@ -268,10 +392,17 @@ function ToastViewport({
       role="region"
       aria-label="Benachrichtigungen"
       aria-live="off"
+      onFocusCapture={handleViewportFocusCapture}
+      onBlurCapture={handleViewportBlurCapture}
       {...{ [DIALOG_INERT_EXEMPT_ATTR]: 'true' }}
     >
       {toasts.map((t) => (
-        <ToastRow key={t.id} toast={t} onDismiss={onDismiss} />
+        <ToastRow
+          key={t.id}
+          toast={t}
+          onDismiss={handleDismiss}
+          rowRef={(node) => registerRowRef(t.id, node)}
+        />
       ))}
     </div>
   );
@@ -279,7 +410,15 @@ function ToastViewport({
   return typeof document !== 'undefined' ? createPortal(viewport, document.body) : viewport;
 }
 
-function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+function ToastRow({
+  toast,
+  onDismiss,
+  rowRef,
+}: {
+  toast: Toast;
+  onDismiss: (id: number) => void;
+  rowRef: (node: HTMLDivElement | null) => void;
+}) {
   const isPersistent = toast.variant === 'error' || toast.durationMs <= 0;
   const [remaining, setRemaining] = useState(toast.durationMs);
   const [paused, setPaused] = useState(false);
@@ -318,6 +457,7 @@ function ToastRow({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) 
 
   return (
     <div
+      ref={rowRef}
       className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
                   backdrop-blur-md flex items-center gap-3 animate-[toast-in_180ms_ease-out] ${style.wrap}`}
       onMouseEnter={() => setPaused(true)}

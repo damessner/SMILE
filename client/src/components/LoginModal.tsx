@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, KeyRound, LogIn, Mail } from 'lucide-react';
 import {
   confirmPasswordReset,
@@ -12,6 +12,7 @@ import { SCHOOL_NAME } from '../lib/school';
 import { Button } from './ui/Button';
 import { FormField } from './ui/FormField';
 import { StatusBanner } from './ui/StatusBanner';
+import { useFocusOnChange } from './ui/useFocusHandoff';
 
 interface LoginModalProps {
   onSuccess: (user: User) => void;
@@ -72,6 +73,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const errorId = useId();
+  const usernameInputRef = useRef<HTMLInputElement>(null);
+  const resetIdentifierInputRef = useRef<HTMLInputElement>(null);
+  const resetNewPasswordInputRef = useRef<HTMLInputElement>(null);
+
+  const activeViewInputRef =
+    view === 'login'
+      ? usernameInputRef
+      : view === 'forgot'
+        ? resetIdentifierInputRef
+        : resetNewPasswordInputRef;
+
+  useFocusOnChange(view, activeViewInputRef);
 
   useEffect(() => {
     let active = true;
@@ -232,6 +245,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 className=""
               >
                 <input
+                  ref={usernameInputRef}
                   type="text"
                   required
                   autoComplete="username"
@@ -335,6 +349,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 className=""
               >
                 <input
+                  ref={resetIdentifierInputRef}
                   type="text"
                   required
                   autoComplete="username"
@@ -417,6 +432,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 className=""
               >
                 <input
+                  ref={resetNewPasswordInputRef}
                   type="password"
                   required
                   autoComplete="new-password"

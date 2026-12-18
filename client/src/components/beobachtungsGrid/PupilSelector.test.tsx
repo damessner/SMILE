@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { PupilSelector } from './PupilSelector';
 import type { PupilWithData } from '../../types';
 import type { FolderTab } from './types';
@@ -205,5 +206,42 @@ describe('PupilSelector search and keyboard navigation', () => {
       expect(document.activeElement).toBe(searchInput);
       expect(screen.getByRole('status')).toBe(statusRegion);
     });
+  });
+
+  it('returns focus to the filter input when activating Filter zurücksetzen with the keyboard', async () => {
+    const user = userEvent.setup();
+    const pupils = [
+      makePupil(1, 'Anna Beispiel', 'E1'),
+      makePupil(2, 'Ben Mustermann', 'E2'),
+    ];
+
+    render(
+      <PupilSelector
+        folderTab="offen"
+        openCount={2}
+        submittedCount={0}
+        currentList={pupils}
+        selectedPupilId={1}
+        isAllSubjectsMode={false}
+        subjectCodes={['E']}
+        activeSubjectCode="E"
+        onSelectFolder={vi.fn()}
+        onSelectPupil={vi.fn()}
+        calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText('Schüler*in filtern');
+    await user.type(searchInput, 'Mustermann');
+
+    const clearBtn = screen.getByRole('button', { name: 'Filter zurücksetzen' });
+    clearBtn.focus();
+    expect(document.activeElement).toBe(clearBtn);
+
+    await user.keyboard('{Enter}');
+
+    expect(searchInput).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Filter zurücksetzen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(searchInput);
   });
 });

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ClipboardList, CheckCircle2, Folder, FolderCheck, Search, Users, X } from 'lucide-react';
+import { ClipboardList, CheckCircle2, Folder, FolderCheck, Users } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { IconButton, Listbox, ListboxOption, LiveRegion, SegmentedTabs, formatCountStatus } from '../ui';
+import { Listbox, ListboxOption, LiveRegion, SearchInput, SegmentedTabs, formatCountStatus } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -159,28 +159,17 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
 
       {/* Quick Pupil Filter */}
       {currentList.length > 0 && (
-        <div className="relative mb-2.5">
-          <Search className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Schüler*in filtern..."
-            aria-label="Schüler*in filtern"
-            className="field w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 text-sm focus:border-amber-400"
-          />
-          {searchQuery && (
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label="Filter zurücksetzen"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-muted hover:text-on-surface"
-            >
-              <X className="w-3.5 h-3.5" />
-            </IconButton>
-          )}
-        </div>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Schüler*in filtern..."
+          aria-label="Schüler*in filtern"
+          clearLabel="Filter zurücksetzen"
+          className="relative mb-2.5"
+          iconClassName="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          inputClassName="field w-full pl-8 pr-8 py-2 rounded-xl bg-surface-0/80 text-sm focus:border-amber-400"
+          clearButtonClassName="pressable focus-ring inline-flex items-center justify-center transition bg-transparent hover:bg-(--btn-ghost-bg-hover) border border-transparent min-h-6 min-w-6 p-1 rounded-md absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-muted hover:text-on-surface"
+        />
       )}
 
       <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>

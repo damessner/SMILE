@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   Printer,
@@ -38,6 +38,7 @@ import {
   LiveRegion,
   SegmentedTabs,
   TabPanel,
+  focusSafeTarget,
   formatCountStatus,
 } from './ui';
 
@@ -178,12 +179,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     );
   };
 
+  const allHistoryTypeBtnRef = useRef<HTMLButtonElement>(null);
+
   const resetHistoryFilters = () => {
     setHistoryTypes([]);
     setHistoryStartDate('');
     setHistoryEndDate('');
     setHistoryTagId('');
     setHistoryQuery('');
+    focusSafeTarget(allHistoryTypeBtnRef.current);
   };
 
   const { filteredCards, filteredTimeouts } = useMemo(() => {
@@ -515,7 +519,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             <button
               type="button"
               onClick={resetHistoryFilters}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface transition focus-ring cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface transition focus-ring cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Alle anzeigen</span>
@@ -773,6 +777,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Eintragstyp filtern">
                     <button
+                      ref={allHistoryTypeBtnRef}
                       type="button"
                       aria-pressed={historyTypes.length === 0}
                       onClick={() => setHistoryTypes([])}
