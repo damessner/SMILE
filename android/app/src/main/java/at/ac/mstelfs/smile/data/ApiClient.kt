@@ -58,6 +58,7 @@ interface SmileApi {
     suspend fun getCurrentTimetable(day: Int? = null, period: Int? = null): TimetableResponse
     suspend fun getClasses(): List<SchoolClass>
     suspend fun getClassPupils(classId: Int): ClassPupilsResponse
+    suspend fun getBehaviorTags(targetType: String? = null): List<BehaviorTag>
     suspend fun getClassCards(classId: Int): List<ClassCardItem>
     suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident>
     suspend fun getActiveTimeouts(): List<TimeoutIncident>
@@ -568,7 +569,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
 
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
 
-    suspend fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
+    override suspend fun getBehaviorTags(targetType: String?): List<BehaviorTag> {
         if (isDemoMode.value) return demoService.getBehaviorTags(targetType)
         val suffix = targetType?.takeIf { it.isNotBlank() }?.let { "?targetType=$it" } ?: ""
         return request<BehaviorTagsResponse>("/behavior-tags$suffix").tags

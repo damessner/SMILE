@@ -1,6 +1,7 @@
 package at.ac.mstelfs.smile.ui
 
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.ClassPupilsResponse
 import at.ac.mstelfs.smile.data.PupilWithData
@@ -47,25 +48,27 @@ class TabViewModelsTest {
         yield()
         collectorJob.cancel()
 
-        // 2 parallel waves of 120ms each (~240ms) — strictly faster than 6 sequential calls (720ms).
+        // 2 parallel waves of 120ms each (~240ms) — strictly faster than 7 sequential calls (840ms).
         assertTrue(
             "Expected 2 parallel waves (< ${delayMs * 4}ms) but took ${elapsedMs}ms",
             elapsedMs < delayMs * 4,
         )
 
-        // Exact request counts: 6 total, with getActiveTimeouts called only once (no Wave-2 duplicate).
+        // Exact request counts: 7 total (Wave 1 includes getBehaviorTags), with getActiveTimeouts called only once.
         assertEquals(1, api.classesCalls.get())
         assertEquals(1, api.timetableCalls.get())
         assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.behaviorTagsCalls.get())
         assertEquals(1, api.classPupilsCalls.get())
         assertEquals(1, api.classCardsCalls.get())
         assertEquals(1, api.classTimeoutsCalls.get())
-        assertEquals(6, api.totalCalls())
+        assertEquals(7, api.totalCalls())
 
         val state = vm.uiState.value
         assertTrue(state.hasLoadedInitialData)
         assertEquals(2, state.selectedClassId) // Selected from currentLesson.classId
         assertEquals(2, state.classes.size)    // Class 999 filtered out
+        assertEquals(2, state.behaviorTags.size)
         assertEquals(1, state.pupils.size)
         assertEquals(1, state.classCards.size)
         assertEquals(1, state.classTimeouts.size)
@@ -86,9 +89,11 @@ class TabViewModelsTest {
         vm.ensureInitialLoaded()
 
         assertEquals(callsAfterInitial, api.totalCalls())
+        assertEquals(1, api.behaviorTagsCalls.get())
         assertEquals(2, vm.uiState.value.selectedClassId)
         assertEquals("Max", vm.uiState.value.searchQuery)
         assertEquals(AssessmentRank.Meister, vm.uiState.value.selectedRankFilter)
+        assertEquals(2, vm.uiState.value.behaviorTags.size)
         assertEquals(1, vm.uiState.value.pupils.size)
     }
 
@@ -147,6 +152,7 @@ class TabViewModelsTest {
             delayMs = 20L,
             failTimetable = true,
             failActiveTimeouts = true,
+            failBehaviorTags = true,
         )
         val vm = SchulalltagViewModel(api)
 
@@ -156,6 +162,7 @@ class TabViewModelsTest {
         assertNull(state.errorMessage)
         assertTrue(state.hasLoadedInitialData)
         assertNull(state.timetable)
+        assertTrue(state.behaviorTags.isEmpty())
         assertEquals(1, state.selectedClassId) // Falls back to first class when timetable fails
         assertEquals(1, state.pupils.size)
         assertEquals(1, state.classCards.size)
@@ -165,6 +172,21 @@ class TabViewModelsTest {
         vm.refreshFromServer()
         assertNull(vm.uiState.value.errorMessage)
         assertEquals(1, vm.uiState.value.pupils.size)
+    }
+
+    @Test
+    fun schulalltagBehaviorTagsFailureOnReloadPreservesExistingTags() = runBlocking {
+        val api = FakeSmileApi(delayMs = 10L)
+        val vm = SchulalltagViewModel(api)
+
+        vm.ensureInitialLoaded()
+        assertEquals(2, vm.uiState.value.behaviorTags.size)
+
+        api.failBehaviorTags = true
+        vm.loadInitialData()
+
+        assertNull(vm.uiState.value.errorMessage)
+        assertEquals(2, vm.uiState.value.behaviorTags.size)
     }
 
     // MARK: - LernwerkstattViewModel tests
@@ -370,10 +392,12 @@ class TabViewModelsTest {
         private val failActiveTimeouts: Boolean = false,
         private val failTimeoutHistory: Boolean = false,
         private val historyPageProvider: ((Int) -> TimeoutHistoryPage)? = null,
+        var failBehaviorTags: Boolean = false,
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
         val activeTimeoutsCalls = AtomicInteger(0)
+        val behaviorTagsCalls = AtomicInteger(0)
         val timeoutHistoryCalls = AtomicInteger(0)
         val classPupilsCalls = AtomicInteger(0)
         val classCardsCalls = AtomicInteger(0)
@@ -389,6 +413,7 @@ class TabViewModelsTest {
             classesCalls.get() +
                 timetableCalls.get() +
                 activeTimeoutsCalls.get() +
+                behaviorTagsCalls.get() +
                 timeoutHistoryCalls.get() +
                 classPupilsCalls.get() +
                 classCardsCalls.get() +
@@ -399,6 +424,7 @@ class TabViewModelsTest {
             classesCalls.set(0)
             timetableCalls.set(0)
             activeTimeoutsCalls.set(0)
+            behaviorTagsCalls.set(0)
             timeoutHistoryCalls.set(0)
             classPupilsCalls.set(0)
             classCardsCalls.set(0)
@@ -448,6 +474,17 @@ class TabViewModelsTest {
                     PupilWithData(id = 101, classId = classId, fullName = "Max Mustermann"),
                 ),
             )
+        }
+
+        override suspend fun getBehaviorTags(targetType: String?): List<BehaviorTag> {
+            behaviorTagsCalls.incrementAndGet()
+            if (delayMs > 0) delay(delayMs)
+            if (failBehaviorTags) throw RuntimeException("Behavior tags unavailable")
+            val tags = listOf(
+                BehaviorTag(id = "tag-1", targetType = "green", label = "Hilfsbereit"),
+                BehaviorTag(id = "tag-2", targetType = "yellow", label = "Unruhig"),
+            )
+            return if (targetType.isNullOrBlank()) tags else tags.filter { it.targetType == targetType }
         }
 
         override suspend fun getClassCards(classId: Int): List<ClassCardItem> {

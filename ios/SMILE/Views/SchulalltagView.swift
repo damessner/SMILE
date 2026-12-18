@@ -7,6 +7,7 @@ struct SchulalltagView: View {
 
     @State private var classes: [SchoolClass] = []
     @State private var selectedClassId: Int?
+    @State private var suppressedClassChangeId: Int?
     @State private var pupils: [PupilWithData] = []
     @State private var classCards: [ClassCardItem] = []
     @State private var classTimeouts: [TimeoutIncident] = []
@@ -388,6 +389,11 @@ struct SchulalltagView: View {
             // Switching classes always clears active multi-select so teachers never
             // issue cards to an unintended class.
             exitSelectionMode()
+            if let suppressedId = suppressedClassChangeId, suppressedId == newId {
+                suppressedClassChangeId = nil
+                return
+            }
+            suppressedClassChangeId = nil
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
             }
@@ -922,79 +928,232 @@ struct SchulalltagView: View {
         defer { isLoading = false }
 
         do {
-            async let classesReq = api.getClasses()
-            async let timetableReq = try? api.getCurrentTimetable()
-            async let activeReq = try? api.getActiveTimeouts()
-            async let tagsReq = try? api.getBehaviorTags()
+            let wave1 = try await SchulalltagLoader.loadWave1(
+                api: api,
+                currentSelectedClassId: selectedClassId
+            )
 
-            let loadedClasses = try await classesReq
-            let loadedTimetable = await timetableReq
-            let activeTimeouts = await activeReq
-            let loadedTags = await tagsReq
-
-            self.classes = loadedClasses.filter { $0.id != 999 }
-            self.timetable = loadedTimetable
-            if let tags = loadedTags {
+            self.classes = wave1.classes
+            self.timetable = wave1.timetable
+            if let tags = wave1.behaviorTags {
                 self.behaviorTags = tags
             }
-            if let active = activeTimeouts {
+            if let active = wave1.activeTimeouts {
                 onActiveCountChanged(active.count)
             }
 
-            // Default to the teacher's current lesson class if available
-            let hadSelection = selectedClassId != nil
-            if let lessonClassId = loadedTimetable?.currentLesson?.classId,
-               self.classes.contains(where: { $0.id == lessonClassId }) {
-                self.selectedClassId = lessonClassId
-            } else if selectedClassId == nil {
-                self.selectedClassId = self.classes.first?.id
+            let previousSelection = selectedClassId
+            if wave1.nextSelectedClassId != previousSelection {
+                suppressedClassChangeId = wave1.nextSelectedClassId
+                self.selectedClassId = wave1.nextSelectedClassId
             }
 
-            // onChange(of: selectedClassId) already loads when the selection changed,
-            // so only load here when the selection was already set (e.g. "Erneut").
-            if hadSelection, let cid = self.selectedClassId {
-                await loadClassDetails(classId: cid)
+            // Wave 2: load class-scoped details directly without repeating getActiveTimeouts().
+            if let cid = wave1.nextSelectedClassId {
+                await loadClassDetails(classId: cid, includeActiveTimeouts: false)
             }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func loadClassDetails(classId: Int) async {
+    private func loadClassDetails(classId: Int, includeActiveTimeouts: Bool = true) async {
         do {
+            let details = try await SchulalltagLoader.loadClassDetails(
+                api: api,
+                classId: classId,
+                includeActiveTimeouts: includeActiveTimeouts
+            )
+            if self.selectedClassId == classId {
+                self.pupils = details.pupils
+                self.classCards = details.cards
+                self.classTimeouts = details.timeouts
+            }
+            if let active = details.activeTimeouts {
+                onActiveCountChanged(active.count)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Refresh the timetable, the Lernwerkstatt badge and the open class in a single
+    /// parallel wave without showing the full-screen loading state.
+    private func refreshFromServer() async {
+        do {
+            let result = try await SchulalltagLoader.refresh(
+                api: api,
+                selectedClassId: selectedClassId
+            )
+            if let loadedTimetable = result.timetable {
+                self.timetable = loadedTimetable
+            }
+            if let active = result.activeTimeouts {
+                onActiveCountChanged(active.count)
+            }
+            if let cid = result.classId,
+               let details = result.classDetails,
+               self.selectedClassId == cid {
+                self.pupils = details.pupils
+                self.classCards = details.cards
+                self.classTimeouts = details.timeouts
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Schulalltag Data Loader
+
+@MainActor
+protocol SchulalltagAPI: AnyObject {
+    func getClasses() async throws -> [SchoolClass]
+    func getCurrentTimetable(day: Int?, period: Int?) async throws -> TimetableResponse
+    func getActiveTimeouts() async throws -> [TimeoutIncident]
+    func getBehaviorTags(targetType: String?) async throws -> [BehaviorTag]
+    func getClassPupils(classId: Int) async throws -> ClassPupilsResponse
+    func getClassCards(classId: Int) async throws -> [ClassCardItem]
+    func getClassTimeouts(classId: Int) async throws -> [TimeoutIncident]
+}
+
+extension APIClient: SchulalltagAPI {}
+
+@MainActor
+enum SchulalltagLoader {
+    struct Wave1Result {
+        let classes: [SchoolClass]
+        let timetable: TimetableResponse?
+        let activeTimeouts: [TimeoutIncident]?
+        let behaviorTags: [BehaviorTag]?
+        let nextSelectedClassId: Int?
+    }
+
+    struct ClassDetailsResult {
+        let pupils: [PupilWithData]
+        let cards: [ClassCardItem]
+        let timeouts: [TimeoutIncident]
+        let activeTimeouts: [TimeoutIncident]?
+    }
+
+    struct RefreshResult {
+        let timetable: TimetableResponse?
+        let activeTimeouts: [TimeoutIncident]?
+        let classId: Int?
+        let classDetails: ClassDetailsResult?
+    }
+
+    static func loadWave1(
+        api: any SchulalltagAPI,
+        currentSelectedClassId: Int?
+    ) async throws -> Wave1Result {
+        async let classesReq = api.getClasses()
+        async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
+        async let activeReq = try? api.getActiveTimeouts()
+        async let tagsReq = try? api.getBehaviorTags(targetType: nil)
+
+        let loadedClasses = try await classesReq
+        let loadedTimetable = await timetableReq
+        let activeTimeouts = await activeReq
+        let loadedTags = await tagsReq
+
+        let filteredClasses = loadedClasses.filter { $0.id != 999 }
+
+        let nextSelectedClassId: Int?
+        if let lessonClassId = loadedTimetable?.currentLesson?.classId,
+           filteredClasses.contains(where: { $0.id == lessonClassId }) {
+            nextSelectedClassId = lessonClassId
+        } else if let current = currentSelectedClassId,
+                  filteredClasses.contains(where: { $0.id == current }) {
+            nextSelectedClassId = current
+        } else {
+            nextSelectedClassId = filteredClasses.first?.id
+        }
+
+        return Wave1Result(
+            classes: filteredClasses,
+            timetable: loadedTimetable,
+            activeTimeouts: activeTimeouts,
+            behaviorTags: loadedTags,
+            nextSelectedClassId: nextSelectedClassId
+        )
+    }
+
+    static func loadClassDetails(
+        api: any SchulalltagAPI,
+        classId: Int,
+        includeActiveTimeouts: Bool = true
+    ) async throws -> ClassDetailsResult {
+        if includeActiveTimeouts {
             async let pupilsRes = api.getClassPupils(classId: classId)
             async let cardsRes = api.getClassCards(classId: classId)
             async let timeoutsRes = api.getClassTimeouts(classId: classId)
             async let activeRes = try? api.getActiveTimeouts()
 
             let (pData, cData, tData, activeData) = try await (pupilsRes, cardsRes, timeoutsRes, activeRes)
-            self.pupils = pData.pupils
-            self.classCards = cData
-            self.classTimeouts = tData
-            if let active = activeData {
-                onActiveCountChanged(active.count)
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+            return ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: activeData
+            )
+        } else {
+            async let pupilsRes = api.getClassPupils(classId: classId)
+            async let cardsRes = api.getClassCards(classId: classId)
+            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+
+            let (pData, cData, tData) = try await (pupilsRes, cardsRes, timeoutsRes)
+            return ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: nil
+            )
         }
     }
 
-    /// Refresh the timetable, the Lernwerkstatt badge and the open class without
-    /// showing the full-screen loading state.
-    private func refreshFromServer() async {
-        async let timetableReq = try? api.getCurrentTimetable()
+    static func refresh(
+        api: any SchulalltagAPI,
+        selectedClassId: Int?
+    ) async throws -> RefreshResult {
+        guard let cid = selectedClassId else {
+            async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
+            async let activeReq = try? api.getActiveTimeouts()
+
+            let (loadedTimetable, activeTimeouts) = await (timetableReq, activeReq)
+            return RefreshResult(
+                timetable: loadedTimetable,
+                activeTimeouts: activeTimeouts,
+                classId: nil,
+                classDetails: nil
+            )
+        }
+
+        async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
         async let activeReq = try? api.getActiveTimeouts()
+        async let pupilsRes = api.getClassPupils(classId: cid)
+        async let cardsRes = api.getClassCards(classId: cid)
+        async let timeoutsRes = api.getClassTimeouts(classId: cid)
 
-        let loadedTimetable = await timetableReq
-        let activeTimeouts = await activeReq
+        let (loadedTimetable, activeTimeouts, pData, cData, tData) = try await (
+            timetableReq,
+            activeReq,
+            pupilsRes,
+            cardsRes,
+            timeoutsRes
+        )
 
-        self.timetable = loadedTimetable
-        if let active = activeTimeouts {
-            onActiveCountChanged(active.count)
-        }
-        if let cid = selectedClassId {
-            await loadClassDetails(classId: cid)
-        }
+        return RefreshResult(
+            timetable: loadedTimetable,
+            activeTimeouts: activeTimeouts,
+            classId: cid,
+            classDetails: ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: nil
+            )
+        )
     }
 }
 

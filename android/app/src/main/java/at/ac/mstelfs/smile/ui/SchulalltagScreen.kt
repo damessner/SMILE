@@ -189,7 +189,7 @@ fun SchulalltagScreen(
     val pupils = uiState.pupils
     val classCards = uiState.classCards
     val classTimeouts = uiState.classTimeouts
-    var behaviorTags by remember { mutableStateOf<List<BehaviorTag>>(emptyList()) }
+    val behaviorTags = uiState.behaviorTags
     val timetable = uiState.timetable
     val searchQuery = uiState.searchQuery
     val selectedRankFilter = uiState.selectedRankFilter
@@ -263,9 +263,6 @@ fun SchulalltagScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.ensureInitialLoaded()
-        try {
-            behaviorTags = api.getBehaviorTags()
-        } catch (_: Exception) { }
     }
     LaunchedEffect(selectedClassId) {
         // Switching classes always clears active multi-select so teachers never
