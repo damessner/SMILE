@@ -9,6 +9,7 @@ import * as api from '../services/api';
 vi.mock('../services/api', () => ({
   getNotificationPreferences: vi.fn(),
   saveNotificationPreferences: vi.fn(),
+  updateMyRecoveryEmail: vi.fn(),
 }));
 
 const baseClass = {
@@ -31,6 +32,16 @@ describe('NotificationSettingsModal', () => {
       ],
     });
     vi.mocked(api.saveNotificationPreferences).mockResolvedValue({ success: true });
+    vi.mocked(api.updateMyRecoveryEmail).mockResolvedValue({
+      success: true,
+      user: {
+        id: 'u1',
+        username: 'anna',
+        email: 'anna.berger@schule.at',
+        hasRecoveryEmail: true,
+        role: 'teacher',
+      },
+    });
   });
 
   it('saves the selected event and class for the entered address', async () => {
@@ -226,5 +237,43 @@ describe('NotificationSettingsModal', () => {
     for (const th of table.querySelectorAll('th')) {
       expect(th).toHaveAttribute('scope');
     }
+  });
+
+  it('saves recovery email independently and copies it into class notification Empfängeradresse', async () => {
+    const onRecoveryEmailChanged = vi.fn();
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: null,
+            hasRecoveryEmail: false,
+            role: 'teacher',
+          }}
+          onRecoveryEmailChanged={onRecoveryEmailChanged}
+          onClose={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('1A');
+    expect(screen.getByText('Keine Adresse hinterlegt')).toBeInTheDocument();
+
+    const recoveryInput = screen.getByLabelText('Wiederherstellungs-E-Mail');
+    await userEvent.type(recoveryInput, 'anna.berger@schule.at');
+    await userEvent.click(screen.getByRole('button', { name: /Adresse sichern/i }));
+
+    await waitFor(() =>
+      expect(api.updateMyRecoveryEmail).toHaveBeenCalledWith('anna.berger@schule.at'),
+    );
+    expect(onRecoveryEmailChanged).toHaveBeenCalledWith('anna.berger@schule.at');
+    expect(screen.getByText('Reset bereit')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Für Benachrichtigungen übernehmen/i }),
+    );
+    expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('anna.berger@schule.at');
+    expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
   });
 });

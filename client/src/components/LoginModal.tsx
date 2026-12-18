@@ -321,8 +321,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 Passwort zurücksetzen
               </h1>
               <p className="text-sm text-on-surface-muted">
-                Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie
-                erhalten einen 30 Minuten gültigen Link per E-Mail.
+                Geben Sie Ihren Benutzernamen oder Ihre hinterlegte Wiederherstellungs-E-Mail ein.
+                Ein 30 Minuten gültiger Link wird nur versendet, wenn für Ihr Konto eine
+                Wiederherstellungs-E-Mail gespeichert ist.
               </p>
             </div>
 
