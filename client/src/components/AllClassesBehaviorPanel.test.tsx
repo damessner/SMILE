@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AllClassesBehaviorPanel } from './AllClassesBehaviorPanel';
+import { ToastProvider } from './Toast';
 import type { BehaviorOverview, BehaviorOverviewPupil } from '../services/api';
 
 function pupil(overrides: Partial<BehaviorOverviewPupil> = {}): BehaviorOverviewPupil {
@@ -250,5 +251,95 @@ describe('school-wide behaviour overview', () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(srStatus).toHaveTextContent(/0 von 2 Schüler\*innen/);
     expect(document.activeElement).toBe(searchInput);
+  });
+
+  it('labels the top toolbar bulk button "Alle sichtbaren" while keeping per-class "Ganze Klasse" buttons', () => {
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Alle sichtbaren' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ganze Klasse 3a auswählen' })).toHaveTextContent('Ganze Klasse');
+    expect(screen.getByRole('button', { name: 'Ganze Klasse 4b auswählen' })).toHaveTextContent('Ganze Klasse');
+  });
+
+  it('shows German info toasts when bulk selection exceeds the 60-pupil cap via "Alle sichtbaren" or individual toggle', async () => {
+    const user = userEvent.setup();
+    const manyPupils: BehaviorOverviewPupil[] = Array.from({ length: 62 }, (_, index) =>
+      pupil({
+        id: index + 1,
+        fullName: `Schüler ${String(index + 1).padStart(2, '0')}`,
+        classId: index < 31 ? 3 : 4,
+        className: index < 31 ? '3a' : '4b',
+        grade: index < 31 ? 3 : 4,
+      }),
+    );
+    const largeOverview: BehaviorOverview = {
+      schoolWide: true,
+      classes: [
+        { id: 3, name: '3a', grade: 3 },
+        { id: 4, name: '4b', grade: 4 },
+      ],
+      pupils: manyPupils,
+    };
+
+    render(
+      <ToastProvider>
+        <AllClassesBehaviorPanel
+          data={largeOverview}
+          loading={false}
+          error={null}
+          onRefresh={vi.fn()}
+          onAction={vi.fn()}
+          onBulkAction={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Alle sichtbaren' }));
+    expect(screen.getByText('60 Schüler*innen ausgewählt')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Die ersten 60 Schüler*innen wurden ausgewählt (Sammel-Limit).').length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Selecting a 61st pupil shows the per-item cap toast without growing the selection.
+    await user.click(screen.getByRole('checkbox', { name: 'Schüler 61 auswählen' }));
+    expect(screen.getByText('60 Schüler*innen ausgewählt')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Maximal 60 Schüler*innen pro Sammelvergabe möglich.').length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('opens the pupil profile when clicking the pupil name pill without toggling multi-select mode', async () => {
+    const user = userEvent.setup();
+    const onOpenProfile = vi.fn();
+
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+        onOpenProfile={onOpenProfile}
+      />,
+    );
+
+    // Enable multi-select mode first, then click the pupil name button.
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+    const annaButton = screen.getByRole('button', { name: /^Anna Muster/ });
+    await user.click(annaButton);
+
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(onOpenProfile).toHaveBeenCalledWith(11);
+    expect(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' })).not.toBeChecked();
   });
 });
