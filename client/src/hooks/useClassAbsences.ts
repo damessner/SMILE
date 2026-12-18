@@ -235,10 +235,26 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
   // Keep active absence windows up to date while absences are loaded for this class.
   useEffect(() => {
     if (absences.length === 0) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setClockTick(Date.now());
+      }
+    };
+
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
       setClockTick(Date.now());
     }, ABSENCE_CLOCK_TICK_MS);
-    return () => window.clearInterval(timer);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(timer);
+    };
   }, [absences.length]);
 
   const activeAbsenceByPupilId = useMemo(

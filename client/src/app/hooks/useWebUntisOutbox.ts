@@ -9,6 +9,17 @@ import {
 import type { User } from '../../types';
 
 const POLL_INTERVAL_MS = 60_000;
+const PASSIVE_REFRESH_COOLDOWN_MS = 5_000;
+
+function isDocumentVisible(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.visibilityState === 'visible';
+}
+
+function isNavigatorOnline(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  return navigator.onLine !== false;
+}
 
 const AUTH_ERROR_PATTERN =
   /webuntis_auth_failed|webuntis_not_connected|nicht verknüpft|kein persönliches webuntis-konto|passwort|zugangsdaten|anmeldung|authentifiz|ungültig|abgelaufen|unauthorized|forbidden|\b401\b|\b403\b/i;
@@ -51,7 +62,10 @@ export function useWebUntisOutbox(
   const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
   const [retrying, setRetrying] = useState(false);
 
-  const reqIdRef = useRef(0);
+  const sessionEpochRef = useRef(0);
+  const inFlightRef = useRef<Promise<WebUntisOutboxResponse | null> | null>(null);
+  const trailingRefreshPromiseRef = useRef<Promise<WebUntisOutboxResponse | null> | null>(null);
+  const lastPassiveRefreshAtRef = useRef<number | null>(null);
   const outboxRef = useRef<WebUntisOutboxResponse | null>(null);
   outboxRef.current = outbox;
 
@@ -62,43 +76,103 @@ export function useWebUntisOutbox(
       !currentUser.viewAs,
   );
 
-  const refresh = useCallback(async (): Promise<WebUntisOutboxResponse | null> => {
-    if (!isEligible) return null;
-    const reqId = ++reqIdRef.current;
+  const runFetchPair = useCallback(
+    async (epoch: number): Promise<WebUntisOutboxResponse | null> => {
+      const [outboxResult, accountResult] = await Promise.allSettled([
+        getWebUntisOutbox(),
+        getWebUntisAccount(),
+      ]);
 
-    const [outboxResult, accountResult] = await Promise.allSettled([
-      getWebUntisOutbox(),
-      getWebUntisAccount(),
-    ]);
+      if (epoch !== sessionEpochRef.current) return null;
 
-    if (reqId !== reqIdRef.current) return outboxRef.current;
+      let nextOutbox = outboxRef.current;
+      if (
+        outboxResult.status === 'fulfilled' &&
+        outboxResult.value &&
+        typeof outboxResult.value.failedCount === 'number'
+      ) {
+        nextOutbox = outboxResult.value;
+        setOutbox(nextOutbox);
+      }
 
-    let nextOutbox = outboxRef.current;
-    if (
-      outboxResult.status === 'fulfilled' &&
-      outboxResult.value &&
-      typeof outboxResult.value.failedCount === 'number'
-    ) {
-      nextOutbox = outboxResult.value;
-      setOutbox(nextOutbox);
-    }
+      if (
+        accountResult.status === 'fulfilled' &&
+        accountResult.value &&
+        typeof accountResult.value.connected === 'boolean'
+      ) {
+        setAccountStatus(accountResult.value);
+      }
 
-    if (
-      accountResult.status === 'fulfilled' &&
-      accountResult.value &&
-      typeof accountResult.value.connected === 'boolean'
-    ) {
-      setAccountStatus(accountResult.value);
-    }
+      return nextOutbox;
+    },
+    [],
+  );
 
-    return nextOutbox;
-  }, [isEligible]);
+  const executeRefresh = useCallback(
+    (mode: 'explicit' | 'passive' | 'initial'): Promise<WebUntisOutboxResponse | null> => {
+      if (!isEligible) return Promise.resolve(null);
+
+      if (mode !== 'explicit') {
+        if (!isDocumentVisible() || !isNavigatorOnline()) {
+          return Promise.resolve(outboxRef.current);
+        }
+        if (inFlightRef.current) {
+          return inFlightRef.current;
+        }
+        if (mode === 'passive') {
+          const now = Date.now();
+          if (
+            lastPassiveRefreshAtRef.current !== null &&
+            now - lastPassiveRefreshAtRef.current < PASSIVE_REFRESH_COOLDOWN_MS
+          ) {
+            return Promise.resolve(outboxRef.current);
+          }
+          lastPassiveRefreshAtRef.current = now;
+        }
+      } else if (inFlightRef.current) {
+        if (!trailingRefreshPromiseRef.current) {
+          const activeEpoch = sessionEpochRef.current;
+          const activePromise = inFlightRef.current;
+          const trailingPromise = activePromise.then(() => {
+            if (trailingRefreshPromiseRef.current === trailingPromise) {
+              trailingRefreshPromiseRef.current = null;
+            }
+            if (activeEpoch !== sessionEpochRef.current || !isEligible) {
+              return null;
+            }
+            return executeRefresh('explicit');
+          });
+          trailingRefreshPromiseRef.current = trailingPromise;
+        }
+        return trailingRefreshPromiseRef.current;
+      }
+
+      const epoch = sessionEpochRef.current;
+      const promise = runFetchPair(epoch).finally(() => {
+        if (inFlightRef.current === promise) {
+          inFlightRef.current = null;
+        }
+      });
+      inFlightRef.current = promise;
+      return promise;
+    },
+    [isEligible, runFetchPair],
+  );
+
+  const refresh = useCallback(
+    (): Promise<WebUntisOutboxResponse | null> => executeRefresh('explicit'),
+    [executeRefresh],
+  );
 
   const userId = currentUser?.id ?? null;
 
   // Reset state whenever the signed-in user changes or becomes ineligible.
   useEffect(() => {
-    reqIdRef.current += 1;
+    sessionEpochRef.current += 1;
+    inFlightRef.current = null;
+    trailingRefreshPromiseRef.current = null;
+    lastPassiveRefreshAtRef.current = null;
+
     if (!isEligible || !userId) {
       setOutbox(null);
       setAccountStatus(null);
@@ -109,21 +183,37 @@ export function useWebUntisOutbox(
     setOutbox(null);
     setAccountStatus(null);
     setRetrying(false);
-    void refresh();
+    void executeRefresh('initial');
 
     const onFocus = () => {
-      void refresh();
+      void executeRefresh('passive');
     };
+    const onVisibilityChange = () => {
+      if (isDocumentVisible()) {
+        void executeRefresh('passive');
+      }
+    };
+    const onOnline = () => {
+      void executeRefresh('passive');
+    };
+
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', onOnline);
     const intervalId = window.setInterval(() => {
-      void refresh();
+      void executeRefresh('passive');
     }, POLL_INTERVAL_MS);
 
     return () => {
+      sessionEpochRef.current += 1;
+      inFlightRef.current = null;
+      trailingRefreshPromiseRef.current = null;
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
       window.clearInterval(intervalId);
     };
-  }, [userId, isEligible, refresh]);
+  }, [userId, isEligible, executeRefresh]);
 
   const retryOutbox = useCallback(async () => {
     if (!isEligible) return;
