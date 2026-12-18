@@ -4,10 +4,15 @@ import type { FastifyInstance } from 'fastify';
 interface RecordedQuery {
   method: 'select' | 'selectDistinctOn';
   distinctOn: unknown[] | null;
+  fields: Record<string, unknown> | null;
   table: string;
+  joins: string[];
   hasWhere: boolean;
+  whereSql: string | null;
+  whereParams: unknown[];
   orderByArgs: unknown[];
   limitCount: number | null;
+  offsetCount: number | null;
 }
 
 const { database } = vi.hoisted(() => ({
@@ -23,15 +28,63 @@ const { database } = vi.hoisted(() => ({
 vi.mock('../db/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../db/index.js')>();
   const { getTableName } = await import('drizzle-orm');
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const pgDialect = new PgDialect();
 
-  function makeQuery(method: 'select' | 'selectDistinctOn', distinctOn: unknown[] | null) {
+  const parseSqlLocalDate = (val: unknown): Date | null => {
+    if (val instanceof Date) return val;
+    if (typeof val !== 'string') return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$/.exec(val);
+    if (!m) return new Date(val);
+    return new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      Number(m[4]),
+      Number(m[5]),
+      Number(m[6]),
+      Number((m[7] ?? '0').padEnd(3, '0')),
+    );
+  };
+
+  const sqlLikeToRegExp = (pattern: string): RegExp => {
+    let re = '^';
+    for (let i = 0; i < pattern.length; i++) {
+      const ch = pattern[i]!;
+      if (ch === '\\' && i + 1 < pattern.length) {
+        re += pattern[++i]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      } else if (ch === '%') {
+        re += '.*';
+      } else if (ch === '_') {
+        re += '.';
+      } else {
+        re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+    }
+    re += '$';
+    return new RegExp(re, 'i');
+  };
+
+  const extractParams = (list: string, params: unknown[]): unknown[] =>
+    [...list.matchAll(/\$(\d+)/g)].map((m) => params[Number(m[1]) - 1]);
+
+  function makeQuery(
+    method: 'select' | 'selectDistinctOn',
+    distinctOn: unknown[] | null,
+    fields: Record<string, unknown> | null = null,
+  ) {
     const record: RecordedQuery = {
       method,
       distinctOn,
+      fields,
       table: '',
+      joins: [],
       hasWhere: false,
+      whereSql: null,
+      whereParams: [],
       orderByArgs: [],
       limitCount: null,
+      offsetCount: null,
     };
 
     const resolveRows = async (): Promise<unknown[]> => {
@@ -65,8 +118,143 @@ vi.mock('../db/index.js', async (importOriginal) => {
         });
       }
 
+      if (
+        (record.table === 'behavior_cards' || record.table === 'timeout_incidents') &&
+        record.whereSql
+      ) {
+        const wSql = record.whereSql;
+        const wParams = record.whereParams;
+        const isCards = record.table === 'behavior_cards';
+        const tsField = isCards ? 'createdAt' : 'sentAt';
+
+        const activePupils = new Map(
+          ((database.rowsByTable.pupils ?? []) as any[])
+            .filter((p) => p.isArchived !== true)
+            .map((p) => [p.id, p]),
+        );
+        const classById = new Map(
+          ((database.rowsByTable.school_classes ?? []) as any[]).map((c) => [c.id, c]),
+        );
+        const teacherById = new Map(
+          ((database.rowsByTable.teachers ?? []) as any[]).map((t) => [t.id, t]),
+        );
+        const tagById = new Map(
+          ((database.rowsByTable.behavior_tags ?? []) as any[]).map((t) => [t.id, t]),
+        );
+
+        const classInMatch = /"class_id"\s+in\s*\(([^)]+)\)/i.exec(wSql);
+        const classEqMatch = /"class_id"\s*=\s*\$(\d+)/i.exec(wSql);
+        const allowedClassIds = classInMatch
+          ? extractParams(classInMatch[1]!, wParams)
+          : classEqMatch
+            ? [wParams[Number(classEqMatch[1]) - 1]]
+            : null;
+
+        const requireNotRevoked = /"revoked_at"\s+is\s+null/i.test(wSql);
+
+        const cardTypeInMatch = /"card_type"\s+in\s*\(([^)]+)\)/i.exec(wSql);
+        const cardTypeEqMatch = /"card_type"\s*=\s*\$(\d+)/i.exec(wSql);
+        const allowedCardTypes = cardTypeInMatch
+          ? extractParams(cardTypeInMatch[1]!, wParams)
+          : cardTypeEqMatch
+            ? [wParams[Number(cardTypeEqMatch[1]) - 1]]
+            : null;
+
+        const kindEqMatch = /"kind"\s*=\s*\$(\d+)/i.exec(wSql);
+        const allowedKind = kindEqMatch ? wParams[Number(kindEqMatch[1]) - 1] : null;
+
+        const tagEqMatch = /"tag_id"\s*=\s*\$(\d+)/i.exec(wSql);
+        const requiredTagId = tagEqMatch ? wParams[Number(tagEqMatch[1]) - 1] : null;
+
+        const gteMatch = /"(?:created_at|sent_at)"\s*>=\s*\$(\d+)/i.exec(wSql);
+        const lteMatch = /"(?:created_at|sent_at)"\s*<=\s*\$(\d+)/i.exec(wSql);
+        const startBound = gteMatch ? parseSqlLocalDate(wParams[Number(gteMatch[1]) - 1]) : null;
+        const endBound = lteMatch ? parseSqlLocalDate(wParams[Number(lteMatch[1]) - 1]) : null;
+
+        const weekdayMatch = /EXTRACT\(ISODOW FROM [^)]+\)\s*=\s*\$(\d+)/i.exec(wSql);
+        const requiredWeekday = weekdayMatch ? Number(wParams[Number(weekdayMatch[1]) - 1]) : null;
+
+        const periodMatch = /BETWEEN\s+\$(\d+)\s+AND\s+\$(\d+)/i.exec(wSql);
+        const periodStartMin = periodMatch ? Number(wParams[Number(periodMatch[1]) - 1]) : null;
+        const periodEndMin = periodMatch ? Number(wParams[Number(periodMatch[2]) - 1]) : null;
+
+        const ilikeMatch = /ILIKE\s+\$(\d+)\s+ESCAPE/i.exec(wSql);
+        const likeRegex = ilikeMatch
+          ? sqlLikeToRegExp(String(wParams[Number(ilikeMatch[1]) - 1] ?? ''))
+          : null;
+
+        rows = rows.filter((r: any) => {
+          if (allowedClassIds && !allowedClassIds.includes(r.classId)) return false;
+          if (requireNotRevoked && r.revokedAt) return false;
+          if (allowedCardTypes && !allowedCardTypes.includes(r.cardType)) return false;
+          if (allowedKind && (r.kind ?? 'timeout') !== allowedKind) return false;
+          if (requiredTagId !== null && r.tagId !== requiredTagId) return false;
+
+          const ts = new Date(r[tsField]);
+          if (startBound && ts.getTime() < startBound.getTime()) return false;
+          if (endBound && ts.getTime() > endBound.getTime()) return false;
+
+          if (requiredWeekday !== null) {
+            const day = ts.getDay();
+            const isoDow = day === 0 ? 7 : day;
+            if (isoDow !== requiredWeekday) return false;
+          }
+
+          if (periodStartMin !== null && periodEndMin !== null) {
+            const min = ts.getHours() * 60 + ts.getMinutes();
+            if (min < periodStartMin || min > periodEndMin) return false;
+          }
+
+          if (likeRegex) {
+            const pupil = activePupils.get(r.pupilId);
+            const pupilName = pupil?.fullName ?? `Schüler #${r.pupilId}`;
+            const className = classById.get(r.classId)?.name ?? String(r.classId);
+            const noteText = (isCards ? r.note : r.taskAssignment) ?? '';
+            const tagLabel = r.tagId ? (tagById.get(r.tagId)?.label ?? '') : '';
+            const teacherId = isCards ? r.teacherId : r.sentByTeacherId;
+            const teacherShort = teacherId ? (teacherById.get(teacherId)?.shortName ?? '') : '';
+            const haystack = `${pupilName} ${className} ${noteText} ${tagLabel} ${teacherShort}`;
+            if (!likeRegex.test(haystack)) return false;
+          }
+
+          return true;
+        });
+
+        if (record.joins.length > 0) {
+          rows = rows.map((r: any) => {
+            const pupil = activePupils.get(r.pupilId);
+            const cls = classById.get(r.classId);
+            const teacherId = isCards ? r.teacherId : r.sentByTeacherId;
+            const teacher = teacherId ? teacherById.get(teacherId) : null;
+            const tag = r.tagId ? tagById.get(r.tagId) : null;
+            return {
+              ...r,
+              pupilName: pupil?.fullName ?? null,
+              className: cls?.name ?? null,
+              teacherShort: teacher?.shortName ?? null,
+              tagLabel: tag?.label ?? null,
+            };
+          });
+        }
+
+        if (record.orderByArgs.length > 0) {
+          rows.sort((a: any, b: any) => {
+            const diff = new Date(b[tsField]).getTime() - new Date(a[tsField]).getTime();
+            if (diff !== 0) return diff;
+            return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+          });
+        }
+      }
+
+      if (record.fields && 'count' in record.fields) {
+        return [{ count: rows.length }];
+      }
+
+      const start = record.offsetCount ?? 0;
       if (record.limitCount !== null) {
-        rows = rows.slice(0, record.limitCount);
+        rows = rows.slice(start, start + record.limitCount);
+      } else if (start > 0) {
+        rows = rows.slice(start);
       }
       return rows;
     };
@@ -76,11 +264,25 @@ vi.mock('../db/index.js', async (importOriginal) => {
         record.table = getTableName(table as never);
         return query;
       },
-      innerJoin() {
+      innerJoin(table?: unknown) {
+        if (table) record.joins.push(getTableName(table as never));
         return query;
       },
-      where() {
+      leftJoin(table?: unknown) {
+        if (table) record.joins.push(getTableName(table as never));
+        return query;
+      },
+      where(cond?: unknown) {
         record.hasWhere = true;
+        if (cond) {
+          try {
+            const compiled = pgDialect.sqlToQuery(cond as never);
+            record.whereSql = compiled.sql;
+            record.whereParams = compiled.params;
+          } catch {
+            // Non-SQL mock condition
+          }
+        }
         return query;
       },
       orderBy(...args: unknown[]) {
@@ -89,7 +291,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
       },
       limit(count: number) {
         record.limitCount = count;
-        return resolveRows();
+        return query;
+      },
+      offset(count: number) {
+        record.offsetCount = count;
+        return query;
       },
       then(resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) {
         return resolveRows().then(resolve, reject);
@@ -98,9 +304,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
     return query;
   }
 
-  database.select.mockImplementation(() => makeQuery('select', null));
-  database.selectDistinctOn.mockImplementation((cols: unknown[]) =>
-    makeQuery('selectDistinctOn', cols),
+  database.select.mockImplementation((fields?: Record<string, unknown>) =>
+    makeQuery('select', null, fields ?? null),
+  );
+  database.selectDistinctOn.mockImplementation((cols: unknown[], fields?: Record<string, unknown>) =>
+    makeQuery('selectDistinctOn', cols, fields ?? null),
   );
   return { ...actual, db: database };
 });
@@ -1063,5 +1271,172 @@ describe('GET /api/statistics/incidents drill-down endpoint', () => {
       url: '/api/statistics/incidents?weekday=7',
     });
     expect(badDay.statusCode).toBe(400);
+  });
+
+  it('pushes card_type, kind, temporal, and ILIKE search predicates with ORDER BY and LIMIT/OFFSET into SQL without full-table enrichment queries', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.teachers = [{ id: 1, shortName: 'MK', fullName: 'Max Lehrer' }];
+    database.rowsByTable.behavior_tags = [{ id: 'tag-1', label: '100% Fokus_Test\\Check' }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Anna Aktiv', classId: 10, isArchived: false },
+      { id: 102, fullName: 'Otto Archiv', classId: 10, isArchived: true },
+    ];
+    database.rowsByTable.behavior_cards = [
+      {
+        id: 'card-cooldown-dup',
+        pupilId: 101,
+        classId: 10,
+        teacherId: 1,
+        cardType: 'cooldown',
+        tagId: 'tag-1',
+        note: 'Should never be returned from behavior_cards',
+        createdAt: new Date(2026, 10, 3, 11, 20, 0),
+        revokedAt: null,
+      },
+      {
+        id: 'card-yellow-1',
+        pupilId: 101,
+        classId: 10,
+        teacherId: 1,
+        cardType: 'yellow',
+        tagId: 'tag-1',
+        note: '50%_escape\\literal',
+        createdAt: new Date(2026, 10, 3, 11, 15, 0), // Tue, Period 4
+        revokedAt: null,
+      },
+      {
+        id: 'card-yellow-archived',
+        pupilId: 102,
+        classId: 10,
+        teacherId: 1,
+        cardType: 'yellow',
+        tagId: null,
+        note: 'Archiviert',
+        createdAt: new Date(2026, 10, 3, 11, 10, 0), // Tue, Period 4
+        revokedAt: null,
+      },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      {
+        id: 'to-1',
+        pupilId: 101,
+        classId: 10,
+        sentByTeacherId: 1,
+        kind: 'timeout',
+        tagId: 'tag-1',
+        taskAssignment: 'Aufgabe',
+        sentAt: new Date(2026, 10, 3, 11, 15, 0), // Same timestamp as card-yellow-1
+        status: 'resolved',
+      },
+      {
+        id: 'cd-1',
+        pupilId: 101,
+        classId: 10,
+        sentByTeacherId: 1,
+        kind: 'cooldown',
+        tagId: null,
+        taskAssignment: 'Pause',
+        sentAt: new Date(2026, 10, 3, 11, 18, 0),
+        status: 'resolved',
+      },
+    ];
+
+    // 1. Single-source cards query uses LIMIT + OFFSET and pushes card_type, ISODOW, period, and ILIKE
+    database.queries = [];
+    const singleCardRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?cardType=yellow&weekday=2&period=4&limit=1&offset=1',
+    });
+    expect(singleCardRes.statusCode).toBe(200);
+    const singleCardBody = singleCardRes.json();
+    expect(singleCardBody.total).toBe(2);
+    expect(singleCardBody.hasMore).toBe(false);
+    expect(singleCardBody.items).toHaveLength(1);
+    expect(singleCardBody.items[0]).toMatchObject({
+      id: 'card-yellow-archived',
+      pupilName: 'Schüler #102',
+      className: '3a',
+    });
+
+    const cardPageQuery = database.queries.find(
+      (q) => q.table === 'behavior_cards' && q.fields && !('count' in q.fields),
+    );
+    expect(cardPageQuery).toBeDefined();
+    expect(cardPageQuery!.orderByArgs.length).toBeGreaterThanOrEqual(2);
+    expect(cardPageQuery!.limitCount).toBe(1);
+    expect(cardPageQuery!.offsetCount).toBe(1);
+    expect(cardPageQuery!.whereSql).toContain('"card_type"');
+    expect(cardPageQuery!.whereSql).toContain('EXTRACT(ISODOW');
+    expect(cardPageQuery!.whereSql).toContain('EXTRACT(HOUR');
+    expect(cardPageQuery!.whereParams).not.toContain('cooldown');
+    // No full-table enrichment reads on pupils, teachers, or behavior_tags
+    expect(database.queries.some((q) => q.table === 'pupils')).toBe(false);
+    expect(database.queries.some((q) => q.table === 'teachers')).toBe(false);
+    expect(database.queries.some((q) => q.table === 'behavior_tags')).toBe(false);
+
+    // 2. Single-source timeout query pushes kind='cooldown' into SQL
+    database.queries = [];
+    const cooldownRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?cardType=cooldown&limit=10&offset=0',
+    });
+    expect(cooldownRes.statusCode).toBe(200);
+    expect(cooldownRes.json().total).toBe(1);
+    expect(cooldownRes.json().items[0].id).toBe('cd-1');
+    const timeoutPageQuery = database.queries.find(
+      (q) => q.table === 'timeout_incidents' && q.fields && !('count' in q.fields),
+    );
+    expect(timeoutPageQuery).toBeDefined();
+    expect(timeoutPageQuery!.whereSql).toContain('"kind"');
+    expect(timeoutPageQuery!.whereParams).toContain('cooldown');
+    expect(timeoutPageQuery!.orderByArgs.length).toBeGreaterThanOrEqual(2);
+    expect(timeoutPageQuery!.limitCount).toBe(10);
+    expect(timeoutPageQuery!.offsetCount).toBe(0);
+
+    // 3. Dual-source query uses LIMIT (offset + limit) on both tables and deterministic tie-breaking (card before timeout)
+    database.queries = [];
+    const dualRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?cardType=yellow,timeout&limit=2&offset=0',
+    });
+    expect(dualRes.statusCode).toBe(200);
+    const dualBody = dualRes.json();
+    expect(dualBody.total).toBe(3);
+    expect(dualBody.hasMore).toBe(true);
+    expect(dualBody.items.map((i: any) => i.id)).toEqual(['card-yellow-1', 'to-1']);
+
+    const dualCardQuery = database.queries.find(
+      (q) => q.table === 'behavior_cards' && q.fields && !('count' in q.fields),
+    );
+    const dualTimeoutQuery = database.queries.find(
+      (q) => q.table === 'timeout_incidents' && q.fields && !('count' in q.fields),
+    );
+    expect(dualCardQuery!.limitCount).toBe(2);
+    expect(dualCardQuery!.offsetCount).toBeNull();
+    expect(dualTimeoutQuery!.limitCount).toBe(2);
+    expect(dualTimeoutQuery!.offsetCount).toBeNull();
+
+    // 4. Keyword search escapes %, _, \ and matches archived-pupil fallback
+    database.queries = [];
+    const specialSearch = await app!.inject({
+      method: 'GET',
+      url: `/api/statistics/incidents?q=${encodeURIComponent('50%_escape\\literal')}`,
+    });
+    expect(specialSearch.statusCode).toBe(200);
+    expect(specialSearch.json().total).toBe(1);
+    expect(specialSearch.json().items[0].id).toBe('card-yellow-1');
+    const searchQuery = database.queries.find(
+      (q) => q.table === 'behavior_cards' && q.fields && !('count' in q.fields),
+    );
+    expect(searchQuery!.whereSql).toContain('ILIKE');
+    expect(searchQuery!.whereParams).toContain('%50\\%\\_escape\\\\literal%');
+
+    const archivedSearch = await app!.inject({
+      method: 'GET',
+      url: `/api/statistics/incidents?q=${encodeURIComponent('Schüler #102')}`,
+    });
+    expect(archivedSearch.statusCode).toBe(200);
+    expect(archivedSearch.json().total).toBe(1);
+    expect(archivedSearch.json().items[0].id).toBe('card-yellow-archived');
   });
 });
