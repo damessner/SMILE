@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { performance } from 'node:perf_hooks';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -97,6 +98,28 @@ export const FORGOT_PASSWORD_GENERIC_NOTICE =
   'Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet.';
 export const INVALID_RESET_TOKEN_MESSAGE =
   'Der Link zum Zurücksetzen ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Link an.';
+
+/**
+ * Minimum response floor (+ small random jitter) for POST /api/auth/forgot-password
+ * so post-lookup branches (unknown, admin, inactive, email-less, active staff) return
+ * with uniform latency and mask database write work.
+ */
+export const FORGOT_PASSWORD_MIN_RESPONSE_MS = 120;
+export const FORGOT_PASSWORD_JITTER_MAX_MS = 30;
+
+async function waitForForgotPasswordFloor(startedAtMs: number): Promise<void> {
+  const jitterMs = crypto.randomInt(0, FORGOT_PASSWORD_JITTER_MAX_MS + 1);
+  const targetMs = FORGOT_PASSWORD_MIN_RESPONSE_MS + jitterMs;
+  const remainingMs = Math.ceil(targetMs - (performance.now() - startedAtMs));
+  if (remainingMs > 0) {
+    await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
+  }
+}
+
+async function sendForgotPasswordNotice(reply: FastifyReply, startedAtMs: number) {
+  await waitForForgotPasswordFloor(startedAtMs);
+  return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+}
 
 /** Hashes a raw reset token with SHA-256 so the database never stores the plaintext secret. */
 export function hashPasswordResetToken(token: string): string {
@@ -593,6 +616,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
       }
 
+      const startedAt = performance.now();
+
       let [user] = await db
         .select()
         .from(users)
@@ -621,7 +646,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // Refuse self-service resets for unknown accounts and administrator accounts while
       // returning the same generic 200 notice to prevent account enumeration.
       if (!user || user.role === 'admin') {
-        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+        return sendForgotPasswordNotice(reply, startedAt);
       }
 
       let displayName = user.username;
@@ -632,7 +657,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           .where(eq(teachers.id, user.teacherId))
           .limit(1);
         if (teacher && !teacher.active) {
-          return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+          return sendForgotPasswordNotice(reply, startedAt);
         }
         if (teacher?.fullName) {
           displayName = teacher.fullName;
@@ -650,7 +675,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (!email) {
-        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+        return sendForgotPasswordNotice(reply, startedAt);
       }
 
       const rawToken = crypto.randomBytes(32).toString('base64url');
@@ -686,10 +711,29 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         resetUrl,
         expiresInMinutes: Math.round(PASSWORD_RESET_TOKEN_TTL_MS / 60_000),
       });
-      await sendMail({ ...mailContent, to: [email] });
+
+      // Dispatch SMTP delivery asynchronously so outbound network I/O cannot be used
+      // as a timing oracle to distinguish active staff accounts from other identifiers.
+      void Promise.resolve()
+        .then(() => sendMail({ ...mailContent, to: [email] }))
+        .then((delivered) => {
+          if (!delivered) {
+            request.log.warn(
+              { username: user.username },
+              'Self-service password reset email delivery failed',
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          const errorName = error instanceof Error ? error.name : 'UnknownError';
+          request.log.warn(
+            { username: user.username, errorName },
+            'Self-service password reset email dispatch failed',
+          );
+        });
 
       request.log.info({ username: user.username }, 'Self-service password reset requested');
-      return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+      return sendForgotPasswordNotice(reply, startedAt);
     },
   );
 
