@@ -57,6 +57,15 @@ struct PasswordChangeResponse: Codable {
     let user: User?
 }
 
+struct PasswordResetStatusResponse: Codable, Equatable {
+    let enabled: Bool
+}
+
+struct ForgotPasswordResponse: Codable, Equatable {
+    let success: Bool
+    let notice: String?
+}
+
 struct APIErrorPayload: Codable {
     let error: String?
     let code: String?
