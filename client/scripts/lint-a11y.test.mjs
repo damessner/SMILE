@@ -137,3 +137,133 @@ describe('lint-a11y heading hierarchy rules', () => {
     assert.match(violations[2], /<h1> inside \.map\(\) callback/);
   });
 });
+
+describe('lint-a11y table, th, and Meter decorative rules', () => {
+  it('passes valid <table>, <th>, and <Meter> usages', () => {
+    const code = `
+      export function AccessibleTableAndMeters({
+        tableProps,
+        thProps,
+      }: {
+        tableProps: Record<string, unknown>;
+        thProps: Record<string, unknown>;
+      }) {
+        return (
+          <div>
+            <table>
+              <caption>Grades</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="row">Row</th>
+                  <th {...thProps}>Spread</th>
+                  <th scope="col" />
+                  <th {...thProps} />
+                </tr>
+              </thead>
+            </table>
+            <table aria-label="Summary">
+              <tbody />
+            </table>
+            <table aria-labelledby="tbl-heading">
+              <tbody />
+            </table>
+            <table {...tableProps}>
+              <tbody />
+            </table>
+            <table aria-label="Self-closing summary" />
+            <table aria-labelledby="tbl-heading" />
+            <table {...tableProps} />
+            <Meter decorative value={50} />
+            <Meter decorative value={50}>
+              {null}
+              {false}
+            </Meter>
+            <Meter value={75}>75%</Meter>
+            <Meter decorative={false} value={75}>
+              75%
+            </Meter>
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'AccessibleTableAndMeters.tsx'), []);
+  });
+
+  it('flags paired <table>, <th>, and <Meter decorative> violations', () => {
+    const code = `
+      export function BadPairedElements() {
+        return (
+          <div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                </tr>
+              </thead>
+            </table>
+            <Meter decorative value={50}>
+              <span>50%</span>
+            </Meter>
+            <Meter decorative={true} children="50%" value={50}></Meter>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'BadPairedElements.tsx');
+    assert.equal(violations.length, 4);
+    assert.match(violations[0], /<table> without <caption>, aria-label, or aria-labelledby/);
+    assert.match(violations[1], /<th> without scope attribute \(use scope="col" or scope="row"\)/);
+    assert.match(violations[2], /<Meter decorative> must not contain children/);
+    assert.match(violations[3], /<Meter decorative> must not contain children/);
+  });
+
+  it('flags self-closing <table>, <th>, and <Meter decorative> violations', () => {
+    const code = `
+      export function BadSelfClosingElements() {
+        return (
+          <div>
+            <table />
+            <th />
+            <Meter decorative children="50%" value={50} />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'BadSelfClosingElements.tsx');
+    assert.equal(violations.length, 3);
+    assert.match(violations[0], /<table> without <caption>, aria-label, or aria-labelledby/);
+    assert.match(violations[1], /<th> without scope attribute \(use scope="col" or scope="row"\)/);
+    assert.match(violations[2], /<Meter decorative> must not contain children/);
+  });
+
+  it('collects multiple paired and self-closing violations in a single file', () => {
+    const code = `
+      export function MixedViolations() {
+        return (
+          <div>
+            <table>
+              <thead>
+                <tr>
+                  <th>One</th>
+                  <th />
+                </tr>
+              </thead>
+            </table>
+            <table />
+            <Meter decorative value={20}>20%</Meter>
+            <Meter decorative={true} children={<span>20%</span>} value={20} />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'MixedViolations.tsx');
+    assert.equal(violations.length, 6);
+    assert.match(violations[0], /<table> without <caption>, aria-label, or aria-labelledby/);
+    assert.match(violations[1], /<th> without scope attribute/);
+    assert.match(violations[2], /<th> without scope attribute/);
+    assert.match(violations[3], /<table> without <caption>, aria-label, or aria-labelledby/);
+    assert.match(violations[4], /<Meter decorative> must not contain children/);
+    assert.match(violations[5], /<Meter decorative> must not contain children/);
+  });
+});
