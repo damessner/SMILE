@@ -283,6 +283,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           label="Begründung / Freitext-Notiz (zwingend erforderlich)"
           labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
           className="mb-4"
+          required
         >
           <input
             type="text"

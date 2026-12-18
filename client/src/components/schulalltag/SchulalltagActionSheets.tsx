@@ -280,6 +280,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             }
             labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
             className="mb-4"
+            required
           >
             <textarea
               rows={3}
@@ -457,6 +458,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 label="Was ist passiert? Freitext-Vorfallsbeschreibung (zwingend erforderlich):"
                 labelClassName="text-2xs font-bold uppercase text-critical block mb-1.5"
                 className=""
+                required
               >
                 <textarea
                   rows={4}
@@ -649,6 +651,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 }
                 hintClassName="text-2xs text-caution mt-1 block"
                 className=""
+                required={!isCooldown && !timeoutTagId}
               >
                 <textarea
                   rows={4}

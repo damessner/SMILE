@@ -13,6 +13,10 @@
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
  *   - <Meter decorative> elements must not wrap children inside `aria-hidden="true"`
+ *   - focusable <div> or <span> elements (tabIndex >= 0) must provide a `role`
+ *     and an accessible name (`aria-label` or `aria-labelledby`)
+ *   - <FormField> elements whose label mentions "erforderlich" must set `required`
+ *     (or `required` / `aria-required` on their control)
  *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
  *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
  *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
@@ -367,6 +371,130 @@ function isTruthyBooleanAttr(attr) {
   return false;
 }
 
+function isFocusableTabIndexExpr(rawExpr) {
+  const expr = unwrapParens(rawExpr);
+  if (
+    expr.kind === ts.SyntaxKind.NullKeyword ||
+    expr.kind === ts.SyntaxKind.UndefinedKeyword ||
+    expr.kind === ts.SyntaxKind.FalseKeyword
+  ) {
+    return false;
+  }
+  if (ts.isNumericLiteral(expr)) {
+    return Number(expr.text) >= 0;
+  }
+  if (
+    ts.isPrefixUnaryExpression(expr) &&
+    expr.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(expr.operand)
+  ) {
+    return false;
+  }
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    const parsed = Number(expr.text.trim());
+    return !Number.isNaN(parsed) && parsed >= 0;
+  }
+  if (ts.isConditionalExpression(expr)) {
+    return isFocusableTabIndexExpr(expr.whenTrue) || isFocusableTabIndexExpr(expr.whenFalse);
+  }
+  return true;
+}
+
+function hasFocusableTabIndex(attrs) {
+  const tabIndexAttr = getAttr(attrs, 'tabIndex');
+  if (!tabIndexAttr || !tabIndexAttr.initializer) return false;
+  if (ts.isStringLiteral(tabIndexAttr.initializer)) {
+    const parsed = Number(tabIndexAttr.initializer.text.trim());
+    return !Number.isNaN(parsed) && parsed >= 0;
+  }
+  if (ts.isJsxExpression(tabIndexAttr.initializer) && tabIndexAttr.initializer.expression) {
+    return isFocusableTabIndexExpr(tabIndexAttr.initializer.expression);
+  }
+  return false;
+}
+
+const REQUIRED_LABEL_RE = /\berforderlich\b/i;
+const NEGATED_REQUIRED_LABEL_RE = /\b(?:nicht|kein(?:e[nmrs]?)?)\s+(?:\w+\s+)?erforderlich\b/i;
+
+function collectStaticStrings(node) {
+  const out = [];
+  function walkNode(current) {
+    if (!current) return;
+    if (
+      ts.isStringLiteral(current) ||
+      ts.isNoSubstitutionTemplateLiteral(current) ||
+      ts.isTemplateHead(current) ||
+      ts.isTemplateMiddle(current) ||
+      ts.isTemplateTail(current)
+    ) {
+      out.push(current.text);
+      return;
+    }
+    if (ts.isJsxText(current)) {
+      const trimmed = current.getText().trim();
+      if (trimmed) out.push(trimmed);
+      return;
+    }
+    ts.forEachChild(current, walkNode);
+  }
+  walkNode(node);
+  return out;
+}
+
+function labelMentionsRequired(attrs) {
+  const labelAttr = getAttr(attrs, 'label');
+  if (!labelAttr || !labelAttr.initializer) return false;
+  const chunks = collectStaticStrings(labelAttr.initializer);
+  return chunks.some(
+    (chunk) => REQUIRED_LABEL_RE.test(chunk) && !NEGATED_REQUIRED_LABEL_RE.test(chunk),
+  );
+}
+
+function isNonFalseAttr(attr) {
+  if (!attr) return false;
+  if (!attr.initializer) return true;
+  if (ts.isStringLiteral(attr.initializer)) {
+    return attr.initializer.text.trim().toLowerCase() !== 'false';
+  }
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    if (
+      expr.kind === ts.SyntaxKind.FalseKeyword ||
+      expr.kind === ts.SyntaxKind.NullKeyword ||
+      expr.kind === ts.SyntaxKind.UndefinedKeyword
+    ) {
+      return false;
+    }
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+      return expr.text.trim().toLowerCase() !== 'false';
+    }
+    return true;
+  }
+  return true;
+}
+
+function hasRequiredControlDescendant(node) {
+  let found = false;
+  function scan(n) {
+    if (found) return;
+    if (ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) {
+      const tag = n.tagName.getText();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+        if (
+          isNonFalseAttr(getAttr(n.attributes, 'required')) ||
+          isNonFalseAttr(getAttr(n.attributes, 'aria-required'))
+        ) {
+          found = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(n, scan);
+  }
+  ts.forEachChild(node, scan);
+  return found;
+}
+
 function hasNonEmptyJsxChildren(children) {
   for (const child of children) {
     if (ts.isJsxText(child)) {
@@ -558,6 +686,16 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       }
 
       if (tag === 'FormField') {
+        if (
+          labelMentionsRequired(attrs) &&
+          !hasSpreadAttr(attrs) &&
+          !isNonFalseAttr(getAttr(attrs, 'required')) &&
+          !hasRequiredControlDescendant(node)
+        ) {
+          fileViolations.push(
+            `${at}  <FormField> label indicates a required field ("erforderlich") without required or aria-required (WCAG 1.3.1, 3.3.2, 4.1.2)`,
+          );
+        }
         for (const child of node.children) {
           visit(child, {
             ...ctx,
@@ -567,6 +705,21 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           });
         }
         return;
+      }
+
+      if ((tag === 'div' || tag === 'span') && hasFocusableTabIndex(attrs) && !hasSpreadAttr(attrs)) {
+        const hasRole = Boolean(getAttr(attrs, 'role'));
+        const hasAccessibleName =
+          Boolean(getAttr(attrs, 'aria-label')) || Boolean(getAttr(attrs, 'aria-labelledby'));
+        if (!hasRole || !hasAccessibleName) {
+          const missing = [
+            !hasRole ? 'role' : null,
+            !hasAccessibleName ? 'accessible name (aria-label or aria-labelledby)' : null,
+          ]
+            .filter(Boolean)
+            .join(' and ');
+          fileViolations.push(`${at}  focusable <${tag}> is missing ${missing} (WCAG 4.1.2)`);
+        }
       }
 
       if (tag === 'IconButton') {
@@ -712,6 +865,21 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           fileViolations.push(
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
           );
+        }
+      }
+
+      if ((tag === 'div' || tag === 'span') && hasFocusableTabIndex(attrs) && !hasSpreadAttr(attrs)) {
+        const hasRole = Boolean(getAttr(attrs, 'role'));
+        const hasAccessibleName =
+          Boolean(getAttr(attrs, 'aria-label')) || Boolean(getAttr(attrs, 'aria-labelledby'));
+        if (!hasRole || !hasAccessibleName) {
+          const missing = [
+            !hasRole ? 'role' : null,
+            !hasAccessibleName ? 'accessible name (aria-label or aria-labelledby)' : null,
+          ]
+            .filter(Boolean)
+            .join(' and ');
+          fileViolations.push(`${at}  focusable <${tag}> is missing ${missing} (WCAG 4.1.2)`);
         }
       }
 

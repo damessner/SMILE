@@ -383,3 +383,95 @@ describe('lint-a11y active opacity contrast rules', () => {
     assert.deepEqual(lintSourceText(code, 'AllowedOpacity.tsx'), []);
   });
 });
+
+describe('lint-a11y focusable generic container rules', () => {
+  it('flags focusable <div> and <span> without role or accessible name', () => {
+    const code = `
+      export function FocusableContainers({ locked }: { locked: boolean }) {
+        return (
+          <>
+            <div tabIndex={0}>No role or name</div>
+            <div tabIndex={locked ? -1 : 0} role="group">Role but no name</div>
+            <span tabIndex={0} aria-label="Named only">Name but no role</span>
+          </>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'FocusableContainers.tsx');
+    assert.equal(violations.length, 3);
+    assert.match(violations[0], /focusable <div> is missing role and accessible name/);
+    assert.match(violations[1], /focusable <div> is missing accessible name/);
+    assert.match(violations[2], /focusable <span> is missing role/);
+  });
+
+  it('passes focusable <div>/<span> with role and accessible name, and ignores tabIndex={-1}', () => {
+    const code = `
+      export function ValidContainers({ locked }: { locked: boolean }) {
+        return (
+          <>
+            <div tabIndex={-1}>Programmatic focus target</div>
+            <div role="group" aria-labelledby="desc-1" tabIndex={locked ? -1 : 0}>
+              <p id="desc-1">Kriterium</p>
+            </div>
+            <span role="button" aria-label="Aktion" tabIndex={0} />
+          </>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'ValidContainers.tsx'), []);
+  });
+});
+
+describe('lint-a11y mandatory FormField rules', () => {
+  it('flags FormField labels mentioning erforderlich without required or aria-required', () => {
+    const code = `
+      export function UnmarkedRequiredFields({ bulk }: { bulk: boolean }) {
+        return (
+          <>
+            <FormField label="Begründung (zwingend erforderlich)">
+              <input type="text" />
+            </FormField>
+            <FormField label={bulk ? 'Gemeinsame Notiz (erforderlich)' : 'Notiz (erforderlich)'}>
+              <textarea />
+            </FormField>
+            <FormField label="Notiz (erforderlich)" required={false}>
+              <input type="text" />
+            </FormField>
+          </>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'UnmarkedRequiredFields.tsx');
+    assert.equal(violations.length, 3);
+    assert.match(violations[0], /<FormField> label indicates a required field/);
+    assert.match(violations[1], /<FormField> label indicates a required field/);
+    assert.match(violations[2], /<FormField> label indicates a required field/);
+  });
+
+  it('passes FormField labels mentioning erforderlich when required or aria-required is provided', () => {
+    const code = `
+      export function MarkedRequiredFields({ isRequired }: { isRequired: boolean }) {
+        return (
+          <>
+            <FormField label="Begründung (zwingend erforderlich)" required>
+              <input type="text" />
+            </FormField>
+            <FormField label="Arbeitsauftrag (zwingend erforderlich)" required={isRequired}>
+              <textarea />
+            </FormField>
+            <FormField label="Freitext (erforderlich)">
+              <input type="text" required />
+            </FormField>
+            <FormField label="Beschreibung (erforderlich)">
+              <textarea aria-required="true" />
+            </FormField>
+            <FormField label="Hinweis (nicht erforderlich)">
+              <input type="text" />
+            </FormField>
+          </>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'MarkedRequiredFields.tsx'), []);
+  });
+});
