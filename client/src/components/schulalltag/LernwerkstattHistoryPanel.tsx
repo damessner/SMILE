@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Download, Search, Trash2, TriangleAlert, X } from 'lucide-react';
+import { CheckCircle2, Clock, Download, Trash2, TriangleAlert } from 'lucide-react';
+import { SearchInput } from '../ui';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import { escapeCsvCell } from '../../lib/csvExport';
@@ -209,33 +210,18 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Pupil search */}
-          <div className="relative">
-            <Search
-              className="w-3.5 h-3.5 text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Schüler*in suchen…"
-              aria-label="Schüler*in im Verlauf suchen"
-              className="field focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                aria-label="Suche leeren"
-                onClick={() => {
-                  setSearchInput('');
-                  setDebouncedSearch('');
-                }}
-                className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            value={searchInput}
+            onChange={setSearchInput}
+            onClear={() => {
+              setSearchInput('');
+              setDebouncedSearch('');
+            }}
+            placeholder="Schüler*in suchen…"
+            aria-label="Schüler*in im Verlauf suchen"
+            clearLabel="Suche leeren"
+            inputClassName="field focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
+          />
 
           {/* Class filter */}
           <select

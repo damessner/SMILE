@@ -3253,5 +3253,34 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       );
       expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
     });
+
+    it('returns focus to the search input when activating Suche leeren or empty-state Filter zurücksetzen via keyboard', async () => {
+      const user = userEvent.setup();
+      renderSchulalltag([pupil(1, 'Anna Gruber')]);
+
+      const searchInput = await screen.findByLabelText('Lernende suchen');
+      await user.type(searchInput, 'Niemand');
+
+      // 1. Keyboard activation of Suche leeren returns focus to searchInput.
+      const clearBtn = screen.getByRole('button', { name: 'Suche leeren' });
+      clearBtn.focus();
+      expect(document.activeElement).toBe(clearBtn);
+      await user.keyboard('{Enter}');
+
+      expect(searchInput).toHaveValue('');
+      expect(screen.queryByRole('button', { name: 'Suche leeren' })).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(searchInput);
+
+      // 2. Keyboard activation of empty-state Filter zurücksetzen returns focus to searchInput.
+      await user.type(searchInput, 'Unbekannt');
+      const resetBtn = await screen.findByRole('button', { name: 'Filter zurücksetzen' });
+      resetBtn.focus();
+      expect(document.activeElement).toBe(resetBtn);
+      await user.keyboard('{Enter}');
+
+      expect(searchInput).toHaveValue('');
+      expect(screen.queryByRole('button', { name: 'Filter zurücksetzen' })).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(searchInput);
+    });
   });
 });

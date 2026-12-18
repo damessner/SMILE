@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   Printer,
@@ -23,7 +23,7 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Button, Dialog, FormField, IconButton, SegmentedTabs, TabPanel } from './ui';
+import { Button, Dialog, FormField, IconButton, SegmentedTabs, TabPanel, focusSafeTarget } from './ui';
 
 export type PupilHistoryEntryType = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
@@ -161,12 +161,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     );
   };
 
+  const allHistoryTypeBtnRef = useRef<HTMLButtonElement>(null);
+
   const resetHistoryFilters = () => {
     setHistoryTypes([]);
     setHistoryStartDate('');
     setHistoryEndDate('');
     setHistoryTagId('');
     setHistoryQuery('');
+    focusSafeTarget(allHistoryTypeBtnRef.current);
   };
 
   const { filteredCards, filteredTimeouts } = useMemo(() => {
@@ -666,6 +669,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Eintragstyp filtern">
                     <button
+                      ref={allHistoryTypeBtnRef}
                       type="button"
                       aria-pressed={historyTypes.length === 0}
                       onClick={() => setHistoryTypes([])}
