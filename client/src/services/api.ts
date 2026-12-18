@@ -1349,11 +1349,13 @@ export async function getWebUntisOutbox(): Promise<WebUntisOutboxResponse> {
   return unwrap(res);
 }
 
-export async function retryWebUntisOutbox(): Promise<{
+export interface WebUntisOutboxRetryResponse {
   success: boolean;
+  queued: boolean;
   requeued: number;
-  result: { processed: number; succeeded: number; retried: number; failed: number };
-}> {
+}
+
+export async function retryWebUntisOutbox(): Promise<WebUntisOutboxRetryResponse> {
   const res = await apiFetch('/webuntis/outbox/retry', {
     method: 'POST',
   });
