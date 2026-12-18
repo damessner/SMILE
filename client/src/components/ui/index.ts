@@ -11,6 +11,7 @@ export {
   type IconButtonSize,
   type IconButtonVariant,
 } from './IconButton';
+export { InfoPopover, type InfoPopoverProps } from './InfoPopover';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { Meter, type MeterProps } from './Meter';
 export {

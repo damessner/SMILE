@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId, useState } from 'react';
 import type { SoftLock } from '../../hooks/useLiveSync';
 
 // 5 Smileys buttons
@@ -82,8 +82,20 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
   onSelectRating,
 }) => {
   const isLocked = writeBlocked || !!softLock;
+  const descriptionId = useId();
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [escapeCollapsed, setEscapeCollapsed] = useState(false);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      if (isDescriptionExpanded || !escapeCollapsed) {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDescriptionExpanded(false);
+        setEscapeCollapsed(true);
+      }
+      return;
+    }
     if (isLocked || e.ctrlKey || e.metaKey || e.altKey) return;
     if (Object.prototype.hasOwnProperty.call(KEYBOARD_RATING_MAP, e.key)) {
       e.preventDefault();
@@ -91,31 +103,65 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
     }
   };
 
+  const handleContainerBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setEscapeCollapsed(false);
+    }
+  };
+
   return (
     <div
       tabIndex={isLocked ? -1 : 0}
       onKeyDown={handleKeyDown}
-      className={`crit-cell bg-surface-1 border rounded-xl p-2.5 @md:p-3 flex flex-col justify-between transition focus-ring ${
+      onBlur={handleContainerBlur}
+      className={`group crit-cell bg-surface-1 border rounded-xl p-2.5 @md:p-3 flex flex-col justify-between transition focus-ring ${
         softLock
           ? 'border-amber-400/50 bg-amber-500/5'
           : 'border-hairline/80 hover:border-hairline-strong'
       }`}
     >
       <div>
-        <div className="flex items-center justify-between mb-1">
+        <div className="flex items-center justify-between gap-1 mb-1">
           <span className="text-2xs font-bold text-on-surface-muted/80 uppercase tracking-wider">
             {itemKey}
           </span>
-          {softLock && (
-            <span className="text-2xs text-caution animate-pulse font-bold flex items-center gap-1">
-              <span>✏️</span>
-              <span>{softLock.teacherShort || softLock.teacherName} tippt...</span>
-            </span>
-          )}
+          <div className="flex items-center gap-1">
+            {softLock && (
+              <span className="text-2xs text-caution animate-pulse font-bold flex items-center gap-1">
+                <span>✏️</span>
+                <span>{softLock.teacherShort || softLock.teacherName} tippt...</span>
+              </span>
+            )}
+            {description && (
+              <button
+                type="button"
+                aria-expanded={isDescriptionExpanded}
+                aria-controls={descriptionId}
+                aria-label={
+                  isDescriptionExpanded
+                    ? 'Beschreibung einklappen'
+                    : 'Beschreibung vollständig anzeigen'
+                }
+                onClick={() => {
+                  setEscapeCollapsed(false);
+                  setIsDescriptionExpanded((prev) => !prev);
+                }}
+                className="hidden pointer-coarse:inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 -mr-1 text-2xs font-semibold text-on-surface-muted hover:text-on-surface rounded-lg focus-ring transition"
+              >
+                {isDescriptionExpanded ? 'Weniger' : 'Mehr'}
+              </button>
+            )}
+          </div>
         </div>
         <p
-          className="crit-desc text-2xs @sm:text-sm text-on-surface-variant font-medium leading-snug mb-2 line-clamp-2 hover:line-clamp-none transition-all cursor-default"
-          title={description}
+          id={descriptionId}
+          className={`crit-desc text-2xs @sm:text-sm text-on-surface-variant font-medium leading-snug mb-2 transition-all cursor-default ${
+            isDescriptionExpanded
+              ? 'line-clamp-none'
+              : escapeCollapsed
+                ? 'line-clamp-2'
+                : 'line-clamp-2 hover:line-clamp-none group-focus:line-clamp-none group-focus-within:line-clamp-none'
+          }`}
         >
           {description}
         </p>
