@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Static accessibility guardrails for client/src (WCAG 1.3.1, 3.3.2, 4.1.2).
+ * Static accessibility guardrails for client/src (WCAG 1.3.1, 1.4.10, 1.4.11, 3.3.2, 4.1.2).
  *
  * Uses the TypeScript TSX AST parser so multiline attributes, arrow functions,
  * and ternary icon expressions are analyzed accurately without regex pitfalls.
@@ -16,6 +16,10 @@
  *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
  *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
  *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
+ *   - WCAG 1.4.10 reflow guardrails:
+ *     - no unguarded `grid-cols-5` or `grid-cols-6` without a smaller base grid
+ *     - no `h-screen overflow-hidden` containers without `fullscreen-modal-shell`
+ *     - no `<input type="date">` inside unguarded `grid-cols-2` containers
  *
  * Run: npm run lint:a11y --workspace=client
  */
@@ -189,9 +193,9 @@ function getHeadingLevel(tag) {
 const HAIRLINE_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?hairline(?:-strong)?(?:\/\d+)?$/;
 const LOW_OPACITY_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?[a-z0-9-]+\/(\d+)$/;
 
-function collectClassNameTokens(attrs) {
-  const classAttr = getAttr(attrs, 'className');
-  if (!classAttr || !classAttr.initializer) return [];
+function collectAttrTokens(attrs, attrName) {
+  const attr = getAttr(attrs, attrName);
+  if (!attr || !attr.initializer) return [];
   const chunks = [];
   function walkExpr(node) {
     if (!node) return;
@@ -207,8 +211,12 @@ function collectClassNameTokens(attrs) {
     }
     ts.forEachChild(node, walkExpr);
   }
-  walkExpr(classAttr.initializer);
+  walkExpr(attr.initializer);
   return chunks.flatMap((chunk) => chunk.trim().split(/\s+/).filter(Boolean));
+}
+
+function collectClassNameTokens(attrs) {
+  return collectAttrTokens(attrs, 'className');
 }
 
 function findLowContrastControlBorders(attrs) {
@@ -356,6 +364,43 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
     return ctx.insideDialog || isDialogComponent || isDialogRole || tag === 'PrintReportModalShell';
   }
 
+  function checkReflowGuardrails(tag, attrs, ctx, at) {
+    const classTokens = collectClassNameTokens(attrs);
+    const colsTokens = collectAttrTokens(attrs, 'colsClass');
+    const gridTokens = colsTokens.length > 0 ? [...classTokens, ...colsTokens] : classTokens;
+
+    const unguardedWideGrids = gridTokens.filter((t) => t === 'grid-cols-5' || t === 'grid-cols-6');
+    const hasSmallerBaseGrid = gridTokens.some((t) => /^grid-cols-[1-4]$/.test(t));
+    if (unguardedWideGrids.length > 0 && !hasSmallerBaseGrid) {
+      fileViolations.push(
+        `${at}  <${tag}> uses unguarded ${unguardedWideGrids.join(', ')} without a smaller base grid — add a responsive breakpoint (e.g. grid-cols-3 sm:grid-cols-6) for 320px reflow (WCAG 1.4.10)`,
+      );
+    }
+
+    if (
+      classTokens.includes('h-screen') &&
+      classTokens.includes('overflow-hidden') &&
+      !classTokens.includes('fullscreen-modal-shell')
+    ) {
+      fileViolations.push(
+        `${at}  <${tag}> locks viewport with h-screen overflow-hidden without fullscreen-modal-shell — add fullscreen-modal-shell so short viewports (320x256px) can scroll (WCAG 1.4.10)`,
+      );
+    }
+
+    if (tag === 'input' && ctx.insideUnguardedGridCols2) {
+      const typeAttr = getAttr(attrs, 'type');
+      if (getStaticStringValue(typeAttr) === 'date') {
+        fileViolations.push(
+          `${at}  <input type="date"> inside unguarded grid-cols-2 — use grid-cols-1 sm:grid-cols-2 so date inputs do not clip at 320px (WCAG 1.4.10)`,
+        );
+      }
+    }
+
+    const isUnguardedGridCols2 =
+      gridTokens.includes('grid-cols-2') && !gridTokens.includes('grid-cols-1');
+    return ctx.insideUnguardedGridCols2 || isUnguardedGridCols2;
+  }
+
   function visit(node, ctx) {
     if (ts.isCallExpression(node)) {
       const isMapCall =
@@ -376,6 +421,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       const attrs = node.openingElement.attributes;
       const at = `${rel}:${lineOf(node)}`;
       const nextInsideDialog = recordHeadingAndDialogMeta(node, tag, attrs, ctx);
+      const nextInsideUnguardedGridCols2 = checkReflowGuardrails(tag, attrs, ctx, at);
 
       if (tag === 'label') {
         const hasFor = Boolean(getAttr(attrs, 'htmlFor'));
@@ -388,6 +434,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
             insideLabel: true,
             directChildOfFormField: false,
             insideDialog: nextInsideDialog,
+            insideUnguardedGridCols2: nextInsideUnguardedGridCols2,
           });
         }
         return;
@@ -399,6 +446,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
             ...ctx,
             directChildOfFormField: true,
             insideDialog: nextInsideDialog,
+            insideUnguardedGridCols2: nextInsideUnguardedGridCols2,
           });
         }
         return;
@@ -479,6 +527,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           ...ctx,
           directChildOfFormField: false,
           insideDialog: nextInsideDialog,
+          insideUnguardedGridCols2: nextInsideUnguardedGridCols2,
         });
       }
       return;
@@ -489,6 +538,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       const attrs = node.attributes;
       const at = `${rel}:${lineOf(node)}`;
       recordHeadingAndDialogMeta(node, tag, attrs, ctx);
+      checkReflowGuardrails(tag, attrs, ctx, at);
 
       if (tag === 'table') {
         const hasAccessibleName =
@@ -554,6 +604,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       directChildOfFormField: false,
       insideDialog: false,
       insideMap: false,
+      insideUnguardedGridCols2: false,
       headingScope: { lastLevel: null },
     });
   }
