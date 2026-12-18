@@ -387,12 +387,18 @@ class TestContainerIdValidation(unittest.TestCase):
 
     def test_validate_container_id_rejects_invalid_strings_and_non_strings(self):
         for bad_id in [*self.INVALID_IDS, None, 115]:
-            with self.subTest(container_id=bad_id), self.assertRaises(ValueError):
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
                 ssh_utils.validate_container_id(bad_id)  # type: ignore[arg-type]
 
     def test_proxmox_config_post_init_rejects_invalid_container_id(self):
         for bad_id in self.INVALID_IDS:
-            with self.subTest(container_id=bad_id), self.assertRaises(ValueError):
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
                 ssh_utils.ProxmoxConfig(
                     host='172.16.1.54',
                     user='root',
@@ -403,7 +409,10 @@ class TestContainerIdValidation(unittest.TestCase):
 
     def test_load_proxmox_config_rejects_invalid_container_id(self):
         for bad_id in self.INVALID_IDS:
-            with self.subTest(container_id=bad_id), self.assertRaises(ValueError):
+            with (
+                self.subTest(container_id=bad_id),
+                self.assertRaises(ValueError),
+            ):
                 ssh_utils.load_proxmox_config(env={'LXC_CONTAINER_ID': bad_id})
 
     def test_build_pct_command_validates_container_id_and_subcommand(self):
@@ -441,7 +450,10 @@ class TestContainerIdValidation(unittest.TestCase):
 
     def test_deploy_main_rejects_unicode_digits_and_injection(self):
         for bad_id in ('²', '115; echo CANARY_MARKER #', ''):
-            with self.subTest(container_id=bad_id), patch.object(deploy, 'CID', bad_id):
+            with (
+                self.subTest(container_id=bad_id),
+                patch.object(deploy, 'CID', bad_id),
+            ):
                 rc = deploy.main(['--dry-run'])
                 self.assertEqual(rc, 1)
 

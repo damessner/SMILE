@@ -252,7 +252,7 @@ def main():
             with open(status_file, "w", encoding="utf-8") as f:
                 json.dump(receipt, f, indent=2)
             log(f"Receipt written to {status_file}")
-        except OSError as e:
+        except (OSError, TypeError, ValueError) as e:
             log(f"Notice: Could not write receipt file: {e}")
 
     finally:
