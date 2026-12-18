@@ -62,9 +62,25 @@ describe('isWebUntisAuthError', () => {
   });
 });
 
+function setDocumentVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    value: state,
+  });
+}
+
+function setNavigatorOnline(online: boolean) {
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    value: online,
+  });
+}
+
 describe('useWebUntisOutbox', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setDocumentVisibility('visible');
+    setNavigatorOnline(true);
     vi.mocked(api.getWebUntisOutbox).mockResolvedValue(emptyOutbox);
     vi.mocked(api.getWebUntisAccount).mockResolvedValue({ connected: true });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValue({
@@ -88,6 +104,8 @@ describe('useWebUntisOutbox', () => {
   });
 
   afterEach(() => {
+    setDocumentVisibility('visible');
+    setNavigatorOnline(true);
     vi.useRealTimers();
   });
 
@@ -270,5 +288,238 @@ describe('useWebUntisOutbox', () => {
     });
     expect(eventListener).toHaveBeenCalledTimes(1);
     window.removeEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, eventListener);
+  });
+
+  it('pauses 60s polling while document is hidden and refreshes when visible again', async () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => useWebUntisOutbox(teacherUser));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(1);
+
+    setDocumentVisibility('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(180_000);
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(1);
+
+    setDocumentVisibility('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(2);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(2);
+
+    unmount();
+  });
+
+  it('skips polling while offline and refreshes once when online while visible', async () => {
+    vi.useFakeTimers();
+    setNavigatorOnline(false);
+    const { unmount } = renderHook(() => useWebUntisOutbox(teacherUser));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+    expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      vi.advanceTimersByTime(120_000);
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+    expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+
+    setNavigatorOnline(true);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+
+  it('coalesces back-to-back focus and visibilitychange bursts within cooldown and while in flight', async () => {
+    vi.useFakeTimers();
+    let resolveOutbox!: (val: api.WebUntisOutboxResponse) => void;
+    let resolveAccount!: (val: api.WebUntisAccountStatus) => void;
+
+    const { unmount } = renderHook(() => useWebUntisOutbox(teacherUser));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    vi.mocked(api.getWebUntisOutbox).mockClear();
+    vi.mocked(api.getWebUntisAccount).mockClear();
+
+    // First test in-flight coalescing across focus + visibilitychange + online
+    vi.mocked(api.getWebUntisOutbox).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOutbox = resolve;
+        }),
+    );
+    vi.mocked(api.getWebUntisAccount).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAccount = resolve;
+        }),
+    );
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveOutbox(emptyOutbox);
+      resolveAccount({ connected: true });
+      await Promise.resolve();
+    });
+
+    // Back-to-back passive events within cooldown window should not re-fetch
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+
+  it('bypasses passive cooldown for retryOutbox, handleAccountConnected, handleAccountDisconnected, and manual refresh', async () => {
+    vi.useFakeTimers();
+    const toast = { success: vi.fn(), error: vi.fn() };
+    vi.mocked(api.getWebUntisOutbox)
+      .mockResolvedValueOnce(failedOutbox) // initial mount
+      .mockResolvedValueOnce(failedOutbox) // passive focus
+      .mockResolvedValueOnce(emptyOutbox) // retryOutbox
+      .mockResolvedValueOnce(emptyOutbox) // handleAccountConnected
+      .mockResolvedValueOnce(emptyOutbox) // handleAccountDisconnected
+      .mockResolvedValueOnce(emptyOutbox); // manual refresh
+    vi.mocked(api.getWebUntisAccount)
+      .mockResolvedValueOnce({ connected: true }) // initial mount
+      .mockResolvedValueOnce({ connected: true }) // passive focus
+      .mockResolvedValueOnce({ connected: true }) // retryOutbox
+      .mockResolvedValueOnce({ connected: true }) // handleAccountConnected
+      .mockResolvedValueOnce({ connected: false }) // handleAccountDisconnected
+      .mockResolvedValueOnce({ connected: false }); // manual refresh
+
+    const { result, unmount } = renderHook(() => useWebUntisOutbox(teacherUser, toast));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Trigger passive focus refresh to arm cooldown
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(2);
+
+    // Immediately call retryOutbox within cooldown
+    await act(async () => {
+      await result.current.retryOutbox();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(3);
+    expect(result.current.outbox?.failedCount).toBe(0);
+    expect(toast.success).toHaveBeenCalledWith('1 WebUntis-Eintrag erfolgreich nachgesendet.');
+
+    // Immediately call handleAccountConnected within cooldown
+    await act(async () => {
+      await result.current.handleAccountConnected();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(4);
+
+    // Immediately call handleAccountDisconnected within cooldown
+    await act(async () => {
+      await result.current.handleAccountDisconnected();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(5);
+    expect(result.current.accountStatus?.connected).toBe(false);
+
+    // Immediately call manual refresh within cooldown
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(6);
+
+    unmount();
+  });
+
+  it('runs one trailing refresh when an explicit refresh starts while a passive refresh is in flight', async () => {
+    vi.useFakeTimers();
+    let resolvePassiveOutbox!: (val: api.WebUntisOutboxResponse) => void;
+    let resolvePassiveAccount!: (val: api.WebUntisAccountStatus) => void;
+
+    const { result, unmount } = renderHook(() => useWebUntisOutbox(teacherUser));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    vi.mocked(api.getWebUntisOutbox).mockClear();
+    vi.mocked(api.getWebUntisAccount).mockClear();
+
+    vi.mocked(api.getWebUntisOutbox)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePassiveOutbox = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(emptyOutbox);
+    vi.mocked(api.getWebUntisAccount)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePassiveAccount = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ connected: false });
+
+    // Start a passive refresh that stays in flight
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+
+    // Start two explicit refreshes while the passive one is still in flight
+    let trailingPromiseA!: Promise<void>;
+    let trailingPromiseB!: Promise<api.WebUntisOutboxResponse | null>;
+    act(() => {
+      trailingPromiseA = result.current.handleAccountDisconnected();
+      trailingPromiseB = result.current.refresh();
+    });
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(1);
+
+    // Resolve the passive request -> should trigger exactly one trailing refresh
+    await act(async () => {
+      resolvePassiveOutbox(failedOutbox);
+      resolvePassiveAccount({ connected: true });
+      await Promise.all([trailingPromiseA, trailingPromiseB]);
+    });
+
+    expect(api.getWebUntisOutbox).toHaveBeenCalledTimes(2);
+    expect(api.getWebUntisAccount).toHaveBeenCalledTimes(2);
+    expect(result.current.outbox?.failedCount).toBe(0);
+    expect(result.current.accountStatus?.connected).toBe(false);
+
+    unmount();
   });
 });
