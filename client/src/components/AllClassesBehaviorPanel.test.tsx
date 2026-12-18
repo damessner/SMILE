@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AllClassesBehaviorPanel } from './AllClassesBehaviorPanel';
+import * as api from '../services/api';
 import type { BehaviorOverview, BehaviorOverviewPupil } from '../services/api';
+
+vi.mock('../services/api', () => ({
+  getWebUntisAbsences: vi.fn().mockResolvedValue({ absences: [] }),
+}));
 
 function pupil(overrides: Partial<BehaviorOverviewPupil> = {}): BehaviorOverviewPupil {
   return {
@@ -45,6 +50,11 @@ function renderPanel(data: BehaviorOverview | null = overview) {
 }
 
 describe('school-wide behaviour overview', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValue({ absences: [] });
+  });
+
   it('omits any duplicate class switcher and keeps the school-wide summary, search, and grouped pupils', () => {
     renderPanel();
 
@@ -250,5 +260,205 @@ describe('school-wide behaviour overview', () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(srStatus).toHaveTextContent(/0 von 2 Schüler\*innen/);
     expect(document.activeElement).toBe(searchInput);
+  });
+
+  it('matches pupil fullName, className, and "Klasse <name>" case-insensitively with updated placeholder', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    const searchInput = screen.getByPlaceholderText('Schüler oder Klasse suchen…');
+    await user.type(searchInput, '3a');
+    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    expect(screen.queryByText('Bert Beispiel')).toBeNull();
+
+    await user.clear(searchInput);
+    await user.type(searchInput, 'klasse 4b');
+    expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
+    expect(screen.queryByText('Anna Muster')).toBeNull();
+  });
+
+  it('toggles interactive summary filter tiles with aria-pressed while keeping school-wide totals visible', async () => {
+    const user = userEvent.setup();
+    const richOverview: BehaviorOverview = {
+      schoolWide: true,
+      classes: [
+        { id: 3, name: '3a', grade: 3 },
+        { id: 4, name: '4b', grade: 4 },
+      ],
+      pupils: [
+        pupil({
+          id: 11,
+          fullName: 'Anna Muster',
+          counts: { green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
+        }),
+        pupil({
+          id: 22,
+          fullName: 'Bert Beispiel',
+          classId: 4,
+          className: '4b',
+          grade: 4,
+          counts: { green: 0, yellow: 1, red: 1, timeout: 1, cooldown: 0 },
+          activeIncident: {
+            id: 't1',
+            kind: 'timeout',
+            taskAssignment: 'Aufgabenblatt',
+            sentAt: '2026-12-17T08:00:00Z',
+          },
+        }),
+      ],
+    };
+
+    renderPanel(richOverview);
+
+    const timeoutTile = screen.getByRole('button', { name: /Time-Outs/i });
+    const greenTile = screen.getByRole('button', { name: /Grüne Karten/i });
+    expect(timeoutTile).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(timeoutTile);
+    expect(timeoutTile).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Filter aktiv')).toBeInTheDocument();
+    expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
+    expect(screen.queryByText('Anna Muster')).toBeNull();
+    // School-wide totals remain visible in the summary strip.
+    expect(greenTile).toHaveTextContent('2');
+
+    // Clicking the active tile again clears the filter.
+    await user.click(timeoutTile);
+    expect(timeoutTile).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    expect(screen.getByText('Bert Beispiel')).toBeInTheDocument();
+  });
+
+  it('opens pupil profile on name click outside multi-select mode and toggles selection inside multi-select mode', async () => {
+    const user = userEvent.setup();
+    const onOpenProfile = vi.fn();
+    const onSelectClass = vi.fn();
+
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+        onOpenProfile={onOpenProfile}
+        onSelectClass={onSelectClass}
+      />,
+    );
+
+    // Clicking pupil name pill outside multi-select opens profile
+    await user.click(screen.getByRole('button', { name: /^Anna Muster/i }));
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(onOpenProfile).toHaveBeenCalledWith(11);
+
+    // Clicking class header calls onSelectClass
+    await user.click(screen.getByRole('button', { name: /^Klasse 3a/i }));
+    expect(onSelectClass).toHaveBeenCalledTimes(1);
+    expect(onSelectClass).toHaveBeenCalledWith(3);
+
+    // Inside multi-select mode, clicking pupil name pill toggles selection instead of opening profile
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+    await user.click(screen.getByRole('button', { name: /^Anna Muster/i }));
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+  });
+
+  it('labels the top bulk button "Alle sichtbaren", skips absent pupils, and supports Abwesende einschließen', async () => {
+    const user = userEvent.setup();
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+      absences: [
+        {
+          id: 99,
+          studentId: 22,
+          classId: 4,
+          startDate: today,
+          endDate: today,
+          startTime: '0000',
+          endTime: '2359',
+          excused: true,
+        },
+      ],
+    });
+
+    const onBulkAction = vi.fn();
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={onBulkAction}
+      />,
+    );
+
+    // Wait for school-wide absences to load and show Abwesend badge
+    await waitFor(() => {
+      expect(screen.getByTestId('pupil-absent-badge')).toBeInTheDocument();
+    });
+    expect(api.getWebUntisAbsences).toHaveBeenCalledWith(today);
+
+    // Top toolbar button reads "Alle sichtbaren", per-class header keeps "Ganze Klasse"
+    const allVisibleBtn = screen.getByRole('button', { name: 'Alle sichtbaren' });
+    expect(screen.getByRole('button', { name: 'Ganze Klasse 3a auswählen' })).toHaveTextContent('Ganze Klasse');
+
+    await user.click(allVisibleBtn);
+
+    expect(screen.getByText('1 Schüler*in ausgewählt')).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-skipped-absent-notice')).toHaveTextContent('1 abwesend übersprungen');
+
+    await user.click(screen.getByRole('button', { name: 'Abwesende einschließen' }));
+    expect(screen.getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-included-absent-warning')).toHaveTextContent(
+      '1 abwesende*r Schüler*in eingeschlossen',
+    );
+  });
+
+  it('fails open when WebUntis absences return 409 WEBUNTIS_NOT_CONNECTED', async () => {
+    vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+      Object.assign(new Error('WebUntis nicht verbunden'), {
+        status: 409,
+        code: 'WEBUNTIS_NOT_CONNECTED',
+      }),
+    );
+
+    renderPanel();
+
+    await waitFor(() => expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    expect(screen.queryByTestId('pupil-absent-badge')).toBeNull();
+  });
+
+  it('displays a visible warning when bulk selection exceeds the 60-pupil cap', async () => {
+    const user = userEvent.setup();
+    const manyPupils = Array.from({ length: 65 }, (_, index) =>
+      pupil({
+        id: index + 1,
+        fullName: `Schüler ${index + 1}`,
+        classId: index < 35 ? 3 : 4,
+        className: index < 35 ? '3a' : '4b',
+        grade: index < 35 ? 3 : 4,
+      }),
+    );
+
+    render(
+      <AllClassesBehaviorPanel
+        data={{ ...overview, pupils: manyPupils }}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Alle sichtbaren' }));
+
+    expect(screen.getByText('60 Schüler*innen ausgewählt')).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-selection-warning')).toHaveTextContent(/Maximal 60/);
   });
 });
