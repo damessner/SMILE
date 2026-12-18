@@ -409,7 +409,6 @@ const FIXTURES: Record<string, unknown> = {
     canRate: true,
   }),
   getClassCards: (classId: number) => (classId === 3 ? CARDS_3A : classId === 1 ? CARDS_1A : []),
-  getPupilCardHistory: (pupilId: number) => [...CARDS_3A, ...CARDS_1A].filter((c) => c.pupil_id === pupilId),
   getYellowCardAlerts: [{ pupil_id: 103, pupil_name: 'Anna Hofer', class_name: '3a', yellow_count: 2 }],
   getCurrentTimetable: TIMETABLE,
   getActiveTimeouts: ACTIVE_TIMEOUTS,
@@ -497,7 +496,6 @@ const FIXTURES: Record<string, unknown> = {
   getNotificationPreferences: { email: 'med@ms-telfs.at', classes: [] },
   getAdminUsers: { users: [] },
   listBackups: { backups: [] },
-  getAuditLog: { entries: [], total: 0 },
   apiFetch: () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
   issueCard: (pupilId: number, classId: number, cardType: string, note?: string) => ({
     card: { id: `card-new-${Date.now()}`, pupil_id: pupilId, class_id: classId, card_type: cardType, note, created_at: new Date().toISOString() },
@@ -561,16 +559,12 @@ const FIXTURES: Record<string, unknown> = {
   sendToCooldown: { id: `to-new-${Date.now()}` },
   resolveTimeout: { ok: true },
   deleteTimeout: { ok: true },
-  saveStatus: { ok: true },
   saveEvaluationComment: { ok: true },
   submitEvaluation: { ok: true },
   reopenEvaluation: { ok: true },
   batchUpdateItems: { ok: true },
-  lockVoting: { ok: true },
   voteConference: { ok: true },
   voteAllConference: { ok: true },
-  conferenceOverride: { ok: true },
-  applyClassDefault: { ok: true },
   getConferenceSummary: { pupils: [], decisions: {} },
   addPupil: { id: 999 },
   updatePupil: { ok: true },
@@ -582,11 +576,9 @@ const FIXTURES: Record<string, unknown> = {
   stopViewAs: { ok: true },
   resetStartPassword: { ok: true },
   logout: undefined,
-  acknowledgeTimeoutEscalation: { ok: true },
   updateTimeoutEscalation: { ok: true },
   restoreBackup: { ok: true },
   exportBackup: { ok: true },
-  verifyBackup: { ok: true },
   savePupilBehaviorAction: { id: 'act-1' },
   deletePupilBehaviorAction: { ok: true },
   saveNotificationPreferences: { ok: true },
@@ -668,18 +660,13 @@ export const reorderBehaviorTags = stub('reorderBehaviorTags');
 export const archiveBehaviorTag = stub('archiveBehaviorTag');
 export const getYellowCardAlerts = stub('getYellowCardAlerts');
 export const getClassCards = stub('getClassCards');
-export const getPupilCardHistory = stub('getPupilCardHistory');
-export const lockVoting = stub('lockVoting');
 export const getConferenceSummary = stub('getConferenceSummary');
 export const voteConference = stub('voteConference');
 export const voteAllConference = stub('voteAllConference');
-export const saveStatus = stub('saveStatus');
 export const saveEvaluationComment = stub('saveEvaluationComment');
 export const submitEvaluation = stub('submitEvaluation');
 export const reopenEvaluation = stub('reopenEvaluation');
 export const batchUpdateItems = stub('batchUpdateItems');
-export const conferenceOverride = stub('conferenceOverride');
-export const applyClassDefault = stub('applyClassDefault');
 export const getStatistics = stub('getStatistics');
 export const getStatisticsIncidents = stub('getStatisticsIncidents');
 export const getBehaviorOverview = stub('getBehaviorOverview');
@@ -694,13 +681,10 @@ export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
-export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');
 export const updateTimeoutEscalation = stub('updateTimeoutEscalation');
 export const listBackups = stub('listBackups');
 export const restoreBackup = stub('restoreBackup');
 export const exportBackup = stub('exportBackup');
-export const verifyBackup = stub('verifyBackup');
-export const getAuditLog = stub('getAuditLog');
 export const getPupilBehaviorProfile = stub('getPupilBehaviorProfile');
 export const savePupilBehaviorAction = stub('savePupilBehaviorAction');
 export const deletePupilBehaviorAction = stub('deletePupilBehaviorAction');

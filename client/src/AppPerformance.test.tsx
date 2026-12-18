@@ -42,7 +42,6 @@ vi.mock('./services/api', () => ({
   sendToCooldown: vi.fn(),
   resolveTimeout: vi.fn(),
   deleteTimeout: vi.fn(),
-  saveStatus: vi.fn(),
   submitEvaluation: vi.fn(),
   reopenEvaluation: vi.fn(),
   batchUpdateItems: vi.fn(),

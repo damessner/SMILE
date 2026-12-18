@@ -500,20 +500,7 @@ export async function getClassCards(classId: number) {
   return unwrap(res);
 }
 
-export async function getPupilCardHistory(pupilId: number) {
-  const res = await apiFetch(`/cards/pupil/${pupilId}`);
-  return unwrap(res);
-}
-
 // --- Conferences ------------------------------------------------------------
-
-export async function lockVoting(classId: number, isLocked: boolean) {
-  const res = await apiFetch(`/conferences/${classId}/lock`, {
-    method: 'POST',
-    body: JSON.stringify({ isLocked }),
-  });
-  return unwrap(res);
-}
 
 export async function getConferenceSummary(classId: number): Promise<ConferenceSummaryResponse> {
   const res = await apiFetch(`/conferences/${classId}/summary`);
@@ -555,21 +542,6 @@ export async function voteAllConference(
 }
 
 // --- Evaluations ------------------------------------------------------------
-
-export async function saveStatus(
-  pupilId: number,
-  classId: number,
-  subjectCode: string,
-  proposedStatus?: string,
-  nextStep?: string,
-  comment?: string
-) {
-  const res = await apiFetch('/evaluations/status', {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, classId, subjectCode, proposedStatus, nextStep, comment }),
-  });
-  return unwrap(res);
-}
 
 /**
  * Autosave for the conference comment alone - no rank, no next step.
@@ -638,36 +610,6 @@ export async function batchUpdateItems(
   const res = await apiFetch('/evaluations/batch-items', {
     method: 'POST',
     body: JSON.stringify({ pupilId, classId, subjectCode, items }),
-  });
-  return unwrap(res);
-}
-
-/**
- * Record a formal conference override for one pupil.
- *
- * The previous version posted to `/api/conferences/:classId/override`, an endpoint that
- * never existed — the call always returned 404 and the UI surfaced it as "Konferenzbeschluss
- * konnte nicht gespeichert werden". The real endpoint is `/vote`, which takes the
- * override reason as a parameter.
- */
-export async function conferenceOverride(
-  classId: number,
-  pupilId: number,
-  rank: string,
-  overrideReason: string
-) {
-  const res = await apiFetch(`/conferences/${classId}/vote`, {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, rank, overrideReason, action: 'confirm' }),
-  });
-  return unwrap(res);
-}
-
-/** Applies a default rating to a whole class. Now a real write, not a no-op broadcast. */
-export async function applyClassDefault(classId: number, subjectCode: string, defaultRating = '+') {
-  const res = await apiFetch('/evaluations/batch-default', {
-    method: 'POST',
-    body: JSON.stringify({ classId, subjectCode, defaultRating, forceOverwrite: true }),
   });
   return unwrap(res);
 }
@@ -989,18 +931,6 @@ export interface TimeoutEscalationsResponse {
   totalPendingCount: number;
 }
 
-export interface AcknowledgeTimeoutEscalationResponse {
-  success: boolean;
-  escalation: {
-    id: string;
-    pupilId: number;
-    milestoneCount: number;
-    handledBy: number;
-    handledAt: string;
-    notes: string | null;
-  };
-}
-
 export interface UpdateTimeoutEscalationPayload {
   pupilId: number;
   milestoneCount: number;
@@ -1017,18 +947,6 @@ export interface UpdateTimeoutEscalationPayload {
 export async function getTimeoutEscalations(): Promise<TimeoutEscalationsResponse> {
   const res = await apiFetch('/timeouts/escalations');
   return unwrap<TimeoutEscalationsResponse>(res);
-}
-
-export async function acknowledgeTimeoutEscalation(
-  pupilId: number,
-  milestoneCount: number,
-  notes?: string
-): Promise<AcknowledgeTimeoutEscalationResponse> {
-  const res = await apiFetch('/timeouts/escalations/acknowledge', {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, milestoneCount, notes }),
-  });
-  return unwrap<AcknowledgeTimeoutEscalationResponse>(res);
 }
 
 export async function updateTimeoutEscalation(payload: UpdateTimeoutEscalationPayload) {
@@ -1072,18 +990,6 @@ export async function restoreBackup(backupId: string): Promise<{
 /** Administrator only. Returns the complete data bundle including the full audit log. */
 export async function exportBackup() {
   const res = await apiFetch('/backup/export-json');
-  return unwrap(res);
-}
-
-export async function verifyBackup() {
-  const res = await apiFetch('/backup/verify');
-  return unwrap(res);
-}
-
-export async function getAuditLog(limit = 100, offset = 0, action?: string) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  if (action) params.append('action', action);
-  const res = await apiFetch(`/backup/audit-log?${params.toString()}`);
   return unwrap(res);
 }
 
