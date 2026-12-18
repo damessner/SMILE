@@ -548,7 +548,7 @@ const HotspotsPanel: React.FC<{
                   <button
                     type="button"
                     onClick={() => onNavigateToClass(hotspot.cb.classId)}
-                    className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline focus-ring rounded-lg px-1.5 py-0.5 cursor-pointer"
+                    className="inline-flex items-center gap-1 min-h-6 text-2xs font-bold text-accent hover:underline focus-ring rounded-lg px-1.5 py-0.5 cursor-pointer"
                   >
                     <span>Klasse {hotspot.cb.className} im Schulalltag öffnen</span>
                     <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
