@@ -183,10 +183,31 @@ export async function getMe() {
   return unwrap(res);
 }
 
-export async function changePassword(currentPassword: string, newPassword: string) {
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  recoveryEmail?: string | null,
+) {
+  const payload: { currentPassword: string; newPassword: string; recoveryEmail?: string | null } = {
+    currentPassword,
+    newPassword,
+  };
+  if (recoveryEmail !== undefined) {
+    payload.recoveryEmail = recoveryEmail;
+  }
   const res = await apiFetch('/auth/password', {
     method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify(payload),
+  });
+  return unwrap(res);
+}
+
+export async function updateMyRecoveryEmail(
+  email: string | null,
+): Promise<{ success: boolean; user: import('../types').User }> {
+  const res = await apiFetch('/auth/me/email', {
+    method: 'PUT',
+    body: JSON.stringify({ email }),
   });
   return unwrap(res);
 }
@@ -228,6 +249,9 @@ export async function confirmPasswordReset(
 export interface AdminUserAccount {
   id: string;
   username: string;
+  email: string | null;
+  hasNotificationEmailFallback: boolean;
+  recoveryReady: boolean;
   role: 'admin' | 'head_teacher' | 'teacher' | 'pupil';
   teacherId: number | null;
   teacherShort: string | null;
@@ -238,6 +262,28 @@ export interface AdminUserAccount {
 /** Account list for the administrator's credential handover. Never carries a hash. */
 export async function getAdminUsers(): Promise<{ users: AdminUserAccount[] }> {
   const res = await apiFetch('/auth/users');
+  return unwrap(res);
+}
+
+export interface UpdateAdminUserEmailResponse {
+  success: boolean;
+  id: string;
+  username: string;
+  email: string | null;
+  hasRecoveryEmail: boolean;
+  hasNotificationEmailFallback: boolean;
+  recoveryReady: boolean;
+}
+
+/** Sets or clears a user's recovery e-mail address as an account administrator. */
+export async function updateAdminUserEmail(
+  userId: string,
+  email: string | null,
+): Promise<UpdateAdminUserEmailResponse> {
+  const res = await apiFetch(`/auth/users/${encodeURIComponent(userId)}/email`, {
+    method: 'PATCH',
+    body: JSON.stringify({ email }),
+  });
   return unwrap(res);
 }
 

@@ -11,7 +11,7 @@ import {
   isSmtpConfigured,
   sendMail,
 } from '../lib/email.js';
-import { badRequest, forbid, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { badRequest, forbid, invalidateTeacherCache, parseUuidParam, requireAuth, safeTeacherId } from '../lib/guards.js';
 import { hashPassword, verifyPassword } from '../lib/password-hash.js';
 import {
   assertPasswordCurrent,
@@ -251,15 +251,44 @@ export function startPasswordExpired(
   return now - issued > START_PASSWORD_MAX_AGE_MS;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVALID_EMAIL_MESSAGE = 'Bitte eine gültige E-Mail-Adresse angeben.';
+const DUPLICATE_EMAIL_MESSAGE = 'Diese E-Mail-Adresse ist bereits einem anderen Konto zugeordnet.';
+
+function parseOptionalEmailInput(
+  raw: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  const trimmed = raw?.trim().toLowerCase() ?? '';
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  if (trimmed.length > 254 || !EMAIL_RE.test(trimmed)) {
+    return { ok: false, error: INVALID_EMAIL_MESSAGE };
+  }
+  return { ok: true, value: trimmed };
+}
+
+async function hasConflictingUserEmail(email: string, excludeUserId: string): Promise<boolean> {
+  const matches = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.email}) = ${email}`)
+    .limit(2);
+  return matches.some((row) => row.id !== excludeUserId);
+}
+
 async function publicUser(user: typeof users.$inferSelect) {
   let teacher = null;
   if (user.teacherId) {
     const [t] = await db.select().from(teachers).where(eq(teachers.id, user.teacherId)).limit(1);
     teacher = t ?? null;
   }
+  const email = user.email?.trim() || null;
   return {
     id: user.id,
     username: user.username,
+    email,
+    hasRecoveryEmail: Boolean(email),
     role: user.role,
     teacherId: user.teacherId,
     teacher,
@@ -408,6 +437,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           properties: {
             currentPassword: { type: 'string', maxLength: 256 },
             newPassword: { type: 'string', minLength: 1, maxLength: 256 },
+            recoveryEmail: { type: ['string', 'null'], maxLength: 254 },
           },
         },
       },
@@ -431,7 +461,11 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(429).send({ error: LOGIN_LOCKED_MESSAGE });
     }
 
-    const { currentPassword, newPassword } = (request.body ?? {}) as { currentPassword?: string; newPassword?: string };
+    const { currentPassword, newPassword, recoveryEmail } = (request.body ?? {}) as {
+      currentPassword?: string;
+      newPassword?: string;
+      recoveryEmail?: string | null;
+    };
 
     if (!newPassword) {
       return badRequest(reply, 'Ein neues Passwort ist erforderlich.');
@@ -476,7 +510,24 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
+    let nextRecoveryEmail: string | undefined;
+    if (recoveryEmail !== undefined && user.role !== 'pupil') {
+      const parsedEmail = parseOptionalEmailInput(recoveryEmail);
+      if (!parsedEmail.ok) {
+        return badRequest(reply, parsedEmail.error);
+      }
+      if (parsedEmail.value !== null) {
+        if (await hasConflictingUserEmail(parsedEmail.value, user.id)) {
+          return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
+        }
+        nextRecoveryEmail = parsedEmail.value;
+      }
+    }
+
     const nextPasswordHash = await hashPassword(newPassword, BCRYPT_ROUNDS);
+    const previousNormalizedEmail = user.email?.trim().toLowerCase() ?? null;
+    const recoveryEmailChanged =
+      nextRecoveryEmail !== undefined && nextRecoveryEmail !== previousNormalizedEmail;
 
     let newSessionVersion = user.sessionVersion;
     let passwordChangeApplied = false;
@@ -488,6 +539,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           mustChangePassword: false,
           passwordIssuedAt: new Date(),
           sessionVersion: sql`${users.sessionVersion} + 1`,
+          ...(nextRecoveryEmail !== undefined ? { email: nextRecoveryEmail } : {}),
         })
         .where(and(eq(users.id, authUser.id), eq(users.sessionVersion, user.sessionVersion)))
         .returning({ sessionVersion: users.sessionVersion });
@@ -500,6 +552,20 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         .update(passwordResets)
         .set({ completedAt: sql`NOW()` })
         .where(sql`${passwordResets.userId} = ${authUser.id} AND ${passwordResets.completedAt} IS NULL`);
+
+      if (recoveryEmailChanged) {
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'SELF_RECOVERY_EMAIL_UPDATED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: {
+            username: user.username,
+            source: 'password_change',
+            hasEmail: true,
+          },
+        });
+      }
     });
 
     if (!passwordChangeApplied) {
@@ -522,7 +588,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     });
     setSessionCookie(reply, token);
 
-    return reply.send({ success: true, user: { ...(await publicUser(user)), mustChangePassword: false } });
+    const updatedSnapshot = nextRecoveryEmail !== undefined ? { ...user, email: nextRecoveryEmail } : user;
+    return reply.send({ success: true, user: { ...(await publicUser(updatedSnapshot)), mustChangePassword: false } });
   });
 
   /**
@@ -546,26 +613,217 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         .select({
           id: users.id,
           username: users.username,
+          email: users.email,
           role: users.role,
           teacherId: users.teacherId,
           mustChangePassword: users.mustChangePassword,
           teacherShort: teachers.shortName,
           teacherName: teachers.fullName,
+          notificationEmail: notificationPreferences.email,
         })
         .from(users)
         .leftJoin(teachers, eq(teachers.id, users.teacherId))
+        .leftJoin(notificationPreferences, eq(notificationPreferences.userId, users.id))
         .orderBy(users.username);
 
       return reply.send({
-        users: rows.map((row) => ({
-          id: row.id,
-          username: row.username,
-          role: row.role,
-          teacherId: row.teacherId,
-          teacherShort: row.teacherShort ?? null,
-          teacherName: row.teacherName ?? null,
-          mustChangePassword: row.mustChangePassword,
-        })),
+        users: rows.map((row) => {
+          const email = row.email?.trim() || null;
+          const hasNotificationEmailFallback = Boolean(row.notificationEmail?.trim());
+          const recoveryReady =
+            row.role !== 'admin' && Boolean(email || hasNotificationEmailFallback);
+          return {
+            id: row.id,
+            username: row.username,
+            email,
+            hasNotificationEmailFallback,
+            recoveryReady,
+            role: row.role,
+            teacherId: row.teacherId,
+            teacherShort: row.teacherShort ?? null,
+            teacherName: row.teacherName ?? null,
+            mustChangePassword: row.mustChangePassword,
+          };
+        }),
+      });
+    },
+  );
+
+  /**
+   * PUT /api/auth/me/email — allows authenticated staff (excluding pupils and read-only
+   * viewAs sessions) to set, update, or clear their own account recovery e-mail address.
+   */
+  fastify.put(
+    '/me/email',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['email'],
+          additionalProperties: false,
+          properties: {
+            email: { type: ['string', 'null'], maxLength: 254 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const authUser = requireAuth(request);
+      if (authUser.viewAs) {
+        return reply.status(403).send({
+          error: 'Ansicht als Lehrkraft ist schreibgeschützt.',
+          code: 'VIEW_AS_READ_ONLY',
+        });
+      }
+      if (authUser.role === 'pupil') {
+        return forbid(reply, 'Schülerkonten können keine Wiederherstellungs-E-Mail hinterlegen.');
+      }
+      if (!assertPasswordCurrent(authUser, reply)) return;
+
+      const { email } = (request.body ?? {}) as { email?: string | null };
+      const parsed = parseOptionalEmailInput(email);
+      if (!parsed.ok) {
+        return badRequest(reply, parsed.error);
+      }
+
+      const [user] = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+      if (!user) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+
+      if (parsed.value !== null && (await hasConflictingUserEmail(parsed.value, user.id))) {
+        return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
+      }
+
+      const nextEmail = parsed.value;
+      const updated = await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ email: nextEmail })
+          .where(eq(users.id, user.id));
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'SELF_RECOVERY_EMAIL_UPDATED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: {
+            username: user.username,
+            hasEmail: Boolean(nextEmail),
+            cleared: nextEmail === null,
+          },
+        });
+
+        return { ...user, email: nextEmail };
+      });
+
+      request.log.info(
+        { username: user.username, hasEmail: Boolean(nextEmail) },
+        'Self-service recovery email updated',
+      );
+      return reply.send({
+        success: true,
+        user: await publicUser(updated),
+      });
+    },
+  );
+
+  /**
+   * PATCH /api/auth/users/:id/email — allows account administrators (admins and school
+   * leadership) to set or clear a user's recovery e-mail address. Only admins may modify
+   * another admin account.
+   */
+  fastify.patch(
+    '/users/:id/email',
+    {
+      preValidation: [fastify.requireAccountAdministrator],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['email'],
+          additionalProperties: false,
+          properties: {
+            email: { type: ['string', 'null'], maxLength: 254 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const requester = requireAuth(request);
+      if (!assertPasswordCurrent(requester, reply)) return;
+
+      const params = (request.params ?? {}) as { id?: string };
+      const targetId = parseUuidParam(params.id);
+      if (!targetId) {
+        return badRequest(reply, 'Ungültige Benutzer-ID.');
+      }
+
+      const { email } = (request.body ?? {}) as { email?: string | null };
+      const parsed = parseOptionalEmailInput(email);
+      if (!parsed.ok) {
+        return badRequest(reply, parsed.error);
+      }
+
+      const [target] = await db.select().from(users).where(eq(users.id, targetId)).limit(1);
+      if (!target) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+
+      if (target.role === 'admin' && requester.role !== 'admin') {
+        return forbid(
+          reply,
+          'Nur ein Administratorkonto darf die E-Mail-Adresse der Administration ändern.',
+        );
+      }
+
+      if (parsed.value !== null && (await hasConflictingUserEmail(parsed.value, target.id))) {
+        return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
+      }
+
+      const nextEmail = parsed.value;
+      const result = await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ email: nextEmail })
+          .where(eq(users.id, target.id));
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(requester.teacherId),
+          action: 'USER_EMAIL_UPDATED',
+          entity: 'user',
+          entityId: String(target.id),
+          payload: {
+            username: target.username,
+            changedBy: requester.username,
+            hasEmail: Boolean(nextEmail),
+            cleared: nextEmail === null,
+          },
+        });
+
+        const [pref] = await tx
+          .select({ email: notificationPreferences.email })
+          .from(notificationPreferences)
+          .where(eq(notificationPreferences.userId, target.id))
+          .limit(1);
+
+        const hasNotificationEmailFallback = Boolean(pref?.email?.trim());
+        const recoveryReady =
+          target.role !== 'admin' && Boolean(nextEmail || hasNotificationEmailFallback);
+
+        return {
+          id: target.id,
+          username: target.username,
+          email: nextEmail,
+          hasRecoveryEmail: Boolean(nextEmail),
+          hasNotificationEmailFallback,
+          recoveryReady,
+        };
+      });
+
+      request.log.info(
+        { username: target.username, hasEmail: Boolean(nextEmail), updatedBy: requester.username },
+        'Account recovery email updated by administrator',
+      );
+      return reply.send({
+        success: true,
+        ...result,
       });
     },
   );
