@@ -5,7 +5,9 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     let user: User
 
+    @StateObject private var liveSync = LiveSyncClient(api: APIClient.shared)
     @State private var selectedTab: AppTab = .schulalltag
+    @State private var selectedClassId: Int?
     @State private var activeTimeoutCount: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
@@ -21,7 +23,11 @@ struct MainTabView: View {
             NavigationStack {
                 SchulalltagView(
                     user: user,
-                    onActiveCountChanged: { count in activeTimeoutCount = count }
+                    onActiveCountChanged: { count in activeTimeoutCount = count },
+                    onSelectedClassChanged: { classId in
+                        selectedClassId = classId
+                        liveSync.updateSelectedClass(classId)
+                    }
                 )
                 .toolbar { accountToolbarItem }
             }
@@ -54,21 +60,30 @@ struct MainTabView: View {
 
         }
         .safeAreaInset(edge: .top) {
-            if user.viewAs == true {
-                HStack(spacing: 8) {
-                    Image(systemName: "eye.fill")
-                    Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
-                        .font(.caption.weight(.semibold))
-                    Spacer()
+            VStack(spacing: 0) {
+                if user.viewAs == true {
+                    HStack(spacing: 8) {
+                        Image(systemName: "eye.fill")
+                        Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.30))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.orange.opacity(0.30))
+                if let alert = liveSync.currentAlert {
+                    LiveSyncAlertBannerView(alert: alert) {
+                        liveSync.dismissAlert()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(.easeInOut(duration: 0.2), value: liveSync.currentAlert?.id)
         }
         .sheet(isPresented: $showAccountSheet) {
-            AccountSheetView(user: user)
+            AccountSheetView(user: user, onBeforeLogout: { liveSync.stop() })
                 .environmentObject(api)
         }
         .sheet(isPresented: $showWhatsNew) {
@@ -79,6 +94,8 @@ struct MainTabView: View {
                 ReleaseNotesStore.markSeen(username: user.username)
                 showWhatsNew = true
             }
+            liveSync.start(user: user, selectedClassId: selectedClassId)
+            await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
             await refreshActiveBadge()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -86,13 +103,25 @@ struct MainTabView: View {
                 await refreshActiveBadge()
             }
         }
+        .onChange(of: liveSync.timeoutRefreshTick) { _, _ in
+            Task {
+                await refreshActiveBadge()
+            }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
+                liveSync.start(user: user, selectedClassId: selectedClassId)
                 Task {
                     await api.flushOutbox()
                     await refreshActiveBadge()
+                    await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
                 }
+            } else {
+                liveSync.stop()
             }
+        }
+        .onDisappear {
+            liveSync.stop()
         }
     }
 
@@ -136,6 +165,7 @@ struct AccountSheetView: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
     let user: User
+    var onBeforeLogout: () -> Void = {}
 
     @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
 
@@ -172,6 +202,7 @@ struct AccountSheetView: View {
 
                 Section {
                     Button(role: .destructive) {
+                        onBeforeLogout()
                         Task {
                             await api.logout()
                             dismiss()
@@ -243,5 +274,84 @@ private struct OutboxStatusPill: View {
             .disabled(outbox.isFlushing)
             .accessibilityLabel("Ausstehende Offline-Änderungen synchronisieren")
         }
+    }
+}
+
+private struct LiveSyncAlertBannerView: View {
+    let alert: LiveSyncAlert
+    let onDismiss: () -> Void
+
+    private var containerColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 0.58, green: 0.0, blue: 0.04)
+        case .resolved: return Color(red: 0.02, green: 0.37, blue: 0.27)
+        case .overdue: return Color(red: 0.47, green: 0.21, blue: 0.06)
+        }
+    }
+
+    private var borderColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.35)
+        case .resolved: return Color(red: 0.43, green: 0.91, blue: 0.72).opacity(0.35)
+        case .overdue: return Color(red: 0.99, green: 0.83, blue: 0.30).opacity(0.35)
+        }
+    }
+
+    private var textColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.85, blue: 0.84)
+        case .resolved: return Color(red: 0.82, green: 0.98, blue: 0.90)
+        case .overdue: return Color(red: 1.0, green: 0.95, blue: 0.78)
+        }
+    }
+
+    private var iconName: String {
+        switch alert.kind {
+        case .noShow: return "exclamationmark.triangle.fill"
+        case .resolved: return "checkmark.circle.fill"
+        case .overdue: return "clock.badge.exclamationmark.fill"
+        }
+    }
+
+    private var iconColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67)
+        case .resolved: return Color(red: 0.20, green: 0.83, blue: 0.60)
+        case .overdue: return Color(red: 0.98, green: 0.75, blue: 0.14)
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: iconName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(iconColor)
+                .padding(.top, 2)
+
+            (Text(alert.titlePrefix).fontWeight(.bold) + Text(" \(alert.messageBody)"))
+                .font(.footnote)
+                .foregroundStyle(textColor)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(textColor.opacity(0.85))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Warnung schließen")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(containerColor, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(borderColor, lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }

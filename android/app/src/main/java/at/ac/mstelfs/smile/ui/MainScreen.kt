@@ -1,6 +1,8 @@
 package at.ac.mstelfs.smile.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,17 +10,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -34,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
@@ -51,11 +62,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.CredentialsStore
+import at.ac.mstelfs.smile.data.LiveSyncAlert
+import at.ac.mstelfs.smile.data.LiveSyncAlertKind
+import at.ac.mstelfs.smile.data.LiveSyncClient
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
@@ -101,6 +118,12 @@ fun MainScreen(api: ApiClient, user: User) {
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
+    val schulalltagState by schulalltagViewModel.uiState.collectAsState()
+    val selectedClassId = schulalltagState.selectedClassId
+
+    val liveSync = remember(api, sessionKey) { LiveSyncClient(api) }
+    val currentAlert by liveSync.currentAlert.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
 
@@ -119,6 +142,60 @@ fun MainScreen(api: ApiClient, user: User) {
         try {
             activeTimeoutCount = api.getActiveTimeouts().size
         } catch (_: Exception) { /* keep old badge on transient errors */ }
+    }
+
+    // Keep WebSocket subscribed to the currently viewed class (and room 999).
+    LaunchedEffect(liveSync, selectedClassId) {
+        liveSync.updateSelectedClass(selectedClassId)
+    }
+
+    // Refresh views and badge whenever a live timeout broadcast arrives.
+    LaunchedEffect(liveSync) {
+        liveSync.timeoutRefreshEvents.collect {
+            refreshTrigger++
+            refreshActiveBadge()
+        }
+    }
+
+    // Haptic feedback when a live alert appears.
+    LaunchedEffect(currentAlert?.id) {
+        val alert = currentAlert ?: return@LaunchedEffect
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Haptics.run { view.notify(false) }
+            LiveSyncAlertKind.RESOLVED -> Haptics.run { view.notify(true) }
+            LiveSyncAlertKind.OVERDUE -> Haptics.run { view.impact(heavy = true) }
+        }
+    }
+
+    // Connect on foreground, reconcile missed no-shows, and disconnect cleanly on background / dispose.
+    DisposableEffect(lifecycleOwner, liveSync, user) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
+                    scope.launch {
+                        api.outbox.flush()
+                        refreshActiveBadge()
+                        liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    liveSync.stop()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
+            scope.launch {
+                liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+            }
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            liveSync.dispose()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -255,6 +332,13 @@ fun MainScreen(api: ApiClient, user: User) {
                     )
                 }
             }
+            // Floating live-sync alert banner (TIMEOUT_NO_SHOW, TIMEOUT_RESOLVED, TIMEOUT_OVERDUE)
+            currentAlert?.let { alert ->
+                LiveSyncAlertBanner(
+                    alert = alert,
+                    onDismiss = { liveSync.dismissAlert() },
+                )
+            }
             val isReadOnly = user.viewAs == true
             when (selectedTab) {
                 AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
@@ -276,6 +360,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 onDismiss = { showAccountSheet = false },
                 onLogout = {
                     scope.launch {
+                        liveSync.stop()
                         api.logout()
                         viewModelStoreOwner?.viewModelStore?.clear()
                         showAccountSheet = false
@@ -363,4 +448,81 @@ private fun roleLabel(role: String): String = when (role) {
     "head_teacher" -> "Schulleitung"
     "teacher" -> "Lehrperson"
     else -> role
+}
+
+@Composable
+private fun LiveSyncAlertBanner(
+    alert: LiveSyncAlert,
+    onDismiss: () -> Unit,
+) {
+    val containerColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFF93000A)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF065F46)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFF78350F)
+    }
+    val borderColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB).copy(alpha = 0.35f)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF6EE7B7).copy(alpha = 0.35f)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFCD34D).copy(alpha = 0.35f)
+    }
+    val textColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFDAD6)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFFD1FAE5)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFEF3C7)
+    }
+    val iconColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF34D399)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFBBF24)
+    }
+    val icon = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Icons.Default.Warning
+        LiveSyncAlertKind.RESOLVED -> Icons.Default.CheckCircle
+        LiveSyncAlertKind.OVERDUE -> Icons.Default.Schedule
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(20.dp),
+        )
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(alert.titlePrefix)
+                }
+                append(" ")
+                append(alert.messageBody)
+            },
+            color = textColor,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(28.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Warnung schließen",
+                tint = textColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }

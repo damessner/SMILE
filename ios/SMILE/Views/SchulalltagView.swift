@@ -4,6 +4,7 @@ struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
     var onActiveCountChanged: (Int) -> Void
+    var onSelectedClassChanged: (Int?) -> Void = { _ in }
 
     @State private var classes: [SchoolClass] = []
     @State private var selectedClassId: Int?
@@ -391,6 +392,7 @@ struct SchulalltagView: View {
         .onChange(of: selectedClassId) { _, newId in
             // Switching classes always clears active multi-select so teachers never
             // issue cards to an unintended class.
+            onSelectedClassChanged(newId)
             exitSelectionMode()
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
@@ -1682,12 +1684,19 @@ struct PupilHistorySheet: View {
                                         .font(.subheadline.weight(.bold))
                                         .foregroundStyle(item.isCooldown ? .cyan : .orange)
                                     Spacer()
-                                    Text(item.status == "active" ? "Aktiv" : "Erledigt")
+                                    Text(item.statusBadgeLabel)
                                         .font(.caption2.weight(.bold))
-                                        .padding(.horizontal, 6)
+                                        .foregroundStyle(
+                                            item.isNoShow
+                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                                                : item.statusBadgeColor
+                                        )
+                                        .padding(.horizontal, 8)
                                         .padding(.vertical, 2)
                                         .background(
-                                            (item.status == "active" ? Color.orange : Color.green).opacity(0.2),
+                                            item.isNoShow
+                                                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.72)
+                                                : item.statusBadgeColor.opacity(0.2),
                                             in: Capsule()
                                         )
                                     if !isReadOnly {
@@ -1709,6 +1718,16 @@ struct PupilHistorySheet: View {
                                     Text(item.task_assignment)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                }
+                                if let note = item.resolution_note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !note.isEmpty {
+                                    Text("Notiz: \(note)")
+                                        .font(.caption2)
+                                        .foregroundStyle(
+                                            item.isNoShow
+                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                                                : Color.secondary
+                                        )
                                 }
                                 Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
                                     .font(.caption2)

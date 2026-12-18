@@ -57,6 +57,15 @@ struct PasswordChangeResponse: Codable {
     let user: User?
 }
 
+struct PasswordResetStatusResponse: Codable {
+    let enabled: Bool
+}
+
+struct PasswordResetNoticeResponse: Codable {
+    let success: Bool?
+    let notice: String?
+}
+
 struct APIErrorPayload: Codable {
     let error: String?
     let code: String?
@@ -422,6 +431,18 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
 
     var isNoShow: Bool {
         status == "no_show"
+    }
+
+    var statusBadgeLabel: String {
+        if isNoShow { return "Nicht erschienen" }
+        if status == "active" { return "Aktiv" }
+        return "Erledigt"
+    }
+
+    var statusBadgeColor: Color {
+        if isNoShow { return .red }
+        if status == "active" { return .orange }
+        return .green
     }
 }
 

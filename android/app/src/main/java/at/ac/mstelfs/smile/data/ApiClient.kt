@@ -24,6 +24,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.net.ConnectException
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -258,6 +260,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
+    private val wsClient: OkHttpClient
     val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
 
     init {
@@ -276,6 +279,12 @@ class ApiClient(private val appContext: Context) : SmileApi {
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(120, TimeUnit.SECONDS)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
+            .build()
+
+        wsClient = client.newBuilder()
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)
             .build()
 
         outbox.setExecutor { entry -> replayOutboxEntry(entry) }
@@ -340,14 +349,30 @@ class ApiClient(private val appContext: Context) : SmileApi {
 
     // MARK: - Request plumbing
 
-    private fun makeURL(path: String): String {
-        val base = ServerAddress.normalizeServerURL(baseURL) ?: throw ApiException.InvalidURL
+    private fun makeURL(path: String, baseUrlOverride: String? = null): String {
+        val raw = baseUrlOverride?.takeIf { it.isNotBlank() } ?: baseURL
+        val base = ServerAddress.normalizeServerURL(raw) ?: throw ApiException.InvalidURL
         return "$base/api$path"
     }
 
-    private suspend fun perform(path: String, method: String = "GET", bodyJson: String? = null): String {
+    fun webSocketUrl(): String? = buildWebSocketUrl(baseURL)
+
+    fun openWebSocket(listener: WebSocketListener): WebSocket? {
+        val url = webSocketUrl() ?: return null
         val request = Request.Builder()
-            .url(makeURL(path))
+            .url(url)
+            .build()
+        return wsClient.newWebSocket(request, listener)
+    }
+
+    private suspend fun perform(
+        path: String,
+        method: String = "GET",
+        bodyJson: String? = null,
+        baseUrlOverride: String? = null,
+    ): String {
+        val request = Request.Builder()
+            .url(makeURL(path, baseUrlOverride))
             // The 30-second polling in the views must always see fresh server state.
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json")
@@ -421,8 +446,9 @@ class ApiClient(private val appContext: Context) : SmileApi {
         path: String,
         method: String = "GET",
         bodyJson: String? = null,
+        baseUrlOverride: String? = null,
     ): T {
-        val text = perform(path, method, bodyJson)
+        val text = perform(path, method, bodyJson, baseUrlOverride)
         return try {
             json.decodeFromString<T>(text)
         } catch (e: Exception) {
@@ -526,6 +552,40 @@ class ApiClient(private val appContext: Context) : SmileApi {
         }
         currentUser.value = currentUser.value?.copy(mustChangePassword = false)
         return currentUser.value!!
+    }
+
+    suspend fun getPasswordResetStatus(baseUrlOverride: String? = null): PasswordResetStatusResponse {
+        return request("/auth/password-reset-status", baseUrlOverride = baseUrlOverride)
+    }
+
+    suspend fun requestPasswordReset(
+        identifier: String,
+        baseUrlOverride: String? = null,
+    ): PasswordResetNoticeResponse {
+        return request(
+            "/auth/forgot-password",
+            method = "POST",
+            bodyJson = jsonBody {
+                put("identifier", identifier.trim())
+            },
+            baseUrlOverride = baseUrlOverride,
+        )
+    }
+
+    suspend fun confirmPasswordReset(
+        token: String,
+        newPassword: String,
+        baseUrlOverride: String? = null,
+    ): PasswordResetNoticeResponse {
+        return request(
+            "/auth/reset-password",
+            method = "POST",
+            bodyJson = jsonBody {
+                put("token", token.trim())
+                put("newPassword", newPassword)
+            },
+            baseUrlOverride = baseUrlOverride,
+        )
     }
 
     // MARK: - Timetable & Classes
