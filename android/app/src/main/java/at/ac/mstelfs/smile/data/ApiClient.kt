@@ -225,6 +225,33 @@ class ApiClient(private val appContext: Context) : SmileApi {
         const val PREFS_NAME = "smile_prefs"
         const val KEY_SERVER_URL = "smile_server_base_url"
         const val KEY_LAST_USERNAME = "smile_last_username"
+
+        internal fun buildHttpRequest(
+            baseUrl: String,
+            path: String,
+            method: String = "GET",
+            bodyJson: String? = null,
+            idempotencyKey: String? = null,
+        ): Request {
+            val base = ServerAddress.normalizeServerURL(baseUrl) ?: throw ApiException.InvalidURL
+            return Request.Builder()
+                .url("$base/api$path")
+                // The 30-second polling in the views must always see fresh server state.
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Accept", "application/json")
+                .apply {
+                    idempotencyKey?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        header("Idempotency-Key", it)
+                    }
+                    if (bodyJson != null) {
+                        header("Content-Type", "application/json")
+                        method(method, bodyJson.toRequestBody("application/json".toMediaType()))
+                    } else {
+                        method(method, null)
+                    }
+                }
+                .build()
+        }
     }
 
     val json = Json {
@@ -345,21 +372,26 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return "$base/api$path"
     }
 
-    private suspend fun perform(path: String, method: String = "GET", bodyJson: String? = null): String {
-        val request = Request.Builder()
-            .url(makeURL(path))
-            // The 30-second polling in the views must always see fresh server state.
-            .cacheControl(CacheControl.FORCE_NETWORK)
-            .header("Accept", "application/json")
-            .apply {
-                if (bodyJson != null) {
-                    header("Content-Type", "application/json")
-                    method(method, bodyJson.toRequestBody("application/json".toMediaType()))
-                } else {
-                    method(method, null)
-                }
-            }
-            .build()
+    internal fun buildRequest(
+        path: String,
+        method: String = "GET",
+        bodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ): Request = buildHttpRequest(
+        baseUrl = baseURL,
+        path = path,
+        method = method,
+        bodyJson = bodyJson,
+        idempotencyKey = idempotencyKey,
+    )
+
+    private suspend fun perform(
+        path: String,
+        method: String = "GET",
+        bodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ): String {
+        val request = buildRequest(path, method, bodyJson, idempotencyKey)
 
         val response = try {
             withContext(Dispatchers.IO) { client.newCall(request).execute() }
@@ -421,8 +453,9 @@ class ApiClient(private val appContext: Context) : SmileApi {
         path: String,
         method: String = "GET",
         bodyJson: String? = null,
+        idempotencyKey: String? = null,
     ): T {
-        val text = perform(path, method, bodyJson)
+        val text = perform(path, method, bodyJson, idempotencyKey)
         return try {
             json.decodeFromString<T>(text)
         } catch (e: Exception) {
@@ -433,8 +466,13 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private fun jsonBody(builder: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String =
         buildJsonObject(builder).toString()
 
-    private suspend fun performNoContent(path: String, method: String = "POST", bodyJson: String? = null) {
-        perform(path, method, bodyJson)
+    private suspend fun performNoContent(
+        path: String,
+        method: String = "POST",
+        bodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        perform(path, method, bodyJson, idempotencyKey)
     }
 
     // MARK: - Auth
@@ -570,6 +608,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        pupilName: String? = null,
+        className: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
@@ -581,11 +621,19 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 retroactiveDate, retroactivePeriod,
             )
         } catch (e: ApiException.NetworkError) {
+            val cardLabel = when (cardType) {
+                "red" -> "Rote Karte"
+                "yellow" -> "Gelbe Karte"
+                else -> "Grüne Karte"
+            }
             outbox.enqueue(
-                kind = OutboxMutationKind.Card,
-                label = "Karte ($cardType) für Schüler #$pupilId",
+                kind = if (cardType == "red") OutboxMutationKind.RedCard else OutboxMutationKind.Card,
+                label = pupilName?.let { "$cardLabel für $it" } ?: "$cardLabel für Schüler #$pupilId",
                 path = "/cards",
                 classId = classId,
+                pupilName = pupilName,
+                className = className,
+                detail = note?.trim()?.takeIf { it.isNotEmpty() },
                 payload = OutboxPayload.IssueCard(
                     pupilId = pupilId,
                     classId = classId,
@@ -607,6 +655,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        idempotencyKey: String? = null,
     ) {
         val body = jsonBody {
             put("pupilId", pupilId)
@@ -620,7 +669,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        performNoContent("/cards", method = "POST", bodyJson = body)
+        performNoContent("/cards", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun issueBulkCards(
@@ -630,6 +679,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        className: String? = null,
     ): BulkCardsResponse {
         if (cardType != "green" && cardType != "yellow") {
             throw ApiException.ServerError(
@@ -648,10 +698,12 @@ class ApiClient(private val appContext: Context) : SmileApi {
             )
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
-                kind = OutboxMutationKind.Card,
+                kind = OutboxMutationKind.BulkCard,
                 label = "Sammelvergabe (${items.size} Schüler*innen)",
                 path = "/cards/bulk",
                 classId = items.firstOrNull()?.classId,
+                className = className,
+                detail = note?.trim()?.takeIf { it.isNotEmpty() },
                 payload = OutboxPayload.IssueBulkCards(
                     items = items,
                     cardType = cardType,
@@ -672,6 +724,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        idempotencyKey: String? = null,
     ): BulkCardsResponse {
         val body = jsonBody {
             putJsonArray("items") {
@@ -691,20 +744,41 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        return request("/cards/bulk", method = "POST", bodyJson = body)
+        return request("/cards/bulk", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
-    suspend fun revokeBulkCards(cardIds: List<String>) {
+    suspend fun revokeBulkCards(
+        cardIds: List<String>,
+        className: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.revokeBulkCards(cardIds)
             return
         }
+        try {
+            sendRevokeBulkCardsRequest(cardIds)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.BulkCardRevoke,
+                label = "Sammelvergabe widerrufen (${cardIds.size} Karten)",
+                path = "/cards/bulk-revoke",
+                className = className,
+                detail = "${cardIds.size} Karten zurückziehen",
+                payload = OutboxPayload.RevokeBulkCards(cardIds = cardIds),
+            )
+        }
+    }
+
+    private suspend fun sendRevokeBulkCardsRequest(
+        cardIds: List<String>,
+        idempotencyKey: String? = null,
+    ) {
         val body = jsonBody {
             putJsonArray("cardIds") {
                 cardIds.forEach { add(it) }
             }
         }
-        performNoContent("/cards/bulk-revoke", method = "POST", bodyJson = body)
+        performNoContent("/cards/bulk-revoke", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun updateCardNote(
@@ -712,6 +786,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         note: String?,
         tagId: String? = null,
         includeTagId: Boolean = false,
+        pupilName: String? = null,
+        className: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.updateCardNote(cardId, note, tagId, includeTagId)
@@ -721,9 +797,12 @@ class ApiClient(private val appContext: Context) : SmileApi {
             sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
-                kind = OutboxMutationKind.Note,
+                kind = OutboxMutationKind.CardNoteEdit,
                 label = "Kartennotiz aktualisieren",
                 path = "/cards/$cardId/note",
+                pupilName = pupilName,
+                className = className,
+                detail = note?.trim()?.takeIf { it.isNotEmpty() },
                 payload = OutboxPayload.UpdateCardNote(
                     cardId = cardId,
                     note = note?.trim()?.takeIf { it.isNotEmpty() },
@@ -739,6 +818,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         note: String?,
         tagId: String?,
         includeTagId: Boolean,
+        idempotencyKey: String? = null,
     ) {
         val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val body = jsonBody {
@@ -748,15 +828,39 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 if (cleanTag != null) put("tagId", cleanTag) else put("tagId", JsonNull)
             }
         }
-        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body)
+        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
-    suspend fun revokeCard(cardId: String) {
+    suspend fun revokeCard(
+        cardId: String,
+        pupilName: String? = null,
+        className: String? = null,
+        detail: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.revokeCard(cardId)
             return
         }
-        performNoContent("/cards/$cardId/revoke", method = "POST")
+        try {
+            sendRevokeCardRequest(cardId)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.CardRevoke,
+                label = "Karte zurückziehen",
+                path = "/cards/$cardId/revoke",
+                pupilName = pupilName,
+                className = className,
+                detail = detail ?: "Karte widerrufen",
+                payload = OutboxPayload.RevokeCard(cardId = cardId),
+            )
+        }
+    }
+
+    private suspend fun sendRevokeCardRequest(
+        cardId: String,
+        idempotencyKey: String? = null,
+    ) {
+        performNoContent("/cards/$cardId/revoke", method = "POST", idempotencyKey = idempotencyKey)
     }
 
     // MARK: - Time-Out & Cool-Down (Lernwerkstatt)
@@ -783,11 +887,49 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        pupilName: String? = null,
+        className: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
             return
         }
+        try {
+            sendToTimeoutRequest(
+                pupilId, classId, taskAssignment, tagId,
+                retroactiveDate, retroactivePeriod,
+            )
+        } catch (e: ApiException.NetworkError) {
+            val trimmedTask = taskAssignment.trim()
+            outbox.enqueue(
+                kind = OutboxMutationKind.Timeout,
+                label = pupilName?.let { "Time-Out für $it" } ?: "Time-Out für Schüler #$pupilId",
+                path = "/timeouts",
+                classId = classId,
+                pupilName = pupilName,
+                className = className,
+                detail = trimmedTask.takeIf { it.isNotEmpty() }?.let { "Aufgabe: $it" },
+                payload = OutboxPayload.SendToTimeout(
+                    pupilId = pupilId,
+                    classId = classId,
+                    taskAssignment = trimmedTask,
+                    tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                    retroactiveDate = retroactiveDate,
+                    retroactivePeriod = retroactivePeriod,
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendToTimeoutRequest(
+        pupilId: Int,
+        classId: Int,
+        taskAssignment: String,
+        tagId: String? = null,
+        retroactiveDate: String? = null,
+        retroactivePeriod: Int? = null,
+        idempotencyKey: String? = null,
+    ) {
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
@@ -800,7 +942,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        performNoContent("/timeouts", method = "POST", bodyJson = body)
+        performNoContent("/timeouts", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun sendToCooldown(
@@ -808,6 +950,8 @@ class ApiClient(private val appContext: Context) : SmileApi {
         classId: Int,
         note: String?,
         tagId: String? = null,
+        pupilName: String? = null,
+        className: String? = null,
     ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
@@ -817,6 +961,35 @@ class ApiClient(private val appContext: Context) : SmileApi {
             )
             return
         }
+        try {
+            sendToCooldownRequest(pupilId, classId, note, tagId)
+        } catch (e: ApiException.NetworkError) {
+            val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
+            outbox.enqueue(
+                kind = OutboxMutationKind.Cooldown,
+                label = pupilName?.let { "Cool-Down für $it" } ?: "Cool-Down für Schüler #$pupilId",
+                path = "/timeouts",
+                classId = classId,
+                pupilName = pupilName,
+                className = className,
+                detail = trimmedNote,
+                payload = OutboxPayload.SendToCooldown(
+                    pupilId = pupilId,
+                    classId = classId,
+                    note = trimmedNote,
+                    tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendToCooldownRequest(
+        pupilId: Int,
+        classId: Int,
+        note: String?,
+        tagId: String? = null,
+        idempotencyKey: String? = null,
+    ) {
         val body = jsonBody {
             put("pupilId", pupilId)
             put("classId", classId)
@@ -824,45 +997,142 @@ class ApiClient(private val appContext: Context) : SmileApi {
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
             tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
         }
-        performNoContent("/timeouts", method = "POST", bodyJson = body)
+        performNoContent("/timeouts", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
-    suspend fun resolveTimeout(id: String, resolutionNote: String?) {
+    suspend fun resolveTimeout(
+        id: String,
+        resolutionNote: String?,
+        pupilName: String? = null,
+        className: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.resolveTimeout(id, resolutionNote?.trim())
             return
         }
+        try {
+            sendResolveTimeoutRequest(id, resolutionNote)
+        } catch (e: ApiException.NetworkError) {
+            val trimmedNote = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
+            outbox.enqueue(
+                kind = OutboxMutationKind.TimeoutResolve,
+                label = "Time-Out beenden",
+                path = "/timeouts/$id/resolve",
+                pupilName = pupilName,
+                className = className,
+                detail = trimmedNote,
+                payload = OutboxPayload.ResolveTimeout(id = id, resolutionNote = trimmedNote),
+            )
+        }
+    }
+
+    private suspend fun sendResolveTimeoutRequest(
+        id: String,
+        resolutionNote: String?,
+        idempotencyKey: String? = null,
+    ) {
         val body = jsonBody {
             resolutionNote?.trim()?.takeIf { it.isNotEmpty() }?.let { put("resolutionNote", it) }
         }
-        performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body)
+        performNoContent("/timeouts/$id/resolve", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
-    suspend fun deleteTimeout(id: String) {
+    suspend fun deleteTimeout(
+        id: String,
+        pupilName: String? = null,
+        className: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.deleteTimeout(id)
             return
         }
-        performNoContent("/timeouts/$id", method = "DELETE")
+        try {
+            sendDeleteTimeoutRequest(id)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.TimeoutDelete,
+                label = "Time-Out löschen",
+                path = "/timeouts/$id",
+                pupilName = pupilName,
+                className = className,
+                payload = OutboxPayload.DeleteTimeout(id = id),
+            )
+        }
     }
 
-    suspend fun checkInTimeout(id: String) {
+    private suspend fun sendDeleteTimeoutRequest(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        performNoContent("/timeouts/$id", method = "DELETE", idempotencyKey = idempotencyKey)
+    }
+
+    suspend fun checkInTimeout(
+        id: String,
+        pupilName: String? = null,
+        className: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.checkInTimeout(id)
             return
         }
-        performNoContent("/timeouts/$id/check-in", method = "POST", bodyJson = "{}")
+        try {
+            sendCheckInTimeoutRequest(id)
+        } catch (e: ApiException.NetworkError) {
+            outbox.enqueue(
+                kind = OutboxMutationKind.TimeoutCheckIn,
+                label = "Ankunft bestätigen",
+                path = "/timeouts/$id/check-in",
+                pupilName = pupilName,
+                className = className,
+                detail = "In Lernwerkstatt angekommen",
+                payload = OutboxPayload.CheckInTimeout(id = id),
+            )
+        }
     }
 
-    suspend fun markTimeoutNoShow(id: String, resolutionNote: String? = null) {
+    private suspend fun sendCheckInTimeoutRequest(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        performNoContent("/timeouts/$id/check-in", method = "POST", bodyJson = "{}", idempotencyKey = idempotencyKey)
+    }
+
+    suspend fun markTimeoutNoShow(
+        id: String,
+        resolutionNote: String? = null,
+        pupilName: String? = null,
+        className: String? = null,
+    ) {
         if (isDemoMode.value) {
             demoService.markTimeoutNoShow(id, resolutionNote?.trim())
             return
         }
+        try {
+            sendMarkTimeoutNoShowRequest(id, resolutionNote)
+        } catch (e: ApiException.NetworkError) {
+            val trimmedNote = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
+            outbox.enqueue(
+                kind = OutboxMutationKind.TimeoutNoShow,
+                label = "Nicht erschienen",
+                path = "/timeouts/$id/no-show",
+                pupilName = pupilName,
+                className = className,
+                detail = trimmedNote ?: "Nicht in der Lernwerkstatt erschienen",
+                payload = OutboxPayload.MarkTimeoutNoShow(id = id, resolutionNote = trimmedNote),
+            )
+        }
+    }
+
+    private suspend fun sendMarkTimeoutNoShowRequest(
+        id: String,
+        resolutionNote: String? = null,
+        idempotencyKey: String? = null,
+    ) {
         val body = jsonBody {
             resolutionNote?.trim()?.takeIf { it.isNotEmpty() }?.let { put("resolutionNote", it) }
         }
-        performNoContent("/timeouts/$id/no-show", method = "POST", bodyJson = body)
+        performNoContent("/timeouts/$id/no-show", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     // MARK: - Schulstatistik
@@ -897,7 +1167,13 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return request("/pupils/$pupilId/behavior-profile")
     }
 
-    private suspend fun sendSaveProposedRankRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+    private suspend fun sendSaveProposedRankRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        rank: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/status",
             bodyJson = jsonBody {
@@ -906,10 +1182,17 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("subjectCode", subjectCode)
                 put("proposedStatus", rank)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
-    private suspend fun sendSubmitEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+    private suspend fun sendSubmitEvaluationRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        rank: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/submit",
             bodyJson = jsonBody {
@@ -918,10 +1201,16 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("subjectCode", subjectCode)
                 put("proposedStatus", rank)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
-    private suspend fun sendReopenEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String) {
+    private suspend fun sendReopenEvaluationRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/reopen",
             bodyJson = jsonBody {
@@ -929,6 +1218,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("classId", classId)
                 put("subjectCode", subjectCode)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
@@ -937,22 +1227,61 @@ class ApiClient(private val appContext: Context) : SmileApi {
             is OutboxPayload.IssueCard -> sendIssueCardRequest(
                 payload.pupilId, payload.classId, payload.cardType, payload.note, payload.tagId,
                 payload.retroactiveDate, payload.retroactivePeriod,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.IssueBulkCards -> sendIssueBulkCardsRequest(
                 payload.items, payload.cardType, payload.note, payload.tagId,
                 payload.retroactiveDate, payload.retroactivePeriod,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.UpdateCardNote -> sendUpdateCardNoteRequest(
                 payload.cardId, payload.note, payload.tagId, payload.includeTagId,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.RevokeCard -> sendRevokeCardRequest(
+                payload.cardId,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.RevokeBulkCards -> sendRevokeBulkCardsRequest(
+                payload.cardIds,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.SendToTimeout -> sendToTimeoutRequest(
+                payload.pupilId, payload.classId, payload.taskAssignment, payload.tagId,
+                payload.retroactiveDate, payload.retroactivePeriod,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.SendToCooldown -> sendToCooldownRequest(
+                payload.pupilId, payload.classId, payload.note, payload.tagId,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.ResolveTimeout -> sendResolveTimeoutRequest(
+                payload.id, payload.resolutionNote,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.DeleteTimeout -> sendDeleteTimeoutRequest(
+                payload.id,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.CheckInTimeout -> sendCheckInTimeoutRequest(
+                payload.id,
+                idempotencyKey = entry.id,
+            )
+            is OutboxPayload.MarkTimeoutNoShow -> sendMarkTimeoutNoShowRequest(
+                payload.id, payload.resolutionNote,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.SaveProposedRank -> sendSaveProposedRankRequest(
                 payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.SubmitEvaluation -> sendSubmitEvaluationRequest(
                 payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.ReopenEvaluation -> sendReopenEvaluationRequest(
                 payload.pupilId, payload.classId, payload.subjectCode,
+                idempotencyKey = entry.id,
             )
         }
     }

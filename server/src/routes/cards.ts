@@ -914,6 +914,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
+      }
+
       const { cardIds } = (request.body ?? {}) as { cardIds?: string[] };
       if (!Array.isArray(cardIds) || cardIds.length === 0 || cardIds.length > MAX_BULK_CARD_BATCH) {
         return badRequest(reply, `Es müssen zwischen 1 und ${MAX_BULK_CARD_BATCH} Karten-IDs angegeben werden.`);
@@ -938,9 +946,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       if (existingCards.length !== cardIds.length) {
         return reply.status(404).send({ error: 'Eine oder mehrere Karten wurden nicht gefunden.' });
       }
-      if (existingCards.some((card) => Boolean(card.revokedAt))) {
-        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
-      }
 
       const isIssuerByCardId = await authorizeCardRevocation(
         user,
@@ -950,6 +955,27 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         { bulk: true },
       );
       if (!isIssuerByCardId) return;
+
+      if (existingCards.some((card) => Boolean(card.revokedAt))) {
+        if (idempotencyKey && existingCards.every((card) => Boolean(card.revokedAt))) {
+          const replayBody = {
+            success: true,
+            cards: existingCards,
+            revokedCount: existingCards.length,
+            idempotentReplay: true,
+          };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
+        }
+        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
+      }
 
       const revokedRows = await revokeCardsWithAudits(
         cardIds,
@@ -974,7 +1000,19 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       await queueRevokedCardSyncs(revokedRows, user, { bulk: true });
 
-      return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });
+      const responseBody = { success: true, cards: revokedRows, revokedCount: revokedRows.length };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 
