@@ -57,6 +57,11 @@ const NotificationSettingsModal = lazyWithRetry(() =>
     default: m.NotificationSettingsModal,
   })),
 );
+const AccountEmailModal = lazyWithRetry(() =>
+  import('../../components/AccountEmailModal').then((m) => ({
+    default: m.AccountEmailModal,
+  })),
+);
 const BehaviorTagManagerModal = lazyWithRetry(() =>
   import('../../components/BehaviorTagManagerModal').then((m) => ({
     default: m.BehaviorTagManagerModal,
@@ -93,6 +98,7 @@ export interface AppModalsProps {
   onWebUntisConnected?: () => void;
   onWebUntisDisconnected?: () => void;
   onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
+  onUserEmailUpdated?: (email: string | null) => void;
 }
 
 /** Every modal, drawer and the onboarding tour, each mounted only while open. */
@@ -121,6 +127,7 @@ export function AppModals({
   onWebUntisConnected,
   onWebUntisDisconnected,
   onWebUntisAutoSyncChanged,
+  onUserEmailUpdated,
 }: AppModalsProps) {
   const [savingAutoSyncPrompt, setSavingAutoSyncPrompt] = useState(false);
   const [autoSyncPromptDismissed, setAutoSyncPromptDismissed] = useState(false);
@@ -153,6 +160,8 @@ export function AppModals({
     setReleaseHistoryOpen,
     notificationSettingsOpen,
     setNotificationSettingsOpen,
+    accountEmailOpen,
+    setAccountEmailOpen,
     behaviorTagManagerOpen,
     setBehaviorTagManagerOpen,
     webUntisConnectOpen,
@@ -170,6 +179,7 @@ export function AppModals({
     Boolean(pupilManagerOpen && currentClass),
     timeoutEscalationOpen,
     notificationSettingsOpen,
+    accountEmailOpen,
     behaviorTagManagerOpen,
     whatsNewOpen,
     releaseHistoryOpen,
@@ -215,7 +225,10 @@ export function AppModals({
       )}
 
       {adminAccountsOpen && isAccountAdministrator && (
-        <AdminAccountsModal onClose={() => setAdminAccountsOpen(false)} />
+        <AdminAccountsModal
+          currentUserRole={currentUser.role}
+          onClose={() => setAdminAccountsOpen(false)}
+        />
       )}
 
       {adminRestoreOpen && isSystemAdministrator && (
@@ -266,7 +279,18 @@ export function AppModals({
       )}
 
       {notificationSettingsOpen && (
-        <NotificationSettingsModal onClose={() => setNotificationSettingsOpen(false)} />
+        <NotificationSettingsModal
+          accountEmail={currentUser.email ?? null}
+          onClose={() => setNotificationSettingsOpen(false)}
+        />
+      )}
+
+      {accountEmailOpen && currentUser.role !== 'pupil' && !currentUser.viewAs && (
+        <AccountEmailModal
+          currentUser={currentUser}
+          onEmailUpdated={(nextEmail) => onUserEmailUpdated?.(nextEmail)}
+          onClose={() => setAccountEmailOpen(false)}
+        />
       )}
 
       {behaviorTagManagerOpen && (

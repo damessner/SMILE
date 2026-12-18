@@ -15,6 +15,7 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  Mail,
   RefreshCw,
   Tag,
   User as UserIcon,
@@ -92,9 +93,11 @@ export function AppHeader({
     setOnboardingOpen,
     setReleaseHistoryOpen,
     setNotificationSettingsOpen,
+    setAccountEmailOpen,
     setBehaviorTagManagerOpen,
     setWebUntisConnectOpen,
   } = modals;
+  const showAccountEmailMenuItem = currentUser.role !== 'pupil' && !currentUser.viewAs;
   const showWebUntisMenuItem = currentUser.role !== 'pupil' && !currentUser.viewAs;
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
@@ -442,6 +445,21 @@ export function AppHeader({
                 >
                   <Users className="w-4 h-4 text-on-surface-variant" />
                   <span>Schülerverwaltung ({currentClass.name})</span>
+                </button>
+              )}
+
+              {showAccountEmailMenuItem && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    setAccountEmailOpen(true);
+                  }}
+                  className="menu-item"
+                >
+                  <Mail className="w-4 h-4 text-accent" />
+                  <span>Konto &amp; E-Mail</span>
                 </button>
               )}
 

@@ -183,10 +183,31 @@ export async function getMe() {
   return unwrap(res);
 }
 
-export async function changePassword(currentPassword: string, newPassword: string) {
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  email?: string,
+) {
+  const payload: { currentPassword: string; newPassword: string; email?: string } = {
+    currentPassword,
+    newPassword,
+  };
+  if (email !== undefined) {
+    payload.email = email;
+  }
   const res = await apiFetch('/auth/password', {
     method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify(payload),
+  });
+  return unwrap(res);
+}
+
+export async function updateMyEmail(
+  email: string | null,
+): Promise<{ success: boolean; email: string | null }> {
+  const res = await apiFetch('/auth/me/email', {
+    method: 'PATCH',
+    body: JSON.stringify({ email }),
   });
   return unwrap(res);
 }
@@ -228,6 +249,8 @@ export async function confirmPasswordReset(
 export interface AdminUserAccount {
   id: string;
   username: string;
+  email: string | null;
+  hasRecoveryEmail: boolean;
   role: 'admin' | 'head_teacher' | 'teacher' | 'pupil';
   teacherId: number | null;
   teacherShort: string | null;
@@ -238,6 +261,18 @@ export interface AdminUserAccount {
 /** Account list for the administrator's credential handover. Never carries a hash. */
 export async function getAdminUsers(): Promise<{ users: AdminUserAccount[] }> {
   const res = await apiFetch('/auth/users');
+  return unwrap(res);
+}
+
+/** Lets school leadership or admins store or clear a recovery email on a user account. */
+export async function updateAdminUserEmail(
+  username: string,
+  email: string | null,
+): Promise<{ success: boolean; username: string; email: string | null; hasRecoveryEmail: boolean }> {
+  const res = await apiFetch(`/auth/users/${encodeURIComponent(username)}/email`, {
+    method: 'PATCH',
+    body: JSON.stringify({ email }),
+  });
   return unwrap(res);
 }
 

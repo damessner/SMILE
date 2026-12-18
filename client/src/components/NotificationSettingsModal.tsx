@@ -7,6 +7,7 @@ import { Dialog, FormField } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
+  accountEmail?: string | null;
 }
 
 type FlagKey = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'weeklyDigest';
@@ -26,7 +27,10 @@ function hasAnyFlag(row: NotificationClassSubscription): boolean {
   return FLAGS.some((flag) => row[flag.key]);
 }
 
-export function NotificationSettingsModal({ onClose }: NotificationSettingsModalProps) {
+export function NotificationSettingsModal({
+  onClose,
+  accountEmail = null,
+}: NotificationSettingsModalProps) {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -44,7 +48,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
     getNotificationPreferences()
       .then((data) => {
         if (!mountedRef.current || reqId !== loadReqRef.current) return;
-        setEmail(data.email ?? '');
+        setEmail(data.email || accountEmail || '');
         setClasses(data.classes ?? []);
       })
       .catch((e: unknown) => {
@@ -59,7 +63,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         if (!mountedRef.current || reqId !== loadReqRef.current) return;
         setLoading(false);
       });
-  }, []);
+  }, [accountEmail]);
 
   useEffect(() => {
     mountedRef.current = true;

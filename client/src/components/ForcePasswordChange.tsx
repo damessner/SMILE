@@ -1,6 +1,6 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
-import { changePassword, ApiError } from '../services/api';
+import { changePassword, getPasswordResetStatus, ApiError } from '../services/api';
 import { User } from '../types';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
@@ -11,6 +11,8 @@ interface Props {
   onChanged: (user: User) => void;
   onLogout: () => void;
 }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Shown when an account is still on its bootstrap password.
@@ -23,17 +25,36 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryEmail, setRecoveryEmail] = useState(user.email ?? '');
+  const [smtpResetEnabled, setSmtpResetEnabled] = useState(false);
   const [error, setError] = useState('');
   const [newPasswordError, setNewPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
+  const [recoveryEmailError, setRecoveryEmailError] = useState('');
   const [loading, setLoading] = useState(false);
   const serverErrorId = useId();
+
+  useEffect(() => {
+    if (user.role === 'pupil' || typeof getPasswordResetStatus !== 'function') return;
+    let active = true;
+    void getPasswordResetStatus()
+      .then((res) => {
+        if (active) setSmtpResetEnabled(Boolean(res?.enabled));
+      })
+      .catch(() => {
+        if (active) setSmtpResetEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.role]);
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     setNewPasswordError('');
     setConfirmPasswordError('');
+    setRecoveryEmailError('');
 
     if (newPassword !== confirmPassword) {
       setConfirmPasswordError('Die neuen Passwörter stimmen nicht überein.');
@@ -54,9 +75,18 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
       return;
     }
 
+    const trimmedEmail = recoveryEmail.trim().toLowerCase();
+    if (smtpResetEnabled && trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
+      setRecoveryEmailError('Bitte geben Sie eine gültige E-Mail-Adresse an.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await changePassword(currentPassword, newPassword);
+      const result =
+        smtpResetEnabled && trimmedEmail
+          ? await changePassword(currentPassword, newPassword, trimmedEmail)
+          : await changePassword(currentPassword, newPassword);
       onChanged(result.user);
     } catch (err: any) {
       setError(
@@ -168,6 +198,31 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
+
+          {smtpResetEnabled && (
+            <FormField
+              id="recovery-email"
+              label="E-Mail-Adresse für Passwort-Reset (optional)"
+              labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+              hint="Ermöglicht das selbstständige Zurücksetzen Ihres Passworts ohne Klassen-Benachrichtigungen."
+              hintClassName="mt-1.5 text-sm text-on-surface-muted"
+              error={recoveryEmailError || undefined}
+              errorClassName="mt-1.5 text-2xs text-critical"
+              className=""
+            >
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="lehrkraft@schule.at"
+                value={recoveryEmail}
+                onChange={(e) => {
+                  setRecoveryEmail(e.target.value);
+                  if (recoveryEmailError) setRecoveryEmailError('');
+                }}
+                className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
+              />
+            </FormField>
+          )}
 
           <div className="flex gap-3 pt-2">
             <button

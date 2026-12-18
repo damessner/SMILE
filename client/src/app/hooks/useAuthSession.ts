@@ -113,6 +113,10 @@ export function useAuthSession({
     setCurrentUser((prev) => (prev ? { ...prev, webuntisAutoSyncCards: enabled } : prev));
   }, []);
 
+  const updateUserEmail = useCallback((email: string | null) => {
+    setCurrentUser((prev) => (prev ? { ...prev, email } : prev));
+  }, []);
+
   return {
     currentUser,
     loadingAuth,
@@ -122,5 +126,6 @@ export function useAuthSession({
     handleLogout,
     handlePasswordChanged,
     updateWebUntisAutoSyncCards,
+    updateUserEmail,
   };
 }

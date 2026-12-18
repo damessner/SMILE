@@ -98,6 +98,8 @@ function createClosedModals(overrides: Partial<AppModalsState> = {}): AppModalsS
     setReleaseHistoryOpen: vi.fn(),
     notificationSettingsOpen: false,
     setNotificationSettingsOpen: vi.fn(),
+    accountEmailOpen: false,
+    setAccountEmailOpen: vi.fn(),
     behaviorTagManagerOpen: false,
     setBehaviorTagManagerOpen: vi.fn(),
     webUntisConnectOpen: false,

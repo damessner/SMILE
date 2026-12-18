@@ -31,6 +31,8 @@ const mockModals: AppModals = {
   setReleaseHistoryOpen: vi.fn(),
   notificationSettingsOpen: false,
   setNotificationSettingsOpen: vi.fn(),
+  accountEmailOpen: false,
+  setAccountEmailOpen: vi.fn(),
   onboardingOpen: false,
   setOnboardingOpen: vi.fn(),
   behaviorTagManagerOpen: false,
@@ -127,6 +129,7 @@ describe('AppHeader user menu accessibility', () => {
     // Konferenz-Modus and Mahnstufen & Elterngespräche are sm:hidden on desktop;
     // initial focus must land on the first visible desktop item.
     const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
+    const accountEmail = screen.getByRole('menuitem', { name: 'Konto & E-Mail' });
     const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
     const webUntisAccount = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
     const onboardingTour = screen.getByRole('menuitem', { name: 'Einführungstour starten' });
@@ -135,8 +138,11 @@ describe('AppHeader user menu accessibility', () => {
 
     expect(document.activeElement).toBe(pupilMgmt);
 
-    // ArrowDown moves to E-Mail-Benachrichtigungen -> WebUntis-Konto, skips sm:hidden theme toggle -> Einführungstour starten,
+    // ArrowDown moves to Konto & E-Mail -> E-Mail-Benachrichtigungen -> WebUntis-Konto, skips sm:hidden theme toggle -> Einführungstour starten,
     // then skips sm:hidden Hilfe & Änderungen -> Gesamtexport aller Klassen (PDF).
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(accountEmail);
+
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(notifications);
 
