@@ -1,4 +1,4 @@
-import { Profiler } from 'react';
+import { Profiler, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import * as useBehaviorTagsModule from '../hooks/useBehaviorTags';
 import * as bulkCardActionBarModule from './schulalltag/BulkCardActionBar';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
+import { Dialog } from './ui';
 import type { Evaluation, PupilWithData, SchoolClass, User } from '../types';
 import type { RubricCriterion } from '../types';
 
@@ -3253,5 +3254,161 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       );
       expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
     });
+  });
+});
+
+function PortaledDialogHost({
+  currentClass,
+  currentUser,
+}: {
+  currentClass: SchoolClass;
+  currentUser: User;
+}) {
+  const [dialogOpen, setDialogOpen] = useState(true);
+  return (
+    <ToastProvider>
+      <ConfirmProvider>
+        <Schulalltag
+          currentClass={currentClass}
+          classes={[currentClass]}
+          pupils={[pupil(1, 'Anna Portal')]}
+          currentUser={currentUser}
+          criteria={CRITERIA}
+          onSelectClass={vi.fn()}
+          onRefreshClassData={vi.fn()}
+        />
+        {dialogOpen && (
+          <Dialog onClose={() => setDialogOpen(false)} labelledBy="external-portal-dialog-title">
+            <h2 id="external-portal-dialog-title">Externer Dialog</h2>
+            <button type="button" onClick={() => setDialogOpen(false)}>
+              Dialog schließen
+            </button>
+          </Dialog>
+        )}
+      </ConfirmProvider>
+    </ToastProvider>
+  );
+}
+
+describe('Schulalltag shortcut guards for selects and open dialogs', () => {
+  const BLOCKED_SINGLE_KEYS = ['r', 'g', 't', '1', '2', '3', '4', '5'];
+
+  function expectNoActionModalOpened() {
+    expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i })).toBeNull();
+    expect(screen.queryByPlaceholderText(/Aufgaben oder Arbeitsblätter/)).toBeNull();
+  }
+
+  it('blocks single-key shortcuts and Cmd/Ctrl+K inside #pupil-sort while keeping normal class-view shortcuts working', async () => {
+    renderSchulalltag([pupil(1, 'Anna Guard')]);
+    await screen.findByText('Anna Guard');
+
+    const sortSelect = document.getElementById('pupil-sort') as HTMLSelectElement;
+    expect(sortSelect).not.toBeNull();
+    sortSelect.focus();
+    expect(document.activeElement).toBe(sortSelect);
+
+    const searchInput = screen.getByLabelText('Lernende suchen');
+
+    for (const key of BLOCKED_SINGLE_KEYS) {
+      fireEvent.keyDown(sortSelect, { key });
+    }
+    fireEvent.keyDown(sortSelect, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(sortSelect, { key: 'K', metaKey: true });
+
+    expectNoActionModalOpened();
+    expect(document.activeElement).toBe(sortSelect);
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Leaving the select restores normal class-view shortcuts
+    sortSelect.blur();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(document.activeElement).toBe(searchInput);
+
+    searchInput.blur();
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+  });
+
+  it('blocks shortcuts and Cmd/Ctrl+K while ResolveTimeoutModal is open and restores them after closing', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+      {
+        id: 'to-guard-1',
+        pupil_id: 1,
+        pupil_name: 'Anna Guard',
+        class_id: CLASS_ID,
+        class_name: '3a',
+        kind: 'timeout',
+        status: 'checked_in',
+        task_assignment: 'Arbeitsblatt fertigstellen',
+        created_at: new Date().toISOString(),
+        checked_in_at: new Date().toISOString(),
+      },
+    ] as any);
+
+    try {
+      renderSchulalltag([pupil(1, 'Anna Guard')]);
+      await screen.findByText('Anna Guard');
+
+      const returnBtn = await screen.findByRole('button', { name: 'Rückkehr' });
+      await userEvent.click(returnBtn);
+
+      const resolveDialog = await screen.findByRole('dialog', { name: 'Zurück in die Klasse' });
+      const closeBtn = within(resolveDialog).getByRole('button', { name: 'Schließen' });
+      const searchInput = screen.getByLabelText('Lernende suchen');
+
+      for (const key of BLOCKED_SINGLE_KEYS) {
+        fireEvent.keyDown(closeBtn, { key });
+        fireEvent.keyDown(window, { key });
+      }
+      fireEvent.keyDown(closeBtn, { key: 'k', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'K', metaKey: true });
+
+      expectNoActionModalOpened();
+      expect(document.activeElement).not.toBe(searchInput);
+
+      // Closing ResolveTimeoutModal restores normal class-view shortcuts
+      await userEvent.click(closeBtn);
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Zurück in die Klasse' })).toBeNull();
+      });
+
+      fireEvent.keyDown(window, { key: '1' });
+      expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+    } finally {
+      vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
+    }
+  });
+
+  it('blocks shortcuts and Cmd/Ctrl+K while an open portaled Dialog is mounted and restores them on close', async () => {
+    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
+
+    render(<PortaledDialogHost currentClass={currentClass} currentUser={currentUser} />);
+    await screen.findByText('Anna Portal');
+
+    const externalDialog = screen.getByRole('dialog', { name: 'Externer Dialog' });
+    const closeExternalBtn = within(externalDialog).getByRole('button', { name: 'Dialog schließen' });
+    const searchInput = screen.getByLabelText('Lernende suchen');
+
+    for (const key of BLOCKED_SINGLE_KEYS) {
+      fireEvent.keyDown(closeExternalBtn, { key });
+      fireEvent.keyDown(window, { key });
+    }
+    fireEvent.keyDown(closeExternalBtn, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'K', metaKey: true });
+
+    expectNoActionModalOpened();
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Closing the portaled Dialog restores normal class-view shortcuts
+    await userEvent.click(closeExternalBtn);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Externer Dialog' })).toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
   });
 });
