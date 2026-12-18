@@ -5,6 +5,7 @@ import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import { escapeCsvCell } from '../../lib/csvExport';
 import { getTimeoutHistory, type TimeoutHistoryParams } from '../../services/api';
+import { LiveRegion, formatCountStatus } from '../ui';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -183,6 +184,17 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   }, [hasActiveFilters, debouncedSearch, selectedClassId, selectedKind, datePreset, refreshKey]);
 
   const displayedItems = hasActiveFilters ? (filteredItems ?? []) : defaultHistory;
+  const historyLiveStatus = filterError
+    ? ''
+    : loadingFiltered
+      ? 'Lade Verlauf…'
+      : formatCountStatus(displayedItems.length, {
+          singular: 'Lernwerkstatt-Eintrag gefunden.',
+          plural: 'Lernwerkstatt-Einträge gefunden.',
+          zero: hasActiveFilters
+            ? 'Keine Lernwerkstatt-Einträge für die gewählten Filter gefunden.'
+            : 'Keine Lernwerkstatt-Einträge in den letzten 48 Stunden.',
+        });
 
   const handleExportCsv = () => {
     if (displayedItems.length === 0) return;
@@ -300,6 +312,10 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           <span>{filterError}</span>
         </div>
       )}
+
+      <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>
+        {historyLiveStatus}
+      </LiveRegion>
 
       {loadingFiltered ? (
         <div className="py-8 text-center text-xs text-on-surface-variant border-t border-hairline">

@@ -34,7 +34,20 @@ import {
   type PupilHistoryFilter,
 } from './PupilProfileModal';
 import { BEHAVIOR_TAG_TARGET_LABELS } from './BehaviorTagPicker';
-import { Button, Chip, EmptyState, FormField, IconButton, Meter, Skeleton, SortableHeader, StackedBar, type ChipTone } from './ui';
+import {
+  Button,
+  Chip,
+  EmptyState,
+  FormField,
+  IconButton,
+  LiveRegion,
+  Meter,
+  Skeleton,
+  SortableHeader,
+  StackedBar,
+  formatCountStatus,
+  type ChipTone,
+} from './ui';
 import { withViewTransition } from '../lib/viewTransition';
 import { SCHOOL_NAME } from '../lib/school';
 import { escapeCsvCell } from '../lib/csvExport';
@@ -867,7 +880,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [drawerItems, setDrawerItems] = useState<StatisticsIncidentItem[]>([]);
   const [drawerTotal, setDrawerTotal] = useState(0);
   const [drawerHasMore, setDrawerHasMore] = useState(false);
-  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerLoading, setDrawerLoading] = useState(Boolean(initialUrl.drilldown));
   const [drawerLoadingMore, setDrawerLoadingMore] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const drawerGenerationRef = useRef(0);
@@ -1009,6 +1022,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const updateDrilldown = (next: DrilldownFilter | null) => {
     shouldSyncUrlRef.current = true;
     setDrawerQuery('');
+    setDrawerLoading(Boolean(next));
     setDrilldown(next);
   };
 
@@ -1545,6 +1559,9 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
               )}
               <span>{copiedLink ? 'Kopiert!' : 'Link kopieren'}</span>
             </Button>
+            <LiveRegion visuallyHidden>
+              {copiedLink ? 'Link in die Zwischenablage kopiert.' : ''}
+            </LiveRegion>
             <Button
               variant="secondary"
               size="sm"
@@ -2017,6 +2034,14 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             </div>
           </div>
 
+          <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>
+            {formatCountStatus(sortedPupils.length, {
+              singular: 'Schüler gefunden.',
+              plural: 'Schüler gefunden.',
+              zero: 'Keine Schüler gefunden.',
+            })}
+          </LiveRegion>
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <caption className="sr-only">Schülerübersicht (Karten, Vorfälle und Maßnahmen)</caption>
@@ -2225,6 +2250,17 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
           {/* Scrollable Incident List */}
           <div className="p-3 flex flex-col gap-2.5 overflow-y-auto flex-1">
+            <LiveRegion visuallyHidden debounceMs={200}>
+              {drawerError
+                ? ''
+                : drawerLoading
+                  ? 'Vorfälle werden geladen'
+                  : formatCountStatus(drawerTotal, {
+                      singular: 'Vorfall gefunden.',
+                      plural: 'Vorfälle gefunden.',
+                      zero: 'Keine passenden Vorfälle für diesen Filter gefunden.',
+                    })}
+            </LiveRegion>
             {drawerError && (
               <div
                 role="alert"
