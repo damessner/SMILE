@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, teachers, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
+import { buildUtf8Csv } from '../lib/csv.js';
 import { config } from '../config.js';
 import {
 assertPasswordCurrent,
@@ -1044,72 +1045,106 @@ return reply.send(rows.rows);
     return reply.send(responseBody);
   });
 
-  /** GET /api/timeouts/history — recent or filtered timeouts, scoped by LW duty or the caller's classes. */
-  fastify.get('/history', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const user = requireAuth(request);
-    const scope = await timeoutVisibility(user);
-    if (scope.forbidden) {
-      return forbid(reply);
-    }
-    if (!scope.onDuty && scope.classIds?.length === 0) {
-      return reply.send([]);
-    }
+  const HISTORY_CSV_EXPORT_MAX_ROWS = 10_000;
+  const HISTORY_CSV_HEADER = [
+    'Schüler*in',
+    'Klasse',
+    'Art',
+    'Status',
+    'Verhaltenstag',
+    'Gesendet am',
+    'Gesendet von',
+    'Arbeitsauftrag / Notiz',
+    'Erledigt am',
+    'Erledigt von',
+    'Rückmeldung',
+  ] as const;
 
-    const query = (request.query ?? {}) as {
-      q?: unknown;
-      classId?: unknown;
-      kind?: unknown;
-      from?: unknown;
-      to?: unknown;
-      limit?: unknown;
-      offset?: unknown;
-    };
+  const TIMEOUT_HISTORY_SELECT_COLUMNS = `ti.id,
+              ti.pupil_id,
+              ti.class_id,
+              ti.sent_by_teacher_id,
+              ti.sent_at,
+              ti.recorded_at,
+              ti.retroactive,
+              ti.task_assignment,
+              ti.tag_id,
+              bt.label AS tag_label,
+              ti.kind,
+              ti.status,
+              ti.arrived_at,
+              ti.checked_in_by,
+              ti.resolved_at,
+              ti.resolved_by,
+              ti.resolution_note,
+              p.full_name AS pupil_name,
+              sc.name   AS class_name,
+              COALESCE(t.short_name, 'SL')  AS sent_by_short,
+              ct.short_name AS checked_in_by_short,
+              rt.short_name AS resolved_by_short`;
 
-    const readOptionalString = (raw: unknown): string | undefined => {
-      if (raw === undefined || raw === null) return undefined;
-      if (typeof raw !== 'string') return undefined;
-      const trimmed = raw.trim();
-      return trimmed.length > 0 ? trimmed : undefined;
-    };
+  const TIMEOUT_HISTORY_FROM_CLAUSE = `FROM timeout_incidents ti
+         JOIN pupils p          ON p.id  = ti.pupil_id
+         JOIN school_classes sc ON sc.id = ti.class_id
+         LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
+         LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
+         LEFT JOIN teachers rt ON rt.id = ti.resolved_by
+         LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id`;
 
-    const parseBoundaryTimestamp = (raw: string, bound: 'from' | 'to'): string | null => {
-      const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
-      if (dateOnlyMatch) {
-        const year = Number(dateOnlyMatch[1]);
-        const month = Number(dateOnlyMatch[2]);
-        const day = Number(dateOnlyMatch[3]);
-        const check = new Date(Date.UTC(year, month - 1, day));
-        if (
-          check.getUTCFullYear() !== year ||
-          check.getUTCMonth() !== month - 1 ||
-          check.getUTCDate() !== day
-        ) {
-          return null;
-        }
-        return bound === 'from'
-          ? `${raw}T00:00:00.000Z`
-          : `${raw}T23:59:59.999Z`;
+  const readOptionalString = (raw: unknown): string | undefined => {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const parseBoundaryTimestamp = (raw: string, bound: 'from' | 'to'): string | null => {
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (dateOnlyMatch) {
+      const year = Number(dateOnlyMatch[1]);
+      const month = Number(dateOnlyMatch[2]);
+      const day = Number(dateOnlyMatch[3]);
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        return null;
       }
-      const parsed = Date.parse(raw);
-      if (!Number.isFinite(parsed)) return null;
-      return new Date(parsed).toISOString();
-    };
+      return bound === 'from' ? `${raw}T00:00:00.000Z` : `${raw}T23:59:59.999Z`;
+    }
+    const parsed = Date.parse(raw);
+    if (!Number.isFinite(parsed)) return null;
+    return new Date(parsed).toISOString();
+  };
 
+  interface ParsedTimeoutHistoryFilters {
+    q?: string;
+    classId: number | null;
+    kind: 'timeout' | 'cooldown' | null;
+    fromIso: string | null;
+    toIso: string | null;
+  }
+
+  const parseTimeoutHistoryFilters = (
+    query: Record<string, unknown>,
+  ): { ok: true; filters: ParsedTimeoutHistoryFilters } | { ok: false; error: string } => {
     const q = readOptionalString(query.q);
-    if (q && q.length > 200) return badRequest(reply, 'Der Suchbegriff ist zu lang.');
+    if (q && q.length > 200) return { ok: false, error: 'Der Suchbegriff ist zu lang.' };
 
     const rawClassId = readOptionalString(query.classId);
     let parsedClassId: number | null = null;
     if (rawClassId !== undefined) {
       parsedClassId = parseIdParam(rawClassId, 'classId');
-      if (!parsedClassId) return badRequest(reply, 'Ungültige Klassen-ID.');
+      if (!parsedClassId) return { ok: false, error: 'Ungültige Klassen-ID.' };
     }
 
     const rawKind = readOptionalString(query.kind);
     let kind: 'timeout' | 'cooldown' | null = null;
     if (rawKind !== undefined) {
       if (rawKind !== 'timeout' && rawKind !== 'cooldown') {
-        return badRequest(reply, 'Ungültige Art. Erlaubt sind "timeout" oder "cooldown".');
+        return { ok: false, error: 'Ungültige Art. Erlaubt sind "timeout" oder "cooldown".' };
       }
       kind = rawKind;
     }
@@ -1120,15 +1155,112 @@ return reply.send(rows.rows);
     let toIso: string | null = null;
     if (rawFrom !== undefined) {
       fromIso = parseBoundaryTimestamp(rawFrom, 'from');
-      if (!fromIso) return badRequest(reply, 'Ungültiges Startdatum (from).');
+      if (!fromIso) return { ok: false, error: 'Ungültiges Startdatum (from).' };
     }
     if (rawTo !== undefined) {
       toIso = parseBoundaryTimestamp(rawTo, 'to');
-      if (!toIso) return badRequest(reply, 'Ungültiges Enddatum (to).');
+      if (!toIso) return { ok: false, error: 'Ungültiges Enddatum (to).' };
     }
     if (fromIso && toIso && Date.parse(fromIso) > Date.parse(toIso)) {
-      return badRequest(reply, 'Das Startdatum darf nicht nach dem Enddatum liegen.');
+      return { ok: false, error: 'Das Startdatum darf nicht nach dem Enddatum liegen.' };
     }
+
+    return { ok: true, filters: { q, classId: parsedClassId, kind, fromIso, toIso } };
+  };
+
+  const buildTimeoutHistoryWhere = (
+    scope: { onDuty: boolean; classIds: number[] | null },
+    filters: ParsedTimeoutHistoryFilters,
+  ): { whereSql: string; params: unknown[] } => {
+    const params: unknown[] = [scope.onDuty, scope.classIds];
+    const whereClauses: string[] = ['($1::bool OR sc.id = ANY($2::int[]))'];
+
+    if (!filters.fromIso && !filters.toIso) {
+      whereClauses.push(
+        "(ti.sent_at >= NOW() - INTERVAL '48 hours' OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))",
+      );
+    } else {
+      if (filters.fromIso) {
+        params.push(filters.fromIso);
+        const idx = params.length;
+        whereClauses.push(
+          `(ti.sent_at >= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at >= $${idx}::timestamptz))`,
+        );
+      }
+      if (filters.toIso) {
+        params.push(filters.toIso);
+        const idx = params.length;
+        whereClauses.push(
+          `(ti.sent_at <= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at <= $${idx}::timestamptz))`,
+        );
+      }
+    }
+
+    if (filters.q) {
+      const escaped = filters.q.replace(/[\\%_]/g, '\\$&');
+      params.push(`%${escaped}%`);
+      whereClauses.push(`p.full_name ILIKE $${params.length} ESCAPE '\\'`);
+    }
+
+    if (filters.classId !== null) {
+      params.push(filters.classId);
+      whereClauses.push(`sc.id = $${params.length}`);
+    }
+
+    if (filters.kind !== null) {
+      params.push(filters.kind);
+      whereClauses.push(`ti.kind = $${params.length}`);
+    }
+
+    return {
+      whereSql: whereClauses.join('\n          AND '),
+      params,
+    };
+  };
+
+  const formatHistoryTimestampDeAt = (raw: unknown): string => {
+    if (!raw) return '';
+    const date = raw instanceof Date ? raw : new Date(String(raw));
+    if (Number.isNaN(date.getTime())) return '';
+    const datePart = date.toLocaleDateString('de-AT', { timeZone: 'Europe/Vienna' });
+    const timePart = date.toLocaleTimeString('de-AT', {
+      timeZone: 'Europe/Vienna',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `${datePart} ${timePart}`;
+  };
+
+  const formatTimeoutStatusDe = (status: unknown): string => {
+    if (status === 'resolved') return 'Erledigt';
+    if (status === 'no_show') return 'Nicht erschienen';
+    return 'Aktiv';
+  };
+
+  const toViennaIsoDate = (date: Date): string => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Vienna',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+    const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+    return `${year}-${month}-${day}`;
+  };
+
+  /** GET /api/timeouts/history — recent or filtered timeouts, scoped by LW duty or the caller's classes. */
+  fastify.get('/history', { preValidation: [fastify.authenticate] }, async (request, reply) => {
+    const user = requireAuth(request);
+    const scope = await timeoutVisibility(user);
+    if (scope.forbidden) {
+      return forbid(reply);
+    }
+
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const rawIncludeMeta = readOptionalString(query.includeMeta);
+    const includeMeta = rawIncludeMeta === '1' || rawIncludeMeta === 'true';
 
     const rawLimit = readOptionalString(query.limit);
     let limit = 50;
@@ -1152,89 +1284,131 @@ return reply.send(rows.rows);
       offset = parsed;
     }
 
-    const params: unknown[] = [scope.onDuty, scope.classIds];
-    const whereClauses: string[] = ['($1::bool OR sc.id = ANY($2::int[]))'];
-
-    if (!fromIso && !toIso) {
-      whereClauses.push(
-        "(ti.sent_at >= NOW() - INTERVAL '48 hours' OR (ti.retroactive = true AND ti.recorded_at >= NOW() - INTERVAL '48 hours'))",
-      );
-    } else {
-      if (fromIso) {
-        params.push(fromIso);
-        const idx = params.length;
-        whereClauses.push(
-          `(ti.sent_at >= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at >= $${idx}::timestamptz))`,
-        );
+    if (!scope.onDuty && scope.classIds?.length === 0) {
+      if (includeMeta) {
+        return reply.send({ items: [], total: 0, hasMore: false, limit, offset });
       }
-      if (toIso) {
-        params.push(toIso);
-        const idx = params.length;
-        whereClauses.push(
-          `(ti.sent_at <= $${idx}::timestamptz OR (ti.retroactive = true AND ti.recorded_at <= $${idx}::timestamptz))`,
-        );
-      }
+      return reply.send([]);
     }
 
-    if (q) {
-      const escaped = q.replace(/[\\%_]/g, '\\$&');
-      params.push(`%${escaped}%`);
-      whereClauses.push(`p.full_name ILIKE $${params.length} ESCAPE '\\'`);
+    const parsedFilters = parseTimeoutHistoryFilters(query);
+    if (!parsedFilters.ok) {
+      return badRequest(reply, parsedFilters.error);
     }
 
-    if (parsedClassId !== null) {
-      params.push(parsedClassId);
-      whereClauses.push(`sc.id = $${params.length}`);
-    }
-
-    if (kind !== null) {
-      params.push(kind);
-      whereClauses.push(`ti.kind = $${params.length}`);
-    }
-
-    params.push(limit);
-    const limitIdx = params.length;
-    params.push(offset);
+    const { whereSql, params: filterParams } = buildTimeoutHistoryWhere(scope, parsedFilters.filters);
+    const params = [...filterParams, limit, offset];
+    const limitIdx = params.length - 1;
     const offsetIdx = params.length;
 
+    const selectClause = includeMeta
+      ? `${TIMEOUT_HISTORY_SELECT_COLUMNS},
+              COUNT(*) OVER()::int AS total_count`
+      : TIMEOUT_HISTORY_SELECT_COLUMNS;
+
     const rows = await getPool().query(
-      `SELECT ti.id,
-              ti.pupil_id,
-              ti.class_id,
-              ti.sent_by_teacher_id,
-              ti.sent_at,
-              ti.recorded_at,
-              ti.retroactive,
-              ti.task_assignment,
-              ti.tag_id,
-              bt.label AS tag_label,
-              ti.kind,
-              ti.status,
-              ti.arrived_at,
-              ti.checked_in_by,
-              ti.resolved_at,
-              ti.resolved_by,
-              ti.resolution_note,
-              p.full_name AS pupil_name,
-              sc.name   AS class_name,
-              COALESCE(t.short_name, 'SL')  AS sent_by_short,
-              ct.short_name AS checked_in_by_short,
-              rt.short_name AS resolved_by_short
-         FROM timeout_incidents ti
-         JOIN pupils p          ON p.id  = ti.pupil_id
-         JOIN school_classes sc ON sc.id = ti.class_id
-         LEFT JOIN teachers t  ON t.id  = ti.sent_by_teacher_id
-         LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
-         LEFT JOIN teachers rt ON rt.id = ti.resolved_by
-         LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
-        WHERE ${whereClauses.join('\n          AND ')}
+      `SELECT ${selectClause}
+         ${TIMEOUT_HISTORY_FROM_CLAUSE}
+        WHERE ${whereSql}
         ORDER BY ti.recorded_at DESC, ti.sent_at DESC
         LIMIT $${limitIdx}
         OFFSET $${offsetIdx}`,
       params,
     );
-    return reply.send(rows.rows);
+
+    if (!includeMeta) {
+      return reply.send(rows.rows);
+    }
+
+    let total = 0;
+    const items = rows.rows.map((row: Record<string, unknown>) => {
+      const { total_count, ...rest } = row;
+      if (total_count !== undefined && total_count !== null) {
+        total = Number(total_count);
+      }
+      return rest;
+    });
+
+    if (items.length === 0 && offset > 0) {
+      const countResult = await getPool().query(
+        `SELECT COUNT(*)::int AS total_count
+           ${TIMEOUT_HISTORY_FROM_CLAUSE}
+          WHERE ${whereSql}`,
+        filterParams,
+      );
+      total = Number(countResult.rows[0]?.total_count ?? 0);
+    }
+
+    return reply.send({
+      items,
+      total,
+      hasMore: offset + items.length < total,
+      limit,
+      offset,
+    });
   });
+
+  /**
+   * GET /api/timeouts/history/export.csv — full-range UTF-8 BOM CSV export of matching
+   * Lernwerkstatt history rows, enforcing identical `timeoutVisibility` scoping and
+   * formula-injection neutralization, bounded at HISTORY_CSV_EXPORT_MAX_ROWS (10,000) rows.
+   */
+  fastify.get(
+    '/history/export.csv',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      const scope = await timeoutVisibility(user);
+      if (scope.forbidden) {
+        return forbid(reply);
+      }
+
+      const query = (request.query ?? {}) as Record<string, unknown>;
+      const parsedFilters = parseTimeoutHistoryFilters(query);
+      if (!parsedFilters.ok) {
+        return badRequest(reply, parsedFilters.error);
+      }
+
+      const filename = `lernwerkstatt_verlauf_${toViennaIsoDate(new Date())}.csv`;
+      reply.header('Content-Type', 'text/csv; charset=utf-8');
+      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+      reply.header('Cache-Control', 'no-store');
+      reply.header('X-Content-Type-Options', 'nosniff');
+
+      if (!scope.onDuty && scope.classIds?.length === 0) {
+        return reply.send(buildUtf8Csv([HISTORY_CSV_HEADER]));
+      }
+
+      const { whereSql, params: filterParams } = buildTimeoutHistoryWhere(scope, parsedFilters.filters);
+      const params = [...filterParams, HISTORY_CSV_EXPORT_MAX_ROWS];
+      const limitIdx = params.length;
+
+      const rows = await getPool().query(
+        `SELECT ${TIMEOUT_HISTORY_SELECT_COLUMNS}
+           ${TIMEOUT_HISTORY_FROM_CLAUSE}
+          WHERE ${whereSql}
+          ORDER BY ti.recorded_at DESC, ti.sent_at DESC
+          LIMIT $${limitIdx}`,
+        params,
+      );
+
+      const csvRows = rows.rows.map((h: Record<string, unknown>) => [
+        String(h.pupil_name ?? ''),
+        String(h.class_name ?? ''),
+        h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out',
+        formatTimeoutStatusDe(h.status),
+        h.tag_label ? String(h.tag_label) : '',
+        formatHistoryTimestampDeAt(h.sent_at),
+        String(h.sent_by_short ?? ''),
+        String(h.task_assignment ?? ''),
+        formatHistoryTimestampDeAt(h.resolved_at),
+        h.resolved_by_short ? String(h.resolved_by_short) : '',
+        h.resolution_note ? String(h.resolution_note) : '',
+      ]);
+
+      return reply.send(buildUtf8Csv([HISTORY_CSV_HEADER, ...csvRows]));
+    },
+  );
 
   /**
    * GET /api/timeouts/class/:classId — all timeouts & cooldowns for a class.
@@ -1270,10 +1444,12 @@ return reply.send(rows.rows);
               ti.resolved_by,
               ti.resolution_note,
               t.short_name AS sent_by_short,
-              ct.short_name AS checked_in_by_short
+              ct.short_name AS checked_in_by_short,
+              rt.short_name AS resolved_by_short
          FROM timeout_incidents ti
          LEFT JOIN teachers t ON t.id = ti.sent_by_teacher_id
          LEFT JOIN teachers ct ON ct.id = ti.checked_in_by
+         LEFT JOIN teachers rt ON rt.id = ti.resolved_by
          LEFT JOIN behavior_tags bt ON bt.id = ti.tag_id
         WHERE ti.class_id = $1
         ORDER BY ti.sent_at DESC

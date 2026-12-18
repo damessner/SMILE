@@ -1,13 +1,31 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Download, Search, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Download,
+  RotateCcw,
+  Search,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
+import { BehaviorTagBadge } from '../BehaviorTagBadge';
 import { escapeCsvCell } from '../../lib/csvExport';
-import { getTimeoutHistory, type TimeoutHistoryParams } from '../../services/api';
+import { getTimeoutStatusPresentation } from '../../lib/timeoutStatus';
+import {
+  downloadTimeoutHistoryCsv,
+  getTimeoutHistoryPage,
+  type TimeoutHistoryParams,
+} from '../../services/api';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
+
+const PAGE_SIZE = 200;
 
 const DATE_PRESET_LABELS: Record<HistoryDatePreset, string> = {
   '48h': '48 Stunden',
@@ -59,13 +77,15 @@ function formatDateTimeDe(iso?: string): string {
 
 /**
  * Builds a UTF-8 German-Excel-dialect CSV string (`;` delimiter, `\r\n` newlines)
- * with formula-injection protection via `escapeCsvCell`.
+ * with formula-injection protection via `escapeCsvCell`, including Status and Verhaltenstag.
  */
 export function buildTimeoutHistoryCsv(items: TimeoutItem[]): string {
   const header = [
     'Schüler*in',
     'Klasse',
     'Art',
+    'Status',
+    'Verhaltenstag',
     'Gesendet am',
     'Gesendet von',
     'Arbeitsauftrag / Notiz',
@@ -77,6 +97,8 @@ export function buildTimeoutHistoryCsv(items: TimeoutItem[]): string {
     h.pupil_name,
     h.class_name,
     h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out',
+    getTimeoutStatusPresentation(h.status).label,
+    h.tag_label ?? '',
     formatDateTimeDe(h.sent_at),
     h.sent_by_short,
     h.task_assignment,
@@ -109,9 +131,15 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const [datePreset, setDatePreset] = useState<HistoryDatePreset>('48h');
 
   const [filteredItems, setFilteredItems] = useState<TimeoutItem[] | null>(null);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loadingFiltered, setLoadingFiltered] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [filterError, setFilterError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
   const fetchGenerationRef = useRef(0);
+  const failedActionRef = useRef<'load' | 'loadMore' | 'export' | null>(null);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -125,6 +153,16 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const hasActiveFilters = Boolean(
     debouncedSearch || selectedClassId !== '' || selectedKind !== 'all' || datePreset !== '48h',
   );
+
+  const buildFilterParams = useCallback((): Omit<TimeoutHistoryParams, 'limit' | 'offset'> => {
+    const params: Omit<TimeoutHistoryParams, 'limit' | 'offset'> = {};
+    if (debouncedSearch) params.q = debouncedSearch;
+    if (selectedClassId) params.classId = Number(selectedClassId);
+    if (selectedKind !== 'all') params.kind = selectedKind;
+    const fromDate = computeHistoryDateFrom(datePreset);
+    if (fromDate) params.from = fromDate;
+    return params;
+  }, [debouncedSearch, selectedClassId, selectedKind, datePreset]);
 
   const classOptions = useMemo(() => {
     const map = new Map<number, string>();
@@ -143,29 +181,39 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
   useEffect(() => {
     void refreshKey;
+    void retryToken;
     if (!hasActiveFilters) {
       fetchGenerationRef.current += 1;
+      failedActionRef.current = null;
       setFilteredItems(null);
+      setTotalCount(null);
+      setHasMore(false);
       setLoadingFiltered(false);
+      setLoadingMore(false);
       setFilterError(null);
       return;
     }
 
     const generation = ++fetchGenerationRef.current;
-    const params: TimeoutHistoryParams = { limit: 200 };
-    if (debouncedSearch) params.q = debouncedSearch;
-    if (selectedClassId) params.classId = Number(selectedClassId);
-    if (selectedKind !== 'all') params.kind = selectedKind;
-    const fromDate = computeHistoryDateFrom(datePreset);
-    if (fromDate) params.from = fromDate;
+    const params: TimeoutHistoryParams = {
+      ...buildFilterParams(),
+      limit: PAGE_SIZE,
+      offset: 0,
+    };
 
     setLoadingFiltered(true);
+    setLoadingMore(false);
     setFilterError(null);
 
-    getTimeoutHistory(params)
-      .then((rows) => {
+    getTimeoutHistoryPage<TimeoutItem>(params)
+      .then((page) => {
         if (fetchGenerationRef.current !== generation) return;
-        setFilteredItems(Array.isArray(rows) ? rows : []);
+        const items = Array.isArray(page?.items) ? page.items : [];
+        const total = typeof page?.total === 'number' ? page.total : items.length;
+        failedActionRef.current = null;
+        setFilteredItems(items);
+        setTotalCount(total);
+        setHasMore(Boolean(page?.hasMore));
       })
       .catch((err: unknown) => {
         if (fetchGenerationRef.current !== generation) return;
@@ -173,6 +221,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           err instanceof Error && err.message
             ? err.message
             : 'Verlauf konnte nicht geladen werden.';
+        failedActionRef.current = 'load';
         setFilterError(message);
       })
       .finally(() => {
@@ -180,30 +229,98 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           setLoadingFiltered(false);
         }
       });
-  }, [hasActiveFilters, debouncedSearch, selectedClassId, selectedKind, datePreset, refreshKey]);
+  }, [hasActiveFilters, buildFilterParams, refreshKey, retryToken]);
 
   const displayedItems = hasActiveFilters ? (filteredItems ?? []) : defaultHistory;
+  const effectiveTotal = hasActiveFilters ? (totalCount ?? displayedItems.length) : defaultHistory.length;
+  const isTruncated = effectiveTotal > displayedItems.length;
+  const remainingCount = Math.max(0, effectiveTotal - displayedItems.length);
 
-  const handleExportCsv = () => {
-    if (displayedItems.length === 0) return;
-    const csv = buildTimeoutHistoryCsv(displayedItems);
-    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lernwerkstatt_verlauf_${datePreset}_${toLocalIsoDate(new Date())}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleLoadMore = useCallback(async () => {
+    if (!hasActiveFilters || !hasMore || loadingMore || loadingFiltered) return;
+    const generation = fetchGenerationRef.current;
+    const currentItems = filteredItems ?? [];
+    setLoadingMore(true);
+    setFilterError(null);
+
+    try {
+      const page = await getTimeoutHistoryPage<TimeoutItem>({
+        ...buildFilterParams(),
+        limit: PAGE_SIZE,
+        offset: currentItems.length,
+      });
+      if (fetchGenerationRef.current !== generation) return;
+      const incoming = Array.isArray(page?.items) ? page.items : [];
+      const seen = new Set(currentItems.map((item) => item.id));
+      const merged = [...currentItems, ...incoming.filter((item) => !seen.has(item.id))];
+      const total = typeof page?.total === 'number' ? page.total : merged.length;
+      failedActionRef.current = null;
+      setFilteredItems(merged);
+      setTotalCount(total);
+      setHasMore(Boolean(page?.hasMore) && merged.length < total);
+    } catch (err: unknown) {
+      if (fetchGenerationRef.current !== generation) return;
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Weitere Einträge konnten nicht geladen werden.';
+      failedActionRef.current = 'loadMore';
+      setFilterError(message);
+    } finally {
+      if (fetchGenerationRef.current === generation) {
+        setLoadingMore(false);
+      }
+    }
+  }, [hasActiveFilters, hasMore, loadingMore, loadingFiltered, filteredItems, buildFilterParams]);
+
+  const handleExportCsv = useCallback(async () => {
+    if (effectiveTotal === 0 || exportingCsv) return;
+    setExportingCsv(true);
+    setFilterError(null);
+
+    try {
+      const { blob, filename } = await downloadTimeoutHistoryCsv(buildFilterParams());
+      failedActionRef.current = null;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || `lernwerkstatt_verlauf_${datePreset}_${toLocalIsoDate(new Date())}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'CSV-Export konnte nicht heruntergeladen werden.';
+      failedActionRef.current = 'export';
+      setFilterError(message);
+    } finally {
+      setExportingCsv(false);
+    }
+  }, [effectiveTotal, exportingCsv, buildFilterParams, datePreset]);
+
+  const handleRetry = () => {
+    if (failedActionRef.current === 'loadMore') {
+      void handleLoadMore();
+      return;
+    }
+    if (failedActionRef.current === 'export') {
+      void handleExportCsv();
+      return;
+    }
+    setRetryToken((prev) => prev + 1);
   };
 
   return (
     <section className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <h2 className="font-bold text-on-surface text-base flex items-center gap-2 shrink-0">
+        <h2 className="font-bold text-on-surface text-base flex flex-wrap items-center gap-2 shrink-0">
           <Clock className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />
           <span>Lernwerkstatt-Verlauf</span>
-          <span className="px-2 py-0.5 rounded-full bg-surface-3 text-2xs font-semibold text-on-surface-variant tabular">
-            {displayedItems.length}
+          <span className="px-2.5 py-0.5 rounded-full bg-surface-3 border border-hairline text-2xs font-semibold text-on-surface-variant tabular">
+            {isTruncated
+              ? `${displayedItems.length} von ${effectiveTotal} Einträgen`
+              : effectiveTotal}
           </span>
         </h2>
 
@@ -281,12 +398,18 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           {/* CSV export */}
           <button
             type="button"
-            onClick={handleExportCsv}
-            disabled={displayedItems.length === 0}
-            className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:pointer-events-none"
+            onClick={() => void handleExportCsv()}
+            disabled={effectiveTotal === 0 || exportingCsv}
+            className="pressable focus-ring h-9 px-3.5 rounded-xl bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) text-xs font-semibold inline-flex items-center gap-1.5 transition shadow-sm disabled:opacity-45 disabled:pointer-events-none tabular"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>CSV exportieren</span>
+            <span>
+              {exportingCsv
+                ? 'Exportiere…'
+                : effectiveTotal > 0
+                  ? `CSV exportieren (${effectiveTotal})`
+                  : 'CSV exportieren'}
+            </span>
           </button>
         </div>
       </div>
@@ -294,10 +417,20 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       {filterError && (
         <div
           role="alert"
-          className="rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-critical-soft"
+          className="rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-critical-soft"
         >
-          <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
-          <span>{filterError}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+            <span>{filterError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="pressable focus-ring h-8 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 shrink-0 transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Erneut versuchen</span>
+          </button>
         </div>
       )}
 
@@ -312,96 +445,130 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             : 'Keine Lernwerkstatt-Einträge in den letzten 48 Stunden.'}
         </div>
       ) : (
-        <div className="divide-y divide-hairline border-t border-hairline max-h-[28rem] overflow-y-auto pr-1">
-          {displayedItems.map((h) => {
-            const sentTime = new Date(h.sent_at).toLocaleTimeString('de-AT', {
-              hour: '2-digit',
-              minute: '2-digit',
-            });
-            const resolvedTime = h.resolved_at
-              ? new Date(h.resolved_at).toLocaleTimeString('de-AT', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : null;
-            const sentDate = new Date(h.sent_at).toLocaleDateString('de-AT');
-            const isResolved = h.status === 'resolved';
-            const cleanResolutionNote = h.resolution_note?.trim();
+        <>
+          <div className="divide-y divide-hairline border-t border-hairline max-h-[28rem] overflow-y-auto pr-1">
+            {displayedItems.map((h) => {
+              const sentTime = new Date(h.sent_at).toLocaleTimeString('de-AT', {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const resolvedTime = h.resolved_at
+                ? new Date(h.resolved_at).toLocaleTimeString('de-AT', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : null;
+              const sentDate = new Date(h.sent_at).toLocaleDateString('de-AT');
+              const statusPresentation = getTimeoutStatusPresentation(h.status);
+              const cleanResolutionNote = h.resolution_note?.trim();
 
-            return (
-              <div key={h.id} className="py-3.5 flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-semibold text-sm text-on-surface">{h.pupil_name}</span>
-                    <span className="text-xs text-on-surface-variant">Klasse {h.class_name}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-2xs font-bold ${
-                        h.kind === 'cooldown'
-                          ? 'bg-info/15 text-info'
-                          : 'bg-critical/15 text-critical-soft'
-                      }`}
-                    >
-                      {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
-                    </span>
-                    {h.retroactive && (
-                      <span className="rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
-                        Nachtrag
+              return (
+                <div key={h.id} className="py-3.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-semibold text-sm text-on-surface">{h.pupil_name}</span>
+                      <span className="text-xs text-on-surface-variant">Klasse {h.class_name}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-2xs font-bold ${
+                          h.kind === 'cooldown'
+                            ? 'bg-info/15 text-info'
+                            : 'bg-critical/15 text-critical-soft'
+                        }`}
+                      >
+                        {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
                       </span>
-                    )}
-                    <span className="text-2xs text-on-surface-variant tabular">
-                      von {h.sent_by_short} · {sentDate}, {sentTime}
-                      {resolvedTime ? ` – ${resolvedTime}` : ''} Uhr
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-on-surface-variant italic selectable">
-                    &bdquo;{h.task_assignment}&ldquo;
-                  </p>
-
-                  {isResolved && (cleanResolutionNote || h.resolved_by_short) && (
-                    <div className="text-xs text-positive flex items-start gap-1.5 pt-0.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span className="selectable">
-                        {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
-                        {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
-                        {h.resolved_by_short ? `Erledigt von ${h.resolved_by_short}` : null}
+                      {h.tag_label && (
+                        <BehaviorTagBadge
+                          label={h.tag_label}
+                          targetType={h.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                        />
+                      )}
+                      {h.retroactive && (
+                        <span className="rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
+                          Nachtrag
+                        </span>
+                      )}
+                      <span className="text-2xs text-on-surface-variant tabular">
+                        von {h.sent_by_short} · {sentDate}, {sentTime}
+                        {resolvedTime ? ` – ${resolvedTime}` : ''} Uhr
                       </span>
                     </div>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0 pt-0.5">
-                  <span
-                    className={`text-right text-2xs font-bold ${
-                      h.status === 'no_show'
-                        ? 'text-critical-soft'
-                        : isResolved
-                          ? 'text-positive'
-                          : 'text-accent'
-                    }`}
-                  >
-                    {h.status === 'no_show'
-                      ? 'Nicht erschienen'
-                      : isResolved
-                        ? 'Erledigt'
-                        : 'Aktiv'}
-                  </span>
-                  {canDeleteTimeout(h) && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTimeout(h.id, h.pupil_name)}
-                      className="icon-button pressable focus-ring text-critical-soft"
-                      title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
-                      aria-label={`Time-Out von ${h.pupil_name} löschen`}
+                    <p className="text-xs text-on-surface-variant italic selectable">
+                      &bdquo;{h.task_assignment}&ldquo;
+                    </p>
+
+                    {statusPresentation.showResolution &&
+                      (cleanResolutionNote || h.resolved_by_short) && (
+                        <div
+                          className={`text-xs ${statusPresentation.feedbackTextClass} flex items-start gap-1.5 pt-0.5`}
+                        >
+                          {statusPresentation.tone === 'critical' ? (
+                            <AlertCircle
+                              className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <CheckCircle2
+                              className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="selectable">
+                            {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
+                            {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
+                            {h.resolved_by_short
+                              ? `${statusPresentation.actorPrefix ?? 'Erledigt von'} ${h.resolved_by_short}`
+                              : null}
+                          </span>
+                        </div>
+                      )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-2xs font-bold ${statusPresentation.badgeClass}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                      {statusPresentation.label}
+                    </span>
+                    {canDeleteTimeout(h) && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTimeout(h.id, h.pupil_name)}
+                        className="icon-button pressable focus-ring text-critical-soft"
+                        title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
+                        aria-label={`Time-Out von ${h.pupil_name} löschen`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+
+          {hasMore && (
+            <div className="pt-3 border-t border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <p className="text-xs text-on-surface-variant tabular">
+                Zeige 1–{displayedItems.length} von {effectiveTotal} Einträgen · CSV exportiert alle{' '}
+                {effectiveTotal} Einträge
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+                className="pressable focus-ring h-9 px-3.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center justify-center shrink-0 transition disabled:opacity-45 disabled:pointer-events-none tabular"
+              >
+                {loadingMore
+                  ? 'Lade weitere…'
+                  : remainingCount > 0
+                    ? `Mehr laden (${remainingCount} weitere)`
+                    : 'Mehr laden'}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
