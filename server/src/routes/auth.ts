@@ -1044,20 +1044,6 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   /**
-   * GET /api/auth/session — cheap liveness probe used by the client to decide whether
-   * to show the login screen. Never throws, so the UI has one predictable call.
-   */
-  fastify.get('/session', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const authUser = requireAuth(request);
-    return reply.send({
-      authenticated: true,
-      userId: authUser.id,
-      mustChangePassword: !!authUser.mustChangePassword,
-      expiresAt: sessionExpiresAt(),
-    });
-  });
-
-  /**
    * POST /api/auth/view-as — read-only "Ansehen als" for school leadership (SLC/MED) and
    * administrators. The caller's own session token is parked in a separate httpOnly cookie
    * so returning needs no new login. The issued token carries the target identity plus
