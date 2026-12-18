@@ -14,6 +14,7 @@ import {
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { RunRefreshOptions } from '../../app/refreshCoordinator';
 import { LiveRegion } from '../ui';
+import { useLiveClock } from './useLiveClock';
 
 export interface LernwerkstattPanelProps {
   activeTimeouts: TimeoutItem[];
@@ -39,6 +40,8 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   canDeleteTimeout,
   onDeleteTimeout,
 }) => {
+  const hasUnarrived = activeTimeouts.some((item) => !item.arrived_at);
+  const nowMs = useLiveClock(hasUnarrived);
   return (
     <div className="space-y-4">
       <div className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md">
@@ -125,10 +128,10 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                 })
                 .map((item) => {
                   const isArrived = Boolean(item.arrived_at);
-                  const elapsedMin = Math.max(
-                    0,
-                    Math.floor((Date.now() - new Date(item.sent_at).getTime()) / 60_000),
-                  );
+                  const sentAtMs = Date.parse(item.sent_at);
+                  const elapsedMin = Number.isFinite(sentAtMs)
+                    ? Math.max(0, Math.floor((nowMs - sentAtMs) / 60_000))
+                    : 0;
                   const isOverdue = !isArrived && elapsedMin >= 5;
                   const borderClass = isOverdue
                     ? 'border-critical/50'
