@@ -538,7 +538,8 @@ struct StatisticsResponse: Codable {
 
 // MARK: - Pupil Behavior Profile
 
-struct BehaviorStageInfo: Codable, Equatable {
+struct BehaviorStageInfo: Codable, Identifiable, Hashable {
+    var id: Int { level }
     let level: Int
     let title: String
     let type: String
@@ -569,6 +570,9 @@ struct PupilBehaviorActionItem: Codable, Identifiable, Equatable {
     let stage_title: String
     let status: String
     let action_date: String?
+    let teacher_id: Int?
+    let tag_id: String?
+    let tag_label: String?
     let notes: String?
     let teacher_short: String?
     let teacher_name: String?
@@ -585,6 +589,7 @@ struct PupilBehaviorProfileSummary: Codable, Equatable {
 
 struct PupilBehaviorProfile: Codable, Equatable {
     let pupil: PupilBehaviorProfileSummary
+    let stages: [BehaviorStageInfo]?
     let calculation: PupilStageCalculation
     let actions: [PupilBehaviorActionItem]?
 }

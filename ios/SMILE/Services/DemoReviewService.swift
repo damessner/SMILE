@@ -74,7 +74,21 @@ final class DemoReviewService {
     private var cards: [ClassCardItem] = []
     private var timeouts: [TimeoutIncident] = []
     private var evaluations: [Evaluation] = []
+    private var behaviorActionsByPupil: [Int: [PupilBehaviorActionItem]] = [:]
     private var nextIdCounter = 100
+
+    private let demoStages: [BehaviorStageInfo] = [
+        BehaviorStageInfo(level: 4, title: "Schriftliche Lobmitteilung", type: "green", description: "Schriftliche Würdigung im Mitteilungsheft.", thresholdLabel: "4 Grüne Karten", defaultGrade: "Sehr gut"),
+        BehaviorStageInfo(level: 3, title: "Anerkennung vor der Klasse", type: "green", description: "Öffentliches Lob vor der Klasse.", thresholdLabel: "3 Grüne Karten", defaultGrade: "Sehr gut"),
+        BehaviorStageInfo(level: 2, title: "Gespräch Lehrkraft + Schüler/in", type: "green", description: "Positives Vieraugengespräch.", thresholdLabel: "2 Grüne Karten", defaultGrade: "Sehr gut"),
+        BehaviorStageInfo(level: 1, title: "Lob", type: "green", description: "Direktes verbales Lob im Unterricht.", thresholdLabel: "1 Grüne Karte", defaultGrade: "Gut"),
+        BehaviorStageInfo(level: 0, title: "Regulärer Schulalltag (Neutrale Basis)", type: "neutral", description: "Zuverlässiges Regelverhalten.", thresholdLabel: "Regulärer Status", defaultGrade: "Gut"),
+        BehaviorStageInfo(level: -1, title: "Ermahnung und Zurechtweisung", type: "red", description: "Mündliche Verwarnung.", thresholdLabel: "1 Gelbe Karte", defaultGrade: "Gut"),
+        BehaviorStageInfo(level: -2, title: "Gespräch Lehrkraft + Schüler/in", type: "red", description: "Klärendes Einzelgespräch.", thresholdLabel: "2 Gelbe Karten", defaultGrade: "Zufriedenstellend"),
+        BehaviorStageInfo(level: -3, title: "Eintrag ins Mitteilungsheft", type: "red", description: "Dokumentierte Benachrichtigung der Eltern.", thresholdLabel: "3 Gelbe Karten", defaultGrade: "Zufriedenstellend"),
+        BehaviorStageInfo(level: -4, title: "Gespräch Lehrkraft + Eltern + Schüler/in", type: "red", description: "Einberufung eines Elterngesprächs.", thresholdLabel: "4 Gelbe Karten", defaultGrade: "Zufriedenstellend"),
+        BehaviorStageInfo(level: -5, title: "Wiedergutmachung, Aufträge f.d. Gemeinschaft", type: "red", description: "Pädagogischer Arbeitsauftrag oder Dienst.", thresholdLabel: "1 Rote Karte oder 1 Time-Out", defaultGrade: "Wenig zufriedenstellend"),
+    ]
 
     private let behaviorTags: [BehaviorTag] = [
         BehaviorTag(id: "demo-tag-g1", targetType: "green", label: "Vorbildliche Mitarbeit", isActive: true, sortOrder: 1),
@@ -93,6 +107,11 @@ final class DemoReviewService {
         BehaviorTag(id: "demo-tag-t3", targetType: "timeout", label: "Konflikt in der Klasse", isActive: true, sortOrder: 3),
         BehaviorTag(id: "demo-tag-c1", targetType: "cooldown", label: "Kurze Auszeit benötigt", isActive: true, sortOrder: 1),
         BehaviorTag(id: "demo-tag-c2", targetType: "cooldown", label: "Überforderung / Unruhe", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-sa1", targetType: "stage_action", label: "Reflexionsgespräch", isActive: true, sortOrder: 1),
+        BehaviorTag(id: "demo-tag-sa2", targetType: "stage_action", label: "Mitteilungsheft-Eintrag", isActive: true, sortOrder: 2),
+        BehaviorTag(id: "demo-tag-sa3", targetType: "stage_action", label: "Elterngespräch", isActive: true, sortOrder: 3),
+        BehaviorTag(id: "demo-tag-sa4", targetType: "stage_action", label: "Verhaltensvereinbarung", isActive: true, sortOrder: 4),
+        BehaviorTag(id: "demo-tag-sa5", targetType: "stage_action", label: "Lob / Auszeichnung", isActive: true, sortOrder: 5),
     ]
 
     init() {
@@ -215,6 +234,26 @@ final class DemoReviewService {
             Evaluation(id: "demo-e-103-d", roundId: "demo-r1", pupilId: 103, classId: 1, subjectCode: "D", teacherId: 1, proposedStatus: "Meister", nextStep: nil, comment: nil, isSubmitted: false, items: []),
             Evaluation(id: "demo-e-201-d", roundId: "demo-r1", pupilId: 201, classId: 2, subjectCode: "D", teacherId: 1, proposedStatus: "Meister", nextStep: nil, comment: nil, isSubmitted: true, items: [])
         ]
+
+        behaviorActionsByPupil = [:]
+        for seed in pupilSeeds {
+            behaviorActionsByPupil[seed.id] = [
+                PupilBehaviorActionItem(
+                    id: "demo-act-seed-\(seed.id)",
+                    stage_level: seed.id == 102 ? -1 : 1,
+                    stage_title: seed.id == 102 ? "Ermahnung und Zurechtweisung" : "Lob",
+                    status: "completed",
+                    action_date: yesterday,
+                    teacher_id: 1,
+                    tag_id: seed.id == 102 ? "demo-tag-sa1" : "demo-tag-sa5",
+                    tag_label: seed.id == 102 ? "Reflexionsgespräch" : "Lob / Auszeichnung",
+                    notes: "Beispiel-Maßnahme im Demo-Modus",
+                    teacher_short: "MES",
+                    teacher_name: "Demo Lehrperson",
+                    created_at: yesterday
+                )
+            ]
+        }
 
         nextIdCounter = 100
     }
@@ -458,21 +497,46 @@ final class DemoReviewService {
                 className: cls?.name ?? "3a",
                 currentRank: effective
             ),
+            stages: demoStages,
             calculation: calculation,
-            actions: [
-                PupilBehaviorActionItem(
-                    id: "demo-act-\(seed.id)",
-                    stage_level: calculation.currentStage,
-                    stage_title: calculation.stageInfo.title,
-                    status: "documented",
-                    action_date: "2026-11-15",
-                    notes: "Beispiel-Maßnahme im Demo-Modus",
-                    teacher_short: "MES",
-                    teacher_name: "Demo Lehrperson",
-                    created_at: isoString(Date())
-                )
-            ]
+            actions: behaviorActionsByPupil[seed.id] ?? []
         )
+    }
+
+    func savePupilBehaviorAction(
+        pupilId: Int,
+        stageLevel: Int,
+        stageTitle: String,
+        notes: String? = nil,
+        tagId: String? = nil,
+        status: String = "completed"
+    ) {
+        nextIdCounter += 1
+        let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
+        let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let storedNotes = (trimmedNotes?.isEmpty == false) ? String(trimmedNotes!.prefix(1000)) : nil
+        let now = isoString(Date())
+        let item = PupilBehaviorActionItem(
+            id: "demo-act-\(nextIdCounter)",
+            stage_level: stageLevel,
+            stage_title: stageTitle,
+            status: status,
+            action_date: now,
+            teacher_id: demoUser.teacherId ?? 1,
+            tag_id: resolvedTag?.id,
+            tag_label: resolvedTag?.label,
+            notes: storedNotes,
+            teacher_short: demoUser.shortBadge,
+            teacher_name: demoUser.displayName,
+            created_at: now
+        )
+        var existing = behaviorActionsByPupil[pupilId] ?? []
+        existing.insert(item, at: 0)
+        behaviorActionsByPupil[pupilId] = existing
+    }
+
+    func deletePupilBehaviorAction(pupilId: Int, actionId: String) {
+        behaviorActionsByPupil[pupilId]?.removeAll { $0.id == actionId }
     }
 
     // MARK: - Mutations

@@ -897,6 +897,43 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return request("/pupils/$pupilId/behavior-profile")
     }
 
+    suspend fun savePupilBehaviorAction(
+        pupilId: Int,
+        stageLevel: Int,
+        stageTitle: String,
+        notes: String? = null,
+        tagId: String? = null,
+        status: String = "completed",
+    ) {
+        if (isDemoMode.value) {
+            demoService.savePupilBehaviorAction(
+                pupilId = pupilId,
+                stageLevel = stageLevel,
+                stageTitle = stageTitle,
+                notes = notes,
+                tagId = tagId,
+                status = status,
+            )
+            return
+        }
+        val body = jsonBody {
+            put("stageLevel", stageLevel)
+            put("stageTitle", stageTitle)
+            put("status", status)
+            notes?.trim()?.takeIf { it.isNotEmpty() }?.let { put("notes", it.take(1000)) }
+            tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
+        }
+        performNoContent("/pupils/$pupilId/behavior-actions", method = "POST", bodyJson = body)
+    }
+
+    suspend fun deletePupilBehaviorAction(pupilId: Int, actionId: String) {
+        if (isDemoMode.value) {
+            demoService.deletePupilBehaviorAction(pupilId = pupilId, actionId = actionId)
+            return
+        }
+        performNoContent("/pupils/$pupilId/behavior-actions/$actionId", method = "DELETE")
+    }
+
     private suspend fun sendSaveProposedRankRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
         performNoContent(
             "/evaluations/status",
