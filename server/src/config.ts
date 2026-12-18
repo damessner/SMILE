@@ -1,15 +1,11 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // SMILE_ENV_FILE lets an operator point at an alternative file, and lets the test
 // suite load without picking up the developer's real .env.
 const envFile = process.env.SMILE_ENV_FILE
   ? path.resolve(process.env.SMILE_ENV_FILE)
-  : path.resolve(__dirname, '../../.env');
+  : path.resolve(import.meta.dirname, '../../.env');
 
 dotenv.config({ path: envFile });
 
