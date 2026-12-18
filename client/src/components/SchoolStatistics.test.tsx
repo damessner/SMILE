@@ -1211,4 +1211,86 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
   });
+
+  it('debounces rapid drawer search typing into one API call, aborts superseded requests, and resets search immediately on filter switch', async () => {
+    const signals: AbortSignal[] = [];
+    const pendingResolvers: Array<(val: api.StatisticsIncidentsResponse) => void> = [];
+    (api.getStatisticsIncidents as any).mockImplementation((params: api.StatisticsIncidentsParams) => {
+      if (params.signal) signals.push(params.signal);
+      if (params.q === 'Mathematik') {
+        return new Promise<api.StatisticsIncidentsResponse>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        limit: 50,
+        offset: 0,
+        hasMore: false,
+      });
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Heatmap: Wochentag/i);
+
+    // Open drawer on Di, 3. Stunde
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
+    fireEvent.click(cellBtn);
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(1);
+    });
+
+    const searchInput = await screen.findByLabelText('Vorfälle durchsuchen');
+
+    // Simulate rapid typing of a 10-character query ("Mathematik")
+    const queryText = 'Mathematik';
+    for (let i = 1; i <= queryText.length; i++) {
+      fireEvent.change(searchInput, { target: { value: queryText.slice(0, i) } });
+    }
+    expect((searchInput as HTMLInputElement).value).toBe('Mathematik');
+
+    // Before 200ms debounce elapses, no additional API call has fired
+    expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(1);
+
+    // After debounce elapses, exactly ONE search API call fires
+    await waitFor(
+      () => {
+        expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 1000 },
+    );
+    expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        q: 'Mathematik',
+        signal: expect.any(AbortSignal),
+      }),
+    );
+
+    const inFlightSignal = signals.at(-1)!;
+    expect(inFlightSignal.aborted).toBe(false);
+
+    // Switching filter while the search request is in flight aborts it and immediately resets search
+    const moBar = screen.getByTitle(/^Mo:/i);
+    fireEvent.click(moBar);
+
+    expect((searchInput as HTMLInputElement).value).toBe('');
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(3);
+    });
+    expect(inFlightSignal.aborted).toBe(true);
+    expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        weekday: 1,
+        period: null,
+        q: null,
+      }),
+    );
+
+    // Resolving the aborted request does not overwrite or error
+    for (const resolve of pendingResolvers) {
+      resolve({ items: [], total: 99, limit: 50, offset: 0, hasMore: true });
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

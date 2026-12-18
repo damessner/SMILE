@@ -705,6 +705,7 @@ export interface StatisticsIncidentsParams {
   q?: string | null;
   limit?: number;
   offset?: number;
+  signal?: AbortSignal;
 }
 
 export interface StatisticsIncidentItem {
@@ -750,7 +751,10 @@ export async function getStatisticsIncidents(
   if (query.limit != null) params.set('limit', String(query.limit));
   if (query.offset != null) params.set('offset', String(query.offset));
   const qs = params.toString();
-  const res = await apiFetch(`/statistics/incidents${qs ? `?${qs}` : ''}`);
+  const res = await apiFetch(
+    `/statistics/incidents${qs ? `?${qs}` : ''}`,
+    query.signal ? { signal: query.signal } : undefined,
+  );
   return unwrap(res);
 }
 
