@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
-import { getClasses, getClassPupils, getClassRubric, getCurrentTimetable } from '../../services/api';
+import {
+  getClasses,
+  getClassPupils,
+  getClassRubric,
+  getCurrentTimetable,
+} from '../../services/api';
 import { setActiveRubricConfig } from '../../lib/rubricConfig';
 import type { ClassSyncState } from '../../hooks/useLiveSync';
-import { isOpenableClass, pickTimetableClassId, type TimetableSnapshot } from '../helpers';
+import {
+  computeNextBellRefreshDelayMs,
+  isOpenableClass,
+  pickTimetableClassId,
+  type TimetableSnapshot,
+} from '../helpers';
 import {
   createRefreshCoordinator,
   type RefreshCoordinator,
@@ -70,6 +80,51 @@ export function useClassData({
   const userSelectedClassRef = useRef(false);
   const manualSelectionRef = useRef(false);
   const classesLoadGenerationRef = useRef(0);
+  const timetableRefreshInFlightRef = useRef(false);
+
+  /**
+   * Refreshes the timetable snapshot in the background (bell boundary or tab resume)
+   * without touching `selectedClassId` so manual class choices are never overwritten.
+   */
+  const refreshTimetable = useCallback(async () => {
+    if (timetableRefreshInFlightRef.current) return;
+    const generation = classesLoadGenerationRef.current;
+    timetableRefreshInFlightRef.current = true;
+    try {
+      const nextTt = await getCurrentTimetable();
+      if (classesLoadGenerationRef.current !== generation) return;
+      if (nextTt) {
+        setTimetableSnapshot(nextTt);
+      }
+    } catch (ttErr) {
+      console.error('Timetable refresh error:', ttErr);
+    } finally {
+      timetableRefreshInFlightRef.current = false;
+    }
+  }, []);
+
+  // Schedule a single bell-boundary refresh when crossing `periodInfo.end`.
+  useEffect(() => {
+    const delayMs = computeNextBellRefreshDelayMs(timetableSnapshot);
+    if (delayMs === null) return;
+    const timer = window.setTimeout(() => {
+      void refreshTimetable();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [timetableSnapshot, refreshTimetable]);
+
+  // Refresh timetable state when the teacher returns to an open browser tab.
+  const hasTimetableSnapshot = timetableSnapshot !== null;
+  useEffect(() => {
+    if (!hasTimetableSnapshot || typeof document === 'undefined') return;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshTimetable();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [hasTimetableSnapshot, refreshTimetable]);
 
   const selectClass = useCallback((next: SetStateAction<number | null>) => {
     userSelectedClassRef.current = true;
@@ -125,10 +180,14 @@ export function useClassData({
               setCriteria(rubricData.criteria);
             }
             setSubmissionDeadline(
-              typeof pupilData.submissionDeadline === 'string' ? pupilData.submissionDeadline : null,
+              typeof pupilData.submissionDeadline === 'string'
+                ? pupilData.submissionDeadline
+                : null,
             );
             setOfficialConferenceDate(
-              typeof pupilData.officialConferenceDate === 'string' ? pupilData.officialConferenceDate : null,
+              typeof pupilData.officialConferenceDate === 'string'
+                ? pupilData.officialConferenceDate
+                : null,
             );
             setRoundName(
               typeof pupilData.round?.name === 'string' && pupilData.round.name.trim() !== ''
@@ -203,9 +262,8 @@ export function useClassData({
       validClasses = cls.filter((c: any) => isOpenableClass(c));
       setClasses(validClasses);
 
-      const hasUrlClass =
-        urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
-      targetClassId = hasUrlClass ? urlClassId : (validClasses[0]?.id || null);
+      const hasUrlClass = urlClassId !== null && validClasses.some((c: any) => c.id === urlClassId);
+      targetClassId = hasUrlClass ? urlClassId : validClasses[0]?.id || null;
       if (!manualSelectionRef.current) {
         userSelectedClassRef.current = hasUrlClass;
         // Select the URL or fallback class as soon as getClasses() resolves so a

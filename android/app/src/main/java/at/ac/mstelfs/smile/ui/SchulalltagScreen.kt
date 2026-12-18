@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -301,33 +302,118 @@ fun SchulalltagScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                timetable?.currentLesson?.let { lesson ->
+                val currentTimetable = timetable
+                if (currentTimetable != null && currentTimetable.isTeacher && currentTimetable.todayLessons.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF60A5FA))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "${lesson.period}. Stunde · Klasse ${lesson.className} · ${lesson.subjectCode}",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(end = 2.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(16.dp),
                             )
-                            val pInfo = timetable?.periodInfo
                             Text(
-                                "${pInfo?.start ?: ""}–${pInfo?.end ?: ""} Uhr${lesson.room?.let { " · Raum $it" } ?: ""}".trim(),
-                                color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp,
+                                "Heute",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        if (selectedClassId != lesson.classId) {
-                            Button(
-                                onClick = { scope.launch { viewModel.selectClass(lesson.classId) } },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+
+                        currentTimetable.todayLessons.forEach { lesson ->
+                            val isCurrent = currentTimetable.currentLesson?.id == lesson.id
+                            val isNext = !isCurrent && currentTimetable.nextLesson?.id == lesson.id
+                            val matchesSelectedClass = selectedClassId == lesson.classId
+                            val isSelected = matchesSelectedClass && when {
+                                currentTimetable.currentLesson?.classId == selectedClassId -> isCurrent
+                                currentTimetable.nextLesson?.classId == selectedClassId -> isNext
+                                else -> true
+                            }
+                            val isClickable = classes.any { it.id == lesson.classId }
+                            val isPast = !isCurrent && !isNext && lesson.period < currentTimetable.period
+                            val roomText = lesson.room?.trim().takeUnless { it.isNullOrEmpty() }
+
+                            val chipBg = when {
+                                isSelected || isCurrent -> Color.White.copy(alpha = 0.11f)
+                                isNext -> Color(0xFF3B82F6).copy(alpha = 0.14f)
+                                isPast -> Color.White.copy(alpha = 0.04f)
+                                else -> Color.White.copy(alpha = 0.07f)
+                            }
+                            val chipBorder = when {
+                                isSelected -> Color(0xFFF59E0B)
+                                isCurrent -> Color(0xFFF59E0B).copy(alpha = 0.6f)
+                                isNext -> Color(0xFF60A5FA).copy(alpha = 0.5f)
+                                else -> Color.White.copy(alpha = 0.12f)
+                            }
+                            val chipTextColor = when {
+                                !isClickable -> Color.White.copy(alpha = 0.5f)
+                                isPast && !isSelected -> Color.White.copy(alpha = 0.65f)
+                                else -> Color.White
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(chipBg)
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = chipBorder,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable(enabled = isClickable) {
+                                        scope.launch { viewModel.selectClass(lesson.classId) }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                if (isCurrent) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(Color(0xFF22C55E), CircleShape),
+                                    )
+                                }
+                                Text(
+                                    text = "${lesson.period}. Std · ${lesson.subjectCode} ${lesson.className}${if (isCurrent) " · Jetzt" else ""}",
+                                    color = chipTextColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected || isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                                if (isNext) {
+                                    Text(
+                                        text = "Nächste",
+                                        color = Color(0xFF7BD0FF),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                                if (roomText != null) {
+                                    Text(
+                                        text = "Raum $roomText",
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }

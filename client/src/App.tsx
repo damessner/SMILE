@@ -128,15 +128,23 @@ export function App() {
     setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
-  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged, updateWebUntisAutoSyncCards } =
-    useAuthSession({
-      toast,
-      loadClasses,
-      clearClassState: clearAllClassState,
-      setLoadingClass: classData.setLoadingClass,
-      setYellowAlerts,
-      setYellowAlertError,
-    });
+  const {
+    currentUser,
+    loadingAuth,
+    authBootError,
+    retryAuthBoot,
+    handleLoginSuccess,
+    handleLogout,
+    handlePasswordChanged,
+    updateWebUntisAutoSyncCards,
+  } = useAuthSession({
+    toast,
+    loadClasses,
+    clearClassState: clearAllClassState,
+    setLoadingClass: classData.setLoadingClass,
+    setYellowAlerts,
+    setYellowAlertError,
+  });
 
   const selectedClassIdRef = useRef<number | null>(selectedClassId);
   selectedClassIdRef.current = selectedClassId;
@@ -339,7 +347,7 @@ export function App() {
     : selectedClassId;
   const navCurrentClass = isStatisticsTab
     ? typeof statisticsScope === 'number'
-      ? classes.find((c) => c.id === statisticsScope) ?? null
+      ? (classes.find((c) => c.id === statisticsScope) ?? null)
       : null
     : currentClass;
   const navAllActive =
@@ -349,13 +357,6 @@ export function App() {
     ? statisticsScope !== 'all'
     : !(activeTab === 'schulalltag' && schulalltagView !== 'class');
 
-  // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
-  const currentLesson = classData.timetableSnapshot?.currentLesson;
-  const currentLessonLabel = currentLesson
-    ? `${classData.timetableSnapshot?.period ?? ''}. Std · ${
-        currentLesson.subjectCode || currentLesson.subject_code || ''
-      } ${currentLesson.className || currentLesson.class_name || ''}`.replace(/\s+/g, ' ').trim()
-    : null;
   // `live.canRate === null` means "no verdict yet" — treat it as read-only, not
   // writable: the server has not confirmed the caller may write this class, and
   // the SYNCED that carries the verdict arrives one round trip after the class
@@ -363,13 +364,14 @@ export function App() {
   const canRateCurrentClass = currentClass?.canRate === true && live.canRate === true;
   const canWriteSubject = (subjectCode?: string) =>
     canWriteSubjectInClass(currentClass, canRateCurrentClass, isSchoolLeadership, subjectCode);
-  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } = createRatingWriteHandlers({
-    selectedClassId,
-    currentClass,
-    canWriteSubject,
-    loadClassData,
-    toast,
-  });
+  const { handleSubmitPupil, handleReopenEvaluation, handleBatchUpdate } =
+    createRatingWriteHandlers({
+      selectedClassId,
+      currentClass,
+      canWriteSubject,
+      loadClassData,
+      toast,
+    });
 
   const reloadSelectedClass = () => {
     if (selectedClassId) return loadClassData(selectedClassId);
@@ -529,7 +531,7 @@ export function App() {
                 classData.timetableSnapshot?.currentLesson?.class_name ||
                 null
               }
-              currentLessonLabel={currentLessonLabel}
+              timetableSnapshot={classData.timetableSnapshot}
               schoolWide={isStatisticsTab || Boolean(currentUser.schoolWideBehaviour)}
               allActive={navAllActive}
               allTitle={
@@ -568,12 +570,14 @@ export function App() {
 
       <AppBanners
         yellowAlertError={yellowAlertError}
-        yellowAlerts={yellowAlerts as Array<{
-          pupil_id: number;
-          pupil_name: string;
-          class_name: string;
-          yellow_count: number;
-        }>}
+        yellowAlerts={
+          yellowAlerts as Array<{
+            pupil_id: number;
+            pupil_name: string;
+            class_name: string;
+            yellow_count: number;
+          }>
+        }
         onRetryAlerts={() => void refreshYellowCardAlerts()}
         isLockedByConference={live.isLockedByConference}
         isOnline={isOnline}

@@ -67,9 +67,11 @@ class SchulalltagViewModel(
             activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
 
             val currentSelected = _uiState.value.selectedClassId
-            val lessonClassId = loadedTimetable?.currentLesson?.classId
+            val currentLessonClassId = loadedTimetable?.currentLesson?.classId
+            val nextLessonClassId = loadedTimetable?.nextLesson?.classId
             val nextSelectedClassId = when {
-                lessonClassId != null && filteredClasses.any { it.id == lessonClassId } -> lessonClassId
+                currentLessonClassId != null && filteredClasses.any { it.id == currentLessonClassId } -> currentLessonClassId
+                nextLessonClassId != null && filteredClasses.any { it.id == nextLessonClassId } -> nextLessonClassId
                 currentSelected != null && filteredClasses.any { it.id == currentSelected } -> currentSelected
                 else -> filteredClasses.firstOrNull()?.id
             }

@@ -279,17 +279,21 @@ const CLASS_TIMEOUTS_3A = [
 ];
 
 const TIMETABLE = {
+  isTeacher: true,
   dayOfWeek,
   period: 3,
-  currentLesson: { classId: 3, className: '3a', class_name: '3a', subjectCode: 'D', subject_code: 'D' },
-  nextLesson: { classId: 2, className: '2b', class_name: '2b', subjectCode: 'E', subject_code: 'E' },
+  periodInfo: { period: 3, start: '09:45', end: '10:35', startMin: 585, endMin: 635 },
+  isSchoolHours: true,
+  currentLesson: { id: 103, classId: 3, className: '3a', class_name: '3a', subjectCode: 'D', subject_code: 'D', room: '204', period: 3 },
+  nextLesson: { id: 104, classId: 2, className: '2b', class_name: '2b', subjectCode: 'E', subject_code: 'E', room: '108', period: 4 },
   todayLessons: [
-    { period: 1, className: '1a', class_name: '1a', subjectCode: 'M', subject_code: 'M' },
-    { period: 2, className: '3a', class_name: '3a', subjectCode: 'D', subject_code: 'D' },
-    { period: 3, className: '3a', class_name: '3a', subjectCode: 'M', subject_code: 'M' },
-    { period: 4, className: '2b', class_name: '2b', subjectCode: 'E', subject_code: 'E' },
-    { period: 5, className: 'LW', class_name: 'LW', subjectCode: 'LW', subject_code: 'LW' },
+    { id: 101, period: 1, classId: 1, className: '1a', class_name: '1a', subjectCode: 'M', subject_code: 'M', room: '102' },
+    { id: 102, period: 2, classId: 3, className: '3a', class_name: '3a', subjectCode: 'D', subject_code: 'D', room: '204' },
+    { id: 103, period: 3, classId: 3, className: '3a', class_name: '3a', subjectCode: 'D', subject_code: 'D', room: '204' },
+    { id: 104, period: 4, classId: 2, className: '2b', class_name: '2b', subjectCode: 'E', subject_code: 'E', room: '108' },
+    { id: 105, period: 5, className: 'LW', class_name: 'LW', subjectCode: 'LW', subject_code: 'LW', room: 'LW' },
   ],
+  weekLessonsCount: 22,
 };
 
 const heatMatrix = [

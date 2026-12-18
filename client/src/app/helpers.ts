@@ -1,11 +1,79 @@
-import type { getCurrentTimetable } from '../services/api';
-import type { SchoolClass, User } from '../types';
+import type { SchoolClass, TimetableLesson, TimetableResponse, User } from '../types';
 
-export type TimetableSnapshot = Awaited<ReturnType<typeof getCurrentTimetable>>;
+export type TimetableSnapshot = TimetableResponse;
 
 /** Hides the 'LW' placeholder class and classes with a non-positive grade. */
 export function isOpenableClass(cls: any): boolean {
   return cls.name !== 'LW' && (cls.grade === undefined || cls.grade > 0);
+}
+
+/**
+ * Resolves a timetable lesson's class ID against the teacher's openable classes.
+ * Prefers `lesson.classId` (or `class_id`) when valid, falling back to a `className` match.
+ */
+export function resolveLessonClassId(
+  lesson: TimetableLesson | null | undefined,
+  classes: SchoolClass[],
+): number | null {
+  if (!lesson) return null;
+  const rawId = lesson.classId ?? lesson.class_id;
+  if (typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0) {
+    if (classes.length === 0 || classes.some((c) => c.id === rawId)) {
+      return rawId;
+    }
+  }
+  const className = lesson.className || lesson.class_name;
+  if (className && className !== 'LW') {
+    const matched = classes.find((c) => c.name === className);
+    if (matched) return matched.id;
+  }
+  return null;
+}
+
+/**
+ * Checks whether two timetable lesson entries represent the same scheduled lesson.
+ */
+export function isMatchingTimetableLesson(
+  a: TimetableLesson | null | undefined,
+  b: TimetableLesson | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  if (a.id !== undefined && b.id !== undefined) {
+    return a.id === b.id;
+  }
+  const aClass = a.className || a.class_name || '';
+  const bClass = b.className || b.class_name || '';
+  const aSubject = a.subjectCode || a.subject_code || '';
+  const bSubject = b.subjectCode || b.subject_code || '';
+  return a.period === b.period && aClass === bClass && aSubject === bSubject;
+}
+
+/**
+ * Computes milliseconds until the next bell-boundary refresh after `periodInfo.end`.
+ *
+ * The server's `currentPeriod()` treats `endMin` as inclusive (e.g. a period ending at
+ * `10:35` remains active through `10:35:59`), so the boundary flips at `end + 1 minute`
+ * plus a 1-second margin (`10:36:01`). Returns `null` when outside school hours or when
+ * the boundary has already passed, avoiding tight refresh loops.
+ */
+export function computeNextBellRefreshDelayMs(
+  snapshot: TimetableSnapshot | null | undefined,
+  now: Date = new Date(),
+): number | null {
+  if (!snapshot || snapshot.isSchoolHours === false) return null;
+  const endStr = snapshot.periodInfo?.end;
+  if (!endStr) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(endStr.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+
+  const boundary = new Date(now.getTime());
+  boundary.setHours(hours, minutes + 1, 1, 0);
+  const delayMs = boundary.getTime() - now.getTime();
+  if (delayMs <= 0) return null;
+  return delayMs;
 }
 
 /**
@@ -21,13 +89,13 @@ export function pickTimetableClassId(
   const currentClassName = tt.currentLesson?.className || tt.currentLesson?.class_name;
   const nextClassName = tt.nextLesson?.className || tt.nextLesson?.class_name;
 
-  if (currentClassName && currentClassName !== 'LW') {
-    const matched = validClasses.find((c: any) => c.name === currentClassName);
-    return matched ? matched.id : fallbackId;
+  if (tt.currentLesson && currentClassName !== 'LW') {
+    const matchedId = resolveLessonClassId(tt.currentLesson, validClasses);
+    return matchedId ?? fallbackId;
   }
-  if (nextClassName && nextClassName !== 'LW') {
-    const matched = validClasses.find((c: any) => c.name === nextClassName);
-    return matched ? matched.id : fallbackId;
+  if (tt.nextLesson && nextClassName !== 'LW') {
+    const matchedId = resolveLessonClassId(tt.nextLesson, validClasses);
+    return matchedId ?? fallbackId;
   }
   const coreClass = validClasses.find((c: any) => c.canAccessRaster);
   return coreClass ? coreClass.id : fallbackId;

@@ -402,38 +402,98 @@ struct SchulalltagView: View {
 
     private var headerBar: some View {
         VStack(spacing: 10) {
-            // Current Lesson Banner
-            if let lesson = timetable?.currentLesson {
-                HStack(spacing: 10) {
-                    Image(systemName: "bell.badge.fill")
-                        .foregroundStyle(.blue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(lesson.period). Stunde · Klasse \(lesson.className) · \(lesson.subjectCode)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                        if let pInfo = timetable?.periodInfo {
-                            Text("\(pInfo.start)–\(pInfo.end) Uhr\(lesson.room != nil ? " · Raum \(lesson.room!)" : "")")
-                                .font(.caption2)
+            // Interactive "Heute" Daily Schedule Strip
+            if let timetable, timetable.isTeacher, !timetable.todayLessons.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "clock")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(red: 0.96, green: 0.62, blue: 0.04))
+                            Text("Heute")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
-                    }
-                    Spacer()
-                    if selectedClassId != lesson.classId {
-                        Button("Zur Stunde") {
-                            selectedClassId = lesson.classId
+                        .padding(.trailing, 2)
+
+                        ForEach(timetable.todayLessons) { lesson in
+                            let isCurrent = timetable.currentLesson?.id == lesson.id
+                            let isNext = !isCurrent && timetable.nextLesson?.id == lesson.id
+                            let matchesSelectedClass = selectedClassId == lesson.classId
+                            let isSelected = matchesSelectedClass && (
+                                timetable.currentLesson?.classId == selectedClassId
+                                    ? isCurrent
+                                    : timetable.nextLesson?.classId == selectedClassId
+                                    ? isNext
+                                    : true
+                            )
+                            let isClickable = classes.contains(where: { $0.id == lesson.classId })
+                            let isPast = !isCurrent && !isNext && lesson.period < timetable.period
+                            let trimmedRoom = lesson.room?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let hasRoom = !(trimmedRoom?.isEmpty ?? true)
+                            let accentColor = Color(red: 0.96, green: 0.62, blue: 0.04)
+
+                            Button {
+                                selectedClassId = lesson.classId
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isCurrent {
+                                        Circle()
+                                            .fill(Color.green)
+                                            .frame(width: 7, height: 7)
+                                    }
+                                    Text("\(lesson.period). Std · \(lesson.subjectCode) \(lesson.className)\(isCurrent ? " · Jetzt" : "")")
+                                        .font(.caption.weight(isSelected || isCurrent ? .bold : .medium))
+                                        .foregroundStyle(isPast && !isSelected ? .secondary : .white)
+                                        .lineLimit(1)
+                                    if isNext {
+                                        Text("Nächste")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(Color(red: 0.48, green: 0.82, blue: 1.0))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.blue.opacity(0.22), in: Capsule())
+                                    }
+                                    if hasRoom, let room = trimmedRoom {
+                                        Text("Raum \(room)")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.white.opacity(0.08), in: Capsule())
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(minHeight: 44)
+                                .background(
+                                    (isSelected || isCurrent
+                                        ? Color.white.opacity(0.11)
+                                        : isNext
+                                        ? Color.blue.opacity(0.12)
+                                        : Color.white.opacity(isPast ? 0.04 : 0.07)),
+                                    in: RoundedRectangle(cornerRadius: 12)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(
+                                            isSelected
+                                                ? accentColor
+                                                : isCurrent
+                                                ? accentColor.opacity(0.6)
+                                                : isNext
+                                                ? Color.blue.opacity(0.45)
+                                                : Color.white.opacity(0.12),
+                                            lineWidth: isSelected ? 1.5 : 1
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!isClickable)
+                            .opacity(isClickable ? 1.0 : 0.6)
                         }
-                        .font(.caption.weight(.bold))
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.blue.opacity(0.35), lineWidth: 1)
-                )
             }
 
             // Class Picker & Rank Filters
@@ -945,14 +1005,13 @@ struct SchulalltagView: View {
                 onActiveCountChanged(active.count)
             }
 
-            // Default to the teacher's current lesson class if available
+            // Default to the teacher's current or upcoming lesson class if available
             let hadSelection = selectedClassId != nil
-            if let lessonClassId = loadedTimetable?.currentLesson?.classId,
-               self.classes.contains(where: { $0.id == lessonClassId }) {
-                self.selectedClassId = lessonClassId
-            } else if selectedClassId == nil {
-                self.selectedClassId = self.classes.first?.id
-            }
+            self.selectedClassId = TimetableResponse.resolveInitialClassId(
+                classes: self.classes,
+                timetable: loadedTimetable,
+                currentSelectedClassId: self.selectedClassId
+            )
 
             // onChange(of: selectedClassId) already loads when the selection changed,
             // so only load here when the selection was already set (e.g. "Erneut").
@@ -992,7 +1051,9 @@ struct SchulalltagView: View {
         let loadedTimetable = await timetableReq
         let activeTimeouts = await activeReq
 
-        self.timetable = loadedTimetable
+        if let loadedTimetable {
+            self.timetable = loadedTimetable
+        }
         if let active = activeTimeouts {
             onActiveCountChanged(active.count)
         }

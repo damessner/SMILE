@@ -166,6 +166,61 @@ class TabViewModelsTest {
         assertEquals(1, vm.uiState.value.pupils.size)
     }
 
+    @Test
+    fun schulalltagInitialLoadSelectsNextLessonDuringFreePeriod() = runBlocking {
+        val nextLesson = TimetableLesson(
+            id = 20,
+            classId = 2,
+            className = "2b",
+            teacherId = 1,
+            teacherShort = "HUB",
+            subjectCode = "D",
+            subjectName = "Deutsch",
+            room = "204",
+            dayOfWeek = 1,
+            period = 4,
+        )
+        val api = FakeSmileApi(
+            timetableOverride = TimetableResponse(
+                isTeacher = true,
+                dayOfWeek = 1,
+                period = 3,
+                isSchoolHours = true,
+                currentLesson = null,
+                nextLesson = nextLesson,
+                todayLessons = listOf(nextLesson),
+                weekLessonsCount = 20,
+            ),
+        )
+        val vm = SchulalltagViewModel(api)
+
+        vm.ensureInitialLoaded()
+
+        assertEquals(2, vm.uiState.value.selectedClassId)
+        assertEquals(listOf(nextLesson), vm.uiState.value.timetable?.todayLessons)
+    }
+
+    @Test
+    fun schulalltagInitialLoadFallsBackToFirstClassWhenNeitherCurrentNorNextLessonMatches() = runBlocking {
+        val api = FakeSmileApi(
+            timetableOverride = TimetableResponse(
+                isTeacher = true,
+                dayOfWeek = 1,
+                period = 6,
+                isSchoolHours = true,
+                currentLesson = null,
+                nextLesson = null,
+                todayLessons = emptyList(),
+                weekLessonsCount = 20,
+            ),
+        )
+        val vm = SchulalltagViewModel(api)
+
+        vm.ensureInitialLoaded()
+
+        assertEquals(1, vm.uiState.value.selectedClassId)
+    }
+
     // MARK: - LernwerkstattViewModel tests
 
     @Test
@@ -287,6 +342,7 @@ class TabViewModelsTest {
         private val failTimetable: Boolean = false,
         private val failActiveTimeouts: Boolean = false,
         private val failTimeoutHistory: Boolean = false,
+        private val timetableOverride: TimetableResponse? = null,
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
@@ -333,6 +389,7 @@ class TabViewModelsTest {
             timetableCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
             if (failTimetable) throw RuntimeException("Timetable unavailable")
+            if (timetableOverride != null) return timetableOverride
             return TimetableResponse(
                 isTeacher = true,
                 dayOfWeek = 1,
