@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Award, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { issueCard, revokeCard } from '../services/api';
 import {
@@ -38,20 +38,14 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const { tags: behaviorTags } = useBehaviorTags();
   const [undoCardId, setUndoCardId] = useState<string | null>(null);
-  const [undoCountdown, setUndoCountdown] = useState<number | null>(null);
   const toast = useToast();
   const [loading, setLoading] = useState(false);
-  const undoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const initialLessonStatus = lessonStatusAt();
   const [outsideLesson] = useState(!initialLessonStatus.inActiveLesson);
   const [retroactive, setRetroactive] = useState(!initialLessonStatus.inActiveLesson);
   const [retroDate, setRetroDate] = useState(() => initialLessonStatus.suggestedDate || localDateKey());
   const [retroPeriod, setRetroPeriod] = useState(initialLessonStatus.suggestedPeriod);
-
-  useEffect(() => () => {
-    if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-  }, []);
 
   const submitCard = async (
     type: 'green' | 'yellow',
@@ -124,25 +118,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       setNote('');
       setSelectedTagId(null);
 
-      // Set 5-second undo buffer
       setUndoCardId(res.card.id);
-      setUndoCountdown(5);
-
-      // Only one undo window may be active. Replacing the reference without
-      // clearing the old timer let the first card clear the second card's window.
-      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-      const interval = setInterval(() => {
-        setUndoCountdown((prev) => {
-          if (prev === null || prev <= 1) {
-            clearInterval(interval);
-            if (undoTimerRef.current === interval) undoTimerRef.current = null;
-            setUndoCardId(null);
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      undoTimerRef.current = interval;
     } catch (e: any) {
       if (isOfflineOrNetworkError(e)) {
         enqueueCard();
@@ -173,12 +149,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     if (!undoCardId) return;
     try {
       await revokeCard(undoCardId);
-      if (undoTimerRef.current) {
-        clearInterval(undoTimerRef.current);
-        undoTimerRef.current = null;
-      }
       setUndoCardId(null);
-      setUndoCountdown(null);
       onCardUpdated();
       toast.success('Karte zurückgezogen.');
     } catch (e: any) {
@@ -207,31 +178,35 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           </IconButton>
         </div>
 
-        {/* Undo Toast */}
-        {undoCardId && undoCountdown !== null && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-caution flex items-center justify-between gap-3 animate-pulse">
-            <div className="flex items-center gap-1.5 text-sm font-semibold">
-              <StatusBanner
-                density="inline"
-                tone="warning"
-                liveMode="polite"
-                className="text-sm font-semibold text-caution"
-              >
-                Karte gespeichert
-              </StatusBanner>
-              <span aria-live="off" className="tabular-nums">
-                ({undoCountdown}s)
-              </span>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleUndo}
-              className="px-3 py-1.5 rounded-xl gap-1.5"
+        {/* Undo Banner */}
+        {undoCardId && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-caution flex items-center justify-between gap-3">
+            <StatusBanner
+              density="inline"
+              tone="warning"
+              liveMode="polite"
+              className="text-sm font-semibold text-caution"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Rückgängig</span>
-            </Button>
+              Karte gespeichert
+            </StatusBanner>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleUndo}
+                className="px-3 py-1.5 rounded-xl gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Rückgängig</span>
+              </Button>
+              <IconButton
+                label="Hinweis schließen"
+                onClick={() => setUndoCardId(null)}
+                className="text-caution hover:bg-amber-500/20"
+              >
+                <X className="w-4 h-4" />
+              </IconButton>
+            </div>
           </div>
         )}
 
