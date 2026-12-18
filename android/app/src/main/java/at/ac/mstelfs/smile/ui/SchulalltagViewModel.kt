@@ -1,5 +1,6 @@
 package at.ac.mstelfs.smile.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
@@ -24,6 +25,73 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+@Immutable
+data class PupilRowSummary(
+    val greenCount: Int = 0,
+    val yellowCount: Int = 0,
+    val redCount: Int = 0,
+    val timeoutCount: Int = 0,
+    val cooldownCount: Int = 0,
+    val activeIncident: TimeoutIncident? = null,
+) {
+    companion object {
+        val EMPTY = PupilRowSummary()
+    }
+}
+
+fun buildPupilRowSummaries(
+    cards: List<ClassCardItem>,
+    timeouts: List<TimeoutIncident>,
+): Map<Int, PupilRowSummary> {
+    if (cards.isEmpty() && timeouts.isEmpty()) return emptyMap()
+
+    class MutableSummary {
+        var greenCount: Int = 0
+        var yellowCount: Int = 0
+        var redCount: Int = 0
+        var timeoutCount: Int = 0
+        var cooldownCount: Int = 0
+        var activeIncident: TimeoutIncident? = null
+
+        fun toImmutable(): PupilRowSummary = PupilRowSummary(
+            greenCount = greenCount,
+            yellowCount = yellowCount,
+            redCount = redCount,
+            timeoutCount = timeoutCount,
+            cooldownCount = cooldownCount,
+            activeIncident = activeIncident,
+        )
+    }
+
+    val acc = HashMap<Int, MutableSummary>()
+
+    for (card in cards) {
+        when (card.cardType) {
+            "green" -> acc.getOrPut(card.pupilId) { MutableSummary() }.greenCount++
+            "yellow" -> acc.getOrPut(card.pupilId) { MutableSummary() }.yellowCount++
+            "red" -> acc.getOrPut(card.pupilId) { MutableSummary() }.redCount++
+        }
+    }
+
+    for (incident in timeouts) {
+        val entry = acc.getOrPut(incident.pupilId) { MutableSummary() }
+        if (incident.isCooldown) {
+            entry.cooldownCount++
+        } else {
+            entry.timeoutCount++
+        }
+        if (incident.status == "active" && entry.activeIncident == null) {
+            entry.activeIncident = incident
+        }
+    }
+
+    val result = HashMap<Int, PupilRowSummary>(acc.size)
+    for ((pupilId, mutable) in acc) {
+        result[pupilId] = mutable.toImmutable()
+    }
+    return result
+}
+
 data class SchulalltagUiState(
     val classes: List<SchoolClass> = emptyList(),
     val selectedClassId: Int? = null,
@@ -33,6 +101,7 @@ data class SchulalltagUiState(
     val behaviorTags: List<BehaviorTag> = emptyList(),
     val absences: List<WebUntisAbsenceItem> = emptyList(),
     val absencesStatus: ClassAbsencesStatus = ClassAbsencesStatus.Idle,
+    val pupilRowSummaries: Map<Int, PupilRowSummary> = emptyMap(),
     val timetable: TimetableResponse? = null,
     val searchQuery: String = "",
     val selectedRankFilter: AssessmentRank? = null,
@@ -110,6 +179,7 @@ class SchulalltagViewModel(
                         absences = absencesDeferred.await(),
                     )
                 }
+                val summaries = buildPupilRowSummaries(wave2.cards, wave2.timeouts)
                 _uiState.update { state ->
                     if (state.selectedClassId == nextSelectedClassId) {
                         state.copy(
@@ -118,6 +188,7 @@ class SchulalltagViewModel(
                             classTimeouts = wave2.timeouts,
                             absences = wave2.absences.absences,
                             absencesStatus = wave2.absences.status,
+                            pupilRowSummaries = summaries,
                             hasLoadedInitialData = true,
                         )
                     } else {
@@ -187,6 +258,7 @@ class SchulalltagViewModel(
             }
 
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+            val summaries = buildPupilRowSummaries(result.cards, result.timeouts)
             _uiState.update { state ->
                 val updatedTimetable = result.timetable ?: state.timetable
                 if (state.selectedClassId == classId) {
@@ -197,6 +269,7 @@ class SchulalltagViewModel(
                         classTimeouts = result.timeouts,
                         absences = result.absences.absences,
                         absencesStatus = result.absences.status,
+                        pupilRowSummaries = summaries,
                     )
                 } else {
                     state.copy(timetable = updatedTimetable)
@@ -230,6 +303,7 @@ class SchulalltagViewModel(
                 )
             }
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+            val summaries = buildPupilRowSummaries(result.cards, result.timeouts)
             _uiState.update { state ->
                 if (state.selectedClassId == classId) {
                     state.copy(
@@ -238,6 +312,7 @@ class SchulalltagViewModel(
                         classTimeouts = result.timeouts,
                         absences = result.absences.absences,
                         absencesStatus = result.absences.status,
+                        pupilRowSummaries = summaries,
                     )
                 } else {
                     state

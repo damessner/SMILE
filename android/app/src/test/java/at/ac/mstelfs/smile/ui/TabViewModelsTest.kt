@@ -242,6 +242,243 @@ class TabViewModelsTest {
         assertEquals(ClassAbsencesStatus.Loaded, vmSwitch.uiState.value.absencesStatus)
     }
 
+    @Test
+    fun buildPupilRowSummariesCountsCardsTimeoutsAndKeepsFirstActiveIncident() {
+        val cards = listOf(
+            ClassCardItem(id = "c1", pupilId = 101, classId = 1, cardType = "green", createdAt = "2026-12-11T08:00:00Z"),
+            ClassCardItem(id = "c2", pupilId = 101, classId = 1, cardType = "green", createdAt = "2026-12-11T08:05:00Z"),
+            ClassCardItem(id = "c3", pupilId = 101, classId = 1, cardType = "yellow", createdAt = "2026-12-11T08:10:00Z"),
+            ClassCardItem(id = "c4", pupilId = 101, classId = 1, cardType = "red", createdAt = "2026-12-11T08:15:00Z"),
+            // Cooldown cards in classCards must not increment green/yellow/red counters.
+            ClassCardItem(id = "c5", pupilId = 101, classId = 1, cardType = "cooldown", createdAt = "2026-12-11T08:20:00Z"),
+            ClassCardItem(id = "c6", pupilId = 102, classId = 1, cardType = "yellow", createdAt = "2026-12-11T08:25:00Z"),
+        )
+        val firstActive = TimeoutIncident(
+            id = "t-active-1",
+            pupilId = 101,
+            classId = 1,
+            sentAt = "2026-12-11T09:00:00Z",
+            taskAssignment = "Mathe S. 12",
+            kind = "timeout",
+            status = "active",
+        )
+        val secondActive = TimeoutIncident(
+            id = "t-active-2",
+            pupilId = 101,
+            classId = 1,
+            sentAt = "2026-12-11T09:10:00Z",
+            taskAssignment = "Kurze Pause",
+            kind = "cooldown",
+            status = "active",
+        )
+        val timeouts = listOf(
+            TimeoutIncident(
+                id = "t-resolved",
+                pupilId = 101,
+                classId = 1,
+                sentAt = "2026-12-11T08:30:00Z",
+                taskAssignment = "Aufgabe 1",
+                kind = "timeout",
+                status = "resolved",
+            ),
+            firstActive,
+            secondActive,
+            TimeoutIncident(
+                id = "t-noshow",
+                pupilId = 102,
+                classId = 1,
+                sentAt = "2026-12-11T09:15:00Z",
+                taskAssignment = "Pause",
+                kind = "cooldown",
+                status = "no_show",
+            ),
+        )
+
+        val summaries = buildPupilRowSummaries(cards, timeouts)
+
+        val p101 = summaries[101]
+        assertNotNull(p101)
+        assertEquals(2, p101!!.greenCount)
+        assertEquals(1, p101.yellowCount)
+        assertEquals(1, p101.redCount)
+        assertEquals(2, p101.timeoutCount)
+        assertEquals(1, p101.cooldownCount)
+        assertEquals(firstActive, p101.activeIncident)
+
+        val p102 = summaries[102]
+        assertNotNull(p102)
+        assertEquals(0, p102!!.greenCount)
+        assertEquals(1, p102.yellowCount)
+        assertEquals(0, p102.redCount)
+        assertEquals(0, p102.timeoutCount)
+        assertEquals(1, p102.cooldownCount)
+        assertNull(p102.activeIncident)
+
+        // Pupils without records fall back to PupilRowSummary.EMPTY.
+        val missing = summaries[999] ?: PupilRowSummary.EMPTY
+        assertEquals(PupilRowSummary.EMPTY, missing)
+        assertEquals(0, missing.greenCount)
+        assertEquals(0, missing.yellowCount)
+        assertEquals(0, missing.redCount)
+        assertEquals(0, missing.timeoutCount)
+        assertEquals(0, missing.cooldownCount)
+        assertNull(missing.activeIncident)
+
+        // Empty inputs return an empty map.
+        assertTrue(buildPupilRowSummaries(emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun schulalltagViewModelReplacesRowSummariesAtomicallyOnClassSwitchAndRefresh() = runBlocking {
+        val class2Cards = listOf(
+            ClassCardItem(id = "c2-1", pupilId = 201, classId = 2, cardType = "green", createdAt = "2026-12-11T08:00:00Z"),
+            ClassCardItem(id = "c2-2", pupilId = 201, classId = 2, cardType = "red", createdAt = "2026-12-11T08:05:00Z"),
+        )
+        val class2Timeouts = listOf(
+            TimeoutIncident(
+                id = "t2-1",
+                pupilId = 201,
+                classId = 2,
+                sentAt = "2026-12-11T08:10:00Z",
+                taskAssignment = "Übung A",
+                kind = "timeout",
+                status = "active",
+            ),
+        )
+        val class1Cards = listOf(
+            ClassCardItem(id = "c1-1", pupilId = 101, classId = 1, cardType = "yellow", createdAt = "2026-12-11T09:00:00Z"),
+        )
+        val class1Timeouts = listOf(
+            TimeoutIncident(
+                id = "t1-1",
+                pupilId = 101,
+                classId = 1,
+                sentAt = "2026-12-11T09:05:00Z",
+                taskAssignment = "Cool-Down",
+                kind = "cooldown",
+                status = "active",
+            ),
+        )
+
+        val api = FakeSmileApi(
+            cardsByClass = mutableMapOf(1 to class1Cards, 2 to class2Cards),
+            timeoutsByClass = mutableMapOf(1 to class1Timeouts, 2 to class2Timeouts),
+        )
+        val vm = SchulalltagViewModel(api)
+
+        // Initial load selects class 2 (from timetable currentLesson).
+        vm.ensureInitialLoaded()
+        assertEquals(2, vm.uiState.value.selectedClassId)
+        assertEquals(1, vm.uiState.value.pupilRowSummaries[201]?.greenCount)
+        assertEquals(1, vm.uiState.value.pupilRowSummaries[201]?.redCount)
+        assertEquals("t2-1", vm.uiState.value.pupilRowSummaries[201]?.activeIncident?.id)
+        assertNull(vm.uiState.value.pupilRowSummaries[101])
+
+        // Switching to class 1 replaces the summary map atomically so class 2 counters vanish.
+        vm.selectClass(1)
+        assertEquals(1, vm.uiState.value.selectedClassId)
+        assertNull(vm.uiState.value.pupilRowSummaries[201])
+        assertEquals(1, vm.uiState.value.pupilRowSummaries[101]?.yellowCount)
+        assertEquals(1, vm.uiState.value.pupilRowSummaries[101]?.cooldownCount)
+        assertEquals("t1-1", vm.uiState.value.pupilRowSummaries[101]?.activeIncident?.id)
+
+        // Periodic refresh replaces summaries with fresh server data.
+        api.cardsByClass!![1] = emptyList()
+        api.timeoutsByClass!![1] = emptyList()
+        vm.refreshFromServer()
+        assertTrue(vm.uiState.value.pupilRowSummaries.isEmpty())
+    }
+
+    @Test
+    fun pupilRowSummariesParityAndTimingBenchmarkOn30Pupils500Cards200Timeouts() {
+        val pupilIds = (1..30).toList()
+        val cardTypes = listOf("green", "yellow", "red", "cooldown")
+        val cards = List(500) { idx ->
+            ClassCardItem(
+                id = "card-$idx",
+                pupilId = pupilIds[idx % pupilIds.size],
+                classId = 1,
+                cardType = cardTypes[idx % cardTypes.size],
+                createdAt = "2026-12-11T08:00:00Z",
+            )
+        }
+        val statuses = listOf("resolved", "active", "no_show", "active")
+        val kinds = listOf("timeout", "cooldown", null)
+        val timeouts = List(200) { idx ->
+            TimeoutIncident(
+                id = "timeout-$idx",
+                pupilId = pupilIds[idx % pupilIds.size],
+                classId = 1,
+                sentAt = "2026-12-11T09:00:00Z",
+                taskAssignment = "Task $idx",
+                kind = kinds[idx % kinds.size],
+                status = statuses[idx % statuses.size],
+            )
+        }
+
+        // Verify 100% parity between legacy per-row linear scans and pre-indexed lookup.
+        val summaries = buildPupilRowSummaries(cards, timeouts)
+        for (pupilId in pupilIds) {
+            val expected = PupilRowSummary(
+                greenCount = cards.count { it.pupilId == pupilId && it.cardType == "green" },
+                yellowCount = cards.count { it.pupilId == pupilId && it.cardType == "yellow" },
+                redCount = cards.count { it.pupilId == pupilId && it.cardType == "red" },
+                timeoutCount = timeouts.count { it.pupilId == pupilId && !it.isCooldown },
+                cooldownCount = timeouts.count { it.pupilId == pupilId && it.isCooldown },
+                activeIncident = timeouts.firstOrNull { it.pupilId == pupilId && it.status == "active" },
+            )
+            assertEquals(expected, summaries[pupilId] ?: PupilRowSummary.EMPTY)
+        }
+
+        // Warm up JIT before timing.
+        var warmupChecksum = 0
+        repeat(20) {
+            val indexed = buildPupilRowSummaries(cards, timeouts)
+            for (pupilId in pupilIds) {
+                val s = indexed[pupilId] ?: PupilRowSummary.EMPTY
+                warmupChecksum += s.greenCount + s.yellowCount + s.redCount + s.timeoutCount + s.cooldownCount
+            }
+            for (pupilId in pupilIds) {
+                warmupChecksum += cards.count { it.pupilId == pupilId && it.cardType == "green" }
+            }
+        }
+        assertTrue(warmupChecksum > 0)
+
+        val renderPasses = 300
+        var legacyChecksum = 0
+        val legacyStartNs = System.nanoTime()
+        repeat(renderPasses) {
+            for (pupilId in pupilIds) {
+                val g = cards.count { it.pupilId == pupilId && it.cardType == "green" }
+                val y = cards.count { it.pupilId == pupilId && it.cardType == "yellow" }
+                val r = cards.count { it.pupilId == pupilId && it.cardType == "red" }
+                val t = timeouts.count { it.pupilId == pupilId && !it.isCooldown }
+                val cd = timeouts.count { it.pupilId == pupilId && it.isCooldown }
+                val active = timeouts.firstOrNull { it.pupilId == pupilId && it.status == "active" }
+                legacyChecksum += g + y + r + t + cd + (if (active != null) 1 else 0)
+            }
+        }
+        val legacyElapsedNs = System.nanoTime() - legacyStartNs
+
+        var indexedChecksum = 0
+        val indexedStartNs = System.nanoTime()
+        val preIndexed = buildPupilRowSummaries(cards, timeouts)
+        repeat(renderPasses) {
+            for (pupilId in pupilIds) {
+                val s = preIndexed[pupilId] ?: PupilRowSummary.EMPTY
+                indexedChecksum += s.greenCount + s.yellowCount + s.redCount + s.timeoutCount + s.cooldownCount +
+                    (if (s.activeIncident != null) 1 else 0)
+            }
+        }
+        val indexedElapsedNs = System.nanoTime() - indexedStartNs
+
+        assertEquals(legacyChecksum, indexedChecksum)
+        assertTrue(
+            "Expected pre-indexed render passes (${indexedElapsedNs}ns) to be faster than linear scans (${legacyElapsedNs}ns)",
+            indexedElapsedNs < legacyElapsedNs,
+        )
+    }
+
     // MARK: - LernwerkstattViewModel tests
 
     @Test
@@ -448,6 +685,8 @@ class TabViewModelsTest {
         var failBehaviorTags: Boolean = false,
         private val absencesError: Throwable? = null,
         private val absencesByClass: Map<Int, List<WebUntisAbsenceItem>> = emptyMap(),
+        val cardsByClass: MutableMap<Int, List<ClassCardItem>>? = null,
+        val timeoutsByClass: MutableMap<Int, List<TimeoutIncident>>? = null,
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
@@ -548,6 +787,7 @@ class TabViewModelsTest {
         override suspend fun getClassCards(classId: Int): List<ClassCardItem> {
             classCardsCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
+            cardsByClass?.get(classId)?.let { return it }
             return listOf(
                 ClassCardItem(
                     id = "c1",
@@ -562,6 +802,7 @@ class TabViewModelsTest {
         override suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident> {
             classTimeoutsCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
+            timeoutsByClass?.get(classId)?.let { return it }
             return listOf(
                 TimeoutIncident(
                     id = "t1",
