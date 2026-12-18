@@ -56,8 +56,6 @@ import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,13 +100,6 @@ fun LernwerkstattScreen(
         if (refreshTrigger != lastHandledRefresh) {
             lastHandledRefresh = refreshTrigger
             triggerRefresh()
-        }
-    }
-    LaunchedEffect(viewModel) {
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            viewModel.loadData()
         }
     }
 

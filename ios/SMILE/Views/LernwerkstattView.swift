@@ -3,7 +3,10 @@ import SwiftUI
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
     var isReadOnly: Bool = false
+    var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
+
+    @State private var lastHandledRefreshTick = 0
 
     @State private var activeItems: [TimeoutIncident] = []
     @State private var historyItems: [TimeoutIncident] = []
@@ -159,12 +162,10 @@ struct LernwerkstattView: View {
         .task {
             await loadData()
         }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard !Task.isCancelled else { break }
-                await loadData()
-            }
+        .task(id: refreshTick) {
+            guard refreshTick > lastHandledRefreshTick else { return }
+            lastHandledRefreshTick = refreshTick
+            await loadData()
         }
     }
 

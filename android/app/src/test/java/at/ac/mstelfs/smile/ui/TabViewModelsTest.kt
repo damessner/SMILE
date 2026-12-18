@@ -13,11 +13,15 @@ import at.ac.mstelfs.smile.data.TimetableLesson
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -278,6 +282,124 @@ class TabViewModelsTest {
         assertNotEquals(keyA, keyB)
         assertNotEquals(keyA, keyViewAs)
         assertNotEquals(keyA, keyOtherServer)
+    }
+
+    // MARK: - Centralized foreground polling tests
+
+    @Test
+    fun mainPollingTickDispatchesSingleActiveTimeoutCallPerTab() = runBlocking {
+        val api = FakeSmileApi(delayMs = 0L)
+        val schulalltagVm = SchulalltagViewModel(api)
+        val lernwerkstattVm = LernwerkstattViewModel(api)
+        schulalltagVm.ensureInitialLoaded()
+        api.resetCounters()
+
+        var badgeCount = 0
+        val badgeJob1 = launch(start = CoroutineStart.UNDISPATCHED) {
+            schulalltagVm.activeTimeoutCountUpdates.collect { badgeCount = it }
+        }
+        val badgeJob2 = launch(start = CoroutineStart.UNDISPATCHED) {
+            lernwerkstattVm.activeTimeoutCountUpdates.collect { badgeCount = it }
+        }
+        suspend fun refreshActiveBadge() {
+            badgeCount = api.getActiveTimeouts().size
+        }
+
+        // Schulalltag tab: 1 active-timeout request + class/timetable refresh, 0 timeoutHistory calls.
+        dispatchMainPollingTick(
+            selectedTab = AppTab.Schulalltag,
+            schulalltagViewModel = schulalltagVm,
+            lernwerkstattViewModel = lernwerkstattVm,
+            refreshActiveBadge = ::refreshActiveBadge,
+        )
+        yield()
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.timetableCalls.get())
+        assertEquals(1, api.classPupilsCalls.get())
+        assertEquals(1, api.classCardsCalls.get())
+        assertEquals(1, api.classTimeoutsCalls.get())
+        assertEquals(0, api.timeoutHistoryCalls.get())
+        assertEquals(2, badgeCount)
+
+        // Lernwerkstatt tab: 1 active-timeout request + history refresh, 0 Schulalltag calls.
+        api.resetCounters()
+        badgeCount = 0
+        dispatchMainPollingTick(
+            selectedTab = AppTab.Lernwerkstatt,
+            schulalltagViewModel = schulalltagVm,
+            lernwerkstattViewModel = lernwerkstattVm,
+            refreshActiveBadge = ::refreshActiveBadge,
+        )
+        yield()
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.timeoutHistoryCalls.get())
+        assertEquals(0, api.timetableCalls.get())
+        assertEquals(0, api.classPupilsCalls.get())
+        assertEquals(2, badgeCount)
+
+        // Statistik tab: 1 badge-only active-timeout request, 0 other calls.
+        api.resetCounters()
+        badgeCount = 0
+        dispatchMainPollingTick(
+            selectedTab = AppTab.Statistik,
+            schulalltagViewModel = schulalltagVm,
+            lernwerkstattViewModel = lernwerkstattVm,
+            refreshActiveBadge = ::refreshActiveBadge,
+        )
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.totalCalls())
+        assertEquals(2, badgeCount)
+
+        badgeJob1.cancel()
+        badgeJob2.cancel()
+    }
+
+    @Test
+    fun foregroundPollingPausesInBackgroundAndResumesWithFreshTick() = runBlocking {
+        val isForeground = MutableStateFlow(true)
+        val tickCount = AtomicInteger(0)
+
+        val pollingJob: Job = launch {
+            runForegroundPollingWithGate(
+                intervalMs = 40L,
+                repeatWhileForeground = { block ->
+                    isForeground.collectLatest { foreground ->
+                        if (foreground) {
+                            block()
+                        }
+                    }
+                },
+                onTick = { tickCount.incrementAndGet() },
+            )
+        }
+
+        // First foreground entry waits one interval before ticking (does not duplicate initial load).
+        delay(15L)
+        assertEquals(0, tickCount.get())
+
+        // After one interval in foreground, exactly 1 tick has fired.
+        delay(45L)
+        val countBeforeBackground = tickCount.get()
+        assertTrue("Expected at least 1 tick in foreground, got $countBeforeBackground", countBeforeBackground >= 1)
+
+        // Move to background: 0 additional ticks across multiple intervals.
+        isForeground.value = false
+        delay(120L)
+        assertEquals(countBeforeBackground, tickCount.get())
+
+        // Return to foreground: immediate fresh tick fires, then periodic ticks resume.
+        isForeground.value = true
+        delay(15L)
+        assertEquals(countBeforeBackground + 1, tickCount.get())
+
+        pollingJob.cancel()
+    }
+
+    @Test
+    fun manualRefreshOnlyRefreshesBadgeDirectlyOnStatistikTab() {
+        assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Schulalltag))
+        assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Lernwerkstatt))
+        assertTrue(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Statistik))
     }
 
     // MARK: - Fake SmileApi
