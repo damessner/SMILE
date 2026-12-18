@@ -581,7 +581,6 @@ private fun AccountSheetContent(
         return
     }
 
-    val isDemoMode by api.isDemoMode.collectAsState()
     val docsBaseUrl = if (isDemoMode) null else ServerAddress.normalizeServerURL(api.baseURL)
 
     Column(

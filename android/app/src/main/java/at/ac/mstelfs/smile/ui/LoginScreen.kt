@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,7 @@ fun LoginScreen(api: ApiClient) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
+    val migratedInsecureServerURL by api.migratedInsecureServerURL.collectAsState()
     var serverAddress by remember { mutableStateOf("") }
     var username by remember { mutableStateOf(api.lastUsername ?: "") }
     var password by remember { mutableStateOf("") }
@@ -101,7 +103,7 @@ fun LoginScreen(api: ApiClient) {
 
     val normalizedServer: String? = serverAddress.trim().takeIf { it.isNotEmpty() }?.let { ServerAddress.normalizeServerURL(it) }
     val effectiveServerUrl: String? = if (serverAddress.trim().isEmpty()) {
-        if (api.migratedInsecureServerURL.value != null) null else api.baseURL
+        if (migratedInsecureServerURL != null) null else api.baseURL
     } else {
         normalizedServer
     }
