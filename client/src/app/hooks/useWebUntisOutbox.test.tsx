@@ -2,12 +2,19 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../services/api';
 import type { User } from '../../types';
-import { isWebUntisAuthError, useWebUntisOutbox } from './useWebUntisOutbox';
+import {
+  isWebUntisAuthError,
+  useWebUntisOutbox,
+  WEBUNTIS_ACCOUNT_CHANGED_EVENT,
+} from './useWebUntisOutbox';
 
 vi.mock('../../services/api', () => ({
   getWebUntisOutbox: vi.fn(),
   getWebUntisAccount: vi.fn(),
   retryWebUntisOutbox: vi.fn(),
+  retryWebUntisOutboxItem: vi.fn(),
+  discardWebUntisOutboxItem: vi.fn(),
+  clearFailedWebUntisOutbox: vi.fn(),
 }));
 
 const teacherUser: User = {
@@ -64,6 +71,19 @@ describe('useWebUntisOutbox', () => {
       success: true,
       requeued: 1,
       result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
+    });
+    vi.mocked(api.retryWebUntisOutboxItem).mockResolvedValue({
+      success: true,
+      requeued: 1,
+      result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
+    });
+    vi.mocked(api.discardWebUntisOutboxItem).mockResolvedValue({
+      success: true,
+      deleted: 1,
+    });
+    vi.mocked(api.clearFailedWebUntisOutbox).mockResolvedValue({
+      success: true,
+      deleted: 2,
     });
   });
 
@@ -151,5 +171,39 @@ describe('useWebUntisOutbox', () => {
     rerender({ user: null });
     expect(result.current.outbox).toBeNull();
     expect(result.current.accountStatus).toBeNull();
+  });
+
+  it('supports per-item retry, per-item discard, bulk clearFailed, and dispatches account-changed event', async () => {
+    const toast = { success: vi.fn(), error: vi.fn() };
+    const eventListener = vi.fn();
+    window.addEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, eventListener);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue(failedOutbox);
+
+    const { result } = renderHook(() => useWebUntisOutbox(teacherUser, toast));
+    await waitFor(() => expect(result.current.outbox?.failedCount).toBe(1));
+
+    await act(async () => {
+      await result.current.retryItem('ob-1');
+    });
+    expect(api.retryWebUntisOutboxItem).toHaveBeenCalledWith('ob-1');
+    expect(toast.success).toHaveBeenCalledWith('WebUntis-Eintrag erfolgreich nachgesendet.');
+
+    await act(async () => {
+      await result.current.discardItem('ob-1');
+    });
+    expect(api.discardWebUntisOutboxItem).toHaveBeenCalledWith('ob-1');
+    expect(toast.success).toHaveBeenCalledWith('WebUntis-Eintrag verworfen.');
+
+    await act(async () => {
+      await result.current.clearFailed();
+    });
+    expect(api.clearFailedWebUntisOutbox).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('2 fehlgeschlagene WebUntis-Einträge entfernt.');
+
+    await act(async () => {
+      await result.current.handleAccountConnected();
+    });
+    expect(eventListener).toHaveBeenCalledTimes(1);
+    window.removeEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, eventListener);
   });
 });

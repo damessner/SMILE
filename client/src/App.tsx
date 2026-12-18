@@ -31,6 +31,7 @@ import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
 import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
+import { WebUntisOutboxDrawer } from './app/components/WebUntisOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
 
@@ -64,6 +65,7 @@ export function App() {
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
+  const [webUntisDrawerOpen, setWebUntisDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -200,6 +202,7 @@ export function App() {
     if (prevUserId !== nextUserId) {
       resetModals();
       setOutboxDrawerOpen(false);
+      setWebUntisDrawerOpen(false);
     }
 
     if (prevUserId !== null && prevUserId !== nextUserId) {
@@ -588,7 +591,29 @@ export function App() {
         retryingWebUntisOutbox={webUntis.retrying}
         onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
         onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+        onOpenWebUntisDrawer={() => setWebUntisDrawerOpen(true)}
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
+      />
+
+      <WebUntisOutboxDrawer
+        isOpen={webUntisDrawerOpen}
+        items={webUntis.outbox?.items ?? []}
+        canRetryAny={
+          webUntis.outbox?.canRetryAny ?? Boolean(webUntis.accountStatus?.connected)
+        }
+        accountConnected={webUntis.accountStatus?.connected ?? false}
+        retryingAll={webUntis.retrying}
+        clearingFailed={webUntis.clearingFailed}
+        busyItemIds={webUntis.busyItemIds}
+        onClose={() => setWebUntisDrawerOpen(false)}
+        onRetryItem={(id) => void webUntis.retryItem(id)}
+        onDiscardItem={(id) => void webUntis.discardItem(id)}
+        onRetryAll={() => void webUntis.retryOutbox()}
+        onClearFailed={() => void webUntis.clearFailed()}
+        onOpenConnect={() => {
+          setWebUntisDrawerOpen(false);
+          modals.setWebUntisConnectOpen(true);
+        }}
       />
 
       <OfflineOutboxDrawer

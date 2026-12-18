@@ -155,6 +155,8 @@ interface SchulalltagProps {
   onOpenClassReport?: () => void;
   /** Opens the school-wide behavior tag catalog manager (admin / head teacher). */
   onManageBehaviorTags?: () => void;
+  /** Opens the WebUntis account connection modal. */
+  onOpenWebUntisConnect?: () => void;
 }
 
 function getInitials(name: string): string {
@@ -180,6 +182,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   isLiveConnected = false,
   onOpenClassReport,
   onManageBehaviorTags,
+  onOpenWebUntisConnect,
 }) => {
   const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
   const coordinator = refreshCoordinator ?? fallbackCoordinator;
@@ -249,9 +252,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
   // Daily WebUntis absences (parallel, non-blocking, fail-open)
-  const { activeAbsenceByPupilId, status: absencesStatus } = useClassAbsences(
-    currentClass?.id ?? null,
-  );
+  const {
+    activeAbsenceByPupilId,
+    status: absencesStatus,
+    refresh: refreshAbsences,
+  } = useClassAbsences(currentClass?.id ?? null);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
   const [redCardTarget, setRedCardTarget] = useState<RedCardTargetState | null>(null);
@@ -2613,18 +2618,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               )}
 
               {(absencesStatus === 'disconnected' || absencesStatus === 'unavailable') && (
-                <span
+                <button
+                  type="button"
                   data-testid="absences-unavailable-hint"
+                  onClick={() => {
+                    if (absencesStatus === 'disconnected' && onOpenWebUntisConnect) {
+                      onOpenWebUntisConnect();
+                    } else {
+                      void refreshAbsences();
+                    }
+                  }}
                   title={
                     absencesStatus === 'disconnected'
-                      ? 'Kein WebUntis-Konto verbunden — Abwesenheiten werden nicht angezeigt.'
-                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar.'
+                      ? 'Kein WebUntis-Konto verbunden — klicken, um WebUntis zu verknüpfen.'
+                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar — klicken zum Aktualisieren.'
                   }
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-medium whitespace-nowrap"
+                  className={`pressable focus-ring min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-2xs font-medium whitespace-nowrap transition ${
+                    absencesStatus === 'disconnected' && onOpenWebUntisConnect
+                      ? 'bg-surface-1 hover:bg-accent/10 border-accent/45 text-accent'
+                      : 'bg-surface-1 hover:bg-surface-2 border-hairline text-on-surface-variant hover:text-on-surface'
+                  }`}
                 >
-                  <CalendarX className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                  <span>Abwesenheiten nicht verfügbar</span>
-                </span>
+                  <CalendarX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {absencesStatus === 'disconnected' && onOpenWebUntisConnect
+                      ? 'Abwesenheiten · WebUntis verbinden'
+                      : 'Abwesenheiten nicht verfügbar'}
+                  </span>
+                </button>
               )}
 
               <button
