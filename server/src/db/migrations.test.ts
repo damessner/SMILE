@@ -176,4 +176,13 @@ describe('schema is owned by the committed migrations', () => {
     );
     expect(schemaSource).toContain("webuntisAutoSyncCards: boolean('webuntis_auto_sync_cards')");
   });
+
+  it('migration history and schema.ts both declare timeout_incidents_red_card_id_idx', () => {
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_red_card_id_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?red_card_id"?\s*\)\s+WHERE\s+red_card_id\s+IS\s+NOT\s+NULL/i,
+    );
+    expect(schemaSource).toMatch(
+      /index\('timeout_incidents_red_card_id_idx'\)\s*\.on\(\s*t\.redCardId,?\s*\)\s*\.where\(sql`red_card_id IS NOT NULL`\)/,
+    );
+  });
 });
