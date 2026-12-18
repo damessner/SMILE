@@ -158,6 +158,29 @@ struct AccountSheetView: View {
                     }
                 }
 
+                Section("Hilfe & Support") {
+                    if let manualURL = docURL("SMILE_Benutzerhandbuch.pdf") {
+                        Link(destination: manualURL) {
+                            Label("Benutzerhandbuch (PDF)", systemImage: "book.closed")
+                        }
+                    }
+                    if let guideURL = docURL("SMILE_Bewertungs_Guide.pdf") {
+                        Link(destination: guideURL) {
+                            Label("Bewertungs-Guide (PDF)", systemImage: "checklist")
+                        }
+                    }
+                    if let supportURL = docURL("support.html") {
+                        Link(destination: supportURL) {
+                            Label("FAQ & Support-Seite", systemImage: "questionmark.circle")
+                        }
+                    }
+                    if let mailURL = URL(string: "mailto:smile@ms-telfs.at") {
+                        Link(destination: mailURL) {
+                            Label("Support per E-Mail (smile@ms-telfs.at)", systemImage: "envelope")
+                        }
+                    }
+                }
+
                 Section("Sicherheit") {
                     if hasSavedCredentials {
                         Button(role: .destructive) {
@@ -198,6 +221,14 @@ struct AccountSheetView: View {
         .onAppear {
             hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
         }
+    }
+
+    private func docURL(_ filename: String) -> URL? {
+        guard !api.isDemoMode,
+              let base = APIClient.normalizeServerURL(api.baseURL) else {
+            return nil
+        }
+        return URL(string: "\(base)/docs/\(filename)")
     }
 
     private func roleLabel(_ role: String) -> String {
