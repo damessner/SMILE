@@ -76,8 +76,16 @@ describe('forbidden path matching', () => {
     'certs/server.pem',
     'certs/private.key',
     'certs/keystore.p12',
+    'ios/AuthKey_1234ABCD.p8',
     '.github-token',
     'ios_signing/dist.mobileprovision',
+    'ios/SMILE_AppStore.mobileprovision',
+    'ios/SMILE.certSigningRequest',
+    'android/release.jks',
+    'android/app/upload.keystore',
+    'android/keystore.properties',
+    'generated_rclone.conf',
+    'scripts/generated_rclone.conf',
   ];
 
   for (const p of blockedPaths) {
@@ -97,6 +105,9 @@ describe('forbidden path matching', () => {
     'client/src/App.tsx',
     'scripts/pre-commit-check.mjs',
     'README.md',
+    'android/app/src/main/assets/smile-internal-ca.cer',
+    'docs/smile-internal-ca.cer',
+    'ios/SMILE/Resources/smile-internal-ca.cer',
   ];
 
   for (const p of allowedPaths) {
@@ -168,6 +179,118 @@ describe('secret pattern detection and allowlists', () => {
     );
     assert.deepEqual(
       scanAddedLineForSecrets('DATABASE_URL: postgres://smile_test:password@127.0.0.1:5432/smile_db_test', '.github/workflows/ci.yml'),
+      [],
+    );
+  });
+
+  it('detects hardcoded Android keystore passwords while allowing placeholders and Gradle lookups', () => {
+    const storeSecret = ['ReleaseStore', 'Pass2026!'].join('');
+    const keySecret = ['ReleaseKey', 'Pass2026!'].join('');
+    const storeLine = ['store', 'Password=', storeSecret].join('');
+    const keyLine = ['key', 'Password = "', keySecret, '"'].join('');
+
+    const storeFindings = scanAddedLineForSecrets(storeLine, 'android/signing.properties');
+    assert.equal(storeFindings.length, 1);
+    assert.equal(storeFindings[0].rule, 'secret-keystore-password');
+    assert.ok(!storeFindings[0].message.includes(storeSecret));
+
+    const keyFindings = scanAddedLineForSecrets(keyLine, 'android/app/build.gradle.kts');
+    assert.equal(keyFindings.length, 1);
+    assert.equal(keyFindings[0].rule, 'secret-keystore-password');
+    assert.ok(!keyFindings[0].message.includes(keySecret));
+
+    // Safe documentation ellipses, Gradle property lookups, env vars, and placeholders are allowed
+    assert.deepEqual(scanAddedLineForSecrets('storePassword=...', 'android/README.md'), []);
+    assert.deepEqual(scanAddedLineForSecrets('keyPassword=...', 'android/README.md'), []);
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        '        //   storeFile=..., storePassword=..., keyAlias=..., keyPassword=...',
+        'android/app/build.gradle.kts',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        'storePassword = props.getProperty("storePassword")',
+        'android/app/build.gradle.kts',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets(
+        'keyPassword = props.getProperty("keyPassword")',
+        'android/app/build.gradle.kts',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('storePassword=${ANDROID_KEYSTORE_PASSWORD}', 'scripts/build.sh'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('keyPassword=CHANGE_ME', 'docs/ANDROID_APP.md'),
+      [],
+    );
+  });
+
+  it('detects rclone credentials and OAuth tokens while allowing placeholders and variable references', () => {
+    const accessToken = ['eyJ0eXAiOiJKV1QiLCJhbGci', 'OiJSUzI1NiJ9.real_payload'].join('');
+    const refreshToken = ['0.AXoA_real_refresh_', 'token_material_98765'].join('');
+    const tokenLine = [
+      'token',
+      ` = {"access_token":"${accessToken}","token_type":"Bearer","refresh_token":"${refreshToken}"}`,
+    ].join('');
+
+    const tokenFindings = scanAddedLineForSecrets(tokenLine, 'rclone.conf');
+    assert.equal(tokenFindings.length, 1);
+    assert.equal(tokenFindings[0].rule, 'secret-rclone-credential');
+    assert.ok(!tokenFindings[0].message.includes(accessToken));
+    assert.ok(!tokenFindings[0].message.includes(refreshToken));
+
+    const obscuredSalt = ['q8X2vL9mN4pR7sT1wY5zB3cD6fG0hJ', '2kM8nP4q'].join('');
+    const saltLine = ['pass', `word2 = ${obscuredSalt}`].join('');
+    const saltFindings = scanAddedLineForSecrets(saltLine, 'rclone.conf');
+    assert.equal(saltFindings.length, 1);
+    assert.equal(saltFindings[0].rule, 'secret-rclone-credential');
+    assert.ok(!saltFindings[0].message.includes(obscuredSalt));
+
+    const obscuredPass = ['aB3cD5eF7gH9iJ1kL3mN5oP7qR9sT1', 'uV3wX5yZ'].join('');
+    const passLine = ['pass', `word = ${obscuredPass}`].join('');
+    const passFindings = scanAddedLineForSecrets(passLine, 'rclone.conf');
+    assert.equal(passFindings.length, 1);
+    assert.equal(passFindings[0].rule, 'secret-rclone-credential');
+    assert.ok(!passFindings[0].message.includes(obscuredPass));
+
+    const clientSecret = ['GOCSPX-real_client_', 'secret_value_12345'].join('');
+    const clientSecretLine = ['client_', `secret = ${clientSecret}`].join('');
+    const clientSecretFindings = scanAddedLineForSecrets(clientSecretLine, 'rclone.conf');
+    assert.equal(clientSecretFindings.length, 1);
+    assert.equal(clientSecretFindings[0].rule, 'secret-rclone-credential');
+    assert.ok(!clientSecretFindings[0].message.includes(clientSecret));
+
+    // Safe variable references and placeholders are allowed
+    assert.deepEqual(
+      scanAddedLineForSecrets('token = ${TOKEN_JSON}', 'scripts/setup-m365-rclone.sh'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('token = {token_blob}', 'scripts/setup_m365_rclone.py'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('token = {"access_token":"..."}', 'docs/backup.md'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('password = $OBSCURED_PASS', 'scripts/setup-gdrive-backup.sh'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('password2 = $OBSCURED_SALT', 'scripts/setup-gdrive-backup.sh'),
+      [],
+    );
+    assert.deepEqual(
+      scanAddedLineForSecrets('client_secret = CHANGE_ME', 'docs/backup.md'),
       [],
     );
   });
@@ -357,6 +480,77 @@ describe('end-to-end git hook and CI guard behavior', () => {
       assert.equal(ciResult.ok, false);
       assert.ok(ciResult.pathViolations.some((v) => v.file === 'backup_2026.zip'));
       assert.ok(ciResult.secretViolations.some((v) => v.rule === 'secret-github-token'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('CI mode catches signing artifacts, generated_rclone.conf, and keystore/rclone secrets bypassed with --no-verify', () => {
+    const dir = makeTempGitRepo();
+    try {
+      const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: dir,
+        encoding: 'utf8',
+      }).trim();
+
+      mkdirSync(join(dir, 'android'), { recursive: true });
+      mkdirSync(join(dir, 'ios'), { recursive: true });
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+
+      const ksPass = ['SuperSecret', 'Keystore99!'].join('');
+      const rcloneToken = ['eyJ0eXAiOiJKV1QiLCJhbGci', 'OiJSUzI1NiJ9.leaked'].join('');
+
+      writeFileSync(join(dir, 'android', 'release.jks'), 'jks-bytes');
+      writeFileSync(join(dir, 'android', 'keystore.properties'), ['store', `Password=${ksPass}\n`].join(''));
+      writeFileSync(join(dir, 'ios', 'AuthKey_TEST1234.p8'), 'p8-bytes');
+      writeFileSync(join(dir, 'ios', 'SMILE.mobileprovision'), 'profile-bytes');
+      writeFileSync(join(dir, 'scripts', 'generated_rclone.conf'), '[m365]\n');
+      writeFileSync(
+        join(dir, 'notes.txt'),
+        [
+          ['key', `Password=${ksPass}`].join(''),
+          ['token', ` = {"access_token":"${rcloneToken}","token_type":"Bearer"}`].join(''),
+          '',
+        ].join('\n'),
+      );
+
+      execFileSync(
+        'git',
+        [
+          'add',
+          '-f',
+          'android/release.jks',
+          'android/keystore.properties',
+          'ios/AuthKey_TEST1234.p8',
+          'ios/SMILE.mobileprovision',
+          'scripts/generated_rclone.conf',
+          'notes.txt',
+        ],
+        { cwd: dir, stdio: 'pipe' },
+      );
+      execFileSync('git', ['commit', '-m', 'bypassed signing and rclone secrets', '--no-verify'], {
+        cwd: dir,
+        stdio: 'pipe',
+      });
+
+      const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: dir,
+        encoding: 'utf8',
+      }).trim();
+
+      const ciResult = runGuard({ cwd: dir, ci: true, base: baseSha, head: headSha });
+      assert.equal(ciResult.ok, false);
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'android/release.jks'));
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'android/keystore.properties'));
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'ios/AuthKey_TEST1234.p8'));
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'ios/SMILE.mobileprovision'));
+      assert.ok(ciResult.pathViolations.some((v) => v.file === 'scripts/generated_rclone.conf'));
+      assert.ok(ciResult.secretViolations.some((v) => v.rule === 'secret-keystore-password'));
+      assert.ok(ciResult.secretViolations.some((v) => v.rule === 'secret-rclone-credential'));
+      for (const v of ciResult.secretViolations) {
+        assert.ok(!v.message.includes(ksPass), 'Keystore password must not appear in violation message');
+        assert.ok(!v.message.includes(rcloneToken), 'Rclone token must not appear in violation message');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
