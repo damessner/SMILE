@@ -5,6 +5,7 @@ import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import { escapeCsvCell } from '../../lib/csvExport';
 import { getTimeoutHistory, type TimeoutHistoryParams } from '../../services/api';
+import { IconButton } from '../ui';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -220,20 +221,21 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Schüler*in suchen…"
               aria-label="Schüler*in im Verlauf suchen"
-              className="field focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
+              className="field focus-ring h-9 pl-8 pr-8 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
             />
             {searchInput && (
-              <button
-                type="button"
-                aria-label="Suche leeren"
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Suche leeren"
                 onClick={() => {
                   setSearchInput('');
                   setDebouncedSearch('');
                 }}
-                className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
               >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             )}
           </div>
 
