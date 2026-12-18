@@ -10,11 +10,15 @@ struct SchulalltagView: View {
     @State private var pupils: [PupilWithData] = []
     @State private var classCards: [ClassCardItem] = []
     @State private var classTimeouts: [TimeoutIncident] = []
+    @State private var classAbsences: [WebUntisAbsenceItem] = []
+    @State private var absencesStatus: ClassAbsencesStatus = .idle
     @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
 
     @State private var searchQuery = ""
     @State private var selectedRankFilter: AssessmentRank? = nil
+    @State private var hideAbsent = false
+    @State private var absenceClockTick = Date()
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -24,6 +28,7 @@ struct SchulalltagView: View {
     // Multi-select & bulk card state
     @State private var isSelectionMode = false
     @State private var selectedPupilIds: Set<Int> = []
+    @State private var wholeClassSelectionActive = false
     @State private var pendingBulkCardType: BulkCardKind?
     @State private var undoBatch: BulkUndoBatch?
     @State private var undoDismissTask: Task<Void, Never>?
@@ -145,7 +150,11 @@ struct SchulalltagView: View {
         return nil
     }
 
-    private var filteredPupils: [PupilWithData] {
+    private var activeAbsenceByPupilId: [Int: ActivePupilAbsence] {
+        AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
+    }
+
+    private var baseFilteredPupils: [PupilWithData] {
         pupils.filter { p in
             let matchesSearch = searchQuery.isEmpty || p.fullName.localizedCaseInsensitiveContains(searchQuery)
             let matchesRank = selectedRankFilter == nil || p.effectiveRank(forSubject: displayedSubjectCode) == selectedRankFilter
@@ -153,9 +162,30 @@ struct SchulalltagView: View {
         }
     }
 
-        return AnyView(
-            EmptyView()
+    private var absentPupilCount: Int {
+        let activeMap = activeAbsenceByPupilId
+        return baseFilteredPupils.filter { activeMap[$0.id] != nil }.count
+    }
+
+    private var filteredPupils: [PupilWithData] {
+        guard hideAbsent else { return baseFilteredPupils }
+        let activeMap = activeAbsenceByPupilId
+        return baseFilteredPupils.filter { activeMap[$0.id] == nil }
+    }
+
+    private var selectedAbsentCount: Int {
+        let activeMap = activeAbsenceByPupilId
+        return pupils.filter { selectedPupilIds.contains($0.id) && activeMap[$0.id] != nil }.count
+    }
+
+    private var skippedAbsentIds: [Int] {
+        AbsenceEvaluator.computeSkippedAbsentIds(
+            baseFilteredPupilIds: baseFilteredPupils.map(\.id),
+            activeAbsenceIds: Set(activeAbsenceByPupilId.keys),
+            selectedIds: selectedPupilIds,
+            wholeClassSelectionActive: wholeClassSelectionActive
         )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,14 +239,20 @@ struct SchulalltagView: View {
                                 .font(.caption.weight(.bold))
                             Spacer()
                             if isSelectionMode {
-                                let selectableIds = Array(filteredPupils.prefix(Self.maxBulkSelection).map(\.id))
+                                let selectableIds = AbsenceEvaluator.selectWholeClassPresentIds(
+                                    filteredPupilIds: filteredPupils.map(\.id),
+                                    activeAbsenceIds: Set(activeAbsenceByPupilId.keys),
+                                    maxBulkSelection: Self.maxBulkSelection
+                                )
                                 let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy { selectedPupilIds.contains($0) }
                                 Button(allSelected ? "Auswahl leeren" : "Alle auswählen") {
                                     Haptics.impact(.light)
                                     if allSelected {
                                         selectedPupilIds.removeAll()
+                                        wholeClassSelectionActive = false
                                     } else {
                                         selectedPupilIds = Set(selectableIds)
+                                        wholeClassSelectionActive = true
                                     }
                                 }
                                 .font(.caption.weight(.bold))
@@ -388,10 +424,22 @@ struct SchulalltagView: View {
                 await refreshFromServer()
             }
         }
+        .task(id: classAbsences.isEmpty) {
+            // Re-evaluate active absence windows every 60s while visible.
+            guard !classAbsences.isEmpty else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard !Task.isCancelled else { break }
+                absenceClockTick = Date()
+            }
+        }
         .onChange(of: selectedClassId) { _, newId in
-            // Switching classes always clears active multi-select so teachers never
-            // issue cards to an unintended class.
+            // Switching classes always clears active multi-select, hide-absent toggle,
+            // and stale absence records so teachers never see stale class state.
             exitSelectionMode()
+            hideAbsent = false
+            classAbsences = []
+            absencesStatus = newId != nil ? .loading : .idle
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
             }
@@ -473,6 +521,12 @@ struct SchulalltagView: View {
                     rankFilterChip(title: "Meister", rank: .meister)
                     rankFilterChip(title: "Geselle", rank: .geselle)
                     rankFilterChip(title: "Lehrling", rank: .lehrling)
+
+                    if absentPupilCount > 0 {
+                        hideAbsentChip
+                    } else if absencesStatus == .disconnected || absencesStatus == .unavailable {
+                        absencesUnavailableChip
+                    }
                 }
             }
         }
@@ -503,6 +557,59 @@ struct SchulalltagView: View {
         }
     }
 
+    private var hideAbsentChip: some View {
+        Button {
+            Haptics.impact(.light)
+            hideAbsent.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .font(.caption2.weight(.semibold))
+                Text("\(absentPupilCount) abwesend · \(hideAbsent ? "Anzeigen" : "Ausblenden")")
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(hideAbsent ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(hideAbsent ? 0.35 : 0.22), lineWidth: 1)
+            )
+            .foregroundStyle(hideAbsent ? .white : .secondary)
+        }
+    }
+
+    private var absencesUnavailableChip: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.caption2)
+            Text("Abwesenheiten nicht verfügbar")
+                .font(.caption2.weight(.medium))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.05), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        )
+        .foregroundStyle(.secondary)
+    }
+
+    private func absenceBadge(for absence: ActivePupilAbsence) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.system(size: 9, weight: .semibold))
+            Text(absence.pillLabel)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(Color.white.opacity(0.12), in: Capsule())
+        .foregroundStyle(Color.white.opacity(0.82))
+    }
+
     private func pupilRow(for pupil: PupilWithData) -> some View {
         let rank = pupil.effectiveRank(forSubject: displayedSubjectCode)
         let greenCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "green" }.count
@@ -511,7 +618,9 @@ struct SchulalltagView: View {
         let timeoutCount = classTimeouts.filter { $0.pupil_id == pupil.id && !$0.isCooldown }.count
         let cooldownCount = classTimeouts.filter { $0.pupil_id == pupil.id && $0.isCooldown }.count
         let activeIncident = classTimeouts.first { $0.pupil_id == pupil.id && $0.status == "active" }
+        let activeAbsence = activeAbsenceByPupilId[pupil.id]
         let isSelected = selectedPupilIds.contains(pupil.id)
+        let shouldDim = activeAbsence != nil && !(isSelectionMode && isSelected)
 
         if isSelectionMode {
             return AnyView(
@@ -538,14 +647,19 @@ struct SchulalltagView: View {
                             .fill(rank.color)
                             .frame(width: 5, height: 36)
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(pupil.fullName)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            Text(rank.rawValue)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(rank.color)
+                            HStack(spacing: 6) {
+                                Text(rank.rawValue)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(rank.color)
+                                if let absence = activeAbsence {
+                                    absenceBadge(for: absence)
+                                }
+                            }
                         }
 
                         Spacer(minLength: 4)
@@ -558,6 +672,7 @@ struct SchulalltagView: View {
                         )
                     }
                     .padding(.vertical, 4)
+                    .opacity(shouldDim ? 0.6 : 1.0)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -568,7 +683,7 @@ struct SchulalltagView: View {
             ViewThatFits(in: .horizontal) {
                 // Wide layout (iPad / Landscape)
                 HStack(spacing: 10) {
-                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident, activeAbsence: activeAbsence)
                     Spacer(minLength: 4)
                     countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
                     actionButtonsBlock(for: pupil, activeIncident: activeIncident)
@@ -577,7 +692,7 @@ struct SchulalltagView: View {
                 // Compact layout (iPhone Portrait)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident, activeAbsence: activeAbsence)
                         Spacer()
                         countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
                     }
@@ -588,6 +703,7 @@ struct SchulalltagView: View {
                 }
             }
             .padding(.vertical, 4)
+            .opacity(shouldDim ? 0.6 : 1.0)
         )
     }
 
@@ -606,6 +722,7 @@ struct SchulalltagView: View {
     private func exitSelectionMode() {
         isSelectionMode = false
         selectedPupilIds.removeAll()
+        wholeClassSelectionActive = false
     }
 
     private func showUndoBanner(_ batch: BulkUndoBatch) {
@@ -635,6 +752,7 @@ struct SchulalltagView: View {
                     Button("Auswahl leeren") {
                         Haptics.impact(.light)
                         selectedPupilIds.removeAll()
+                        wholeClassSelectionActive = false
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -646,6 +764,60 @@ struct SchulalltagView: View {
                 }
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.blue)
+            }
+
+            if !skippedAbsentIds.isEmpty {
+                HStack(spacing: 8) {
+                    Text(
+                        skippedAbsentIds.count == 1
+                            ? "1 abwesend übersprungen"
+                            : "\(skippedAbsentIds.count) abwesende übersprungen"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+
+                    Spacer()
+
+                    Button("Abwesende einschließen") {
+                        Haptics.impact(.light)
+                        selectedPupilIds = AbsenceEvaluator.includeAbsentIds(
+                            currentSelected: selectedPupilIds,
+                            skippedAbsentIds: skippedAbsentIds,
+                            maxBulkSelection: Self.maxBulkSelection
+                        )
+                        if hideAbsent {
+                            hideAbsent = false
+                        }
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.blue)
+                }
+            }
+
+            if selectedAbsentCount > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Text(
+                        selectedAbsentCount == 1
+                            ? "1 abwesende*r Schüler*in eingeschlossen"
+                            : "\(selectedAbsentCount) abwesende Schüler*innen eingeschlossen"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                )
             }
 
             HStack(spacing: 10) {
@@ -752,13 +924,18 @@ struct SchulalltagView: View {
         .padding(.bottom, 8)
     }
 
-    private func pupilNameContent(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+    private func pupilNameContent(
+        pupil: PupilWithData,
+        rank: AssessmentRank,
+        activeIncident: TimeoutIncident?,
+        activeAbsence: ActivePupilAbsence?
+    ) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 4)
                 .fill(rank.color)
                 .frame(width: 5, height: 36)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(pupil.fullName)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
@@ -768,6 +945,10 @@ struct SchulalltagView: View {
                     Text(rank.rawValue)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(rank.color)
+
+                    if let absence = activeAbsence {
+                        absenceBadge(for: absence)
+                    }
 
                     if let active = activeIncident {
                         Text(active.isCooldown ? "❄️ Im Cool-Down" : "⏱️ Im Time-Out")
@@ -782,11 +963,21 @@ struct SchulalltagView: View {
         }
     }
 
-    private func pupilNameTile(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+    private func pupilNameTile(
+        pupil: PupilWithData,
+        rank: AssessmentRank,
+        activeIncident: TimeoutIncident?,
+        activeAbsence: ActivePupilAbsence?
+    ) -> some View {
         Button {
             selectedPupilHistory = pupil
         } label: {
-            pupilNameContent(pupil: pupil, rank: rank, activeIncident: activeIncident)
+            pupilNameContent(
+                pupil: pupil,
+                rank: rank,
+                activeIncident: activeIncident,
+                activeAbsence: activeAbsence
+            )
         }
         .buttonStyle(.plain)
     }
@@ -964,20 +1155,46 @@ struct SchulalltagView: View {
         }
     }
 
+    private func fetchAbsencesResult(classId: Int) async -> (absences: [WebUntisAbsenceItem], status: ClassAbsencesStatus) {
+        do {
+            let response = try await api.getWebUntisAbsences(
+                date: AbsenceEvaluator.localDateKey(),
+                classId: classId
+            )
+            return (response.absences, .loaded)
+        } catch {
+            let status: ClassAbsencesStatus = AbsenceEvaluator.isWebUntisNotConnectedError(error)
+                ? .disconnected
+                : .unavailable
+            return ([], status)
+        }
+    }
+
     private func loadClassDetails(classId: Int) async {
         do {
             async let pupilsRes = api.getClassPupils(classId: classId)
             async let cardsRes = api.getClassCards(classId: classId)
             async let timeoutsRes = api.getClassTimeouts(classId: classId)
             async let activeRes = try? api.getActiveTimeouts()
+            async let absencesRes = fetchAbsencesResult(classId: classId)
 
-            let (pData, cData, tData, activeData) = try await (pupilsRes, cardsRes, timeoutsRes, activeRes)
-            self.pupils = pData.pupils
-            self.classCards = cData
-            self.classTimeouts = tData
+            let (pData, cData, tData, activeData, absencesData) = try await (
+                pupilsRes,
+                cardsRes,
+                timeoutsRes,
+                activeRes,
+                absencesRes
+            )
             if let active = activeData {
                 onActiveCountChanged(active.count)
             }
+            guard self.selectedClassId == classId else { return }
+            self.pupils = pData.pupils
+            self.classCards = cData
+            self.classTimeouts = tData
+            self.classAbsences = absencesData.absences
+            self.absencesStatus = absencesData.status
+            self.absenceClockTick = Date()
         } catch {
             errorMessage = error.localizedDescription
         }

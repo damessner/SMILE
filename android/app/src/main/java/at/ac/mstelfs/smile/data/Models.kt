@@ -512,3 +512,52 @@ data class PupilBehaviorProfile(
     val calculation: PupilStageCalculation,
     val actions: List<PupilBehaviorActionItem>? = null,
 )
+
+// MARK: - WebUntis Absences
+
+@Serializable
+data class WebUntisAbsenceItem(
+    val id: Int,
+    val studentId: Int,
+    val studentName: String? = null,
+    val classId: Int? = null,
+    val className: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val reason: String? = null,
+    val excused: Boolean = false,
+    val text: String? = null,
+)
+
+@Serializable
+data class WebUntisAbsencesResponse(
+    val absences: List<WebUntisAbsenceItem> = emptyList(),
+)
+
+enum class ClassAbsencesStatus {
+    Idle,
+    Loading,
+    Loaded,
+    Disconnected,
+    Unavailable,
+}
+
+data class ActivePupilAbsence(
+    val studentId: Int,
+    val absence: WebUntisAbsenceItem,
+    val timeRangeLabel: String?,
+    val excused: Boolean,
+    val reason: String?,
+) {
+    val pillDetails: String
+        get() = listOfNotNull(
+            timeRangeLabel,
+            if (excused) "Entschuldigt" else "Unentschuldigt",
+        ).joinToString(" · ")
+
+    val pillLabel: String
+        get() = if (pillDetails.isNotEmpty()) "Abwesend · $pillDetails" else "Abwesend"
+}
+
