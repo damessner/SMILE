@@ -400,7 +400,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = filename;
+      a.download = filename || `lernwerkstatt_verlauf_${toLocalIsoDate(new Date())}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       if (truncated) {

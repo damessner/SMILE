@@ -950,8 +950,7 @@ export async function exportTimeoutHistoryCsv(
   const blob = await res.blob();
   const disposition = res.headers.get('content-disposition') ?? '';
   const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
-  const fallbackDate = new Date().toISOString().slice(0, 10);
-  const filename = filenameMatch?.[1] || `lernwerkstatt_verlauf_${fallbackDate}.csv`;
+  const filename = filenameMatch?.[1] ?? '';
   const truncated = res.headers.get('x-export-truncated') === 'true';
   return { blob, filename, truncated };
 }

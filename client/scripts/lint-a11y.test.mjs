@@ -602,7 +602,7 @@ describe('lint-a11y hover-only disclosure guardrails', () => {
     const code = `
       export function AccessibleClampedCard({ text }: { text: string }) {
         return (
-          <div className="group" tabIndex={0}>
+          <div className="group" role="region" aria-label="Notiz" tabIndex={0}>
             <p className="line-clamp-2 hover:line-clamp-none group-focus-within:line-clamp-none">{text}</p>
             <p className="line-clamp-2 hover:line-clamp-none focus-within:line-clamp-none">{text}</p>
           </div>
@@ -635,7 +635,7 @@ describe('lint-a11y hover-only disclosure guardrails', () => {
         return (
           <>
             <span title="Detail">Visible label</span>
-            <span className="w-2 h-2 rounded-full bg-positive" title="Aktuelle Stunde" />
+            <span className="w-2 h-2 rounded-full bg-positive" aria-hidden="true" />
           </>
         );
       }
