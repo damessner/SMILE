@@ -182,6 +182,8 @@ interface KpiDef {
   /** Visually emphasized tile (the positive/Grün KPI is the headline metric). */
   highlight?: boolean;
   key: string;
+  /** Optional card type for opening the Incident Drill-Down Drawer. */
+  cardType?: PupilHistoryEntryType;
   emoji: string;
   label: string;
   tag: string;
@@ -194,14 +196,21 @@ interface KpiDef {
   format?: (count: number, total: number) => string;
 }
 
-const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
+const KpiCard: React.FC<{
+  def: KpiDef;
+  total: number;
+  selected?: boolean;
+  onSelect?: (cardType: PupilHistoryEntryType) => void;
+}> = ({ def, total, selected = false, onSelect }) => {
   const sharePct = total > 0 ? Math.round((def.count / total) * 100) : 0;
-  return (
-    <div
-      className={`surface-1 rounded-2xl p-3 shadow-md ${
-        def.highlight ? 'ring-2 ring-positive/50 border-positive/40 shadow-lg' : ''
-      }`}
-    >
+  const displayValue = def.format ? def.format(def.count, total) : def.count;
+  const ringClass = selected
+    ? 'ring-2 ring-accent border-accent bg-accent/10 shadow-lg'
+    : def.highlight
+      ? 'ring-2 ring-positive/50 border-positive/40 shadow-lg'
+      : '';
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-1 mb-1">
         <span className={`text-sm font-bold ${def.textClass}`}>
           {def.emoji} {def.label}
@@ -209,7 +218,7 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
         <Chip tone={def.chipTone}>{def.tag}</Chip>
       </div>
       <div className={`${def.highlight ? 'text-3xl' : 'text-2xl'} font-black tabular ${def.textClass}`}>
-        {def.format ? def.format(def.count, total) : def.count}
+        {displayValue}
       </div>
       <p className="text-2xs text-on-surface-muted mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
@@ -221,6 +230,27 @@ const KpiCard: React.FC<{ def: KpiDef; total: number }> = ({ def, total }) => {
           valueText={`${sharePct} % aller Einträge`}
         />
       </div>
+    </>
+  );
+
+  const cardType = def.cardType;
+  if (cardType && onSelect) {
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        aria-label={`${def.label}: ${displayValue} ${def.sub} – Vorfälle filtern`}
+        onClick={() => onSelect(cardType)}
+        className={`surface-1 rounded-2xl p-3 shadow-md w-full text-left transition focus-ring cursor-pointer hover:bg-surface-2/50 hover:border-accent/40 ${ringClass}`}
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <div className={`surface-1 rounded-2xl p-3 shadow-md ${ringClass}`}>
+      {body}
     </div>
   );
 };
@@ -798,6 +828,21 @@ function formatIncidentTimestamp(iso: string): string {
   return day ? `${day}, ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
 }
 
+const INCIDENT_CSV_PAGE_LIMIT = 200;
+const INCIDENT_CSV_MAX_ROWS = 2000;
+
+function formatIncidentCsvTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const datePart = d.toLocaleDateString('de-AT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+  return `${datePart} ${timePart}`;
+}
+
 export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   initialClassId,
   scope,
@@ -870,7 +915,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerLoadingMore, setDrawerLoadingMore] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [drawerExporting, setDrawerExporting] = useState(false);
+  const [drawerExportNotice, setDrawerExportNotice] = useState<string | null>(null);
+  const [drawerExportError, setDrawerExportError] = useState<string | null>(null);
   const drawerGenerationRef = useRef(0);
+  const drawerExportGenerationRef = useRef(0);
 
   // Default: pupils with the most positive feedback first — the positive is the
   // headline of this view, incidents are one click away via the column headers.
@@ -999,6 +1048,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, drawerQuery],
   );
 
+  const drawerExportScopeKey = `${selectedClassId}|${resolvedRange.startDate ?? ''}|${resolvedRange.endDate ?? ''}|${drilldown?.day ?? ''}|${drilldown?.period ?? ''}|${drilldown?.tagId ?? ''}|${drilldown?.cardType ?? ''}|${drawerQuery}`;
+
+  useEffect(() => {
+    void drawerExportScopeKey;
+    drawerExportGenerationRef.current += 1;
+    setDrawerExporting(false);
+    setDrawerExportNotice(null);
+    setDrawerExportError(null);
+  }, [drawerExportScopeKey]);
+
   useEffect(() => {
     if (!drilldown || customRangeError) {
       return;
@@ -1015,7 +1074,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const handleToggleWeekday = (item: BarItem) => {
     const day = Number(item.key);
     if (!Number.isInteger(day)) return;
-    if (drilldown?.day === day && drilldown.period === undefined && !drilldown.tagId) {
+    if (
+      drilldown?.day === day &&
+      drilldown.period === undefined &&
+      !drilldown.tagId &&
+      !drilldown.cardType
+    ) {
       updateDrilldown(null);
     } else {
       updateDrilldown({ day });
@@ -1025,7 +1089,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const handleTogglePeriod = (item: BarItem) => {
     const period = Number(item.key);
     if (!Number.isInteger(period)) return;
-    if (drilldown?.period === period && drilldown.day === undefined && !drilldown.tagId) {
+    if (
+      drilldown?.period === period &&
+      drilldown.day === undefined &&
+      !drilldown.tagId &&
+      !drilldown.cardType
+    ) {
       updateDrilldown(null);
     } else {
       updateDrilldown({ period });
@@ -1033,7 +1102,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   const handleToggleHeatmapCell = (day: number, period: number) => {
-    if (drilldown?.day === day && drilldown?.period === period && !drilldown.tagId) {
+    if (
+      drilldown?.day === day &&
+      drilldown?.period === period &&
+      !drilldown.tagId &&
+      !drilldown.cardType
+    ) {
       updateDrilldown(null);
     } else {
       updateDrilldown({ day, period });
@@ -1041,10 +1115,144 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   const handleToggleTag = (item: TagBreakdownItem) => {
-    if (drilldown?.tagId === item.tagId) {
+    if (
+      drilldown?.tagId === item.tagId &&
+      drilldown.day === undefined &&
+      drilldown.period === undefined &&
+      !drilldown.cardType
+    ) {
       updateDrilldown(null);
     } else {
       updateDrilldown({ tagId: item.tagId, tagLabel: item.label });
+    }
+  };
+
+  const handleToggleCardType = (cardType: PupilHistoryEntryType) => {
+    if (
+      drilldown?.cardType === cardType &&
+      drilldown.day === undefined &&
+      drilldown.period === undefined &&
+      !drilldown.tagId
+    ) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ cardType });
+    }
+  };
+
+  /** Paginated CSV export of all incidents matching the active drill-down filter (capped at 2,000 rows). */
+  const exportDrilldownCsv = async () => {
+    if (!drilldown || drawerExporting || drawerLoading || drawerTotal === 0) return;
+    const generation = ++drawerExportGenerationRef.current;
+    setDrawerExporting(true);
+    setDrawerExportError(null);
+    setDrawerExportNotice(null);
+
+    try {
+      const collected: StatisticsIncidentItem[] = [];
+      let offset = 0;
+      let hasMore = true;
+      let totalReported = drawerTotal;
+
+      while (hasMore && collected.length < INCIDENT_CSV_MAX_ROWS) {
+        const res = await getStatisticsIncidents({
+          classId: selectedClassId,
+          startDate: resolvedRange.startDate,
+          endDate: resolvedRange.endDate,
+          weekday: drilldown.day ?? null,
+          period: drilldown.period ?? null,
+          tagId: drilldown.tagId ?? null,
+          cardType: drilldown.cardType ?? null,
+          q: drawerQuery.trim() || null,
+          limit: INCIDENT_CSV_PAGE_LIMIT,
+          offset,
+        });
+        if (generation !== drawerExportGenerationRef.current) return;
+        totalReported = res.total;
+        if (res.items.length === 0) break;
+        collected.push(...res.items);
+        offset += res.items.length;
+        hasMore = res.hasMore;
+      }
+
+      if (generation !== drawerExportGenerationRef.current) return;
+
+      const truncated =
+        totalReported > INCIDENT_CSV_MAX_ROWS ||
+        collected.length > INCIDENT_CSV_MAX_ROWS ||
+        (hasMore && collected.length >= INCIDENT_CSV_MAX_ROWS);
+      const exportRows = collected.slice(0, INCIDENT_CSV_MAX_ROWS);
+
+      if (exportRows.length === 0) {
+        setDrawerExportNotice('Keine Vorfälle für den Export vorhanden.');
+        return;
+      }
+
+      const header = [
+        'Datum',
+        'Typ',
+        'Schüler',
+        'Klasse',
+        'Lehrkraft',
+        'Tag',
+        'Notiz',
+        'Wochentag',
+        'Stunde',
+      ];
+      const rows = exportRows.map((item) => [
+        formatIncidentCsvTimestamp(item.timestamp),
+        INCIDENT_TYPE_META[item.type]?.label ?? item.type,
+        item.pupilName,
+        item.className,
+        item.teacherShort ?? '',
+        item.tagLabel ?? '',
+        item.note ?? '',
+        item.weekday != null ? (WEEKDAY_SHORT[item.weekday] ?? String(item.weekday)) : '',
+        item.period != null ? `${item.period}. Stunde` : '',
+      ]);
+
+      const csv = [header, ...rows]
+        .map((r) => r.map(escapeCsvCell).join(';'))
+        .join('\r\n');
+      const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const filterParts: string[] = [];
+      if (drilldown.cardType) filterParts.push(drilldown.cardType);
+      if (drilldown.day != null) filterParts.push(`tag${drilldown.day}`);
+      if (drilldown.period != null) filterParts.push(`std${drilldown.period}`);
+      if (drilldown.tagId) filterParts.push(`tag-${drilldown.tagId}`);
+      const filterSuffix = filterParts.length > 0 ? `_${filterParts.join('_')}` : '';
+      const rangeSuffix =
+        resolvedRange.startDate && resolvedRange.endDate
+          ? `_${resolvedRange.startDate}_${resolvedRange.endDate}`
+          : resolvedRange.startDate
+            ? `_ab_${resolvedRange.startDate}`
+            : resolvedRange.endDate
+              ? `_bis_${resolvedRange.endDate}`
+              : '';
+      a.download = `schulstatistik_vorfaelle_${selectedClassId}${filterSuffix}${rangeSuffix}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      if (truncated) {
+        const capLabel = INCIDENT_CSV_MAX_ROWS.toLocaleString('de-AT');
+        setDrawerExportNotice(
+          totalReported > INCIDENT_CSV_MAX_ROWS
+            ? `Export auf ${capLabel} von ${totalReported.toLocaleString('de-AT')} Vorfällen begrenzt.`
+            : `Export auf ${capLabel} Vorfälle begrenzt.`,
+        );
+      }
+    } catch (e) {
+      if (generation !== drawerExportGenerationRef.current) return;
+      setDrawerExportError(
+        e instanceof Error ? e.message : 'Der CSV-Export konnte nicht erstellt werden.',
+      );
+    } finally {
+      if (generation === drawerExportGenerationRef.current) {
+        setDrawerExporting(false);
+      }
     }
   };
 
@@ -1380,12 +1588,26 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   };
 
   const kpiDefs: KpiDef[] = [
-    { key: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-positive', textClass: 'text-positive', highlight: true },
-    { key: 'yellow', emoji: '🟡', label: 'Gelb', tag: 'Verwarnung', chipTone: 'amber', count: totals.yellow, sub: 'Gelbe Karten', colorClass: 'bg-amber-400', textClass: 'text-caution' },
-    { key: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-critical' },
-    { key: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-warning' },
-    { key: 'cooldown', emoji: '❄️', label: 'Cool-Down', tag: 'Auszeit', chipTone: 'sky', count: totals.cooldown, sub: 'Beruhigungsphasen', colorClass: 'bg-sky-400', textClass: 'text-info' },
+    { key: 'green', cardType: 'green', emoji: '🟢', label: 'Grün', tag: 'Anerkennung', chipTone: 'green', count: totals.green, sub: 'Grüne Karten', colorClass: 'bg-positive', textClass: 'text-positive', highlight: true },
+    { key: 'yellow', cardType: 'yellow', emoji: '🟡', label: 'Gelb', tag: 'Verwarnung', chipTone: 'amber', count: totals.yellow, sub: 'Gelbe Karten', colorClass: 'bg-amber-400', textClass: 'text-caution' },
+    { key: 'red', cardType: 'red', emoji: '🔴', label: 'Rot', tag: 'Disziplinar', chipTone: 'rose', count: totals.red, sub: 'Rote Karten', colorClass: 'bg-rose-500', textClass: 'text-critical' },
+    { key: 'timeout', cardType: 'timeout', emoji: '⏱️', label: 'Time-Out', tag: 'Lernwerkstatt', chipTone: 'orange', count: totals.timeout, sub: 'Time-Out Vorfälle', colorClass: 'bg-orange-500', textClass: 'text-warning' },
+    { key: 'cooldown', cardType: 'cooldown', emoji: '❄️', label: 'Cool-Down', tag: 'Auszeit', chipTone: 'sky', count: totals.cooldown, sub: 'Beruhigungsphasen', colorClass: 'bg-sky-400', textClass: 'text-info' },
     { key: 'positiveShare', emoji: '⭐', label: 'Positiv-Anteil', tag: 'Schwerpunkt', chipTone: 'green', count: totals.green, sub: 'Anteil grüner Karten an allen Einträgen', colorClass: 'bg-positive', textClass: 'text-positive', format: (c, total) => (total > 0 ? `${Math.round((c / total) * 100)}%` : '—') },
+  ];
+
+  const legendItems: Array<{
+    cardType: PupilHistoryEntryType;
+    tone: ChipTone;
+    dotClass: string;
+    label: string;
+    count: number;
+  }> = [
+    { cardType: 'green', tone: 'green', dotClass: 'bg-positive', label: 'Grün', count: totals.green },
+    { cardType: 'yellow', tone: 'amber', dotClass: 'bg-amber-400', label: 'Gelb', count: totals.yellow },
+    { cardType: 'red', tone: 'rose', dotClass: 'bg-rose-500', label: 'Rot', count: totals.red },
+    { cardType: 'timeout', tone: 'orange', dotClass: 'bg-orange-500', label: 'Time-Out', count: totals.timeout },
+    { cardType: 'cooldown', tone: 'sky', dotClass: 'bg-sky-400', label: 'Cool-Down', count: totals.cooldown },
   ];
 
   if (loadError && !data) {
@@ -1641,7 +1863,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         {/* KPI Cards: Pure Factual Numbers */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {kpiDefs.map((def) => (
-            <KpiCard key={def.key} def={def} total={totals.total} />
+            <KpiCard
+              key={def.key}
+              def={def}
+              total={totals.total}
+              selected={Boolean(def.cardType && drilldown?.cardType === def.cardType)}
+              onSelect={def.cardType ? handleToggleCardType : undefined}
+            />
           ))}
         </div>
 
@@ -1659,11 +1887,27 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              <Chip tone="green" icon={<span className="w-2.5 h-2.5 rounded-full bg-positive" />}>Grün: {totals.green}</Chip>
-              <Chip tone="amber" icon={<span className="w-2.5 h-2.5 rounded-full bg-amber-400" />}>Gelb: {totals.yellow}</Chip>
-              <Chip tone="rose" icon={<span className="w-2.5 h-2.5 rounded-full bg-rose-500" />}>Rot: {totals.red}</Chip>
-              <Chip tone="orange" icon={<span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}>Time-Out: {totals.timeout}</Chip>
-              <Chip tone="sky" icon={<span className="w-2.5 h-2.5 rounded-full bg-sky-400" />}>Cool-Down: {totals.cooldown}</Chip>
+              {legendItems.map((item) => {
+                const isSelected = drilldown?.cardType === item.cardType;
+                return (
+                  <button
+                    key={item.cardType}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleToggleCardType(item.cardType)}
+                    className={`rounded-lg transition focus-ring cursor-pointer ${
+                      isSelected ? 'ring-2 ring-accent' : 'hover:brightness-110'
+                    }`}
+                  >
+                    <Chip
+                      tone={item.tone}
+                      icon={<span className={`w-2.5 h-2.5 rounded-full ${item.dotClass}`} />}
+                    >
+                      {item.label}: {item.count}
+                    </Chip>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2171,15 +2415,44 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           <div className="p-4 border-b border-hairline flex flex-col gap-3 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-on-surface truncate">{drilldownTitle}</h2>
-              <IconButton
-                label="Schließen"
-                size="sm"
-                variant="secondary"
-                onClick={() => updateDrilldown(null)}
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={drawerLoading || drawerExporting || drawerTotal === 0}
+                  onClick={() => void exportDrilldownCsv()}
+                  title="Gefilterte Vorfälle als CSV herunterladen"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{drawerExporting ? 'Exportiere...' : 'CSV exportieren'}</span>
+                </Button>
+                <IconButton
+                  label="Schließen"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => updateDrilldown(null)}
+                >
+                  <X className="w-4 h-4" />
+                </IconButton>
+              </div>
             </div>
+
+            {drawerExportNotice && (
+              <p
+                role="status"
+                className="rounded-xl border border-caution/40 bg-caution/10 px-3 py-1.5 text-2xs text-on-surface"
+              >
+                {drawerExportNotice}
+              </p>
+            )}
+            {drawerExportError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-critical/40 bg-critical/10 px-3 py-1.5 text-2xs text-critical"
+              >
+                {drawerExportError}
+              </p>
+            )}
 
             {/* Active Filter Chips */}
             <div className="flex flex-wrap items-center gap-1.5">
