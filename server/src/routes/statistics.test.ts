@@ -279,15 +279,20 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     const now = Date.now();
     const daysAgo = (n: number) => new Date(now - n * 24 * 60 * 60 * 1000);
     database.rowsByTable.behavior_cards = [
-      // 3 days ago -> current 14d window
+      // 3 days ago -> current 14d window (negative)
       { id: 'c1', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: daysAgo(3), revokedAt: null },
-      // 20 days ago -> previous 14d window
-      { id: 'c2', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(20), revokedAt: null },
+      // 2 days ago -> green card must NOT count toward negative incident trend14d
+      { id: 'c-green', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(2), revokedAt: null },
+      // 4 days ago -> cooldown duplicate must NOT count toward negative incident trend14d
+      { id: 'c-cd', pupilId: 101, classId: 10, cardType: 'cooldown', createdAt: daysAgo(4), revokedAt: null },
+      // 20 days ago -> previous 14d window (negative)
+      { id: 'c2', pupilId: 101, classId: 10, cardType: 'red', createdAt: daysAgo(20), revokedAt: null },
       // 40 days ago -> outside both windows
       { id: 'c3', pupilId: 101, classId: 10, cardType: 'red', createdAt: daysAgo(40), revokedAt: null },
     ];
     database.rowsByTable.timeout_incidents = [
       { id: 't1', pupilId: 101, classId: 10, kind: 'timeout', sentAt: daysAgo(5), recordedAt: daysAgo(5), status: 'active' },
+      { id: 't-cd', pupilId: 101, classId: 10, kind: 'cooldown', sentAt: daysAgo(4), recordedAt: daysAgo(4), status: 'resolved' },
     ];
     database.rowsByTable.pupil_behavior_actions = [
       { pupilId: 101, stageLevel: -5, stageTitle: 'Mahnstufe 1', status: 'completed', actionDate: daysAgo(30), notes: 'alt', createdAt: daysAgo(30) },
@@ -305,7 +310,8 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(response.statusCode).toBe(200);
     expect(data.pupilCardStats).toHaveLength(1);
     const stats = data.pupilCardStats[0];
-    // current window: c1 (3d) + t1 (5d) = 2; previous window: c2 (20d) = 1
+    // current window: c1 (yellow, 3d) + t1 (timeout, 5d) = 2; previous window: c2 (red, 20d) = 1.
+    // Green card (c-green) and Cool-Down pair (c-cd + t-cd) are excluded.
     expect(stats.trend14d).toEqual({ prev: 1, curr: 2, delta: 1 });
     // latest action wins, not the older one
     expect(stats.lastAction).toMatchObject({
@@ -329,6 +335,99 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     expect(response.statusCode).toBe(200);
     expect(data.pupilCardStats[0].lastAction).toBeNull();
     expect(data.pupilCardStats[0].trend14d).toEqual({ prev: 0, curr: 0, delta: 0 });
+  });
+
+  it('shows trend14d = 0 for a pupil with only new green cards and Cool-Downs', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Hannah Moser', classId: 10, className: '3a', grade: 3 },
+    ];
+    const now = Date.now();
+    const daysAgo = (n: number) => new Date(now - n * 24 * 60 * 60 * 1000);
+    database.rowsByTable.behavior_cards = [
+      { id: 'g1', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(1), revokedAt: null },
+      { id: 'g2', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(2), revokedAt: null },
+      { id: 'cd-card', pupilId: 101, classId: 10, cardType: 'cooldown', createdAt: daysAgo(3), revokedAt: null },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      { id: 'cd-inc', pupilId: 101, classId: 10, kind: 'cooldown', sentAt: daysAgo(3), recordedAt: daysAgo(3), status: 'resolved' },
+    ];
+
+    const response = await app!.inject({ method: 'GET', url: '/api/statistics/overview' });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(data.pupilCardStats[0]).toMatchObject({ green: 2, cooldown: 1, total: 3 });
+    expect(data.pupilCardStats[0].trend14d).toEqual({ prev: 0, curr: 0, delta: 0 });
+  });
+
+  it('computes trend14d.prev across the preceding 14 days on short date ranges while keeping KPI totals bounded', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Jonas Berger', classId: 10, className: '3a', grade: 3 },
+    ];
+    // Short 7-day range ("Diese Woche"): 2026-12-07 .. 2026-12-13
+    // trendAnchorMs = 2026-12-13 23:59:59.999
+    // curr 14d window: (2026-11-29 23:59:59.999, 2026-12-13 23:59:59.999]
+    // prev 14d window: (2026-11-15 23:59:59.999, 2026-11-29 23:59:59.999]
+    database.rowsByTable.behavior_cards = [
+      // Inside selected week + curr 14d
+      { id: 'c-week', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 11, 10, 9, 0, 0), revokedAt: null },
+      // Before selected week, inside prev 14d
+      { id: 'c-prev-1', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: new Date(2026, 10, 20, 9, 0, 0), revokedAt: null },
+      { id: 'c-prev-2', pupilId: 101, classId: 10, cardType: 'red', createdAt: new Date(2026, 10, 25, 10, 0, 0), revokedAt: null },
+    ];
+    database.rowsByTable.timeout_incidents = [
+      // Before selected week, inside prev 14d
+      { id: 't-prev', pupilId: 101, classId: 10, kind: 'timeout', sentAt: new Date(2026, 10, 22, 11, 0, 0), recordedAt: new Date(2026, 10, 22, 11, 0, 0), status: 'resolved' },
+    ];
+
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=2026-12-07&endDate=2026-12-13',
+    });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+    // KPI totals stay strictly bounded to 2026-12-07..2026-12-13 (only c-week)
+    expect(data.cardsSummary.totals).toMatchObject({ yellow: 1, red: 0, timeout: 0, total: 1 });
+    expect(data.pupilCardStats[0]).toMatchObject({ yellow: 1, red: 0, timeout: 0, total: 1 });
+    // trend14d still compares curr (1) against prev (3) -> delta = -2
+    expect(data.pupilCardStats[0].trend14d).toEqual({ prev: 3, curr: 1, delta: -2 });
+  });
+
+  it('counts all date-filtered tagged pupil_behavior_actions in tagBreakdown separately from lastAction', async () => {
+    database.rowsByTable.school_classes = [{ id: 10, name: '3a', grade: 3 }];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Lukas Gruber', classId: 10, className: '3a', grade: 3 },
+    ];
+    database.rowsByTable.behavior_tags = [
+      { id: 'tag-eltern', targetType: 'stage_action', label: 'Elterngespräch', isActive: true, sortOrder: 1 },
+    ];
+    database.rowsByTable.pupil_behavior_actions = [
+      // Two tagged actions for the SAME pupil inside the active range -> both must count
+      { id: 'a1', pupilId: 101, stageLevel: -5, stageTitle: 'Stufe 1', status: 'completed', actionDate: new Date(2026, 11, 8, 9, 0, 0), tagId: 'tag-eltern', notes: 'Erstgespräch', createdAt: new Date(2026, 11, 8, 9, 0, 0) },
+      { id: 'a2', pupilId: 101, stageLevel: -6, stageTitle: 'Stufe 2', status: 'pending', actionDate: new Date(2026, 11, 11, 10, 0, 0), tagId: 'tag-eltern', notes: 'Folgegespräch', createdAt: new Date(2026, 11, 11, 10, 0, 0) },
+      // Tagged action outside the active range -> excluded from tagBreakdown
+      { id: 'a-old', pupilId: 101, stageLevel: -4, stageTitle: 'Alt', status: 'completed', actionDate: new Date(2026, 9, 1, 9, 0, 0), tagId: 'tag-eltern', notes: 'Alt', createdAt: new Date(2026, 9, 1, 9, 0, 0) },
+    ];
+
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/overview?startDate=2026-12-07&endDate=2026-12-13',
+    });
+    const data = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(data.tagBreakdown).toEqual([
+      {
+        tagId: 'tag-eltern',
+        label: 'Elterngespräch',
+        targetType: 'stage_action',
+        isActive: true,
+        count: 2,
+      },
+    ]);
   });
 
   it('preserves ordering and zero-entry classes/pupils across pre-indexed maps', async () => {
@@ -1063,5 +1162,101 @@ describe('GET /api/statistics/incidents drill-down endpoint', () => {
       url: '/api/statistics/incidents?weekday=7',
     });
     expect(badDay.statusCode).toBe(400);
+  });
+
+  it('returns stage_action records when tagId matches a stage_action tag or cardType includes stage_action', async () => {
+    database.rowsByTable.school_classes = [
+      { id: 10, name: '3a', grade: 3 },
+      { id: 20, name: '4b', grade: 4 },
+    ];
+    database.rowsByTable.teachers = [
+      { id: 1, shortName: 'MÜL', fullName: 'Maria Müller' },
+      { id: 2, shortName: 'HOF', fullName: 'Hans Hofer' },
+    ];
+    database.rowsByTable.behavior_tags = [
+      { id: 'tag-eltern', label: 'Elterngespräch', targetType: 'stage_action' },
+      { id: 'tag-stoerung', label: 'Unterrichtsstörung', targetType: 'yellow' },
+    ];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Lukas Gruber', classId: 10, className: '3a', grade: 3 },
+      { id: 201, fullName: 'Tobias Leitner', classId: 20, className: '4b', grade: 4 },
+    ];
+    database.rowsByTable.pupil_behavior_actions = [
+      {
+        id: 'act-1',
+        pupilId: 101,
+        teacherId: 1,
+        stageLevel: -5,
+        stageTitle: 'Mahnstufe 1',
+        status: 'completed',
+        actionDate: new Date(2026, 11, 11, 10, 15, 0),
+        tagId: 'tag-eltern',
+        notes: 'Gespräch mit Eltern zur Lernvereinbarung',
+      },
+      {
+        id: 'act-2',
+        pupilId: 201,
+        teacherId: 2,
+        stageLevel: -6,
+        stageTitle: 'Mahnstufe 2',
+        status: 'pending',
+        actionDate: new Date(2026, 11, 10, 14, 30, 0),
+        tagId: 'tag-eltern',
+        notes: 'Einladung zum Reflexionsgespräch',
+      },
+      {
+        id: 'act-outside',
+        pupilId: 101,
+        teacherId: 1,
+        stageLevel: -4,
+        stageTitle: 'Alt',
+        status: 'completed',
+        actionDate: new Date(2026, 9, 5, 9, 0, 0),
+        tagId: 'tag-eltern',
+        notes: 'Außerhalb Zeitraum',
+      },
+    ];
+
+    // Clicking a stage_action tag in TagBreakdownPanel sends tagId + date range
+    const byTagRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?tagId=tag-eltern&startDate=2026-12-07&endDate=2026-12-13',
+    });
+    expect(byTagRes.statusCode).toBe(200);
+    const byTag = byTagRes.json();
+    expect(byTag.total).toBe(2);
+    expect(byTag.items[0]).toMatchObject({
+      id: 'act-1',
+      source: 'action',
+      type: 'stage_action',
+      pupilId: 101,
+      pupilName: 'Lukas Gruber',
+      classId: 10,
+      className: '3a',
+      teacherShort: 'MÜL',
+      tagId: 'tag-eltern',
+      tagLabel: 'Elterngespräch',
+      stageTitle: 'Mahnstufe 1',
+      status: 'completed',
+      note: 'Gespräch mit Eltern zur Lernvereinbarung',
+    });
+    expect(byTag.items[1]).toMatchObject({
+      id: 'act-2',
+      source: 'action',
+      type: 'stage_action',
+      pupilName: 'Tobias Leitner',
+      stageTitle: 'Mahnstufe 2',
+      status: 'pending',
+    });
+
+    // Filtering by cardType=stage_action + classId=10 + keyword search
+    const byTypeRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?cardType=stage_action&classId=10&q=Lernvereinbarung',
+    });
+    expect(byTypeRes.statusCode).toBe(200);
+    const byType = byTypeRes.json();
+    expect(byType.total).toBe(1);
+    expect(byType.items[0].id).toBe('act-1');
   });
 });
