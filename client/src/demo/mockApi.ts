@@ -338,6 +338,12 @@ const STATISTICS = {
     { classId: 3, className: '3a', grade: 3, pupilCount: 23, green: 8, yellow: 3, red: 1, cooldown: 1, timeout: 2, totalCards: 15, totalIncidents: 4 },
     { classId: 4, className: '4c', grade: 4, pupilCount: 21, green: 2, yellow: 1, red: 0, cooldown: 1, timeout: 0, totalCards: 4, totalIncidents: 1 },
   ],
+  tagBreakdown: [
+    { tagId: 'tag-hilfsbereit', targetType: 'green', label: 'Hilfsbereitschaft', isActive: true, count: 14 },
+    { tagId: 'tag-stoerung', targetType: 'yellow', label: 'Unterrichtsstörung', isActive: true, count: 9 },
+    { tagId: 'tag-hausuebung', targetType: 'timeout', label: 'Hausübung vergessen', isActive: true, count: 5 },
+    { tagId: 'tag-elterngespraech', targetType: 'stage_action', label: 'Elterngespräch', isActive: true, count: 3 },
+  ],
   pupilCardStats: [
     { id: 107, fullName: 'Emma Pichler', classId: 3, className: '3a', grade: 3, green: 0, yellow: 1, red: 1, timeout: 1, cooldown: 0, total: 3, stage: { level: -5, title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', type: 'red' }, trend14d: { prev: 1, curr: 3, delta: 2 }, lastAction: { date: new Date(Date.now() - 2 * 86400000).toISOString(), stageLevel: -5, stageTitle: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', status: 'pending', notes: 'Elterngespräch vereinbart' } },
     { id: 103, fullName: 'Anna Hofer', classId: 3, className: '3a', grade: 3, green: 1, yellow: 2, red: 0, timeout: 1, cooldown: 0, total: 4, stage: { level: -5, title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', type: 'red' }, trend14d: { prev: 3, curr: 1, delta: -2 }, lastAction: null },
@@ -509,17 +515,61 @@ const FIXTURES: Record<string, unknown> = {
         period: 4,
         status: 'resolved',
       },
+      {
+        id: 'demo-act-1',
+        source: 'action' as const,
+        type: 'stage_action' as const,
+        pupilId: 107,
+        pupilName: 'Emma Pichler',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-elterngespraech',
+        tagLabel: 'Elterngespräch',
+        stageTitle: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft',
+        note: 'Gespräch mit Eltern zur Lernvereinbarung',
+        timestamp: new Date(2026, 10, 5, 10, 15, 0).toISOString(),
+        weekday: 4,
+        period: 3,
+        status: 'completed',
+      },
+      {
+        id: 'demo-act-2',
+        source: 'action' as const,
+        type: 'stage_action' as const,
+        pupilId: 108,
+        pupilName: 'Lukas Gruber',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'SLC',
+        tagId: 'tag-elterngespraech',
+        tagLabel: 'Elterngespräch',
+        stageTitle: 'Ermahnung und Zurechtweisung',
+        note: 'Einladung zum gemeinsamen Reflexionsgespräch',
+        timestamp: new Date(2026, 10, 4, 14, 30, 0).toISOString(),
+        weekday: 3,
+        period: null,
+        status: 'pending',
+      },
     ];
+    const cardType = typeof query.cardType === 'string' ? query.cardType.trim().toLowerCase() : '';
+    const tagId = typeof query.tagId === 'string' ? query.tagId.trim() : '';
     const q = typeof query.q === 'string' ? query.q.trim().toLowerCase() : '';
-    const filtered = q
-      ? sampleItems.filter((item) =>
-          [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase()
-            .includes(q),
-        )
-      : sampleItems;
+    let filtered = sampleItems.filter((item) => {
+      if (cardType && item.type !== cardType) return false;
+      if (tagId && item.tagId !== tagId) return false;
+      if (!cardType && !tagId && item.source === 'action') return false;
+      return true;
+    });
+    if (q) {
+      filtered = filtered.filter((item) =>
+        [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      );
+    }
     return {
       items: filtered,
       total: filtered.length,

@@ -218,6 +218,8 @@ const KpiCard: React.FC<{
 }> = ({ def, total, selected = false, onSelect }) => {
   const sharePct = total > 0 ? Math.round((def.count / total) * 100) : 0;
   const displayValue = def.format ? def.format(def.count, total) : def.count;
+  const cardType = def.cardType;
+  const isInteractive = Boolean(cardType && onSelect);
   const ringClass = selected
     ? 'ring-2 ring-accent border-accent bg-accent/10 shadow-lg'
     : def.highlight
@@ -225,7 +227,7 @@ const KpiCard: React.FC<{
       : '';
   const body = (
     <>
-      <div className="flex items-center justify-between gap-1 mb-1">
+      <div className="flex items-center justify-between gap-1 flex-wrap mb-1">
         <span className={`text-sm font-bold ${def.textClass}`}>
           {def.emoji} {def.label}
         </span>
@@ -236,18 +238,21 @@ const KpiCard: React.FC<{
       </div>
       <p className="text-2xs text-on-surface-muted mt-0.5">{def.sub}</p>
       <div className="mt-2 h-1.5" title={`${sharePct} % aller Einträge`}>
-        <Meter
-          track
-          value={sharePct}
-          className={def.colorClass}
-          label={`${def.label} Anteil`}
-          valueText={`${sharePct} % aller Einträge`}
-        />
+        {isInteractive ? (
+          <Meter track decorative value={sharePct} className={def.colorClass} />
+        ) : (
+          <Meter
+            track
+            value={sharePct}
+            className={def.colorClass}
+            label={`${def.label} Anteil`}
+            valueText={`${sharePct} % aller Einträge`}
+          />
+        )}
       </div>
     </>
   );
 
-  const cardType = def.cardType;
   if (cardType && onSelect) {
     return (
       <button
@@ -763,7 +768,7 @@ const VALID_CARD_TYPES = new Set<PupilHistoryEntryType>([
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const INCIDENT_TYPE_META: Record<
-  PupilHistoryEntryType,
+  StatisticsIncidentItem['type'],
   { label: string; tone: ChipTone }
 > = {
   green: { label: 'Grüne Karte', tone: 'green' },
@@ -771,6 +776,13 @@ const INCIDENT_TYPE_META: Record<
   red: { label: 'Rote Karte', tone: 'rose' },
   timeout: { label: 'Time-Out', tone: 'orange' },
   cooldown: { label: 'Cool-Down', tone: 'sky' },
+  stage_action: { label: 'Maßnahme', tone: 'amber' },
+};
+
+const ACTION_STATUS_META: Record<string, { label: string; tone: ChipTone }> = {
+  completed: { label: 'Erledigt', tone: 'green' },
+  pending: { label: 'Offen', tone: 'amber' },
+  acknowledged: { label: 'Bestätigt', tone: 'sky' },
 };
 
 const WEEKDAY_SHORT: Record<number, string> = {
@@ -1117,6 +1129,19 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     setDrilldown(next);
   };
 
+  const handleToggleCardType = (cardType: PupilHistoryEntryType) => {
+    if (
+      drilldown?.cardType === cardType &&
+      drilldown.day === undefined &&
+      drilldown.period === undefined &&
+      !drilldown.tagId
+    ) {
+      updateDrilldown(null);
+    } else {
+      updateDrilldown({ cardType });
+    }
+  };
+
   const handleToggleWeekday = (item: BarItem) => {
     const day = Number(item.key);
     if (!Number.isInteger(day)) return;
@@ -1170,19 +1195,6 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       updateDrilldown(null);
     } else {
       updateDrilldown({ tagId: item.tagId, tagLabel: item.label });
-    }
-  };
-
-  const handleToggleCardType = (cardType: PupilHistoryEntryType) => {
-    if (
-      drilldown?.cardType === cardType &&
-      drilldown.day === undefined &&
-      drilldown.period === undefined &&
-      !drilldown.tagId
-    ) {
-      updateDrilldown(null);
-    } else {
-      updateDrilldown({ cardType });
     }
   };
 
@@ -1910,7 +1922,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       <div className={drilldown ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : undefined}>
       <div className={`vt-stats space-y-4 ${drilldown ? 'xl:col-span-8 min-w-0' : ''}`}>
         {/* KPI Cards: Pure Factual Numbers */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div
+          className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${
+            drilldown ? '2xl:grid-cols-6' : 'lg:grid-cols-6'
+          }`}
+        >
           {kpiDefs.map((def) => (
             <KpiCard
               key={def.key}
@@ -2333,7 +2349,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   <SortableHeader label="⏱️ Time-Out" sortLabel="Nach Time-Out sortieren" sortKey="timeout" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-warning" />
                   <SortableHeader label="❄️ Cool-Down" sortLabel="Nach Cool-Down sortieren" sortKey="cooldown" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center text-info" />
                   <SortableHeader label="Gesamt" sortLabel="Nach Gesamt sortieren" sortKey="total" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center font-bold" />
-                  <SortableHeader label="Trend 14T" sortLabel="Nach Trend 14T sortieren" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor" />
+                  <SortableHeader label="Trend 14T" sortLabel="Nach Trend 14T sortieren" sortKey="trend14d" currentKey={sortKey} dir={sortDir} onSort={toggleSort} className="text-center" title="Trend der letzten 14 Tage vs. die 14 davor (Negative Vorfälle: Gelb, Rot, Time-Out)" />
                   <th scope="col" className="py-2.5 px-3 text-center w-44" title="Zuletzt erfasste pädagogische Maßnahme">Maßnahme</th>
                   <th scope="col" className="py-2.5 px-3 w-40 text-center">Farbverteilung</th>
                   <th scope="col" className="py-2.5 px-3 text-right">Aktion</th>
@@ -2393,8 +2409,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           {p.trend14d ? (
                             <InfoPopover
                               align="center"
-                              label={`${p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta} – 14-Tage-Trend Details`}
-                              triggerClassName={`inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
+                              label={`Negative Vorfälle (Gelb, Rot, Time-Out) — Letzte 14 Tage: ${p.trend14d.curr} · davor: ${p.trend14d.prev}`}
+                              triggerClassName={`inline-flex items-center gap-0.5 min-h-6 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
                                 p.trend14d.delta > 0
                                   ? 'text-critical'
                                   : p.trend14d.delta < 0
@@ -2603,17 +2619,28 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
             ) : (
               <>
                 {drawerItems.map((item) => {
+                  const isAction = item.source === 'action' || item.type === 'stage_action';
                   const typeMeta = INCIDENT_TYPE_META[item.type] ?? {
                     label: item.type,
                     tone: 'neutral' as ChipTone,
                   };
+                  const statusMeta =
+                    isAction && item.status
+                      ? (ACTION_STATUS_META[item.status] ?? {
+                          label: item.status,
+                          tone: 'neutral' as ChipTone,
+                        })
+                      : null;
                   return (
                     <article
                       key={`${item.source}-${item.id}`}
                       className="p-3 rounded-xl bg-surface-0/70 border border-hairline hover:bg-surface-2/40 transition flex flex-col gap-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <Chip tone={typeMeta.tone}>{typeMeta.label}</Chip>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Chip tone={typeMeta.tone}>{typeMeta.label}</Chip>
+                          {statusMeta && <Chip tone={statusMeta.tone}>{statusMeta.label}</Chip>}
+                        </div>
                         <div className="flex items-center gap-1.5 text-2xs text-on-surface-muted tabular">
                           {item.teacherShort && (
                             <span className="px-1.5 py-0.5 rounded bg-surface-2 text-on-surface font-bold">
@@ -2635,6 +2662,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         )}
                       </div>
 
+                      {isAction && item.stageTitle && (
+                        <p className="text-xs font-semibold text-on-surface">
+                          {item.stageTitle}
+                        </p>
+                      )}
+
                       {item.note && (
                         <p className="text-xs text-on-surface-variant leading-relaxed">
                           {item.note}
@@ -2646,24 +2679,31 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              setModalTarget({
-                                pupilId: item.pupilId,
-                                initialTab: 'history',
-                                initialHistoryFilter: {
-                                  types: [item.type],
-                                  ...(item.tagId ? { tagId: item.tagId } : {}),
-                                  ...(resolvedRange.startDate
-                                    ? { startDate: resolvedRange.startDate }
-                                    : {}),
-                                  ...(resolvedRange.endDate
-                                    ? { endDate: resolvedRange.endDate }
-                                    : {}),
-                                },
-                              })
+                              setModalTarget(
+                                isAction
+                                  ? {
+                                      pupilId: item.pupilId,
+                                      initialTab: 'actions',
+                                    }
+                                  : {
+                                      pupilId: item.pupilId,
+                                      initialTab: 'history',
+                                      initialHistoryFilter: {
+                                        types: [item.type as PupilHistoryEntryType],
+                                        ...(item.tagId ? { tagId: item.tagId } : {}),
+                                        ...(resolvedRange.startDate
+                                          ? { startDate: resolvedRange.startDate }
+                                          : {}),
+                                        ...(resolvedRange.endDate
+                                          ? { endDate: resolvedRange.endDate }
+                                          : {}),
+                                      },
+                                    },
+                              )
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-2 border border-hairline text-2xs font-bold text-on-surface hover:text-accent transition focus-ring cursor-pointer"
                           >
-                            <span>Historie öffnen</span>
+                            <span>{isAction ? 'Maßnahmen öffnen' : 'Historie öffnen'}</span>
                             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>

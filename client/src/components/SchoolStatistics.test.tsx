@@ -1816,4 +1816,211 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     }
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
+    const onNavigateToClass = vi.fn();
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
+      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics
+            initialClassId={null}
+            currentUser={mockUser}
+            onNavigateToClass={onNavigateToClass}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText(/Hotspots/i);
+
+    // Click hotspot class button to filter dashboard to class 10
+    const hotspotClassBtn = screen.getByRole('button', { name: /3a.*Ø 2\.0\/Schüler/i });
+    await userEvent.click(hotspotClassBtn);
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+    });
+
+    // Click direct Schulalltag jump link
+    await userEvent.click(screen.getByRole('button', { name: /Klasse 3a im Schulalltag öffnen/i }));
+    expect(onNavigateToClass).toHaveBeenCalledWith(10);
+
+    // Click top pupil row -> opens PupilProfileModal directly on history tab
+    const topPupilBtn = screen.getByRole('button', { name: /1\.\s*Ben Problem/i });
+    await userEvent.click(topPupilBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Vergebene Verhaltenskarten')).toBeInTheDocument();
+  });
+
+  it('restores class, date range, and drill-down drawer from URL query parameters on mount', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?tab=statistics&class=10&startDate=2026-10-01&endDate=2026-10-31&day=2&period=3',
+    );
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10', {
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+      });
+    });
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          classId: '10',
+          startDate: '2026-10-01',
+          endDate: '2026-10-31',
+          weekday: 2,
+          period: 3,
+        }),
+      );
+    });
+    expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
+  });
+
+  it('toggles cardType drill-down and syncs URL when clicking card-type KPI tiles while keeping Positiv-Anteil static', async () => {
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Positiv-Anteil/i);
+
+    // Positiv-Anteil must NOT be a button
+    expect(screen.queryByRole('button', { name: /Positiv-Anteil/i })).not.toBeInTheDocument();
+
+    // All 5 card-type KPI tiles are interactive buttons with aria-pressed="false"
+    const yellowTile = screen.getByRole('button', { name: /Gelb.*Gelbe Karten/i });
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(yellowTile);
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Vorfälle: Gelbe Karte')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({ cardType: 'yellow' }),
+      );
+    });
+    expect(window.location.search).toContain('cardType=yellow');
+
+    // Clicking the active tile again closes the drawer and clears cardType from URL
+    await userEvent.click(yellowTile);
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('Vorfälle: Gelbe Karte')).not.toBeInTheDocument();
+    expect(window.location.search).not.toContain('cardType=');
+  });
+
+  it('renders stage_action items with Maßnahme badge and opens PupilProfileModal on the actions tab', async () => {
+    const actionTagData = {
+      ...mockData,
+      tagBreakdown: [
+        {
+          tagId: 'tag-eltern',
+          targetType: 'stage_action' as const,
+          label: 'Elterngespräch',
+          isActive: true,
+          count: 1,
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(actionTagData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [
+        {
+          id: 'act-1',
+          source: 'action',
+          type: 'stage_action',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MÜL',
+          tagId: 'tag-eltern',
+          tagLabel: 'Elterngespräch',
+          stageTitle: 'Mahnstufe 1',
+          status: 'completed',
+          note: 'Gespräch mit Eltern zur Lernvereinbarung',
+          timestamp: new Date(2026, 11, 11, 10, 15, 0).toISOString(),
+          weekday: 5,
+          period: 3,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
+      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics initialClassId={10} currentUser={mockUser} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText('Häufigste Verhaltenstags');
+
+    await userEvent.click(screen.getByRole('button', { name: /Elterngespräch/i }));
+    expect(await screen.findByText('Vorfälle: Elterngespräch')).toBeInTheDocument();
+    expect(await screen.findByText('Erledigt')).toBeInTheDocument();
+    expect(screen.getByText('Mahnstufe 1')).toBeInTheDocument();
+    expect(screen.getByText('Gespräch mit Eltern zur Lernvereinbarung')).toBeInTheDocument();
+
+    const openActionsBtn = screen.getByRole('button', { name: /Maßnahmen öffnen/i });
+    await userEvent.click(openActionsBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Noch keine Maßnahmen dokumentiert')).toBeInTheDocument();
+  });
+
+
+  it('documents negative-incident scope (Gelb, Rot, Time-Out) in Trend 14T tooltips', async () => {
+    const trendData = {
+      ...mockData,
+      pupilCardStats: [
+        {
+          ...mockData.pupilCardStats[0],
+          trend14d: { prev: 2, curr: 1, delta: -1 },
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(trendData);
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    expect(
+      await screen.findByRole('button', { name: /Negative Vorfälle \(Gelb, Rot, Time-Out\) — Letzte 14 Tage: 1 · davor: 2/i }),
+    ).toBeInTheDocument();
+  });
 });

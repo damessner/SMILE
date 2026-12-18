@@ -698,8 +698,8 @@ export interface StatisticsIncidentsParams {
 
 export interface StatisticsIncidentItem {
   id: string;
-  source: 'card' | 'timeout';
-  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+  source: 'card' | 'timeout' | 'action';
+  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'stage_action';
   pupilId: number;
   pupilName: string;
   classId: number;
@@ -707,6 +707,7 @@ export interface StatisticsIncidentItem {
   teacherShort: string | null;
   tagId: string | null;
   tagLabel: string | null;
+  stageTitle?: string;
   note: string | null;
   timestamp: string;
   weekday: number | null;

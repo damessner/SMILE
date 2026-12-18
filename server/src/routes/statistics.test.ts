@@ -1439,4 +1439,100 @@ describe('GET /api/statistics/incidents drill-down endpoint', () => {
     expect(archivedSearch.json().total).toBe(1);
     expect(archivedSearch.json().items[0].id).toBe('card-yellow-archived');
   });
+
+  it('returns stage_action records when tagId matches a stage_action tag or cardType includes stage_action', async () => {
+    database.rowsByTable.school_classes = [
+      { id: 10, name: '3a', grade: 3 },
+      { id: 20, name: '4b', grade: 4 },
+    ];
+    database.rowsByTable.teachers = [
+      { id: 1, shortName: 'MÜL', fullName: 'Maria Müller' },
+      { id: 2, shortName: 'HOF', fullName: 'Hans Hofer' },
+    ];
+    database.rowsByTable.behavior_tags = [
+      { id: 'tag-eltern', label: 'Elterngespräch', targetType: 'stage_action' },
+      { id: 'tag-stoerung', label: 'Unterrichtsstörung', targetType: 'yellow' },
+    ];
+    database.rowsByTable.pupils = [
+      { id: 101, fullName: 'Lukas Gruber', classId: 10, className: '3a', grade: 3 },
+      { id: 201, fullName: 'Tobias Leitner', classId: 20, className: '4b', grade: 4 },
+    ];
+    database.rowsByTable.pupil_behavior_actions = [
+      {
+        id: 'act-1',
+        pupilId: 101,
+        teacherId: 1,
+        stageLevel: -5,
+        stageTitle: 'Mahnstufe 1',
+        status: 'completed',
+        actionDate: new Date(2026, 11, 11, 10, 15, 0),
+        tagId: 'tag-eltern',
+        notes: 'Gespräch mit Eltern zur Lernvereinbarung',
+      },
+      {
+        id: 'act-2',
+        pupilId: 201,
+        teacherId: 2,
+        stageLevel: -6,
+        stageTitle: 'Mahnstufe 2',
+        status: 'pending',
+        actionDate: new Date(2026, 11, 10, 14, 30, 0),
+        tagId: 'tag-eltern',
+        notes: 'Einladung zum Reflexionsgespräch',
+      },
+      {
+        id: 'act-outside',
+        pupilId: 101,
+        teacherId: 1,
+        stageLevel: -4,
+        stageTitle: 'Alt',
+        status: 'completed',
+        actionDate: new Date(2026, 9, 5, 9, 0, 0),
+        tagId: 'tag-eltern',
+        notes: 'Außerhalb Zeitraum',
+      },
+    ];
+
+    // Clicking a stage_action tag in TagBreakdownPanel sends tagId + date range
+    const byTagRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?tagId=tag-eltern&startDate=2026-12-07&endDate=2026-12-13',
+    });
+    expect(byTagRes.statusCode).toBe(200);
+    const byTag = byTagRes.json();
+    expect(byTag.total).toBe(2);
+    expect(byTag.items[0]).toMatchObject({
+      id: 'act-1',
+      source: 'action',
+      type: 'stage_action',
+      pupilId: 101,
+      pupilName: 'Lukas Gruber',
+      classId: 10,
+      className: '3a',
+      teacherShort: 'MÜL',
+      tagId: 'tag-eltern',
+      tagLabel: 'Elterngespräch',
+      stageTitle: 'Mahnstufe 1',
+      status: 'completed',
+      note: 'Gespräch mit Eltern zur Lernvereinbarung',
+    });
+    expect(byTag.items[1]).toMatchObject({
+      id: 'act-2',
+      source: 'action',
+      type: 'stage_action',
+      pupilName: 'Tobias Leitner',
+      stageTitle: 'Mahnstufe 2',
+      status: 'pending',
+    });
+
+    // Filtering by cardType=stage_action + classId=10 + keyword search
+    const byTypeRes = await app!.inject({
+      method: 'GET',
+      url: '/api/statistics/incidents?cardType=stage_action&classId=10&q=Lernvereinbarung',
+    });
+    expect(byTypeRes.statusCode).toBe(200);
+    const byType = byTypeRes.json();
+    expect(byType.total).toBe(1);
+    expect(byType.items[0].id).toBe('act-1');
+  });
 });
