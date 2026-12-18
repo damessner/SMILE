@@ -180,6 +180,31 @@ class DemoReviewService {
 
     fun getTimeoutHistory(): List<TimeoutIncident> = timeouts.filter { it.status == "resolved" }
 
+    fun getTimeoutHistoryPage(
+        q: String? = null,
+        from: String? = null,
+        to: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): TimeoutHistoryPage {
+        val needle = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val filtered = timeouts.filter { item ->
+            item.status != "active" &&
+                (needle == null || (item.pupilName?.lowercase()?.contains(needle) == true)) &&
+                isWithinDateRange(item.sentAt, from, to)
+        }
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceIn(1, 200)
+        val pageItems = filtered.drop(safeOffset).take(safeLimit)
+        return TimeoutHistoryPage(
+            items = pageItems,
+            total = filtered.size,
+            limit = safeLimit,
+            offset = safeOffset,
+            hasMore = safeOffset + pageItems.size < filtered.size,
+        )
+    }
+
     fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
         if (targetType.isNullOrBlank()) return behaviorTags.filter { it.isActive }
         return behaviorTags.filter { it.isActive && it.targetType == targetType }

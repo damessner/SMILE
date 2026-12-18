@@ -8,6 +8,7 @@ import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
 import at.ac.mstelfs.smile.data.StatClassOption
 import at.ac.mstelfs.smile.data.StatisticsResponse
+import at.ac.mstelfs.smile.data.TimeoutHistoryPage
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableLesson
 import at.ac.mstelfs.smile.data.TimetableResponse
@@ -228,6 +229,87 @@ class TabViewModelsTest {
         assertTrue(state.historyItems.isEmpty())
     }
 
+    @Test
+    fun lernwerkstattHistoryPaginationFiltersAndDateValidation() = runBlocking {
+        val page1 = TimeoutHistoryPage(
+            items = listOf(
+                TimeoutIncident(
+                    id = "h1",
+                    pupilId = 101,
+                    classId = 2,
+                    sentAt = "2026-11-10T09:00:00Z",
+                    taskAssignment = "Aufgabe 1",
+                    status = "resolved",
+                    pupilName = "Lukas Gruber",
+                ),
+            ),
+            total = 2,
+            limit = 50,
+            offset = 0,
+            hasMore = true,
+        )
+        val page2 = TimeoutHistoryPage(
+            items = listOf(
+                // Duplicate h1 must be deduplicated
+                TimeoutIncident(
+                    id = "h1",
+                    pupilId = 101,
+                    classId = 2,
+                    sentAt = "2026-11-10T09:00:00Z",
+                    taskAssignment = "Aufgabe 1",
+                    status = "resolved",
+                    pupilName = "Lukas Gruber",
+                ),
+                TimeoutIncident(
+                    id = "h2",
+                    pupilId = 102,
+                    classId = 2,
+                    sentAt = "2026-11-09T09:00:00Z",
+                    taskAssignment = "Aufgabe 2",
+                    status = "resolved",
+                    pupilName = "Hannah Berger",
+                ),
+            ),
+            total = 2,
+            limit = 50,
+            offset = 1,
+            hasMore = false,
+        )
+        val api = FakeSmileApi(
+            delayMs = 5L,
+            historyPageProvider = { offset -> if (offset == 0) page1 else page2 },
+        )
+        val vm = LernwerkstattViewModel(api)
+
+        vm.ensureInitialLoaded()
+        assertEquals(1, vm.uiState.value.historyItems.size)
+        assertEquals(2, vm.uiState.value.historyTotal)
+        assertTrue(vm.uiState.value.historyHasMore)
+
+        // Load next page and verify deduplication
+        vm.loadMoreHistory()
+        assertEquals(listOf("h1", "h2"), vm.uiState.value.historyItems.map { it.id })
+        assertEquals(false, vm.uiState.value.historyHasMore)
+        assertEquals(1, api.lastHistoryOffset)
+
+        // Filter by student name and custom date range
+        vm.updateHistorySearchQuery("Lukas")
+        vm.updateCustomDateRange("2026-09-01", "2026-12-15")
+        assertNull(vm.uiState.value.historyDateError)
+        vm.reloadHistory()
+        assertEquals("Lukas", api.lastHistoryQuery)
+        assertEquals("2026-09-01", api.lastHistoryFrom)
+        assertEquals("2026-12-15", api.lastHistoryTo)
+        assertEquals(0, api.lastHistoryOffset)
+
+        // Inverted custom date range is rejected inline without issuing a network request
+        val callsBeforeInvalid = api.timeoutHistoryCalls.get()
+        vm.updateCustomDateRange("2026-12-20", "2026-09-01")
+        assertNotNull(vm.uiState.value.historyDateError)
+        vm.reloadHistory()
+        assertEquals(callsBeforeInvalid, api.timeoutHistoryCalls.get())
+    }
+
     // MARK: - StatisticsViewModel tests
 
     @Test
@@ -287,6 +369,7 @@ class TabViewModelsTest {
         private val failTimetable: Boolean = false,
         private val failActiveTimeouts: Boolean = false,
         private val failTimeoutHistory: Boolean = false,
+        private val historyPageProvider: ((Int) -> TimeoutHistoryPage)? = null,
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
@@ -297,6 +380,10 @@ class TabViewModelsTest {
         val classTimeoutsCalls = AtomicInteger(0)
         val statisticsCalls = AtomicInteger(0)
         var lastStatisticsClassId: String? = null
+        var lastHistoryQuery: String? = null
+        var lastHistoryFrom: String? = null
+        var lastHistoryTo: String? = null
+        var lastHistoryOffset: Int = 0
 
         fun totalCalls(): Int =
             classesCalls.get() +
@@ -429,6 +516,35 @@ class TabViewModelsTest {
                     taskAssignment = "Aufgabe 3",
                     status = "resolved",
                 ),
+            )
+        }
+
+        override suspend fun getTimeoutHistory(
+            q: String?,
+            from: String?,
+            to: String?,
+            limit: Int,
+            offset: Int,
+            includeMeta: Boolean,
+        ): TimeoutHistoryPage {
+            lastHistoryQuery = q
+            lastHistoryFrom = from
+            lastHistoryTo = to
+            lastHistoryOffset = offset
+            val provider = historyPageProvider
+            if (provider != null) {
+                timeoutHistoryCalls.incrementAndGet()
+                if (delayMs > 0) delay(delayMs)
+                if (failTimeoutHistory) throw RuntimeException("History unavailable")
+                return provider(offset)
+            }
+            val items = getTimeoutHistory()
+            return TimeoutHistoryPage(
+                items = items,
+                total = items.size,
+                limit = limit,
+                offset = offset,
+                hasMore = false,
             )
         }
 

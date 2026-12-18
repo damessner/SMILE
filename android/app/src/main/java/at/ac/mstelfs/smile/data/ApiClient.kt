@@ -62,6 +62,23 @@ interface SmileApi {
     suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident>
     suspend fun getActiveTimeouts(): List<TimeoutIncident>
     suspend fun getTimeoutHistory(): List<TimeoutIncident>
+    suspend fun getTimeoutHistory(
+        q: String? = null,
+        from: String? = null,
+        to: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+        includeMeta: Boolean = true,
+    ): TimeoutHistoryPage {
+        val items = getTimeoutHistory()
+        return TimeoutHistoryPage(
+            items = items,
+            total = items.size,
+            limit = limit,
+            offset = offset,
+            hasMore = false,
+        )
+    }
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse
     suspend fun getStatistics(classId: String, startDate: String?, endDate: String?): StatisticsResponse =
         getStatistics(classId)
@@ -774,6 +791,47 @@ class ApiClient(private val appContext: Context) : SmileApi {
     override suspend fun getTimeoutHistory(): List<TimeoutIncident> {
         if (isDemoMode.value) return demoService.getTimeoutHistory()
         return request("/timeouts/history")
+    }
+
+    override suspend fun getTimeoutHistory(
+        q: String?,
+        from: String?,
+        to: String?,
+        limit: Int,
+        offset: Int,
+        includeMeta: Boolean,
+    ): TimeoutHistoryPage {
+        if (isDemoMode.value) {
+            return demoService.getTimeoutHistoryPage(
+                q = q,
+                from = from,
+                to = to,
+                limit = limit,
+                offset = offset,
+            )
+        }
+        val params = buildList {
+            q?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                add("q=${java.net.URLEncoder.encode(it, "UTF-8")}")
+            }
+            from?.trim()?.takeIf { it.isNotEmpty() }?.let { add("from=$it") }
+            to?.trim()?.takeIf { it.isNotEmpty() }?.let { add("to=$it") }
+            add("limit=$limit")
+            add("offset=$offset")
+            if (includeMeta) add("includeMeta=true")
+        }.joinToString("&")
+        return if (includeMeta) {
+            request("/timeouts/history?$params")
+        } else {
+            val rows: List<TimeoutIncident> = request("/timeouts/history?$params")
+            TimeoutHistoryPage(
+                items = rows,
+                total = offset + rows.size,
+                limit = limit,
+                offset = offset,
+                hasMore = false,
+            )
+        }
     }
 
     suspend fun sendToTimeout(
