@@ -927,6 +927,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   // Drill-down drawer state
   const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(initialUrl.drilldown);
   const [drawerQuery, setDrawerQuery] = useState('');
+  const [debouncedDrawerQuery, setDebouncedDrawerQuery] = useState('');
   const [drawerItems, setDrawerItems] = useState<StatisticsIncidentItem[]>([]);
   const [drawerTotal, setDrawerTotal] = useState(0);
   const [drawerHasMore, setDrawerHasMore] = useState(false);
@@ -938,6 +939,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const [drawerExportError, setDrawerExportError] = useState<string | null>(null);
   const drawerGenerationRef = useRef(0);
   const drawerExportGenerationRef = useRef(0);
+  const drawerAbortControllerRef = useRef<AbortController | null>(null);
 
   // Default: pupils with the most positive feedback first — the positive is the
   // headline of this view, incidents are one click away via the column headers.
@@ -1028,8 +1030,26 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     }
   }, [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, drilldown]);
 
+  useEffect(() => {
+    const trimmed = drawerQuery.trim();
+    if (trimmed === debouncedDrawerQuery) return;
+    const timer = setTimeout(() => {
+      setDebouncedDrawerQuery(trimmed);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [drawerQuery, debouncedDrawerQuery]);
+
+  useEffect(() => {
+    return () => {
+      drawerAbortControllerRef.current?.abort();
+    };
+  }, []);
+
   const loadDrilldownIncidents = useCallback(
     async (filter: DrilldownFilter, offset = 0, append = false) => {
+      drawerAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      drawerAbortControllerRef.current = controller;
       const generation = ++drawerGenerationRef.current;
       if (append) setDrawerLoadingMore(true);
       else setDrawerLoading(true);
@@ -1043,27 +1063,31 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           period: filter.period ?? null,
           tagId: filter.tagId ?? null,
           cardType: filter.cardType ?? null,
-          q: drawerQuery.trim() || null,
+          q: debouncedDrawerQuery || null,
           limit: 50,
           offset,
+          signal: controller.signal,
         });
-        if (generation !== drawerGenerationRef.current) return;
+        if (controller.signal.aborted || generation !== drawerGenerationRef.current) return;
         setDrawerItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setDrawerTotal(res.total);
         setDrawerHasMore(res.hasMore);
       } catch (e) {
-        if (generation !== drawerGenerationRef.current) return;
+        if (controller.signal.aborted || generation !== drawerGenerationRef.current) return;
         setDrawerError(
           e instanceof Error ? e.message : 'Die Vorfälle konnten nicht geladen werden.',
         );
       } finally {
         if (generation === drawerGenerationRef.current) {
+          if (drawerAbortControllerRef.current === controller) {
+            drawerAbortControllerRef.current = null;
+          }
           setDrawerLoading(false);
           setDrawerLoadingMore(false);
         }
       }
     },
-    [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, drawerQuery],
+    [selectedClassId, resolvedRange.startDate, resolvedRange.endDate, debouncedDrawerQuery],
   );
 
   const drawerExportScopeKey = `${selectedClassId}|${resolvedRange.startDate ?? ''}|${resolvedRange.endDate ?? ''}|${drilldown?.day ?? ''}|${drilldown?.period ?? ''}|${drilldown?.tagId ?? ''}|${drilldown?.cardType ?? ''}|${drawerQuery}`;
@@ -1078,6 +1102,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
   useEffect(() => {
     if (!drilldown || customRangeError) {
+      drawerAbortControllerRef.current?.abort();
+      drawerAbortControllerRef.current = null;
       return;
     }
     void loadDrilldownIncidents(drilldown, 0, false);
@@ -1087,6 +1113,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     shouldSyncUrlRef.current = true;
     setDrawerQuery('');
     setDrawerLoading(Boolean(next));
+    setDebouncedDrawerQuery('');
     setDrilldown(next);
   };
 
