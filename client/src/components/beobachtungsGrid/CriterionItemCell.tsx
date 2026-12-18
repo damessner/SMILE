@@ -1,5 +1,6 @@
 import React from 'react';
 import type { SoftLock } from '../../hooks/useLiveSync';
+import { IconButton } from '../ui';
 
 // 5 Smileys buttons
 const RATING_BUTTONS = [
@@ -103,7 +104,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
     >
       <div>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-2xs font-bold text-on-surface-muted/80 uppercase tracking-wider">
+          <span className="text-2xs font-bold text-on-surface-muted uppercase tracking-wider">
             {itemKey}
           </span>
           {softLock && (
@@ -152,15 +153,17 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
 
         {/* Reset / Deselect Button (Explicit Blank) */}
         {currentRating && currentRating !== 'n.b.' && currentRating !== '' && (
-          <button
-            type="button"
+          <IconButton
+            variant="secondary"
+            size="xs"
             disabled={isLocked}
-            title="Bewertung löschen (Leer)" aria-label="Bewertung löschen"
+            label="Bewertung löschen"
+            title="Bewertung löschen (Leer)"
             onClick={() => onSelectRating('')}
-            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md bg-surface-2/40 hover:bg-rose-500/20 text-on-surface-muted/80 hover:text-critical border border-hairline-strong/40 flex items-center justify-center text-2xs font-bold transition ml-0.5"
+            className="w-6 h-6 pointer-coarse:w-9 pointer-coarse:h-9 hover:bg-rose-500/20 hover:text-critical text-2xs font-bold ml-0.5"
           >
-            ✕
-          </button>
+            <span aria-hidden="true">✕</span>
+          </IconButton>
         )}
       </div>
     </div>

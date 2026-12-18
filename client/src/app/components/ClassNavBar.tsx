@@ -69,7 +69,7 @@ export function ClassNavBar({
                   ? 'bg-accent text-on-accent shadow-sm'
                   : hasOwnClass || isCurrentLesson
                   ? 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 shadow-xs'
-                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70 opacity-85 hover:opacity-100'
+                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70'
               }`}
             >
               {isCurrentLesson && (

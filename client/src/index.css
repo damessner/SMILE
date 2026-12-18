@@ -606,7 +606,10 @@
     color: var(--field-fg);
     border-radius: var(--radius-xl);
   }
-  .field::placeholder { color: var(--field-placeholder); }
+  .field::placeholder {
+    color: var(--field-placeholder);
+    opacity: 1;
+  }
   .field:focus {
 
     border-color: var(--field-border-focus);
@@ -866,6 +869,27 @@
   }
   .rank-tint-lehrling {
     background-color: color-mix(in srgb, var(--color-rose-500) 7%, var(--color-surface-2));
+  }
+
+  /* --- Semantic row & multi-select card states ----------------------------
+     Opaque state styles replace opacity-60/opacity-50 so active text, badges,
+     and clickable card controls stay >= 4.5:1 in dark, light, and beamer themes. */
+  .row-absent {
+    background-color: var(--color-surface-1);
+    border-style: dashed;
+    border-color: var(--color-hairline-strong);
+  }
+
+  .card-action-muted {
+    background-image: none;
+    background-color: var(--color-surface-1);
+    border: 1px solid var(--color-hairline-strong);
+    color: var(--color-on-surface-variant);
+  }
+  .card-action-muted:hover {
+    background-image: none;
+    background-color: var(--color-surface-2);
+    color: var(--color-on-surface);
   }
 
   /* --- Printable white-paper surface scope -------------------------------

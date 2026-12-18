@@ -96,7 +96,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
         </p>
         <p className="text-sm leading-relaxed text-on-surface-variant">{release.summary}</p>
         <ReleaseNoteList release={release} />
-        <p className="text-2xs leading-relaxed text-on-surface-muted/80">
+        <p className="text-2xs leading-relaxed text-on-surface-muted">
           Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
           du jederzeit über das Fragezeichen (?) in der Kopfzeile.
         </p>
