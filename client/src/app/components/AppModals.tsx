@@ -93,6 +93,7 @@ export interface AppModalsProps {
   onWebUntisConnected?: () => void;
   onWebUntisDisconnected?: () => void;
   onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
+  onRecoveryEmailChanged?: (email: string | null) => void;
 }
 
 /** Every modal, drawer and the onboarding tour, each mounted only while open. */
@@ -121,6 +122,7 @@ export function AppModals({
   onWebUntisConnected,
   onWebUntisDisconnected,
   onWebUntisAutoSyncChanged,
+  onRecoveryEmailChanged,
 }: AppModalsProps) {
   const [savingAutoSyncPrompt, setSavingAutoSyncPrompt] = useState(false);
   const [autoSyncPromptDismissed, setAutoSyncPromptDismissed] = useState(false);
@@ -215,7 +217,10 @@ export function AppModals({
       )}
 
       {adminAccountsOpen && isAccountAdministrator && (
-        <AdminAccountsModal onClose={() => setAdminAccountsOpen(false)} />
+        <AdminAccountsModal
+          currentUserRole={currentUser.role}
+          onClose={() => setAdminAccountsOpen(false)}
+        />
       )}
 
       {adminRestoreOpen && isSystemAdministrator && (
@@ -266,7 +271,11 @@ export function AppModals({
       )}
 
       {notificationSettingsOpen && (
-        <NotificationSettingsModal onClose={() => setNotificationSettingsOpen(false)} />
+        <NotificationSettingsModal
+          currentUser={currentUser}
+          onRecoveryEmailChanged={onRecoveryEmailChanged}
+          onClose={() => setNotificationSettingsOpen(false)}
+        />
       )}
 
       {behaviorTagManagerOpen && (

@@ -98,6 +98,9 @@ describe('LoginModal', () => {
       screen.getByRole('heading', { name: /passwort zurücksetzen/i }),
     ).toBeInTheDocument();
     expect(
+      screen.getByText(/wenn für ihr konto eine wiederherstellungs-e-mail gespeichert ist/i),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText(/keine e-mail-adresse hinterlegt\? bitte die schulleitung kontaktieren\./i),
     ).toBeInTheDocument();
 

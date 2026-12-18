@@ -40,6 +40,8 @@ const dayOfWeek = (() => {
 export const DEMO_USER = {
   id: 'u-med',
   username: 'med',
+  email: 'maria.einfalt@schule.at',
+  hasRecoveryEmail: true,
   role: 'head_teacher',
   teacherId: 7,
   teacher: { id: 7, shortName: 'MED', fullName: 'Maria Einfalt' },
@@ -577,6 +579,19 @@ const FIXTURES: Record<string, unknown> = {
   archivePupil: { ok: true },
   updateCardNote: { ok: true },
   changePassword: DEMO_USER,
+  updateMyRecoveryEmail: (email: string | null) => ({
+    success: true,
+    user: { ...DEMO_USER, email: email?.trim() || null, hasRecoveryEmail: Boolean(email?.trim()) },
+  }),
+  updateAdminUserEmail: (userId: string, email: string | null) => ({
+    success: true,
+    id: userId,
+    username: 'demo',
+    email: email?.trim() || null,
+    hasRecoveryEmail: Boolean(email?.trim()),
+    hasNotificationEmailFallback: false,
+    recoveryReady: Boolean(email?.trim()),
+  }),
   requestPasswordReset: { ok: true },
   startViewAs: DEMO_USER,
   stopViewAs: { ok: true },
@@ -644,8 +659,10 @@ export const login = stub('login');
 export const logout = stub('logout');
 export const getMe = stub('getMe');
 export const changePassword = stub('changePassword');
+export const updateMyRecoveryEmail = stub('updateMyRecoveryEmail');
 export const requestPasswordReset = stub('requestPasswordReset');
 export const getAdminUsers = stub('getAdminUsers');
+export const updateAdminUserEmail = stub('updateAdminUserEmail');
 export const startViewAs = stub('startViewAs');
 export const stopViewAs = stub('stopViewAs');
 export const resetStartPassword = stub('resetStartPassword');
