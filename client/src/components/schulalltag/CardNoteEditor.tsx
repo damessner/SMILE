@@ -136,8 +136,12 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    if (cardType !== 'cooldown' && !trimmed) {
+    if (cardType === 'red' && !trimmed) {
       toast.error('Für jede Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
+      return;
+    }
+    if (cardType !== 'cooldown' && !trimmed && !draftTagId) {
+      toast.error('Bitte wählen Sie ein Verhaltens-Tag oder geben Sie eine kurze Notiz ein.');
       return;
     }
 

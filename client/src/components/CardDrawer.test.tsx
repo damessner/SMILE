@@ -68,7 +68,7 @@ describe('CardDrawer dialog shell', () => {
 
     renderDrawer();
 
-    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
+    const noteInput = screen.getByLabelText(/Begründung \/ Notiz/i);
     fireEvent.change(noteInput, { target: { value: 'Gute Mitarbeit' } });
     const greenButton = screen.getByRole('button', { name: /Grüne Karte/i });
     await act(async () => {
@@ -102,9 +102,54 @@ describe('CardDrawer dialog shell', () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i);
+    const noteInput = screen.getByLabelText(/Begründung \/ Notiz \(optional bei Tag\)/i);
     expect(noteInput).toHaveAttribute('type', 'text');
     expect(screen.getByRole('button', { name: /Grüne Karte/i })).toBeDisabled();
+  });
+
+  it('submits immediately on preset tag chip tap when note is empty and disables chips while submitting', async () => {
+    vi.mocked(api.getBehaviorTags).mockResolvedValue({
+      tags: [
+        {
+          id: 'tag-green-instant',
+          targetType: 'green',
+          label: 'Vorbildliches Engagement',
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+    });
+    let resolveIssue!: (value: any) => void;
+    vi.mocked(api.issueCard).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveIssue = resolve;
+        }),
+    );
+
+    renderDrawer();
+
+    // Expand lesson slot and disable retroactive so exact call args are deterministic across timezones
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
+    const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+    if (retroCheckbox.checked) fireEvent.click(retroCheckbox);
+
+    const tagBtn = await screen.findByRole('button', { name: 'Vorbildliches Engagement' });
+    expect(screen.getByText('Tippen vergibt sofort')).toBeInTheDocument();
+    fireEvent.click(tagBtn);
+
+    // Chip is disabled while request is in flight (prevents duplicate submissions)
+    expect(tagBtn).toBeDisabled();
+    fireEvent.click(tagBtn);
+    expect(api.issueCard).toHaveBeenCalledTimes(1);
+    expect(api.issueCard).toHaveBeenCalledWith(1, 2, 'green', '', 'tag-green-instant');
+
+    await act(async () => {
+      resolveIssue({ card: { id: 'instant-1' } });
+    });
+
+    expect(await screen.findByText('Karte gespeichert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeInTheDocument();
   });
 
   it('preserves selectedTagId when queuing a card offline and resets selection', async () => {
@@ -123,8 +168,9 @@ describe('CardDrawer dialog shell', () => {
 
     renderDrawer();
 
-    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
+    const noteInput = screen.getByLabelText(/Begründung \/ Notiz/i);
     fireEvent.change(noteInput, { target: { value: 'Hilfsbereit gewesen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
     const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
     if (retroCheckbox.checked) fireEvent.click(retroCheckbox);
 
@@ -188,8 +234,9 @@ describe('CardDrawer dialog shell', () => {
 
     renderDrawer();
 
-    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
+    const noteInput = screen.getByLabelText(/Begründung \/ Notiz/i);
     fireEvent.change(noteInput, { target: { value: 'Starke Gruppenarbeit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
     const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
     if (retroCheckbox.checked) fireEvent.click(retroCheckbox);
 

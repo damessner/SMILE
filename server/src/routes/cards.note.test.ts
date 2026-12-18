@@ -7,6 +7,13 @@ const state = vi.hoisted(() => ({
   access: {} as Record<string, unknown>,
   pupil: { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false } as Record<string, unknown> | null,
   existingCard: null as Record<string, unknown> | null,
+  behaviorTags: [] as Array<{
+    id: string;
+    targetType: string;
+    label: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>,
   updatedRow: null as Record<string, unknown> | null,
   insertedAudits: [] as Array<{ table: string | null; values: Record<string, any> }>,
 }));
@@ -32,9 +39,14 @@ vi.mock('../db/index.js', async (importOriginal) => {
   };
   const writeApi = {
     select: () => ({
-      from: () => ({
+      from: (table?: unknown) => ({
         where: () => ({
-          limit: async () => (state.existingCard ? [state.existingCard] : []),
+          limit: async () => {
+            if (tableName(table) === 'behavior_tags') {
+              return state.behaviorTags.slice(0, 1);
+            }
+            return state.existingCard ? [state.existingCard] : [];
+          },
         }),
       }),
     }),
@@ -107,12 +119,13 @@ function updateNote(
   note: string | null,
   cookie = cookieFor(),
   cardId = CARD_ID,
+  tagId?: string | null,
 ) {
   return app.inject({
     method: 'PUT',
     url: `/api/cards/${cardId}/note`,
     headers: { cookie },
-    payload: { note },
+    payload: tagId !== undefined ? { note, tagId } : { note },
   });
 }
 
@@ -140,6 +153,7 @@ afterAll(async () => {
 beforeEach(() => {
   broadcastMock.mockReset();
   state.insertedAudits = [];
+  state.behaviorTags = [];
   state.updatedRow = null;
   state.pupil = { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false };
   state.existingCard = {
@@ -239,6 +253,52 @@ describe('PUT /api/cards/:id/note', () => {
     const validRes = await updateNote('Aktualisierte Vorfallsbeschreibung');
     expect(validRes.statusCode).toBe(200);
     expect(validRes.json().card.note).toBe('Aktualisierte Vorfallsbeschreibung');
+  });
+
+  it('allows clearing the note on green/yellow cards when a valid tagId is present, but still rejects red cards', async () => {
+    const TAG_YELLOW = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    state.behaviorTags = [
+      {
+        id: TAG_YELLOW,
+        targetType: 'yellow',
+        label: 'Hausübung fehlt',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+    state.existingCard = {
+      ...state.existingCard!,
+      cardType: 'yellow',
+      note: 'Alte Notiz',
+      tagId: null,
+    };
+
+    const tagOnlyRes = await updateNote('', cookieFor(), CARD_ID, TAG_YELLOW);
+    expect(tagOnlyRes.statusCode).toBe(200);
+    expect(tagOnlyRes.json().card).toMatchObject({
+      note: null,
+      tagId: TAG_YELLOW,
+      tagLabel: 'Hausübung fehlt',
+    });
+
+    const TAG_RED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    state.behaviorTags = [
+      {
+        id: TAG_RED,
+        targetType: 'red',
+        label: 'Schwerer Verstoß',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+    state.existingCard = {
+      ...state.existingCard!,
+      cardType: 'red',
+      note: 'Vorfall',
+      tagId: TAG_RED,
+    };
+    const redEmptyRes = await updateNote('', cookieFor(), CARD_ID, TAG_RED);
+    expect(redEmptyRes.statusCode).toBe(400);
   });
 
   it('rejects revoked cards, invalid IDs, missing cards, and mismatched pupil-in-class rows', async () => {

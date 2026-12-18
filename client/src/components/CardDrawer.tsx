@@ -59,17 +59,17 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
     tagIdSnapshot?: string | null,
   ) => {
     const cleanNote = noteSnapshot.trim();
-    if (!cleanNote) {
-      toast.error('Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.');
+    const effectiveTagId =
+      tagIdSnapshot !== undefined
+        ? tagIdSnapshot
+        : (behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type)?.id ?? null);
+    if (!cleanNote && !effectiveTagId) {
+      toast.error('Bitte wählen Sie ein Verhaltens-Tag oder geben Sie eine kurze Notiz ein.');
       return;
     }
     const colour = type === 'green' ? 'Grüne' : 'Gelbe';
     const retroactiveSlot =
       retroactive && retroDate && retroPeriod ? { date: retroDate, period: retroPeriod } : undefined;
-    const effectiveTagId =
-      tagIdSnapshot !== undefined
-        ? tagIdSnapshot
-        : (behaviorTags.find((t) => t.id === selectedTagId && t.targetType === type)?.id ?? null);
     const matchedTag = effectiveTagId
       ? behaviorTags.find((t) => t.id === effectiveTagId)
       : undefined;
@@ -273,14 +273,28 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
             targetType={tagTab}
             tags={behaviorTags}
             selectedTagId={selectedTagId}
-            onSelectTag={setSelectedTagId}
+            disabled={loading}
+            instantSubmit={!note.trim()}
+            onSelectTag={(nextTagId) => {
+              if (loading) return;
+              if (nextTagId && !note.trim()) {
+                setSelectedTagId(nextTagId);
+                void submitCard(tagTab, '', nextTagId);
+                return;
+              }
+              setSelectedTagId(nextTagId);
+            }}
             canManage={canManageTags}
             onManageTags={onManageTags}
           />
         </div>
 
         <FormField
-          label="Begründung / Freitext-Notiz (zwingend erforderlich)"
+          label={
+            selectedTagId
+              ? 'Begründung / Notiz (optional mit Tag)'
+              : 'Begründung / Notiz (optional bei Tag)'
+          }
           labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
           className="mb-4"
         >
@@ -306,7 +320,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={() => handleIssue('green')}
-            disabled={loading || !note.trim()}
+            disabled={loading || (!note.trim() && !(tagTab === 'green' && selectedTagId))}
             className="h-16 rounded-2xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-positive font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
           >
             <Award className="w-6 h-6 text-positive" />
@@ -315,7 +329,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
 
           <button
             onClick={() => handleIssue('yellow')}
-            disabled={loading || !note.trim()}
+            disabled={loading || (!note.trim() && !(tagTab === 'yellow' && selectedTagId))}
             className="h-16 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-caution font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition disabled:opacity-50"
           >
             <AlertTriangle className="w-6 h-6 text-caution" />
