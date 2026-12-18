@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckSquare,
+  ChevronRight,
   Clock,
   Plus,
   RefreshCw,
@@ -16,6 +17,7 @@ import type {
 } from '../services/api';
 import { Button, Checkbox, EmptyState, InfoPopover, LiveRegion, Skeleton } from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+import { useOptionalToast } from './Toast';
 
 const MAX_BULK_SELECTION = 60;
 
@@ -28,6 +30,7 @@ interface AllClassesBehaviorPanelProps {
   onRefresh: () => void;
   onAction: (pupil: BehaviorOverviewPupil, action: AllClassesAction) => void;
   onBulkAction?: (pupils: BehaviorOverviewPupil[], cardType: 'green' | 'yellow') => void;
+  onOpenProfile?: (pupilId: number) => void;
   selectionResetKey?: number;
 }
 
@@ -119,8 +122,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   onRefresh,
   onAction,
   onBulkAction,
+  onOpenProfile,
   selectionResetKey = 0,
 }) => {
+  const toast = useOptionalToast();
   const [query, setQuery] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -229,6 +234,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
   const togglePupilSelection = (pupil: BehaviorOverviewPupil) => {
     if (!pupil.canRecord) return;
+    if (!selectedPupilIds.has(pupil.id) && selectedPupilIds.size >= MAX_BULK_SELECTION) {
+      toast?.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+      return;
+    }
     setSelectedPupilIds((prev) => {
       const next = new Set(prev);
       if (next.has(pupil.id)) {
@@ -243,6 +252,8 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   const selectGroupPupils = (pupilsToAdd: BehaviorOverviewPupil[]) => {
     const recordable = pupilsToAdd.filter((pupil) => pupil.canRecord);
     if (recordable.length === 0) return;
+    const unselectedCount = recordable.filter((pupil) => !selectedPupilIds.has(pupil.id)).length;
+    const exceedsCap = selectedPupilIds.size + unselectedCount > MAX_BULK_SELECTION;
     setMultiSelectMode(true);
     setSelectedPupilIds((prev) => {
       const next = new Set(prev);
@@ -252,6 +263,15 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       }
       return next;
     });
+    if (exceedsCap) {
+      if (selectedPupilIds.size === 0) {
+        toast?.info(
+          `Die ersten ${MAX_BULK_SELECTION} Schüler*innen wurden ausgewählt (Sammel-Limit).`,
+        );
+      } else {
+        toast?.info(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+      }
+    }
   };
 
   const visibleRecordablePupils = useMemo(
@@ -320,7 +340,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     onClick={() => selectGroupPupils(visibleRecordablePupils)}
                     className="pressable focus-ring min-h-[44px] px-3 rounded-xl bg-surface-2/80 hover:bg-surface-3 border border-hairline-strong text-on-surface text-sm font-bold transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    Ganze Klasse
+                    Alle sichtbaren
                   </button>
                 </>
               )}
@@ -424,7 +444,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     type="button"
                     onClick={() => selectGroupPupils(recordableInGroup)}
                     aria-label={`Ganze Klasse ${group.name} auswählen`}
-                    className="pressable focus-ring px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline-strong text-2xs font-bold text-on-surface transition"
+                    className="pressable focus-ring min-h-[44px] px-3 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline-strong text-2xs font-bold text-on-surface transition"
                   >
                     Ganze Klasse
                   </button>
@@ -467,17 +487,42 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                       )}
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
-                            <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
-                            <span
-                              className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
-                                pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
-                              }`}
-                              title="Bestätigter Konferenzrang (falls vorhanden)"
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenProfile(pupil.id);
+                              }}
+                              title="Schülerprofil & Verhaltenspyramide öffnen"
+                              className={`pressable focus-ring group inline-flex items-center gap-2 min-h-[44px] max-w-full rounded-2xl border-2 px-3.5 py-1.5 shadow-xs text-left transition hover:brightness-105 ${rankClass(pupil.rank)}`}
                             >
-                              {pupil.rank ?? 'Ausstehend'}
-                            </span>
-                          </div>
+                              <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide shrink-0 ${
+                                  pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
+                                }`}
+                              >
+                                {pupil.rank ?? 'Ausstehend'}
+                              </span>
+                              <ChevronRight
+                                className="w-4 h-4 shrink-0 opacity-70 transition-transform group-hover:translate-x-0.5"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          ) : (
+                            <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
+                              <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
+                                  pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
+                                }`}
+                                title="Bestätigter Konferenzrang (falls vorhanden)"
+                              >
+                                {pupil.rank ?? 'Ausstehend'}
+                              </span>
+                            </div>
+                          )}
                           {pupil.stage && (
                             <InfoPopover
                               stopPropagation

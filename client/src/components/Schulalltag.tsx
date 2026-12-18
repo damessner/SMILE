@@ -176,6 +176,12 @@ function getInitials(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
+function demoteRank(rank: AssessmentRank): AssessmentRank {
+  if (rank === 'Meister') return 'Geselle';
+  if (rank === 'Geselle') return 'Lehrling';
+  return 'Lehrling';
+}
+
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
   classes,
@@ -493,12 +499,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [criteria],
   );
 
-  const demoteRank = (rank: AssessmentRank): AssessmentRank => {
-    if (rank === 'Meister') return 'Geselle';
-    if (rank === 'Geselle') return 'Lehrling';
-    return 'Lehrling';
-  };
-
   const applyDemotion = (rank: AssessmentRank | null, steps: number): AssessmentRank | null => {
     if (!rank) return null;
     let current = rank;
@@ -687,10 +687,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         });
         toast.info(`${colour} Karte für ${only.pupilName} lokal in Warteschlange gespeichert.`);
       } else {
+        const affectedClassNames = Array.from(
+          new Set(target.targets.map((item) => item.className).filter(Boolean)),
+        ).sort((a, b) => a.localeCompare(b, 'de'));
         offlineOutbox.enqueue({
           kind: 'bulk_card',
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
-          className: currentClass.name,
+          className:
+            affectedClassNames.length > 0 ? affectedClassNames.join(', ') : currentClass.name,
           detail: note,
           classId: affectedClassIds[0] ?? currentClass.id,
           affectedClassIds,
@@ -1037,7 +1041,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       const summary =
         target.deductions.length > 0
           ? target.deductions.map((d) => `${d.label}: ${d.currentRank} → ${d.demotedRank}`).join(', ')
-          : 'kein Rangverlust';
+          : target.pendingNote
+            ? 'kein Rangverlust'
+            : 'Rangverlust wird berechnet';
       toast.success(`Rote Karte für ${target.pupilName}: ${summary}.`, {
           action: {
             label: 'Rückgängig',
@@ -1264,12 +1270,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         return;
       }
       if (action === 'red') {
-        // The overview does not carry the per-subject raster, so the school-wide
-        // dialog states the consequence without a subject-by-subject preview.
+        // The overview carries only the confirmed overall rank (not the per-subject raster),
+        // so derive the overall rank demotion when present and otherwise fall back cleanly.
+        const deductions = pupil.rank
+          ? [
+              {
+                label: 'Gesamtrang',
+                currentRank: pupil.rank,
+                demotedRank: (demoteRank(pupil.rank) === 'Geselle' ? 'Geselle' : 'Lehrling') as
+                  | 'Lehrling'
+                  | 'Geselle',
+              },
+            ]
+          : [];
         openRedCardModal({
           pupilId: pupil.id,
           pupilName: pupil.fullName,
-          deductions: [],
+          deductions,
           pendingNote: null,
           ...classInfo,
         });
@@ -2797,6 +2814,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               onRefresh={handleRefreshAllClasses}
               onAction={handleAllClassesAction}
               onBulkAction={handleAllClassesBulkAction}
+              onOpenProfile={setActiveProfilePupilId}
               selectionResetKey={allClassesSelectionResetKey}
             />
           </Suspense>
@@ -3732,6 +3750,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               if (currentClass) {
                 void loadClassCards(currentClass.id);
                 void loadClassTimeouts(currentClass.id);
+              }
+              if (isAllClassesView) {
+                handleRefreshAllClasses();
               }
               onRefreshClassData();
             }}
