@@ -668,3 +668,112 @@ describe('client accessibility lint quality guard', () => {
     }
   });
 });
+
+describe('biome node: import protocol quality guard', () => {
+  const REPO_NODE_MODULES = join(REPO_ROOT, 'node_modules');
+  const BIOME_BIN_NAME = process.platform === 'win32' ? 'biome.cmd' : 'biome';
+
+  function makeTempBiomeWorkspace({ mode }) {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-biome-guard-test-'));
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+
+    if (mode === 'partial') {
+      mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    } else if (mode === 'installed') {
+      const repoBiomeBin = join(REPO_NODE_MODULES, '.bin', BIOME_BIN_NAME);
+      if (existsSync(repoBiomeBin)) {
+        symlinkSync(REPO_NODE_MODULES, join(dir, 'node_modules'), 'junction');
+        writeFileSync(
+          join(dir, 'biome.json'),
+          JSON.stringify(
+            {
+              linter: {
+                enabled: true,
+                rules: {
+                  style: {
+                    useNodejsImportProtocol: 'error',
+                  },
+                },
+              },
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        const binDir = join(dir, 'node_modules', '.bin');
+        mkdirSync(binDir, { recursive: true });
+        writeFileSync(
+          join(dir, 'stub-biome.mjs'),
+          [
+            "import { readFileSync } from 'node:fs';",
+            'const args = process.argv.slice(2);',
+            "const files = args.slice(args[0] === 'lint' ? 1 : 0).filter((arg) => !arg.startsWith('-'));",
+            'for (const file of files) {',
+            "  const src = readFileSync(file, 'utf8');",
+            '  if (/from\\s+[\'"]fs[\'"]/.test(src)) {',
+            "    console.error(file + ': use node:fs instead of fs');",
+            '    process.exit(1);',
+            '  }',
+            '}',
+          ].join('\n'),
+        );
+        if (process.platform === 'win32') {
+          writeFileSync(
+            join(binDir, 'biome.cmd'),
+            '@echo off\r\nnode "%~dp0..\\..\\stub-biome.mjs" %*\r\n',
+          );
+        } else {
+          const stubBin = join(binDir, 'biome');
+          writeFileSync(
+            stubBin,
+            '#!/bin/sh\nexec node "$(dirname "$0")/../../stub-biome.mjs" "$@"\n',
+          );
+          chmodSync(stubBin, 0o755);
+        }
+      }
+    }
+
+    return dir;
+  }
+
+  it('skips biome-nodejs-import-protocol cleanly when node_modules exists without Biome', () => {
+    const dir = makeTempBiomeWorkspace({ mode: 'partial' });
+    try {
+      writeFileSync(
+        join(dir, 'scripts', 'sample.mjs'),
+        "import { existsSync } from 'fs';\nexport const ok = existsSync('.');\n",
+      );
+      const failures = runQualityChecks(['scripts/sample.mjs'], dir);
+      assert.deepEqual(failures, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks bare Node.js built-in imports when Biome is installed and passes once fixed', () => {
+    const dir = makeTempBiomeWorkspace({ mode: 'installed' });
+    try {
+      const samplePath = join(dir, 'scripts', 'sample.mjs');
+      writeFileSync(
+        samplePath,
+        "import { existsSync } from 'fs';\nexport const ok = existsSync('.');\n",
+      );
+
+      const failures = runQualityChecks(['scripts/sample.mjs'], dir);
+      assert.equal(failures.length, 1);
+      assert.equal(failures[0].check, 'biome-nodejs-import-protocol');
+      assert.equal(failures[0].file, 'scripts/sample.mjs');
+      assert.ok(failures[0].message.length > 0);
+
+      writeFileSync(
+        samplePath,
+        "import { existsSync } from 'node:fs';\nexport const ok = existsSync('.');\n",
+      );
+      const cleanFailures = runQualityChecks(['scripts/sample.mjs'], dir);
+      assert.deepEqual(cleanFailures, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

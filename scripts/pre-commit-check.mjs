@@ -511,8 +511,14 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     (f) => f.endsWith('.ts') || f.endsWith('.tsx') || f.endsWith('.js') || f.endsWith('.mjs'),
   );
   const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const biomeBin = join(
+    cwd,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'biome.cmd' : 'biome',
+  );
 
-  if (jsTsFiles.length > 0 && existsSync(join(cwd, 'node_modules'))) {
+  if (jsTsFiles.length > 0 && existsSync(biomeBin)) {
     try {
       execFileSync(
         npxCmd,
