@@ -12,13 +12,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  RUFF_PIPX_SPEC,
   isSecretScanAllowlisted,
   matchForbiddenPath,
   parseUnifiedDiffAddedLines,
+  resolveBinaryOnPath,
+  resolveRuffCommand,
   runGuard,
   runQualityChecks,
   scanAddedLineForSecrets,
@@ -48,6 +51,27 @@ function makeTempGitRepo() {
   execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: dir, stdio: 'pipe' });
 
   return dir;
+}
+
+function writeStubExecutable(binDir, name, nodeScriptBody) {
+  const scriptPath = join(binDir, `${name}.stub.mjs`);
+  writeFileSync(scriptPath, nodeScriptBody);
+  if (process.platform === 'win32') {
+    const cmdPath = join(binDir, `${name}.cmd`);
+    writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`);
+    return cmdPath;
+  }
+  const shPath = join(binDir, name);
+  writeFileSync(shPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`);
+  chmodSync(shPath, 0o755);
+  return shPath;
+}
+
+function envWithPrependedPath(binDir) {
+  return {
+    ...process.env,
+    PATH: `${binDir}${delimiter}${process.env.PATH || ''}`,
+  };
 }
 
 describe('forbidden path matching', () => {
@@ -364,7 +388,11 @@ describe('end-to-end git hook and CI guard behavior', () => {
 
   it('allows clean commits through the pre-commit hook', () => {
     const dir = makeTempGitRepo();
+    const binDir = mkdtempSync(join(tmpdir(), 'smile-hook-bin-'));
     try {
+      writeStubExecutable(binDir, 'shellcheck', 'process.exit(0);\n');
+      writeStubExecutable(binDir, 'ruff', 'process.exit(0);\n');
+
       writeFileSync(join(dir, 'clean.sh'), '#!/usr/bin/env bash\necho "hello"\n');
       writeFileSync(join(dir, 'clean.py'), 'def ok():\n    return 42\n');
       execFileSync('git', ['add', 'clean.sh', 'clean.py'], { cwd: dir, stdio: 'pipe' });
@@ -372,8 +400,237 @@ describe('end-to-end git hook and CI guard behavior', () => {
       const commit = spawnSync('git', ['commit', '-m', 'clean commit'], {
         cwd: dir,
         encoding: 'utf8',
+        env: envWithPrependedPath(binDir),
       });
       assert.equal(commit.status, 0, commit.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks staged shell and Python files with ShellCheck and Ruff lint errors', () => {
+    const dir = makeTempGitRepo();
+    const binDir = mkdtempSync(join(tmpdir(), 'smile-hook-lint-bin-'));
+    try {
+      writeStubExecutable(
+        binDir,
+        'shellcheck',
+        [
+          "import { readFileSync } from 'node:fs';",
+          'for (const file of process.argv.slice(2)) {',
+          "  const src = readFileSync(file, 'utf8');",
+          '  if (src.includes("echo $FOO")) {',
+          '    console.log(`${file}:3:6: warning: Double quote to prevent globbing and word splitting. [SC2086]`);',
+          '    process.exit(1);',
+          '  }',
+          '}',
+          'process.exit(0);',
+        ].join('\n'),
+      );
+      writeStubExecutable(
+        binDir,
+        'ruff',
+        [
+          "import { readFileSync } from 'node:fs';",
+          'const files = process.argv.slice(2).filter((arg) => arg !== "check");',
+          'for (const file of files) {',
+          "  const src = readFileSync(file, 'utf8');",
+          '  if (src.includes("import os")) {',
+          '    console.log(`${file}:1:8: F401 [*] \\`os\\` imported but unused`);',
+          '    process.exit(1);',
+          '  }',
+          '}',
+          'process.exit(0);',
+        ].join('\n'),
+      );
+
+      writeFileSync(join(dir, 'warn.sh'), '#!/usr/bin/env bash\nFOO="bar"\necho $FOO\n');
+      execFileSync('git', ['add', 'warn.sh'], { cwd: dir, stdio: 'pipe' });
+
+      const shCommit = spawnSync('git', ['commit', '-m', 'shellcheck warning'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: envWithPrependedPath(binDir),
+      });
+      assert.notEqual(shCommit.status, 0);
+      const shOut = `${shCommit.stdout}\n${shCommit.stderr}`;
+      assert.match(shOut, /QUALITY:shellcheck/);
+      assert.match(shOut, /SC2086/);
+
+      execFileSync('git', ['reset', '--hard', 'HEAD'], { cwd: dir, stdio: 'pipe' });
+
+      writeFileSync(join(dir, 'unused.py'), 'import os\n\ndef ok():\n    return 1\n');
+      execFileSync('git', ['add', 'unused.py'], { cwd: dir, stdio: 'pipe' });
+
+      const pyCommit = spawnSync('git', ['commit', '-m', 'ruff violation'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: envWithPrependedPath(binDir),
+      });
+      assert.notEqual(pyCommit.status, 0);
+      const pyOut = `${pyCommit.stdout}\n${pyCommit.stderr}`;
+      assert.match(pyOut, /QUALITY:python-ruff/);
+      assert.match(pyOut, /F401/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('script linter quality guards (ShellCheck and Ruff)', () => {
+  it('resolveRuffCommand prefers local ruff on PATH over pipx', () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'smile-ruff-resolve-'));
+    try {
+      const ruffPath = writeStubExecutable(binDir, 'ruff', 'process.exit(0);\n');
+      writeStubExecutable(binDir, 'pipx', 'process.exit(0);\n');
+
+      const resolved = resolveRuffCommand({ env: { PATH: binDir } });
+      assert.ok(resolved);
+      assert.equal(resolved.viaPipx, false);
+      assert.equal(resolved.command, ruffPath);
+      assert.deepEqual(resolved.prefixArgs, ['check']);
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolveRuffCommand falls back to pipx run --spec ruff==0.17.6 ruff check when ruff is absent', () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'smile-pipx-resolve-'));
+    try {
+      const pipxPath = writeStubExecutable(binDir, 'pipx', 'process.exit(0);\n');
+
+      const resolved = resolveRuffCommand({ env: { PATH: binDir } });
+      assert.ok(resolved);
+      assert.equal(resolved.viaPipx, true);
+      assert.equal(resolved.command, pipxPath);
+      assert.deepEqual(resolved.prefixArgs, ['run', '--spec', RUFF_PIPX_SPEC, 'ruff', 'check']);
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolveRuffCommand returns null when neither ruff nor pipx is on PATH', () => {
+    const emptyDir = mkdtempSync(join(tmpdir(), 'smile-empty-bin-'));
+    try {
+      assert.equal(resolveBinaryOnPath('ruff', { env: { PATH: emptyDir } }), null);
+      assert.equal(resolveRuffCommand({ env: { PATH: emptyDir } }), null);
+    } finally {
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
+  it('invokes pipx fallback for staged .py files when ruff is absent and passes clean scripts', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-script-guard-'));
+    try {
+      writeFileSync(join(dir, 'clean.sh'), '#!/usr/bin/env bash\necho "ok"\n');
+      writeFileSync(join(dir, 'clean.py'), 'def ok():\n    return 1\n');
+
+      const calls = [];
+      const failures = runQualityChecks(['clean.sh', 'clean.py'], dir, {
+        resolveBinary: (name) => {
+          if (name === 'shellcheck') return '/fake/bin/shellcheck';
+          if (name === 'pipx') return '/fake/bin/pipx';
+          return null;
+        },
+        execFn: (cmd, args, opts) => {
+          calls.push({ cmd, args, cwd: opts?.cwd });
+          return '';
+        },
+      });
+
+      assert.deepEqual(failures, []);
+      assert.deepEqual(
+        calls.filter((c) => c.cmd === '/fake/bin/shellcheck' || c.cmd === '/fake/bin/pipx'),
+        [
+          { cmd: '/fake/bin/shellcheck', args: ['clean.sh'], cwd: dir },
+          {
+            cmd: '/fake/bin/pipx',
+            args: ['run', '--spec', RUFF_PIPX_SPEC, 'ruff', 'check', 'clean.py'],
+            cwd: dir,
+          },
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed with actionable install hints when shellcheck or ruff/pipx are missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-missing-linters-'));
+    const emptyDir = mkdtempSync(join(tmpdir(), 'smile-empty-path-'));
+    try {
+      writeFileSync(join(dir, 'clean.sh'), '#!/usr/bin/env bash\necho "ok"\n');
+      writeFileSync(join(dir, 'clean.py'), 'def ok():\n    return 1\n');
+
+      const failures = runQualityChecks(['clean.sh', 'clean.py'], dir, {
+        env: { PATH: emptyDir },
+      });
+
+      assert.equal(failures.length, 2);
+
+      const shFailure = failures.find((f) => f.check === 'shellcheck');
+      assert.ok(shFailure, 'Expected shellcheck failure');
+      assert.equal(shFailure.file, 'clean.sh');
+      assert.match(shFailure.message, /shellcheck/i);
+      assert.match(shFailure.message, /install/i);
+
+      const pyFailure = failures.find((f) => f.check === 'python-ruff');
+      assert.ok(pyFailure, 'Expected python-ruff failure');
+      assert.equal(pyFailure.file, 'clean.py');
+      assert.match(pyFailure.message, /ruff/i);
+      assert.match(pyFailure.message, /pipx/i);
+      assert.match(pyFailure.message, /install/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports full diagnostic output on ShellCheck and Ruff linter failures', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-linter-diag-'));
+    try {
+      writeFileSync(join(dir, 'warn.sh'), '#!/usr/bin/env bash\nFOO=bar\necho $FOO\n');
+      writeFileSync(join(dir, 'unused.py'), 'import os\n');
+
+      const failures = runQualityChecks(['warn.sh', 'unused.py'], dir, {
+        resolveBinary: (name) => `/fake/bin/${name}`,
+        execFn: (cmd) => {
+          if (cmd === '/fake/bin/shellcheck') {
+            const err = new Error('shellcheck failed');
+            err.stdout = 'In warn.sh line 3:\necho $FOO\n     ^--^ SC2086 (info): Double quote.';
+            throw err;
+          }
+          if (cmd === '/fake/bin/ruff') {
+            const err = new Error('ruff failed');
+            err.stdout = 'unused.py:1:8: F401 [*] `os` imported but unused';
+            throw err;
+          }
+          return '';
+        },
+      });
+
+      assert.equal(failures.length, 2);
+      assert.equal(failures[0].check, 'shellcheck');
+      assert.match(failures[0].message, /SC2086/);
+      assert.equal(failures[1].check, 'python-ruff');
+      assert.match(failures[1].message, /F401/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips ShellCheck and Ruff completely when no .sh or .py files are staged', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'smile-non-script-'));
+    try {
+      writeFileSync(join(dir, 'README.md'), '# Hello\n');
+      const failures = runQualityChecks(['README.md'], dir, {
+        resolveBinary: () => {
+          throw new Error('resolveBinary should not be called for non-script files');
+        },
+      });
+      assert.deepEqual(failures, []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

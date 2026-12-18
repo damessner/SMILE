@@ -66,9 +66,15 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 - Re-enable hooks after a git config reset: `npm run hooks:install`
 - Run the staged pre-commit guard manually: `npm run check:commit`
 - The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
-  without printing matched secret values) and runs targeted syntax, design lint,
-  accessibility lint, and typecheck checks on staged files. CI enforces the same
-  secret and forbidden-file guard on every pull request and push to `main`.
+  without printing matched secret values) and runs targeted syntax, ShellCheck
+  (`.sh`), Ruff (`.py`), design lint, accessibility lint, and typecheck checks
+  on staged files. CI enforces the same secret and forbidden-file guard on every
+  pull request and push to `main`.
+- Script linter prerequisites: committing staged `.sh` files requires
+  `shellcheck` on `PATH` (configured by `.shellcheckrc`), and committing staged
+  `.py` files requires `ruff` on `PATH` or `pipx` (which falls back to
+  `pipx run --spec ruff==0.17.6 ruff check` using `ruff.toml`). Commits that do
+  not stage `.sh` or `.py` files skip both linters.
 
 ### Native mobile clients
 
