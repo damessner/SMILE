@@ -3,6 +3,7 @@ package at.ac.mstelfs.smile.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
@@ -26,6 +27,7 @@ data class SchulalltagUiState(
     val pupils: List<PupilWithData> = emptyList(),
     val classCards: List<ClassCardItem> = emptyList(),
     val classTimeouts: List<TimeoutIncident> = emptyList(),
+    val behaviorTags: List<BehaviorTag> = emptyList(),
     val timetable: TimetableResponse? = null,
     val searchQuery: String = "",
     val selectedRankFilter: AssessmentRank? = null,
@@ -55,29 +57,36 @@ class SchulalltagViewModel(
         initialLoadInProgress = true
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
-            // Wave 1: fetch classes, timetable (optional), and active timeouts (optional) concurrently.
-            val (loadedClasses, loadedTimetable, activeTimeouts) = coroutineScope {
+            // Wave 1: fetch classes, timetable (optional), active timeouts (optional), and behavior tags (optional) concurrently.
+            val wave1 = coroutineScope {
                 val classesDeferred = async { api.getClasses() }
                 val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
-                Triple(classesDeferred.await(), timetableDeferred.await(), activeDeferred.await())
+                val tagsDeferred = async { runOptional { api.getBehaviorTags() } }
+                InitialWaveResult(
+                    classes = classesDeferred.await(),
+                    timetable = timetableDeferred.await(),
+                    activeTimeouts = activeDeferred.await(),
+                    behaviorTags = tagsDeferred.await(),
+                )
             }
 
-            val filteredClasses = loadedClasses.filter { it.id != 999 }
-            activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+            val filteredClasses = wave1.classes.filter { it.id != 999 }
+            wave1.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
 
             val currentSelected = _uiState.value.selectedClassId
-            val lessonClassId = loadedTimetable?.currentLesson?.classId
+            val lessonClassId = wave1.timetable?.currentLesson?.classId
             val nextSelectedClassId = when {
                 lessonClassId != null && filteredClasses.any { it.id == lessonClassId } -> lessonClassId
                 currentSelected != null && filteredClasses.any { it.id == currentSelected } -> currentSelected
                 else -> filteredClasses.firstOrNull()?.id
             }
 
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     classes = filteredClasses,
-                    timetable = loadedTimetable,
+                    timetable = wave1.timetable,
+                    behaviorTags = wave1.behaviorTags ?: state.behaviorTags,
                     selectedClassId = nextSelectedClassId,
                 )
             }
@@ -242,6 +251,13 @@ class SchulalltagViewModel(
         } catch (_: Exception) {
             null
         }
+
+    private data class InitialWaveResult(
+        val classes: List<SchoolClass>,
+        val timetable: TimetableResponse?,
+        val activeTimeouts: List<TimeoutIncident>?,
+        val behaviorTags: List<BehaviorTag>?,
+    )
 
     private data class RefreshWaveResult(
         val timetable: TimetableResponse?,
