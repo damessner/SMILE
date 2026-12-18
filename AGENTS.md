@@ -17,6 +17,7 @@ npm run lint
 npm run format:check
 npm run lint:design
 npm run lint:a11y
+npm run test:a11y-lint
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
@@ -30,7 +31,7 @@ find scripts -name '*.py' -exec python3 -m py_compile {} +
 ruff check scripts/
 ```
 
-Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` and `npm run lint:a11y` forward to `npm run lint:design --workspace=client` and `npm run lint:a11y --workspace=client` to match CI.
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design`, `npm run lint:a11y`, and `npm run test:a11y-lint` forward to `npm run lint:design --workspace=client`, `npm run lint:a11y --workspace=client`, and `npm run test:a11y-lint --workspace=client` to match CI.
 
 When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
