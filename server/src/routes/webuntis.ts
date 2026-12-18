@@ -322,28 +322,6 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   /**
-   * GET /api/webuntis/classes — classes from WebUntis, limited to the caller's scope.
-   */
-  fastify.get(
-    '/classes',
-    { preValidation: [fastify.authenticate] },
-    webuntisHandler(async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
-
-      const resolved = await resolveReadClient(user);
-      if (!resolved) return notConnected(reply);
-
-      const scope = await buildWebUntisScope(user);
-      const classes = await resolved.client.getClasses();
-      const visible =
-        scope.classIds === null ? classes : classes.filter((cls) => scope.classIds!.includes(cls.id));
-
-      return reply.send({ classes: visible });
-    }),
-  );
-
-  /**
    * GET /api/webuntis/absences — absences for a date, scoped to the caller.
    */
   fastify.get(

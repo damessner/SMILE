@@ -2,7 +2,6 @@ import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
-  assessmentRubrics,
   behaviorCards,
   behaviorTags,
   evaluationItems,
@@ -11,7 +10,6 @@ import {
   observationRounds,
   pupilBehaviorActions,
   pupils,
-  rubricCriteria,
   schoolClasses,
   teachers,
   teachingAssignments,
@@ -1019,25 +1017,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       offset,
       hasMore: offset + pageItems.length < total,
     });
-  });
-
-  /** GET /api/statistics/rubric — the active rubric definition. */
-  fastify.get('/rubric', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    requireAuth(request);
-    const [rubric] = await db
-      .select()
-      .from(assessmentRubrics)
-      .where(eq(assessmentRubrics.isDefault, true))
-      .limit(1);
-    if (!rubric) return reply.status(404).send({ error: 'Kein Bewertungsraster gefunden' });
-
-    const criteria = await db
-      .select()
-      .from(rubricCriteria)
-      .where(eq(rubricCriteria.rubricId, rubric.id))
-      .orderBy(rubricCriteria.position);
-
-    return reply.send({ rubric, criteria });
   });
 };
 

@@ -474,13 +474,12 @@ describe('Auth session and password reset immediate revocation (Task 2.5)', () =
     expect(req.authUser?.mustChangePassword).toBe(true);
   });
 
-  it('permits /api/auth/me, /api/auth/session, and /api/auth/logout for mustChangePassword accounts with current sessionVersion', async () => {
+  it('permits /api/auth/me and /api/auth/logout for mustChangePassword accounts with current sessionVersion', async () => {
     const buildSessionGuard = (guardModule as any).buildSessionGuard;
     const guard = buildSessionGuard(async () => ({ sessionVersion: 4, mustChangePassword: true, teacherActive: true }));
 
     for (const [method, url] of [
       ['GET', '/api/auth/me'],
-      ['GET', '/api/auth/session'],
       ['POST', '/api/auth/logout'],
     ] as const) {
       const req = {
