@@ -103,7 +103,9 @@ final class APIClient: ObservableObject {
 
     @Published var baseURL: String {
         didSet {
-            UserDefaults.standard.set(baseURL, forKey: Self.serverURLKey)
+            if persistBaseURL {
+                UserDefaults.standard.set(baseURL, forKey: Self.serverURLKey)
+            }
         }
     }
 
@@ -122,7 +124,8 @@ final class APIClient: ObservableObject {
     private let demoService = DemoReviewService()
     private let session: URLSession
     private let trustDelegate: InternalCATrustDelegate
-    let outbox = OfflineOutboxStore()
+    private let persistBaseURL: Bool
+    let outbox: OfflineOutboxStore
 
     private nonisolated static func stripBrackets(_ host: String) -> String {
         if host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2 {
@@ -239,8 +242,10 @@ final class APIClient: ObservableObject {
 
     private init() {
         let resolution = Self.resolvePersistedServerURL(UserDefaults.standard.string(forKey: Self.serverURLKey))
+        self.persistBaseURL = true
         self.baseURL = resolution.url
         self.migratedInsecureServerURL = resolution.rejectedURL
+        self.outbox = OfflineOutboxStore()
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
@@ -260,6 +265,15 @@ final class APIClient: ObservableObject {
             guard let self else { return .clientError("Client nicht verfügbar") }
             return await self.replayOutboxEntry(entry)
         }
+    }
+
+    internal init(baseURL: String, session: URLSession, outbox: OfflineOutboxStore) {
+        self.persistBaseURL = false
+        self.baseURL = baseURL
+        self.migratedInsecureServerURL = nil
+        self.trustDelegate = InternalCATrustDelegate(trustedHostProvider: { nil })
+        self.session = session
+        self.outbox = outbox
     }
 
     func flushOutbox() async {
@@ -292,8 +306,8 @@ final class APIClient: ObservableObject {
         }
     }
 
-    private func makeURL(_ path: String) throws -> URL {
-        guard let base = Self.normalizeServerURL(baseURL),
+    private func makeURL(_ path: String, baseURLOverride: String? = nil) throws -> URL {
+        guard let base = Self.normalizeServerURL(baseURLOverride ?? baseURL),
               let url = URL(string: "\(base)/api\(path)") else {
             throw APIError.invalidURL
         }
@@ -304,9 +318,10 @@ final class APIClient: ObservableObject {
         _ path: String,
         method: String = "GET",
         body: [String: Any]? = nil,
-        rawBody: Data? = nil
+        rawBody: Data? = nil,
+        baseURLOverride: String? = nil
     ) async throws -> Data {
-        let url = try makeURL(path)
+        let url = try makeURL(path, baseURLOverride: baseURLOverride)
         var req = URLRequest(url: url)
         req.mainDocumentURL = url
         req.httpMethod = method
@@ -383,9 +398,10 @@ final class APIClient: ObservableObject {
     private func request<T: Decodable>(
         _ path: String,
         method: String = "GET",
-        body: [String: Any]? = nil
+        body: [String: Any]? = nil,
+        baseURLOverride: String? = nil
     ) async throws -> T {
-        let data = try await perform(path, method: method, body: body)
+        let data = try await perform(path, method: method, body: body, baseURLOverride: baseURLOverride)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -471,6 +487,40 @@ final class APIClient: ObservableObject {
         }
         self.currentUser?.mustChangePassword = false
         return self.currentUser!
+    }
+
+    /// Queries whether self-service SMTP password reset is enabled on the target server.
+    /// Defaults to `enabled: false` when offline, unreachable, or given an invalid server URL.
+    func getPasswordResetStatus(serverURL: String? = nil) async -> PasswordResetStatusResponse {
+        if let serverURL, Self.normalizeServerURL(serverURL) == nil {
+            return PasswordResetStatusResponse(enabled: false)
+        }
+        do {
+            return try await request("/auth/password-reset-status", baseURLOverride: serverURL)
+        } catch {
+            return PasswordResetStatusResponse(enabled: false)
+        }
+    }
+
+    /// Requests a self-service password reset link for a username or e-mail address.
+    func requestPasswordReset(identifier: String, serverURL: String? = nil) async throws -> ForgotPasswordResponse {
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw APIError.serverError(
+                status: 400,
+                message: "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein.",
+                code: "EMPTY_IDENTIFIER"
+            )
+        }
+        if let serverURL, Self.normalizeServerURL(serverURL) == nil {
+            throw APIError.invalidURL
+        }
+        return try await request(
+            "/auth/forgot-password",
+            method: "POST",
+            body: ["identifier": trimmed],
+            baseURLOverride: serverURL
+        )
     }
 
     // MARK: - Timetable & Classes

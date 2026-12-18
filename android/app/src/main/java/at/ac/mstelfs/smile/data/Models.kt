@@ -42,6 +42,17 @@ data class PasswordChangeResponse(
 )
 
 @Serializable
+data class PasswordResetStatusResponse(
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class ForgotPasswordResponse(
+    val success: Boolean,
+    val notice: String? = null,
+)
+
+@Serializable
 data class APIErrorPayload(
     val error: String? = null,
     val code: String? = null,

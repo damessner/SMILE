@@ -219,12 +219,35 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) : SmileApi {
+class ApiClient private constructor(
+    private val appContext: Context?,
+    private val prefs: SharedPreferences,
+    val outbox: OfflineOutboxStore,
+    customClient: OkHttpClient?,
+) : SmileApi {
+
+    constructor(appContext: Context) : this(
+        appContext = appContext,
+        prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        outbox = OfflineOutboxStore.create(appContext),
+        customClient = null,
+    )
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
         const val KEY_SERVER_URL = "smile_server_base_url"
         const val KEY_LAST_USERNAME = "smile_last_username"
+
+        internal fun forTesting(
+            prefs: SharedPreferences,
+            outbox: OfflineOutboxStore,
+            client: OkHttpClient,
+        ): ApiClient = ApiClient(
+            appContext = null,
+            prefs = prefs,
+            outbox = outbox,
+            customClient = client,
+        )
     }
 
     val json = Json {
@@ -232,7 +255,6 @@ class ApiClient(private val appContext: Context) : SmileApi {
         isLenient = true
     }
 
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val initialServerResolution = ServerAddress.resolvePersistedServerURL(prefs.getString(KEY_SERVER_URL, null))
 
     var baseURL: String
@@ -258,25 +280,26 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
-    val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
 
     init {
         if (initialServerResolution.rejectedURL != null) {
             prefs.edit().putString(KEY_SERVER_URL, initialServerResolution.url).apply()
             cookieJar.clearAll()
         }
-        val trustManager = buildTrustManager()
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(trustManager), null)
+        client = customClient ?: run {
+            val trustManager = buildTrustManager()
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf(trustManager), null)
+            }
+            OkHttpClient.Builder()
+                .cookieJar(cookieJar)
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .callTimeout(120, TimeUnit.SECONDS)
+                .sslSocketFactory(sslContext.socketFactory, trustManager)
+                .build()
         }
-        client = OkHttpClient.Builder()
-            .cookieJar(cookieJar)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(120, TimeUnit.SECONDS)
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .build()
 
         outbox.setExecutor { entry -> replayOutboxEntry(entry) }
     }
@@ -305,7 +328,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
     }
 
     private fun loadInternalRootCa(): X509Certificate? = try {
-        appContext.assets.open("smile-internal-ca.cer").use { input ->
+        appContext?.assets?.open("smile-internal-ca.cer")?.use { input ->
             CertificateFactory.getInstance("X.509").generateCertificate(input) as X509Certificate
         }
     } catch (_: Exception) {
@@ -340,14 +363,19 @@ class ApiClient(private val appContext: Context) : SmileApi {
 
     // MARK: - Request plumbing
 
-    private fun makeURL(path: String): String {
-        val base = ServerAddress.normalizeServerURL(baseURL) ?: throw ApiException.InvalidURL
+    private fun makeURL(path: String, baseURLOverride: String? = null): String {
+        val base = ServerAddress.normalizeServerURL(baseURLOverride ?: baseURL) ?: throw ApiException.InvalidURL
         return "$base/api$path"
     }
 
-    private suspend fun perform(path: String, method: String = "GET", bodyJson: String? = null): String {
+    private suspend fun perform(
+        path: String,
+        method: String = "GET",
+        bodyJson: String? = null,
+        baseURLOverride: String? = null,
+    ): String {
         val request = Request.Builder()
-            .url(makeURL(path))
+            .url(makeURL(path, baseURLOverride))
             // The 30-second polling in the views must always see fresh server state.
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json")
@@ -421,8 +449,9 @@ class ApiClient(private val appContext: Context) : SmileApi {
         path: String,
         method: String = "GET",
         bodyJson: String? = null,
+        baseURLOverride: String? = null,
     ): T {
-        val text = perform(path, method, bodyJson)
+        val text = perform(path, method, bodyJson, baseURLOverride)
         return try {
             json.decodeFromString<T>(text)
         } catch (e: Exception) {
@@ -526,6 +555,54 @@ class ApiClient(private val appContext: Context) : SmileApi {
         }
         currentUser.value = currentUser.value?.copy(mustChangePassword = false)
         return currentUser.value!!
+    }
+
+    /**
+     * Queries whether self-service SMTP password reset is enabled on the target server.
+     * Defaults to `enabled = false` when offline, unreachable, or given an invalid server URL.
+     */
+    suspend fun getPasswordResetStatus(serverURL: String? = null): PasswordResetStatusResponse {
+        if (serverURL != null && ServerAddress.normalizeServerURL(serverURL) == null) {
+            return PasswordResetStatusResponse(enabled = false)
+        }
+        return try {
+            request<PasswordResetStatusResponse>(
+                "/auth/password-reset-status",
+                baseURLOverride = serverURL,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PasswordResetStatusResponse(enabled = false)
+        }
+    }
+
+    /**
+     * Requests a self-service password reset link for a username or e-mail address.
+     */
+    suspend fun requestPasswordReset(
+        identifier: String,
+        serverURL: String? = null,
+    ): ForgotPasswordResponse {
+        val trimmed = identifier.trim()
+        if (trimmed.isEmpty()) {
+            throw ApiException.ServerError(
+                status = 400,
+                message = "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein.",
+                code = "EMPTY_IDENTIFIER",
+            )
+        }
+        if (serverURL != null && ServerAddress.normalizeServerURL(serverURL) == null) {
+            throw ApiException.InvalidURL
+        }
+        return request(
+            "/auth/forgot-password",
+            method = "POST",
+            bodyJson = jsonBody {
+                put("identifier", trimmed)
+            },
+            baseURLOverride = serverURL,
+        )
     }
 
     // MARK: - Timetable & Classes

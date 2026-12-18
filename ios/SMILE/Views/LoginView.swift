@@ -8,12 +8,25 @@ struct LoginView: View {
     @State private var password = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var resetEnabled = false
+    @State private var showPasswordResetSheet = false
 
     /// The entered server address, normalized (https assumed for bare domains).
     /// Empty input means: use the stored/default server.
     private var normalizedServer: String? {
         let trimmed = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : APIClient.normalizeServerURL(trimmed)
+    }
+
+    /// Target server for checking password reset availability.
+    /// Returns `nil` when the user entered an invalid/disallowed server URL or when
+    /// a migrated insecure server URL is waiting to be replaced.
+    private var resolvedStatusServer: String? {
+        let trimmed = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return normalizedServer
+        }
+        return api.migratedInsecureServerURL == nil ? api.baseURL : nil
     }
 
     private var canSubmit: Bool {
@@ -158,6 +171,27 @@ struct LoginView: View {
                                 }
                                 .disabled(isLoading)
                             }
+
+                            Divider()
+                                .overlay(Color.white.opacity(0.10))
+                                .padding(.top, 4)
+
+                            if resetEnabled {
+                                Button {
+                                    showPasswordResetSheet = true
+                                } label: {
+                                    Text("Passwort vergessen?")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(Color(red: 0.71, green: 0.77, blue: 1.0))
+                                        .padding(.vertical, 4)
+                                }
+                                .disabled(isLoading)
+                            } else {
+                                Text("Passwort vergessen? Bitte die Schulleitung kontaktieren.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
                         }
                         .padding(24)
                         .frame(maxWidth: 440)
@@ -182,6 +216,29 @@ struct LoginView: View {
             if errorMessage == nil, let rejected = api.migratedInsecureServerURL {
                 errorMessage = "Die gespeicherte unverschlüsselte Server-Adresse (\(rejected)) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte auf https:// umstellen."
             }
+        }
+        .task(id: resolvedStatusServer) {
+            guard let targetServer = resolvedStatusServer else {
+                resetEnabled = false
+                return
+            }
+            if !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            let status = await api.getPasswordResetStatus(serverURL: targetServer)
+            guard !Task.isCancelled else { return }
+            resetEnabled = status.enabled
+        }
+        .sheet(isPresented: $showPasswordResetSheet) {
+            PasswordResetSheetView(
+                initialIdentifier: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                serverURL: resolvedStatusServer
+            )
+            .environmentObject(api)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color(red: 0.11, green: 0.12, blue: 0.17))
         }
     }
 
@@ -250,6 +307,167 @@ struct LoginView: View {
             username = creds.username
             _ = try await api.login(username: creds.username, password: creds.password)
             api.lastUsername = creds.username
+            Haptics.notify(.success)
+        } catch {
+            Haptics.notify(.error)
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct PasswordResetSheetView: View {
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+
+    let serverURL: String?
+
+    @State private var identifier: String
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var successNotice: String?
+
+    private static let defaultNotice =
+        "Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet."
+
+    init(initialIdentifier: String, serverURL: String?) {
+        self.serverURL = serverURL
+        _identifier = State(initialValue: initialIdentifier)
+    }
+
+    private var canSubmit: Bool {
+        !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Passwort zurücksetzen")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
+
+                    Text("Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let error = errorMessage {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(error)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.red)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                }
+
+                if let notice = successNotice {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Text(notice)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.green)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Benutzername oder E-Mail-Adresse")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+
+                    TextField("z.B. ofj oder vorname.nachname@schule.at", text: $identifier)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .textContentType(.username)
+                        .padding(14)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                        .onSubmit {
+                            Task { await submitReset() }
+                        }
+                }
+
+                Button {
+                    Task { await submitReset() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSubmitting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "envelope")
+                            Text("Link zum Zurücksetzen senden")
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color(red: 0.15, green: 0.39, blue: 0.92), in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(.white)
+                }
+                .disabled(isSubmitting || !canSubmit)
+
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.left")
+                                .font(.footnote.weight(.semibold))
+                            Text("Zurück zur Anmeldung")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                    }
+                    Spacer()
+                }
+
+                Divider()
+                    .overlay(Color.white.opacity(0.12))
+
+                Text("Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(24)
+            .padding(.top, 8)
+        }
+    }
+
+    private func submitReset() async {
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein."
+            return
+        }
+
+        errorMessage = nil
+        successNotice = nil
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        do {
+            let response = try await api.requestPasswordReset(identifier: trimmed, serverURL: serverURL)
+            let serverNotice = response.notice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            successNotice = serverNotice.isEmpty ? Self.defaultNotice : serverNotice
+            identifier = ""
             Haptics.notify(.success)
         } catch {
             Haptics.notify(.error)

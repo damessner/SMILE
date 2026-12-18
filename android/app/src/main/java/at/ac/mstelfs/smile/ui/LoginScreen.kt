@@ -20,17 +20,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowCircleRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -58,9 +68,11 @@ import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileLoginCard
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.crypto.Cipher
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(api: ApiClient) {
     val context = LocalContext.current
@@ -82,8 +94,30 @@ fun LoginScreen(api: ApiClient) {
     }
 
     val normalizedServer: String? = serverAddress.trim().takeIf { it.isNotEmpty() }?.let { ServerAddress.normalizeServerURL(it) }
+    val resolvedStatusServer: String? = if (serverAddress.trim().isNotEmpty()) {
+        normalizedServer
+    } else if (api.migratedInsecureServerURL.value == null) {
+        api.baseURL
+    } else {
+        null
+    }
     val canSubmit = username.trim().isNotEmpty() && password.isNotEmpty()
     val hasSaved = remember { CredentialsStore.hasSavedCredentials(context) }
+
+    var resetEnabled by remember { mutableStateOf(false) }
+    var showPasswordResetSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(resolvedStatusServer) {
+        val targetServer = resolvedStatusServer
+        if (targetServer == null) {
+            resetEnabled = false
+            return@LaunchedEffect
+        }
+        if (serverAddress.isNotBlank()) {
+            delay(350)
+        }
+        resetEnabled = api.getPasswordResetStatus(serverURL = targetServer).enabled
+    }
 
     fun showError(e: Throwable) {
         Haptics.run { view.notify(false) }
@@ -346,9 +380,224 @@ fun LoginScreen(api: ApiClient) {
                             Text("Mit $biometricLabel anmelden", fontWeight = FontWeight.SemiBold)
                         }
                     }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (resetEnabled) {
+                            TextButton(
+                                onClick = { showPasswordResetSheet = true },
+                                enabled = !isLoading,
+                            ) {
+                                Text(
+                                    "Passwort vergessen?",
+                                    color = Color(0xFFB4C5FF),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else {
+                            Text(
+                                "Passwort vergessen? Bitte die Schulleitung kontaktieren.",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showPasswordResetSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showPasswordResetSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF1B1F2B),
+        ) {
+            PasswordResetSheetContent(
+                api = api,
+                initialIdentifier = username.trim(),
+                serverURL = resolvedStatusServer,
+                onDismiss = { showPasswordResetSheet = false },
+            )
+        }
+    }
+}
+
+private const val DEFAULT_FORGOT_PASSWORD_NOTICE =
+    "Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet."
+
+@Composable
+private fun PasswordResetSheetContent(
+    api: ApiClient,
+    initialIdentifier: String,
+    serverURL: String?,
+    onDismiss: () -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var identifier by remember(initialIdentifier) { mutableStateOf(initialIdentifier) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successNotice by remember { mutableStateOf<String?>(null) }
+
+    val canSubmit = identifier.trim().isNotEmpty()
+
+    fun submitReset() {
+        val trimmed = identifier.trim()
+        if (trimmed.isEmpty()) {
+            errorMessage = "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein."
+            return
+        }
+        errorMessage = null
+        successNotice = null
+        isSubmitting = true
+        scope.launch {
+            try {
+                val response = api.requestPasswordReset(trimmed, serverURL = serverURL)
+                successNotice = response.notice?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: DEFAULT_FORGOT_PASSWORD_NOTICE
+                identifier = ""
+                Haptics.run { view.notify(true) }
+            } catch (e: Exception) {
+                Haptics.run { view.notify(false) }
+                errorMessage = e.localizedMessage ?: "Anfrage fehlgeschlagen. Bitte versuchen Sie es später erneut."
+            } finally {
+                isSubmitting = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Passwort zurücksetzen",
+                color = Color(0xFFDEE2F2),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.",
+                color = Color(0xFFC3C6D7),
+                fontSize = 14.sp,
+            )
+        }
+
+        errorMessage?.let { error ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
+                Text(error, color = Color(0xFFF87171), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        successNotice?.let { notice ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF34D399).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                Text(notice, color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Benutzername oder E-Mail-Adresse",
+                color = Color(0xFFDEE2F2),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = identifier,
+                onValueChange = { identifier = it },
+                placeholder = { Text("z.B. ofj oder vorname.nachname@schule.at", fontSize = 14.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (!isSubmitting && canSubmit) submitReset() }),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+        }
+
+        Button(
+            onClick = { submitReset() },
+            enabled = !isSubmitting && canSubmit,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF2563EB),
+                contentColor = Color(0xFFEEEFFF),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            if (isSubmitting) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Link zum Zurücksetzen senden", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextButton(onClick = onDismiss) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = Color(0xFFC3C6D7),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    "Zurück zur Anmeldung",
+                    color = Color(0xFFC3C6D7),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+        Text(
+            "Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.",
+            color = Color(0xFFC3C6D7),
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
