@@ -1029,6 +1029,181 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
     }
     expect(queryMock).not.toHaveBeenCalled();
   });
+
+  it('returns { items, total, hasMore, limit, offset } when includeMeta=1 is supplied', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+    queryMock.mockResolvedValue({
+      rows: [
+        {
+          id: 'h1',
+          pupil_name: 'Lukas Gruber',
+          status: 'no_show',
+          tag_label: 'Unterrichtsstörung',
+          total_count: 342,
+        },
+        {
+          id: 'h2',
+          pupil_name: 'Mia Berger',
+          status: 'resolved',
+          tag_label: 'Material vergessen',
+          total_count: 342,
+        },
+      ],
+    });
+
+    const res = await getHistory('includeMeta=1&limit=2&offset=0&from=2026-09-01');
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toEqual({
+      items: [
+        {
+          id: 'h1',
+          pupil_name: 'Lukas Gruber',
+          status: 'no_show',
+          tag_label: 'Unterrichtsstörung',
+        },
+        {
+          id: 'h2',
+          pupil_name: 'Mia Berger',
+          status: 'resolved',
+          tag_label: 'Material vergessen',
+        },
+      ],
+      total: 342,
+      hasMore: true,
+      limit: 2,
+      offset: 0,
+    });
+
+    const [sql] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('COUNT(*) OVER()::int AS total_count');
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+  });
+
+  it('returns empty page metadata when caller has no authorized classes and includeMeta=1', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getHistory('includeMeta=1&limit=200&offset=0');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: [],
+      total: 0,
+      hasMore: false,
+      limit: 200,
+      offset: 0,
+    });
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('computes exact total via fallback COUNT when offset exceeds total rows', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    queryMock
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ total_count: 15 }] });
+
+    const res = await getHistory('includeMeta=1&limit=50&offset=100');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: [],
+      total: 15,
+      hasMore: false,
+      limit: 50,
+      offset: 100,
+    });
+    expect(queryMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GET /api/timeouts/history/export.csv — scoping, full-range export, and formula safety', () => {
+  const getCsv = (qs = '') =>
+    app!.inject({ method: 'GET', url: `/api/timeouts/history/export.csv${qs ? `?${qs}` : ''}` });
+
+  it('refuses pupils with 403', async () => {
+    currentUser = { id: 'p1', username: 'pupil', role: 'pupil', teacherId: 7 };
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: null, forbidden: true });
+
+    const res = await getCsv();
+    expect(res.statusCode).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('returns header-only UTF-8 BOM CSV without querying when caller has no authorized classes', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
+
+    const res = await getCsv('from=2026-09-01');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="lernwerkstatt_verlauf_\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    expect(res.body.startsWith('\ufeff')).toBe(true);
+    expect(res.body.slice(1)).toBe(
+      '"Schüler*in";"Klasse";"Art";"Status";"Verhaltenstag";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"',
+    );
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('enforces timeoutVisibility before LIMIT 10000, includes Status and Verhaltenstag, and neutralizes formulas', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [3, 4] });
+    queryMock.mockResolvedValue({
+      rows: [
+        {
+          id: 'h1',
+          pupil_name: '=CMD() Lukas Gruber',
+          class_name: '3a',
+          kind: 'timeout',
+          status: 'no_show',
+          tag_label: 'Unterrichtsstörung',
+          sent_at: '2026-10-12T08:10:00.000Z',
+          sent_by_short: 'MÜL',
+          task_assignment: '+1+1 Mathematik S. 42',
+          resolved_at: '2026-10-12T08:35:00.000Z',
+          resolved_by_short: 'HUB',
+          resolution_note: '@SUM(A1) Nicht in der Lernwerkstatt erschienen',
+        },
+        {
+          id: 'h2',
+          pupil_name: 'Mia Berger',
+          class_name: '4b',
+          kind: 'cooldown',
+          status: 'resolved',
+          tag_label: null,
+          sent_at: '2026-10-11T09:00:00.000Z',
+          sent_by_short: 'WEI',
+          task_assignment: 'Kurze Pause',
+          resolved_at: '2026-10-11T09:15:00.000Z',
+          resolved_by_short: 'STE',
+          resolution_note: 'Beruhigt zurückgekehrt',
+        },
+      ],
+    });
+
+    const res = await getCsv('classId=3&from=2026-09-01');
+    expect(res.statusCode).toBe(200);
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('($1::bool OR sc.id = ANY($2::int[]))');
+    expect(sql).toContain('LIMIT $5');
+    expect(sql.indexOf('sc.id = ANY($2::int[])')).toBeLessThan(sql.indexOf('LIMIT $5'));
+    expect(params).toEqual([false, [3, 4], '2026-09-01T00:00:00.000Z', 3, 10_000]);
+
+    expect(res.body.startsWith('\ufeff')).toBe(true);
+    const lines = res.body.slice(1).split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('"Status";"Verhaltenstag"');
+    expect(lines[1]).toContain('"\'=CMD() Lukas Gruber"');
+    expect(lines[1]).toContain('"Nicht erschienen";"Unterrichtsstörung"');
+    expect(lines[1]).toContain('"\'+1+1 Mathematik S. 42"');
+    expect(lines[1]).toContain('"\'@SUM(A1) Nicht in der Lernwerkstatt erschienen"');
+    expect(lines[2]).toContain('"Cool-Down";"Erledigt";""');
+  });
+
+  it('rejects invalid query parameters with 400 before touching the database', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const res = await getCsv('kind=invalid');
+    expect(res.statusCode).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation workflow', () => {

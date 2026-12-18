@@ -414,6 +414,24 @@ const FIXTURES: Record<string, unknown> = {
   getCurrentTimetable: TIMETABLE,
   getActiveTimeouts: ACTIVE_TIMEOUTS,
   getTimeoutHistory: TIMEOUT_HISTORY,
+  getTimeoutHistoryPage: (params?: { limit?: number; offset?: number }) => {
+    const limit = params?.limit ?? 200;
+    const offset = params?.offset ?? 0;
+    const items = TIMEOUT_HISTORY.slice(offset, offset + limit);
+    return {
+      items,
+      total: TIMEOUT_HISTORY.length,
+      hasMore: offset + items.length < TIMEOUT_HISTORY.length,
+      limit,
+      offset,
+    };
+  },
+  downloadTimeoutHistoryCsv: () => ({
+    blob: new Blob(['\ufeff"Schüler*in";"Klasse";"Art";"Status"\r\n'], {
+      type: 'text/csv;charset=utf-8',
+    }),
+    filename: 'lernwerkstatt_verlauf_demo.csv',
+  }),
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
   getTimeoutEscalations: { totalPendingCount: 2, escalations: [] },
   getStatistics: STATISTICS,
@@ -692,6 +710,8 @@ export const deleteTimeout = stub('deleteTimeout');
 export const checkInTimeout = stub('checkInTimeout');
 export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
+export const getTimeoutHistoryPage = stub('getTimeoutHistoryPage');
+export const downloadTimeoutHistoryCsv = stub('downloadTimeoutHistoryCsv');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
 export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');

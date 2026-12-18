@@ -898,7 +898,18 @@ export interface TimeoutHistoryParams {
   offset?: number;
 }
 
-export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+export interface TimeoutHistoryPage<T = any> {
+  items: T[];
+  total: number;
+  hasMore: boolean;
+  limit: number;
+  offset: number;
+}
+
+function buildTimeoutHistoryQueryString(
+  params?: TimeoutHistoryParams,
+  extra?: { includeMeta?: boolean },
+): string {
   const qs = new URLSearchParams();
   if (params) {
     if (params.q && params.q.trim()) qs.set('q', params.q.trim());
@@ -909,9 +920,53 @@ export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
   }
-  const suffix = qs.toString();
+  if (extra?.includeMeta) {
+    qs.set('includeMeta', '1');
+  }
+  return qs.toString();
+}
+
+export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+  const suffix = buildTimeoutHistoryQueryString(params);
   const res = await apiFetch(suffix ? `/timeouts/history?${suffix}` : '/timeouts/history');
   return unwrap(res);
+}
+
+export async function getTimeoutHistoryPage<T = any>(
+  params?: TimeoutHistoryParams,
+): Promise<TimeoutHistoryPage<T>> {
+  const suffix = buildTimeoutHistoryQueryString(params, { includeMeta: true });
+  const res = await apiFetch(`/timeouts/history?${suffix}`);
+  return unwrap<TimeoutHistoryPage<T>>(res);
+}
+
+export async function downloadTimeoutHistoryCsv(
+  params?: Omit<TimeoutHistoryParams, 'limit' | 'offset'>,
+): Promise<{ blob: Blob; filename: string }> {
+  const suffix = buildTimeoutHistoryQueryString(params);
+  const res = await apiFetch(
+    suffix ? `/timeouts/history/export.csv?${suffix}` : '/timeouts/history/export.csv',
+    {
+      headers: { Accept: 'text/csv, */*' },
+    },
+  );
+  if (!res.ok) {
+    let message = 'CSV-Export konnte nicht heruntergeladen werden.';
+    let code: string | undefined;
+    try {
+      const body = (await res.json()) as { error?: string; code?: string };
+      if (body?.error) message = body.error;
+      if (body?.code) code = body.code;
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new ApiError(message, res.status, code);
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? 'lernwerkstatt_verlauf.csv';
+  const blob = await res.blob();
+  return { blob, filename };
 }
 
 export async function getClassTimeouts(classId: number): Promise<any[]> {

@@ -138,6 +138,45 @@ describe('PupilProfileModal error recovery', () => {
     expect(screen.getByText(/Rückmeldung · von MUE:/)).toBeInTheDocument();
   });
 
+  it('renders Nicht erschienen status, resolution_note, resolved_by_short, and tag_label for no_show referrals', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce({
+      ...MOCK_PROFILE,
+      timeouts: [
+        {
+          id: 'ti-noshow',
+          sent_at: '2026-10-12T09:15:00.000Z',
+          task_assignment: 'Mathematik S. 42 Nr. 1–4',
+          kind: 'timeout',
+          status: 'no_show',
+          tag_label: 'Unterrichtsstörung',
+          resolved_at: '2026-10-12T09:40:00.000Z',
+          resolution_note: 'Nicht in der Lernwerkstatt erschienen',
+          sent_by_short: 'MÜL',
+          resolved_by_short: 'HUB',
+        },
+      ],
+    } as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('Status: Nicht erschienen')).toBeInTheDocument();
+    expect(screen.getByText('Nicht in der Lernwerkstatt erschienen')).toBeInTheDocument();
+    expect(screen.getByText(/Rückmeldung · von HUB:/)).toBeInTheDocument();
+    expect(screen.getByText('Unterrichtsstörung')).toBeInTheDocument();
+  });
+
   it('mounts the loaded profile dialog in a top-level print portal with full-flow white-paper print classes', async () => {
     const api = await import('../services/api');
     vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(MOCK_PROFILE as any);

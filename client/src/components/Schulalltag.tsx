@@ -73,6 +73,7 @@ import type {
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
 import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
+import { getTimeoutStatusPresentation } from '../lib/timeoutStatus';
 import {
   issueCard,
   issueBulkCards,
@@ -3412,7 +3413,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             listed as cards above, so they are not repeated here) */}
                         {nonCooldownTimeouts.length > 0 && (
                           <div className="space-y-1.5">
-                            {nonCooldownTimeouts.map((ti) => (
+                            {nonCooldownTimeouts.map((ti) => {
+                              const statusPresentation = getTimeoutStatusPresentation(ti.status);
+                              const cleanResolutionNote = ti.resolution_note?.trim();
+                              return (
                                 <div
                                   key={ti.id}
                                   className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-critical/40 bg-critical/5"
@@ -3427,13 +3431,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         />
                                       )}
                                       <span
-                                        className={`rounded-full px-1.5 py-0.5 font-bold ${
-                                          ti.status === 'active'
-                                            ? 'bg-critical/20 text-critical-soft'
-                                            : 'bg-surface-3 text-on-surface-variant'
-                                        }`}
+                                        className={`rounded-full px-1.5 py-0.5 font-bold ${statusPresentation.badgeClass}`}
                                       >
-                                        {ti.status === 'active' ? 'Aktiv' : 'Erledigt'}
+                                        {statusPresentation.label}
                                       </span>
                                       {ti.retroactive && (
                                         <span className="rounded-full bg-surface-3 px-1.5 py-0.5 font-bold text-on-surface-variant">
@@ -3452,6 +3452,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                     <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate selectable">
                                       &bdquo;{ti.task_assignment}&ldquo;
                                     </p>
+                                    {statusPresentation.showResolution &&
+                                      (cleanResolutionNote || ti.resolved_by_short) && (
+                                        <p
+                                          className={`text-2xs mt-1 selectable ${statusPresentation.feedbackTextClass}`}
+                                        >
+                                          {cleanResolutionNote
+                                            ? `Rückmeldung: ${cleanResolutionNote}`
+                                            : null}
+                                          {cleanResolutionNote && ti.resolved_by_short ? ' · ' : null}
+                                          {ti.resolved_by_short
+                                            ? `${statusPresentation.actorPrefix ?? 'Erledigt von'} ${ti.resolved_by_short}`
+                                            : null}
+                                        </p>
+                                      )}
                                   </div>
                                   {canDeleteTimeout(ti) && (
                                     <button
@@ -3469,7 +3483,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                     </button>
                                   )}
                                 </div>
-                              ))}
+                              );
+                            })}
                           </div>
                         )}
 
