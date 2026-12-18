@@ -18,18 +18,19 @@ vi.mock('../services/api', async (importOriginal) => {
 
 function renderDrawer() {
   const onClose = vi.fn();
+  const onCardUpdated = vi.fn();
   render(
     <ToastProvider>
       <CardDrawer
         pupilId={1}
         classId={2}
         pupilName="Anna Muster"
-        onCardUpdated={vi.fn()}
+        onCardUpdated={onCardUpdated}
         onClose={onClose}
       />
     </ToastProvider>,
   );
-  return { onClose };
+  return { onClose, onCardUpdated };
 }
 
 describe('CardDrawer dialog shell', () => {
@@ -62,9 +63,9 @@ describe('CardDrawer dialog shell', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('announces the save confirmation once via role="status" without repeating the ticking undoCountdown', async () => {
+  it('announces the save confirmation once via role="status" and persists past 5 seconds without pulsing or countdown', async () => {
     vi.useFakeTimers();
-    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 99 } } as any);
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'card-99' } } as any);
 
     renderDrawer();
 
@@ -79,19 +80,69 @@ describe('CardDrawer dialog shell', () => {
     const status = screen.getByText('Karte gespeichert').closest('[role="status"]');
     expect(status).toBeInTheDocument();
     expect(status).toHaveTextContent('Karte gespeichert');
-    expect(status).not.toHaveTextContent('(5s)');
-
-    const countdown = screen.getByText('(5s)');
-    expect(countdown).toHaveAttribute('aria-live', 'off');
-    expect(status!.contains(countdown)).toBe(false);
+    expect(screen.queryByText(/\(\d+s\)/)).not.toBeInTheDocument();
+    expect(status?.parentElement).not.toHaveClass('animate-pulse');
 
     act(() => {
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(10_000);
     });
 
-    expect(screen.getByText('(4s)')).toHaveAttribute('aria-live', 'off');
-    expect(status).toHaveTextContent('Karte gespeichert');
-    expect(status).not.toHaveTextContent('(4s)');
+    expect(screen.getByText('Karte gespeichert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hinweis schließen' })).toBeInTheDocument();
+  });
+
+  it('allows manually dismissing the undo banner without revoking the card', async () => {
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'card-dismiss' } } as any);
+
+    renderDrawer();
+
+    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
+    fireEvent.change(noteInput, { target: { value: 'Hilfsbereit' } });
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+
+    const dismissBtn = await screen.findByRole('button', { name: 'Hinweis schließen' });
+    expect(dismissBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.click(dismissBtn);
+
+    expect(screen.queryByText('Karte gespeichert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
+    expect(api.revokeCard).not.toHaveBeenCalled();
+  });
+
+  it('revokes the latest issued card on Rückgängig and keeps the banner for retry if revokeCard fails', async () => {
+    vi.mocked(api.issueCard)
+      .mockResolvedValueOnce({ card: { id: 'card-first' } } as any)
+      .mockResolvedValueOnce({ card: { id: 'card-second' } } as any);
+    vi.mocked(api.revokeCard)
+      .mockRejectedValueOnce(new Error('Temporärer Fehler'))
+      .mockResolvedValueOnce({} as any);
+
+    const { onCardUpdated } = renderDrawer();
+
+    const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz/i);
+    fireEvent.change(noteInput, { target: { value: 'Erste Karte' } });
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+    await screen.findByRole('button', { name: 'Rückgängig' });
+
+    // Issue a second card before dismissing — undo should target the latest card
+    fireEvent.change(noteInput, { target: { value: 'Zweite Karte' } });
+    fireEvent.click(screen.getByRole('button', { name: /Grüne Karte/i }));
+    await waitFor(() => expect(api.issueCard).toHaveBeenCalledTimes(2));
+
+    // First undo attempt fails — banner must stay visible for retry
+    fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    await waitFor(() => expect(api.revokeCard).toHaveBeenCalledWith('card-second'));
+    expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeInTheDocument();
+
+    // Retry undo succeeds — banner clears and onCardUpdated fires
+    fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Karte gespeichert')).not.toBeInTheDocument();
+    });
+    expect(api.revokeCard).toHaveBeenNthCalledWith(2, 'card-second');
+    expect(onCardUpdated).toHaveBeenCalledTimes(3);
   });
 
   it('exposes accessible names for the close icon button and optional note input', () => {
