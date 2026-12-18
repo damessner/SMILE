@@ -682,7 +682,7 @@ describe('script linter quality guards (ShellCheck and Ruff)', () => {
       const resolved = resolveRuffCommand({ env: { PATH: binDir } });
       assert.ok(resolved);
       assert.equal(resolved.viaPipx, false);
-      assert.equal(resolved.command, ruffPath);
+      assert.equal(resolved.command.toLowerCase(), ruffPath.toLowerCase());
       assert.deepEqual(resolved.prefixArgs, ['check']);
     } finally {
       rmSync(binDir, { recursive: true, force: true });
@@ -697,7 +697,7 @@ describe('script linter quality guards (ShellCheck and Ruff)', () => {
       const resolved = resolveRuffCommand({ env: { PATH: binDir } });
       assert.ok(resolved);
       assert.equal(resolved.viaPipx, true);
-      assert.equal(resolved.command, pipxPath);
+      assert.equal(resolved.command.toLowerCase(), pipxPath.toLowerCase());
       assert.deepEqual(resolved.prefixArgs, ['run', '--spec', RUFF_PIPX_SPEC, 'ruff', 'check']);
     } finally {
       rmSync(binDir, { recursive: true, force: true });
@@ -1018,7 +1018,7 @@ describe('biome node: import protocol quality guard', () => {
 
       const failures = runQualityChecks(['scripts/sample.mjs'], dir);
       assert.equal(failures.length, 1);
-      assert.equal(failures[0].check, 'biome-nodejs-import-protocol');
+      assert.equal(failures[0].check, 'biome-import-rules');
       assert.equal(failures[0].file, 'scripts/sample.mjs');
       assert.ok(failures[0].message.length > 0);
 

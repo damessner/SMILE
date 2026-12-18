@@ -826,18 +826,18 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       .orderBy(schoolClasses.grade, schoolClasses.name)
       .then((rows) => rows);
 
-    const [rawClasses, global, allBehaviorTags] = await Promise.all([
+    const [rawClasses, global, tagTargetRows] = await Promise.all([
       schoolClassesPromise,
       schoolWide
         ? Promise.resolve({ classIds: null as number[] | null })
         : getGlobalAccess(user, { schoolClassesPromise }),
-      db
-        .select({
-          id: behaviorTags.id,
-          label: behaviorTags.label,
-          targetType: behaviorTags.targetType,
-        })
-        .from(behaviorTags),
+      tagIdFilter && !hasExplicitCardType
+        ? db
+            .select({ targetType: behaviorTags.targetType })
+            .from(behaviorTags)
+            .where(eq(behaviorTags.id, tagIdFilter))
+            .limit(1)
+        : Promise.resolve([] as Array<{ targetType: string }>),
     ]);
 
     const visibleClasses =
@@ -865,10 +865,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({ items: [], total: 0, limit, offset, hasMore: false });
     }
 
-  const tagById = new Map(allBehaviorTags.map((t) => [t.id, t]));
-    const tagMatchesStageAction = Boolean(
-      tagIdFilter && tagById.get(tagIdFilter)?.targetType === 'stage_action',
-    );
+    const tagMatchesStageAction = Boolean(tagTargetRows[0]?.targetType === 'stage_action');
     if (tagMatchesStageAction && !hasExplicitCardType) {
       allowedTypes.add('stage_action');
     }

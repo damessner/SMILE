@@ -118,14 +118,25 @@ vi.mock('../db/index.js', async (importOriginal) => {
         });
       }
 
+      if (record.table === 'behavior_tags' && record.whereSql) {
+        const tagIdMatch = /"id"\s*=\s*\$(\d+)/i.exec(record.whereSql);
+        if (tagIdMatch) {
+          const wantedId = record.whereParams[Number(tagIdMatch[1]) - 1];
+          rows = rows.filter((r: any) => r.id === wantedId);
+        }
+      }
+
       if (
-        (record.table === 'behavior_cards' || record.table === 'timeout_incidents') &&
+        (record.table === 'behavior_cards' ||
+          record.table === 'timeout_incidents' ||
+          (record.table === 'pupil_behavior_actions' && record.method === 'select')) &&
         record.whereSql
       ) {
         const wSql = record.whereSql;
         const wParams = record.whereParams;
         const isCards = record.table === 'behavior_cards';
-        const tsField = isCards ? 'createdAt' : 'sentAt';
+        const isActions = record.table === 'pupil_behavior_actions';
+        const tsField = isCards ? 'createdAt' : isActions ? 'actionDate' : 'sentAt';
 
         const activePupils = new Map(
           ((database.rowsByTable.pupils ?? []) as any[])
@@ -166,8 +177,8 @@ vi.mock('../db/index.js', async (importOriginal) => {
         const tagEqMatch = /"tag_id"\s*=\s*\$(\d+)/i.exec(wSql);
         const requiredTagId = tagEqMatch ? wParams[Number(tagEqMatch[1]) - 1] : null;
 
-        const gteMatch = /"(?:created_at|sent_at)"\s*>=\s*\$(\d+)/i.exec(wSql);
-        const lteMatch = /"(?:created_at|sent_at)"\s*<=\s*\$(\d+)/i.exec(wSql);
+        const gteMatch = /"(?:created_at|sent_at|action_date)"\s*>=\s*\$(\d+)/i.exec(wSql);
+        const lteMatch = /"(?:created_at|sent_at|action_date)"\s*<=\s*\$(\d+)/i.exec(wSql);
         const startBound = gteMatch ? parseSqlLocalDate(wParams[Number(gteMatch[1]) - 1]) : null;
         const endBound = lteMatch ? parseSqlLocalDate(wParams[Number(lteMatch[1]) - 1]) : null;
 
@@ -184,7 +195,9 @@ vi.mock('../db/index.js', async (importOriginal) => {
           : null;
 
         rows = rows.filter((r: any) => {
-          if (allowedClassIds && !allowedClassIds.includes(r.classId)) return false;
+          const rowClassId = isActions ? activePupils.get(r.pupilId)?.classId : r.classId;
+          if (isActions && !activePupils.has(r.pupilId)) return false;
+          if (allowedClassIds && !allowedClassIds.includes(rowClassId)) return false;
           if (requireNotRevoked && r.revokedAt) return false;
           if (allowedCardTypes && !allowedCardTypes.includes(r.cardType)) return false;
           if (allowedKind && (r.kind ?? 'timeout') !== allowedKind) return false;
@@ -208,12 +221,14 @@ vi.mock('../db/index.js', async (importOriginal) => {
           if (likeRegex) {
             const pupil = activePupils.get(r.pupilId);
             const pupilName = pupil?.fullName ?? `Schüler #${r.pupilId}`;
-            const className = classById.get(r.classId)?.name ?? String(r.classId);
-            const noteText = (isCards ? r.note : r.taskAssignment) ?? '';
+            const className = classById.get(rowClassId)?.name ?? String(rowClassId);
+            const noteText = (isCards ? r.note : isActions ? r.notes : r.taskAssignment) ?? '';
             const tagLabel = r.tagId ? (tagById.get(r.tagId)?.label ?? '') : '';
-            const teacherId = isCards ? r.teacherId : r.sentByTeacherId;
+            const teacherId = isCards || isActions ? r.teacherId : r.sentByTeacherId;
             const teacherShort = teacherId ? (teacherById.get(teacherId)?.shortName ?? '') : '';
-            const haystack = `${pupilName} ${className} ${noteText} ${tagLabel} ${teacherShort}`;
+            const haystack = isActions
+              ? `${pupilName} ${className} ${r.stageTitle ?? ''} ${noteText} ${tagLabel} ${teacherShort}`
+              : `${pupilName} ${className} ${noteText} ${tagLabel} ${teacherShort}`;
             if (!likeRegex.test(haystack)) return false;
           }
 
@@ -223,12 +238,14 @@ vi.mock('../db/index.js', async (importOriginal) => {
         if (record.joins.length > 0) {
           rows = rows.map((r: any) => {
             const pupil = activePupils.get(r.pupilId);
-            const cls = classById.get(r.classId);
-            const teacherId = isCards ? r.teacherId : r.sentByTeacherId;
+            const rowClassId = isActions ? pupil?.classId : r.classId;
+            const cls = rowClassId != null ? classById.get(rowClassId) : null;
+            const teacherId = isCards || isActions ? r.teacherId : r.sentByTeacherId;
             const teacher = teacherId ? teacherById.get(teacherId) : null;
             const tag = r.tagId ? tagById.get(r.tagId) : null;
             return {
               ...r,
+              ...(isActions ? { classId: rowClassId ?? null } : {}),
               pupilName: pupil?.fullName ?? null,
               className: cls?.name ?? null,
               teacherShort: teacher?.shortName ?? null,
@@ -489,8 +506,8 @@ describe('GET /api/statistics/overview factual statistics dashboard', () => {
     database.rowsByTable.behavior_cards = [
       // 3 days ago -> current 14d window
       { id: 'c1', pupilId: 101, classId: 10, cardType: 'yellow', createdAt: daysAgo(3), revokedAt: null },
-      // 20 days ago -> previous 14d window
-      { id: 'c2', pupilId: 101, classId: 10, cardType: 'green', createdAt: daysAgo(20), revokedAt: null },
+      // 20 days ago -> previous 14d window (negative)
+      { id: 'c2', pupilId: 101, classId: 10, cardType: 'red', createdAt: daysAgo(20), revokedAt: null },
       // 40 days ago -> outside both windows
       { id: 'c3', pupilId: 101, classId: 10, cardType: 'red', createdAt: daysAgo(40), revokedAt: null },
     ];
