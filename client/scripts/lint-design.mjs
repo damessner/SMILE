@@ -17,11 +17,10 @@
  * Run: npm run lint:design --workspace=client
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, resolve } from 'node:path';
 
-const SRC = fileURLToPath(new URL('../src', import.meta.url));
-const INDEX_CSS = fileURLToPath(new URL('../src/index.css', import.meta.url));
+const SRC = resolve(import.meta.dirname, '../src');
+const INDEX_CSS = resolve(import.meta.dirname, '../src/index.css');
 const HEX_ALLOWLIST = new Set(['lib/exportPalette.ts']);
 const SLATE_UTILITY_RE =
   /\b(?:bg|text|border(?:-[trblxy])?|placeholder|divide(?:-[xy])?|ring(?:-offset)?|from|via|to|outline|accent|caret|fill|stroke|decoration|shadow)-slate-\d+(?:\/\d+)?\b/g;

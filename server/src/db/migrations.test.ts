@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * Schema must be owned by the committed migrations, and only by them.
@@ -22,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 // Same anchor db/index.ts uses to locate the migration folder, so the test cannot
 // drift away from where the application actually looks.
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const drizzleDir = path.resolve(here, '../../drizzle');
 const serverRoot = path.resolve(here, '../..');
 const schemaPath = path.join(serverRoot, 'src', 'db', 'schema.ts');

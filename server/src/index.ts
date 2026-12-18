@@ -7,7 +7,7 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { assertServerConfig, config, ConfigError, deadlineWarnings, insecureConfigWarnings, jwtSecret, productionCookieError, webuntisConfigWarnings } from './config.js';
 import { buildAuthenticate, buildRequireAccountAdministrator, buildRequireRole, buildSessionGuard, getTeacher } from './lib/guards.js';
@@ -45,9 +45,6 @@ import {
 import { isRestoreInProgress } from './lib/restore-lock.js';
 
 const timeoutSweepers = new WeakMap<object, TimeoutSweeper>();
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export { safeErrorLogFields } from './lib/log-safety.js';
 
@@ -274,7 +271,7 @@ export async function buildServer(
 
   // --- Static client ------------------------------------------------------
   const clientDistPath = path.resolve(
-    options?.clientDistPath ?? path.resolve(__dirname, '../../client/dist'),
+    options?.clientDistPath ?? path.resolve(import.meta.dirname, '../../client/dist'),
   );
   const clientAssetsPath = path.join(clientDistPath, 'assets');
   const clientIndexHtmlPath = path.join(clientDistPath, 'index.html');
@@ -360,7 +357,7 @@ export async function start() {
       fastify.log.info('Database migrations up to date');
 
       // Auto-populate pupil subject teachers if table is empty and mapping file exists
-      const mappingFile = path.resolve(__dirname, '../../pupil_group_mappings.json');
+      const mappingFile = path.resolve(import.meta.dirname, '../../pupil_group_mappings.json');
       if (fs.existsSync(mappingFile)) {
         try {
           const { getPool } = await import('./db/index.js');
