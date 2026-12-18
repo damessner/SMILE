@@ -1,10 +1,18 @@
 import { describe, expect, it, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { WebUntisClient } from '../lib/webuntis/client.js';
-import { userWebuntisAccounts } from '../db/schema.js';
+import { userWebuntisAccounts, webuntisSyncOutbox } from '../db/schema.js';
+import { encryptSecret } from '../lib/webuntis/crypto.js';
 
 const mockState = vi.hoisted(() => ({
   accountRow: null as Record<string, unknown> | null,
+  requeuedIds: [] as Array<{ id: string }>,
+  processOutboxMock: vi.fn(),
+}));
+
+vi.mock('../lib/webuntis/outbox.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/webuntis/outbox.js')>()),
+  processWebUntisOutbox: mockState.processOutboxMock,
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -39,6 +47,13 @@ vi.mock('../db/index.js', async (importOriginal) => {
           }
           return Promise.resolve();
         },
+      }),
+      update: (tbl: unknown) => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => (tbl === webuntisSyncOutbox ? mockState.requeuedIds : []),
+          }),
+        }),
       }),
     },
     getPool: vi.fn(),
@@ -242,5 +257,52 @@ describe('WebUntis Account Connection Routes', () => {
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).code).toBe('WEBUNTIS_NOT_CONNECTED');
+  });
+
+  it('queues outbox retry and returns immediately without awaiting upstream processing', async () => {
+    const encrypted = encryptSecret('secret-pw');
+    mockState.accountRow = {
+      userId: '00000000-0000-0000-0000-000000000001',
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      untisUsername: 'OFJ',
+      authMethod: 'password',
+      encryptedSecret: encrypted.encrypted,
+      secretIv: encrypted.iv,
+      secretAuthTag: encrypted.authTag,
+      personId: 242,
+      teacherShort: 'OFJ',
+    };
+    mockState.requeuedIds = [{ id: 'ob-1' }, { id: 'ob-2' }];
+
+    let releaseWorker!: () => void;
+    mockState.processOutboxMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseWorker = () => resolve({ processed: 2, succeeded: 2, retried: 0, failed: 0 });
+      }),
+    );
+
+    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/webuntis/outbox/retry',
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      success: true,
+      queued: true,
+      requeued: 2,
+    });
+    expect(mockState.processOutboxMock).toHaveBeenCalledTimes(1);
+    expect(mockState.processOutboxMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        limit: 50,
+        userId: '00000000-0000-0000-0000-000000000001',
+      }),
+    );
+    releaseWorker();
   });
 });

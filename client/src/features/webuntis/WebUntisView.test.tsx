@@ -112,8 +112,8 @@ describe('WebUntisView', () => {
     });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValue({
       success: true,
+      queued: false,
       requeued: 0,
-      result: { processed: 0, succeeded: 0, retried: 0, failed: 0 },
     });
   });
 
@@ -510,8 +510,8 @@ describe('WebUntisView', () => {
       .mockResolvedValueOnce({ items: [], pendingCount: 0, failedCount: 0 });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValueOnce({
       success: true,
+      queued: true,
       requeued: 1,
-      result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
     });
 
     render(

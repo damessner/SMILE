@@ -599,7 +599,7 @@ const FIXTURES: Record<string, unknown> = {
     success: true,
     webuntisAutoSyncCards: enabled,
   }),
-  retryWebUntisOutbox: { ok: true },
+  retryWebUntisOutbox: { success: true, queued: false, requeued: 0 },
   checkInTimeout: (id: string) => {
     const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
     if (item && !item.arrived_at) {

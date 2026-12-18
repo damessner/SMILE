@@ -787,23 +787,26 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         )
         .returning({ id: webuntisSyncOutbox.id });
 
-      const result =
-        updated.length > 0
-          ? await processWebUntisOutbox({ limit: 50, now, userId: user.id })
-          : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+      const queued = updated.length > 0;
 
       await db.insert(auditLogs).values({
         actorId: safeTeacherId(user.teacherId),
         action: 'WEBUNTIS_OUTBOX_RETRY',
         entity: 'user',
         entityId: user.id,
-        payload: { requeued: updated.length, processed: result.processed, succeeded: result.succeeded, failed: result.failed },
+        payload: { requeued: updated.length },
       });
+
+      if (queued) {
+        void processWebUntisOutbox({ limit: 50, now, userId: user.id }).catch((err) => {
+          request.log.error({ err, userId: user.id }, 'WebUntis manual outbox retry failed');
+        });
+      }
 
       return reply.send({
         success: true,
+        queued,
         requeued: updated.length,
-        result,
       });
     }),
   );
