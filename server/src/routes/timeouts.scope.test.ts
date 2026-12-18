@@ -932,6 +932,267 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
         totalTimeouts: 3,
       },
     ]);
+    expect('timeoutsHistory' in body.handledEscalations[0]).toBe(false);
+  });
+
+  it('aggregates multi-pupil and multi-milestone fixtures with preserved ordering, omits handled timeoutsHistory, and handles legacy and empty-timeout edge cases', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 10,
+          pupil_name: 'Clara Moser',
+          class_id: 1,
+          class_name: '1A',
+          total_timeouts: 9,
+        },
+        {
+          pupil_id: 20,
+          pupil_name: 'David Hofer',
+          class_id: 2,
+          class_name: '2B',
+          total_timeouts: 6,
+        },
+        {
+          pupil_id: 30,
+          pupil_name: 'Elena Pichler',
+          class_id: 3,
+          class_name: '3C',
+          total_timeouts: 3,
+        },
+      ],
+    });
+
+    dbSelectMock
+      .mockReturnValueOnce([
+        // Legacy row without explicit status: must default to completed and fall back completedAt -> handledAt
+        {
+          id: 'esc-10-3',
+          pupilId: 10,
+          milestoneCount: 3,
+          handledAt: new Date('2026-11-10T09:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+          notes: 'Legacy-Abschluss',
+        },
+        {
+          id: 'esc-10-6',
+          pupilId: 10,
+          milestoneCount: 6,
+          status: 'scheduled',
+          handledAt: new Date('2026-11-20T10:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          scheduledFor: new Date('2026-12-18T13:00:00Z'),
+          completedAt: null,
+        },
+        {
+          id: 'esc-20-3',
+          pupilId: 20,
+          milestoneCount: 3,
+          status: 'completed',
+          handledAt: new Date('2026-11-05T08:00:00Z'),
+          completedAt: new Date('2026-11-05T14:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+        },
+        {
+          id: 'esc-20-6',
+          pupilId: 20,
+          milestoneCount: 6,
+          status: 'completed',
+          handledAt: new Date('2026-11-25T08:00:00Z'),
+          completedAt: new Date('2026-11-26T14:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+        },
+      ])
+      .mockReturnValueOnce([
+        // Descending sentAt order per DB query
+        {
+          id: 'to-10-b',
+          pupilId: 10,
+          sentAt: new Date('2026-12-09T10:00:00Z'),
+          taskAssignment: 'Aufgabe B',
+          status: 'resolved',
+          resolvedAt: new Date('2026-12-09T11:00:00Z'),
+          sentByShort: 'MUE',
+        },
+        {
+          id: 'to-20-a',
+          pupilId: 20,
+          sentAt: new Date('2026-12-08T08:00:00Z'),
+          taskAssignment: 'Aufgabe David',
+          status: 'resolved',
+          resolvedAt: null,
+          sentByShort: 'HUB',
+        },
+        {
+          id: 'to-10-a',
+          pupilId: 10,
+          sentAt: new Date('2026-12-01T09:00:00Z'),
+          taskAssignment: 'Aufgabe A',
+          status: 'resolved',
+          resolvedAt: null,
+          sentByShort: null,
+        },
+        // Pupil 30 intentionally has zero rows in allTimeouts
+      ]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+
+    expect(body.totalPendingCount).toBe(3);
+    expect(
+      body.pendingEscalations.map((e: { pupilId: number; milestoneCount: number; status: string }) => [
+        e.pupilId,
+        e.milestoneCount,
+        e.status,
+      ]),
+    ).toEqual([
+      [10, 6, 'scheduled'],
+      [10, 9, 'open'],
+      [30, 3, 'open'],
+    ]);
+
+    expect(
+      body.handledEscalations.map((e: { pupilId: number; milestoneCount: number; status: string }) => [
+        e.pupilId,
+        e.milestoneCount,
+        e.status,
+      ]),
+    ).toEqual([
+      [10, 3, 'completed'],
+      [20, 3, 'completed'],
+      [20, 6, 'completed'],
+    ]);
+
+    // Legacy escalation row without explicit status preserves completedAt -> handledAt fallback
+    expect(body.handledEscalations[0]).toMatchObject({
+      id: 'esc-10-3',
+      pupilId: 10,
+      milestoneCount: 3,
+      status: 'completed',
+      handledAt: '2026-11-10T09:00:00.000Z',
+      completedAt: '2026-11-10T09:00:00.000Z',
+    });
+
+    // All handledEscalations omit timeoutsHistory
+    for (const handled of body.handledEscalations) {
+      expect('timeoutsHistory' in handled).toBe(false);
+    }
+
+    // Multiple pending milestones for pupil 10 receive identical descending history
+    const expectedPupil10History = [
+      {
+        id: 'to-10-b',
+        pupilId: 10,
+        sentAt: '2026-12-09T10:00:00.000Z',
+        taskAssignment: 'Aufgabe B',
+        status: 'resolved',
+        resolvedAt: '2026-12-09T11:00:00.000Z',
+        sentByShort: 'MUE',
+      },
+      {
+        id: 'to-10-a',
+        pupilId: 10,
+        sentAt: '2026-12-01T09:00:00.000Z',
+        taskAssignment: 'Aufgabe A',
+        status: 'resolved',
+        resolvedAt: null,
+        sentByShort: null,
+      },
+    ];
+    expect(body.pendingEscalations[0].timeoutsHistory).toEqual(expectedPupil10History);
+    expect(body.pendingEscalations[1].timeoutsHistory).toEqual(expectedPupil10History);
+
+    // Candidate with zero timeout rows receives an empty array on pendingEscalations
+    expect(body.pendingEscalations[2].timeoutsHistory).toEqual([]);
+  });
+
+  it('scales cleanly and reduces serialized JSON byte size on a synthetic multi-pupil dataset', async () => {
+    currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
+    const pupilCount = 150;
+    const timeoutsPerPupil = 12; // milestones 3, 6, 9 handled; milestone 12 pending
+
+    const candidateRows = [];
+    const escalationRows = [];
+    const timeoutRows = [];
+
+    for (let p = 1; p <= pupilCount; p++) {
+      candidateRows.push({
+        pupil_id: p,
+        pupil_name: `Schueler ${p}`,
+        class_id: (p % 10) + 1,
+        class_name: `${(p % 4) + 1}A`,
+        total_timeouts: timeoutsPerPupil,
+      });
+
+      for (const milestone of [3, 6, 9]) {
+        escalationRows.push({
+          id: `esc-${p}-${milestone}`,
+          pupilId: p,
+          milestoneCount: milestone,
+          status: 'completed',
+          handledAt: new Date(Date.UTC(2026, 10, milestone, 9, 0, 0)),
+          completedAt: new Date(Date.UTC(2026, 10, milestone, 14, 0, 0)),
+          handledByShort: 'SLC',
+          handledByName: 'Dir. Gruber',
+          notes: `Milestone ${milestone} abgeschlossen`,
+        });
+      }
+
+      for (let t = timeoutsPerPupil; t >= 1; t--) {
+        timeoutRows.push({
+          id: `to-${p}-${t}`,
+          pupilId: p,
+          sentAt: new Date(Date.UTC(2026, 11, t, 8, 15, 0)),
+          taskAssignment: `Arbeitsauftrag Nummer ${t} fuer Schueler ${p} erledigen`,
+          status: 'resolved',
+          resolvedAt: new Date(Date.UTC(2026, 11, t, 9, 0, 0)),
+          sentByShort: 'MUE',
+        });
+      }
+    }
+
+    queryMock.mockResolvedValueOnce({ rows: candidateRows });
+    dbSelectMock.mockReturnValueOnce(escalationRows).mockReturnValueOnce(timeoutRows);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+
+    const body = res.json();
+    expect(body.totalPendingCount).toBe(pupilCount);
+    expect(body.pendingEscalations).toHaveLength(pupilCount);
+    expect(body.handledEscalations).toHaveLength(pupilCount * 3);
+
+    for (const pending of body.pendingEscalations) {
+      expect(pending.timeoutsHistory).toHaveLength(timeoutsPerPupil);
+    }
+    for (const handled of body.handledEscalations) {
+      expect('timeoutsHistory' in handled).toBe(false);
+    }
+
+    const optimizedBytes = Buffer.byteLength(res.body, 'utf8');
+    const historyByPupil = new Map<number, unknown[]>();
+    for (const pending of body.pendingEscalations) {
+      historyByPupil.set(pending.pupilId, pending.timeoutsHistory);
+    }
+    const legacyPayloadBytes = Buffer.byteLength(
+      JSON.stringify({
+        pendingEscalations: body.pendingEscalations,
+        handledEscalations: body.handledEscalations.map((h: { pupilId: number }) => ({
+          ...h,
+          timeoutsHistory: historyByPupil.get(h.pupilId) ?? [],
+        })),
+        totalPendingCount: body.totalPendingCount,
+      }),
+      'utf8',
+    );
+    expect(optimizedBytes).toBeLessThan(legacyPayloadBytes * 0.5);
   });
 });
 
