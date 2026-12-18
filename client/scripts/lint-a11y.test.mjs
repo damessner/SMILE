@@ -137,3 +137,113 @@ describe('lint-a11y heading hierarchy rules', () => {
     assert.match(violations[2], /<h1> inside \.map\(\) callback/);
   });
 });
+
+describe('lint-a11y WCAG 2.5.8 target size rules', () => {
+  it('passes buttons and checkboxes that enforce at least 24x24px targets', () => {
+    const code = `
+      export function AccessibleTargets() {
+        return (
+          <div>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={false}
+              aria-label="Auswählen"
+              className="focus-ring min-w-6 min-h-6 w-6 h-6 border border-(--field-border)"
+            />
+            <button
+              type="button"
+              className="focus-ring min-h-6 px-2 py-0.5 text-2xs rounded-md"
+            >
+              Heute
+            </button>
+            <button
+              type="button"
+              className="focus-ring min-h-[24px] px-2 py-0 text-2xs rounded-md"
+            >
+              Kompakt
+            </button>
+            <button
+              type="button"
+              aria-label="Schließen"
+              className="min-w-6 min-h-6 w-5 h-5"
+            >
+              <X />
+            </button>
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'AccessibleTargets.tsx'), []);
+  });
+
+  it('flags role="checkbox" elements with fixed sub-24px dimensions without min-w-6/min-h-6', () => {
+    const code = `
+      export function SmallCheckboxes() {
+        return (
+          <div>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={false}
+              aria-label="Klein"
+              className="w-5 h-5 border border-(--field-border)"
+            />
+            <div
+              role="checkbox"
+              aria-checked={true}
+              aria-label="Winzig"
+              className="size-4 border border-(--field-border)"
+            />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'SmallCheckboxes.tsx');
+    assert.equal(violations.length, 2);
+    assert.match(violations[0], /violates 24x24px target size minimum.*sub-24px width \(w-5\).*sub-24px height \(h-5\)/);
+    assert.match(violations[1], /violates 24x24px target size minimum.*sub-24px width \(size-4\).*sub-24px height \(size-4\)/);
+  });
+
+  it('flags <button> elements with text-2xs paired with py-0 or py-0.5 without min-h-6', () => {
+    const code = `
+      export function CompactButtons() {
+        return (
+          <div>
+            <button type="button" className="px-2 py-0.5 text-2xs rounded-md">
+              Heute
+            </button>
+            <button type="button" className="px-2 py-0 text-2xs rounded-full">
+              Anwesenheit fehlt
+            </button>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'CompactButtons.tsx');
+    assert.equal(violations.length, 2);
+    assert.match(violations[0], /text-2xs paired with py-0\.5 without min-h-6/);
+    assert.match(violations[1], /text-2xs paired with py-0 without min-h-6/);
+  });
+
+  it('flags <button> elements with fixed sub-24px width or height classes', () => {
+    const code = `
+      export function TinyIconButtons() {
+        return (
+          <div>
+            <button type="button" aria-label="Leeren" className="w-5 h-5">
+              <X />
+            </button>
+            <button type="button" aria-label="Mini" className="w-[22px] h-[22px]">
+              <X />
+            </button>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'TinyIconButtons.tsx');
+    assert.equal(violations.length, 2);
+    assert.match(violations[0], /sub-24px width \(w-5\)/);
+    assert.match(violations[1], /sub-24px width \(w-\[22px\]\)/);
+  });
+});

@@ -16,6 +16,10 @@
  *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
  *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
  *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
+ *   - <button> and role="checkbox" elements must not use fixed sub-24px dimensions
+ *     (`w-5`/`h-5` or smaller without `min-w-6`/`min-h-6`) or `text-2xs` paired
+ *     with `py-0`/`py-0.5` without `min-h-6` (WCAG 2.5.8 — use `Button`, `IconButton`,
+ *     or `min-h-6`/`min-w-6`)
  *
  * Run: npm run lint:a11y --workspace=client
  */
@@ -236,6 +240,81 @@ function isInteractiveBorderedControl(tag, attrs) {
   return getStaticStringValue(roleAttr) === 'checkbox';
 }
 
+const SUB24_SCALE_RE = /^(?:[0-5](?:\.5)?|px)$/;
+const MIN24_SCALE_RE = /^(?:[6-9]|[1-9]\d+)(?:\.5)?$/;
+const ARBITRARY_PX_RE = /^\[(\d+(?:\.\d+)?)px\]$/;
+
+function isSub24SpacingValue(val) {
+  if (SUB24_SCALE_RE.test(val)) return true;
+  const pxMatch = ARBITRARY_PX_RE.exec(val);
+  return Boolean(pxMatch && Number(pxMatch[1]) < 24);
+}
+
+function isAtLeast24SpacingValue(val) {
+  if (MIN24_SCALE_RE.test(val)) return true;
+  const pxMatch = ARBITRARY_PX_RE.exec(val);
+  return Boolean(pxMatch && Number(pxMatch[1]) >= 24);
+}
+
+function isTargetSizeElement(tag, attrs) {
+  if (tag === 'button') return true;
+  const roleAttr = getAttr(attrs, 'role');
+  return getStaticStringValue(roleAttr) === 'checkbox';
+}
+
+function findUndersizedTargetPatterns(attrs) {
+  const tokens = collectClassNameTokens(attrs);
+  const sub24WidthTokens = [];
+  const sub24HeightTokens = [];
+  let hasMinWidth24 = false;
+  let hasMinHeight24 = false;
+  let hasText2xs = false;
+  const tightPyTokens = [];
+
+  for (const token of tokens) {
+    const minWMatch = /^min-w-(.+)$/.exec(token);
+    if (minWMatch && isAtLeast24SpacingValue(minWMatch[1])) {
+      hasMinWidth24 = true;
+    }
+    const minHMatch = /^min-h-(.+)$/.exec(token);
+    if (minHMatch && isAtLeast24SpacingValue(minHMatch[1])) {
+      hasMinHeight24 = true;
+    }
+
+    const baseToken = token.includes(':') ? token.slice(token.lastIndexOf(':') + 1) : token;
+    const isResponsiveOrBase = !token.includes(':') || /^(?:sm|md|lg|xl|2xl):/.test(token);
+
+    if (isResponsiveOrBase) {
+      const wMatch = /^(?:w|size)-(.+)$/.exec(baseToken);
+      if (wMatch && isSub24SpacingValue(wMatch[1])) {
+        sub24WidthTokens.push(token);
+      }
+      const hMatch = /^(?:h|size)-(.+)$/.exec(baseToken);
+      if (hMatch && isSub24SpacingValue(hMatch[1])) {
+        sub24HeightTokens.push(token);
+      }
+      if (baseToken === 'text-2xs') {
+        hasText2xs = true;
+      }
+      if (baseToken === 'py-0' || baseToken === 'py-0.5') {
+        tightPyTokens.push(token);
+      }
+    }
+  }
+
+  const issues = [];
+  if (sub24WidthTokens.length > 0 && !hasMinWidth24) {
+    issues.push(`sub-24px width (${sub24WidthTokens.join(', ')}) without min-w-6`);
+  }
+  if (sub24HeightTokens.length > 0 && !hasMinHeight24) {
+    issues.push(`sub-24px height (${sub24HeightTokens.join(', ')}) without min-h-6`);
+  }
+  if (hasText2xs && tightPyTokens.length > 0 && !hasMinHeight24) {
+    issues.push(`text-2xs paired with ${tightPyTokens.join(', ')} without min-h-6`);
+  }
+  return issues;
+}
+
 function hasCaptionChild(children) {
   for (const child of children) {
     if (ts.isJsxElement(child) && child.openingElement.tagName.getText() === 'caption') {
@@ -429,6 +508,15 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
+      if (isTargetSizeElement(tag, attrs)) {
+        const targetIssues = findUndersizedTargetPatterns(attrs);
+        if (targetIssues.length > 0) {
+          fileViolations.push(
+            `${at}  <${tag}> violates 24x24px target size minimum (${targetIssues.join('; ')}) — use Button, IconButton, or min-h-6/min-w-6 (WCAG 2.5.8)`,
+          );
+        }
+      }
+
       if (tag === 'button') {
         const hasAriaLabel = Boolean(getAttr(attrs, 'aria-label'));
         const hasAriaLabelledBy = Boolean(getAttr(attrs, 'aria-labelledby'));
@@ -539,6 +627,15 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         if (badBorders.length > 0) {
           fileViolations.push(
             `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
+          );
+        }
+      }
+
+      if (isTargetSizeElement(tag, attrs)) {
+        const targetIssues = findUndersizedTargetPatterns(attrs);
+        if (targetIssues.length > 0) {
+          fileViolations.push(
+            `${at}  <${tag}> violates 24x24px target size minimum (${targetIssues.join('; ')}) — use Button, IconButton, or min-h-6/min-w-6 (WCAG 2.5.8)`,
           );
         }
       }

@@ -109,6 +109,31 @@ describe('LernwerkstattHistoryPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders the search-clear control via IconButton size="xs" with 24x24px bounds and hidden icon', () => {
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText('Schüler*in im Verlauf suchen');
+    fireEvent.change(searchInput, { target: { value: 'Jonas' } });
+
+    const clearButton = screen.getByRole('button', { name: 'Suche leeren' });
+    expect(clearButton).toHaveAttribute('type', 'button');
+    expect(clearButton).toHaveClass('min-h-6', 'min-w-6', 'focus-ring');
+    const icon = clearButton.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.click(clearButton);
+    expect(searchInput).toHaveValue('');
+  });
+
   it('computes Austrian school year start date correctly', () => {
     expect(computeHistoryDateFrom('48h', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
     expect(computeHistoryDateFrom('7d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-10-08');

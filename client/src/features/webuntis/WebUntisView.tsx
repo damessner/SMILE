@@ -917,12 +917,14 @@ export function WebUntisView({
               </IconButton>
 
               {!isToday && (
-                <button
+                <Button
+                  size="xs"
+                  variant="ghost"
                   onClick={() => setSelectedDate(formatLocalDateIso(new Date()))}
-                  className="ml-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-info text-2xs font-bold hover:bg-sky-500/30 transition"
+                  className="ml-1 bg-sky-500/20! hover:bg-sky-500/30! text-info"
                 >
                   Heute
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -1390,14 +1392,16 @@ export function WebUntisView({
                                   ) : null}
 
                                   {lesson.missingAttendance ? (
-                                    <button
+                                    <Button
+                                      size="xs"
+                                      variant="ghost"
                                       onClick={() => handleInspectAbsences(day.dateStr)}
-                                      className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                                      className="rounded-full! gap-1 bg-rose-500/20! hover:bg-rose-500/30! text-critical border-rose-500/30! cursor-pointer"
                                       title="Anwesenheitsliste für diese Stunde prüfen"
                                     >
-                                      <UserX className="w-3 h-3 text-critical shrink-0" />
+                                      <UserX className="w-3 h-3 text-critical shrink-0" aria-hidden="true" />
                                       Anwesenheit fehlt
-                                    </button>
+                                    </Button>
                                   ) : lesson.attendanceChecked ? (
                                     <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
                                       <UserCheck className="w-3 h-3 text-positive shrink-0" />
@@ -1547,14 +1551,16 @@ export function WebUntisView({
                         ) : null}
 
                         {lesson.missingAttendance ? (
-                          <button
+                          <Button
+                            size="xs"
+                            variant="ghost"
                             onClick={() => setActiveSubTab('absences')}
-                            className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                            className="rounded-full! gap-1 bg-rose-500/20! hover:bg-rose-500/30! text-critical border-rose-500/30! cursor-pointer"
                             title="Anwesenheitsliste für diese Stunde prüfen"
                           >
-                            <UserX className="w-3 h-3 text-critical" />
+                            <UserX className="w-3 h-3 text-critical" aria-hidden="true" />
                             Anwesenheit fehlt
-                          </button>
+                          </Button>
                         ) : lesson.attendanceChecked ? (
                           <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
                             <UserCheck className="w-3 h-3 text-positive" />
