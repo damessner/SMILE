@@ -297,38 +297,6 @@ extension PupilWithData {
     }
 }
 
-// MARK: - Behavior Tags & Bulk Cards
-
-struct BehaviorTag: Codable, Identifiable, Equatable, Hashable {
-    let id: String
-    let label: String
-    let targetType: String // "green" | "yellow" | "red" | "timeout" | "cooldown" | "all"
-    let sortOrder: Int?
-    let isActive: Bool?
-}
-
-struct BehaviorTagsResponse: Codable {
-    let tags: [BehaviorTag]
-}
-
-struct BulkCardTarget: Codable, Equatable, Hashable {
-    let pupilId: Int
-    let classId: Int
-}
-
-struct BulkIssuedCardItem: Codable, Identifiable, Equatable {
-    let id: String
-    let pupilId: Int
-    let classId: Int
-    let cardType: String
-    let note: String?
-}
-
-struct BulkIssueCardsResponse: Codable, Equatable {
-    let count: Int
-    let cards: [BulkIssuedCardItem]
-}
-
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 struct ClassCardItem: Codable, Identifiable, Equatable {
