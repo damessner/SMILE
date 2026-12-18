@@ -104,6 +104,8 @@ describe('CardDrawer dialog shell', () => {
 
     const noteInput = screen.getByLabelText(/Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i);
     expect(noteInput).toHaveAttribute('type', 'text');
+    expect(noteInput).toBeRequired();
+    expect(noteInput).toHaveAttribute('aria-required', 'true');
     expect(screen.getByRole('button', { name: /Grüne Karte/i })).toBeDisabled();
   });
 
