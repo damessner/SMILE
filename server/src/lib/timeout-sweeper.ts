@@ -17,29 +17,59 @@ export function resetOverdueNotificationsForTests(): void {
   notifiedOverdueIds.clear();
 }
 
-async function lookupIncidentNames(
-  pupilId: number,
-  classId: number,
-): Promise<{ pupilName: string | null; className: string | null }> {
+interface IncidentNames {
+  pupilName: string | null;
+  className: string | null;
+}
+
+const EMPTY_INCIDENT_NAMES: IncidentNames = { pupilName: null, className: null };
+
+async function lookupIncidentNamesBatch(
+  incidents: ReadonlyArray<{ pupilId: number; classId: number }>,
+): Promise<Map<string, IncidentNames>> {
+  const namesByKey = new Map<string, IncidentNames>();
+  if (incidents.length === 0) return namesByKey;
+
+  const pupilIds: number[] = [];
+  const classIds: number[] = [];
+  const seenKeys = new Set<string>();
+  for (const { pupilId, classId } of incidents) {
+    const key = `${pupilId}:${classId}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    pupilIds.push(pupilId);
+    classIds.push(classId);
+  }
+
   try {
-    if (typeof getPool !== 'function') return { pupilName: null, className: null };
+    if (typeof getPool !== 'function') return namesByKey;
     const pool = getPool();
-    if (!pool || typeof pool.query !== 'function') return { pupilName: null, className: null };
+    if (!pool || typeof pool.query !== 'function') return namesByKey;
     const res = await pool.query(
-      `SELECT p.full_name AS pupil_name, sc.name AS class_name
-         FROM pupils p
-         JOIN school_classes sc ON sc.id = $2
-        WHERE p.id = $1
-        LIMIT 1`,
-      [pupilId, classId],
+      `SELECT pair.pupil_id,
+              pair.class_id,
+              p.full_name AS pupil_name,
+              sc.name AS class_name
+         FROM unnest($1::int[], $2::int[]) AS pair(pupil_id, class_id)
+         LEFT JOIN pupils p ON p.id = pair.pupil_id
+         LEFT JOIN school_classes sc ON sc.id = pair.class_id`,
+      [pupilIds, classIds],
     );
-    const row = res.rows[0] as { pupil_name?: string | null; class_name?: string | null } | undefined;
-    return {
-      pupilName: row?.pupil_name ?? null,
-      className: row?.class_name ?? null,
-    };
+    for (const row of res.rows as Array<{
+      pupil_id?: number | string;
+      class_id?: number | string;
+      pupil_name?: string | null;
+      class_name?: string | null;
+    }>) {
+      if (row.pupil_id == null || row.class_id == null) continue;
+      namesByKey.set(`${row.pupil_id}:${row.class_id}`, {
+        pupilName: row.pupil_name ?? null,
+        className: row.class_name ?? null,
+      });
+    }
+    return namesByKey;
   } catch {
-    return { pupilName: null, className: null };
+    return namesByKey;
   }
 }
 
@@ -75,38 +105,6 @@ export async function sweepExpiredTimeouts(now: Date = new Date()): Promise<numb
     )
     .returning();
 
-  for (const incident of resolved) {
-    notifiedOverdueIds.delete(incident.id);
-    try {
-      await db.insert(auditLogs).values({
-        actorId: null,
-        action: 'TIME_OUT_AUTO_RESOLVED',
-        entity: 'timeout_incident',
-        entityId: incident.id,
-        payload: {
-          pupilId: incident.pupilId,
-          classId: incident.classId,
-          expiredAt: incident.expiresAt,
-        },
-      });
-    } catch (err) {
-      console.error('Failed to log audit entry for auto-resolved timeout:', incident.id, err);
-    }
-
-    const { pupilName, className } = await lookupIncidentNames(incident.pupilId, incident.classId);
-    const event = {
-      type: 'TIMEOUT_RESOLVED' as const,
-      incident,
-      pupilName,
-      className,
-      sentByTeacherId: incident.sentByTeacherId,
-      resolvedByShort: null,
-      resolutionNote: incident.resolutionNote ?? AUTO_RESOLVE_NOTE,
-    };
-    broadcastToClass(incident.classId, event);
-    broadcastToClass(LW_CLASS_ID, event);
-  }
-
   const noShows = await db
     .update(timeoutIncidents)
     .set({
@@ -125,25 +123,65 @@ export async function sweepExpiredTimeouts(now: Date = new Date()): Promise<numb
     )
     .returning();
 
-  for (const incident of noShows) {
-    notifiedOverdueIds.delete(incident.id);
-    try {
-      await db.insert(auditLogs).values({
-        actorId: null,
-        action: 'TIME_OUT_AUTO_NO_SHOW',
-        entity: 'timeout_incident',
-        entityId: incident.id,
-        payload: {
-          pupilId: incident.pupilId,
-          classId: incident.classId,
-          expiredAt: incident.expiresAt,
-        },
-      });
-    } catch (err) {
-      console.error('Failed to log audit entry for auto-no-show timeout:', incident.id, err);
-    }
+  const allExpired = [...resolved, ...noShows];
+  if (allExpired.length === 0) return 0;
 
-    const { pupilName, className } = await lookupIncidentNames(incident.pupilId, incident.classId);
+  for (const incident of allExpired) {
+    notifiedOverdueIds.delete(incident.id);
+  }
+
+  const auditRows = [
+    ...resolved.map((incident) => ({
+      actorId: null,
+      action: 'TIME_OUT_AUTO_RESOLVED' as const,
+      entity: 'timeout_incident' as const,
+      entityId: incident.id,
+      payload: {
+        pupilId: incident.pupilId,
+        classId: incident.classId,
+        expiredAt: incident.expiresAt,
+      },
+    })),
+    ...noShows.map((incident) => ({
+      actorId: null,
+      action: 'TIME_OUT_AUTO_NO_SHOW' as const,
+      entity: 'timeout_incident' as const,
+      entityId: incident.id,
+      payload: {
+        pupilId: incident.pupilId,
+        classId: incident.classId,
+        expiredAt: incident.expiresAt,
+      },
+    })),
+  ];
+
+  try {
+    await db.insert(auditLogs).values(auditRows);
+  } catch (err) {
+    console.error('Failed to log audit entries for expired timeouts:', err);
+  }
+
+  const namesByKey = await lookupIncidentNamesBatch(allExpired);
+
+  for (const incident of resolved) {
+    const { pupilName, className } =
+      namesByKey.get(`${incident.pupilId}:${incident.classId}`) ?? EMPTY_INCIDENT_NAMES;
+    const event = {
+      type: 'TIMEOUT_RESOLVED' as const,
+      incident,
+      pupilName,
+      className,
+      sentByTeacherId: incident.sentByTeacherId,
+      resolvedByShort: null,
+      resolutionNote: incident.resolutionNote ?? AUTO_RESOLVE_NOTE,
+    };
+    broadcastToClass(incident.classId, event);
+    broadcastToClass(LW_CLASS_ID, event);
+  }
+
+  for (const incident of noShows) {
+    const { pupilName, className } =
+      namesByKey.get(`${incident.pupilId}:${incident.classId}`) ?? EMPTY_INCIDENT_NAMES;
     const event = {
       type: 'TIMEOUT_NO_SHOW' as const,
       incident,
@@ -157,7 +195,7 @@ export async function sweepExpiredTimeouts(now: Date = new Date()): Promise<numb
     broadcastToClass(LW_CLASS_ID, event);
   }
 
-  return resolved.length + noShows.length;
+  return allExpired.length;
 }
 
 /**
