@@ -211,4 +211,25 @@ describe('useClassAbsences hook', () => {
     expect(result.current.activeAbsenceByPupilId.has(99)).toBe(true);
     expect(result.current.activeAbsenceByPupilId.has(11)).toBe(false);
   });
+
+  it('reloads absences automatically when WebUntis account connection changes', async () => {
+    vi.mocked(api.getWebUntisAbsences)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Nicht verbunden'), {
+          status: 409,
+          code: 'WEBUNTIS_NOT_CONNECTED',
+        }),
+      )
+      .mockResolvedValueOnce({ absences: [] });
+
+    const { result } = renderHook(() => useClassAbsences(3));
+    await waitFor(() => expect(result.current.status).toBe('disconnected'));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('smile:webuntis-account-changed'));
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('loaded'));
+    expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(2);
+  });
 });

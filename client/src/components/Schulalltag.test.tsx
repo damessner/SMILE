@@ -112,6 +112,7 @@ function renderSchulalltag(
   criteria: RubricCriterion[] = CRITERIA,
   userOverrides: Partial<User> = {},
   timetableSnapshot: any = null,
+  extraProps: Partial<React.ComponentProps<typeof Schulalltag>> = {},
 ) {
   const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects };
   const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1, ...userOverrides };
@@ -128,6 +129,7 @@ function renderSchulalltag(
           timetableSnapshot={timetableSnapshot}
           onSelectClass={vi.fn()}
           onRefreshClassData={vi.fn()}
+          {...extraProps}
         />
       </ConfirmProvider>
     </ToastProvider>,
@@ -2941,6 +2943,46 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       const actionBar = await screen.findByTestId('bulk-card-action-bar');
       expect(within(actionBar).getByText('2 Schüler*innen ausgewählt')).toBeInTheDocument();
       expect(within(actionBar).queryByTestId('bulk-skipped-absent-notice')).toBeNull();
+    });
+
+    it('opens WebUntisConnectModal when clicking the disconnected absence badge and refreshes when unavailable', async () => {
+      const user = userEvent.setup();
+      const api = await import('../services/api');
+      const onOpenWebUntisConnect = vi.fn();
+
+      vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+        Object.assign(new Error('WebUntis nicht verbunden'), {
+          status: 409,
+          code: 'WEBUNTIS_NOT_CONNECTED',
+        }),
+      );
+
+      const { unmount } = renderSchulalltag([pupil(1, 'Anna Eins')], undefined, undefined, undefined, null, {
+        onOpenWebUntisConnect,
+      });
+
+      const connectBtn = await screen.findByTestId('absences-unavailable-hint');
+      expect(connectBtn.tagName).toBe('BUTTON');
+      expect(connectBtn).toHaveTextContent('Abwesenheiten · WebUntis verbinden');
+      await user.click(connectBtn);
+      expect(onOpenWebUntisConnect).toHaveBeenCalledTimes(1);
+      unmount();
+
+      vi.mocked(api.getWebUntisAbsences)
+        .mockRejectedValueOnce(new Error('Upstream timeout'))
+        .mockResolvedValueOnce({ absences: [] });
+
+      renderSchulalltag([pupil(1, 'Anna Eins')], undefined, undefined, undefined, null, {
+        onOpenWebUntisConnect,
+      });
+
+      const refreshBtn = await screen.findByTestId('absences-unavailable-hint');
+      expect(refreshBtn.tagName).toBe('BUTTON');
+      expect(refreshBtn).toHaveTextContent('Abwesenheiten nicht verfügbar');
+      await user.click(refreshBtn);
+      await waitFor(() => {
+        expect(screen.queryByTestId('absences-unavailable-hint')).toBeNull();
+      });
     });
 
     it('forwards selected behavior tagId on bulk submission, resets tag state, and preserves tagId on retry and offline queue', async () => {

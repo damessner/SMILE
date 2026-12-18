@@ -600,6 +600,9 @@ const FIXTURES: Record<string, unknown> = {
     webuntisAutoSyncCards: enabled,
   }),
   retryWebUntisOutbox: { ok: true },
+  retryWebUntisOutboxItem: { success: true, requeued: 0, result: { processed: 0, succeeded: 0, retried: 0, failed: 0 } },
+  discardWebUntisOutboxItem: { success: true, deleted: 1 },
+  clearFailedWebUntisOutbox: { success: true, deleted: 0 },
   checkInTimeout: (id: string) => {
     const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
     if (item && !item.arrived_at) {
@@ -718,6 +721,9 @@ export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const setWebUntisAutoSyncCards = stub('setWebUntisAutoSyncCards');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+export const retryWebUntisOutboxItem = stub('retryWebUntisOutboxItem');
+export const discardWebUntisOutboxItem = stub('discardWebUntisOutboxItem');
+export const clearFailedWebUntisOutbox = stub('clearFailedWebUntisOutbox');
 export const apiJson = stub('apiJson');
 export const getPasswordResetStatus = async (): Promise<{ enabled: boolean }> => ({
   enabled: false,
