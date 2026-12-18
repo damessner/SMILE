@@ -27,7 +27,16 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { Button, IconButton, LiveRegion, Meter, StatusBanner, ToggleGroup, useDialogA11y } from './ui';
+import {
+  Button,
+  IconButton,
+  LiveRegion,
+  Meter,
+  StatusBanner,
+  ToggleGroup,
+  useDialogA11y,
+  useStickyScrollPadding,
+} from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { getRankVisuals } from '../lib/conferenceEvidence';
 import type { AssessmentRank } from '../lib/pupilItems';
@@ -180,6 +189,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   const currentPupilIdRef = useRef<number | null>(null);
   // The class the modal is showing *now*; a response for any other class is stale.
   const selectedClassIdRef = useRef(selectedClassId);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableStickyHeaderRef = useRef<HTMLDivElement>(null);
+
+  useStickyScrollPadding(tableScrollRef, tableStickyHeaderRef, {
+    enabled: !loading && pupils.length > 0 && viewMode === 'table',
+  });
 
   const formatTimestamp = formatConfirmationTimestamp;
 
@@ -1133,8 +1148,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         /* ========================================================================= */
         /* TABLE OVERVIEW MODE                                                       */
         /* ========================================================================= */
-        <div className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80">
-          <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
+        <div
+          ref={tableScrollRef}
+          className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80"
+        >
+          <div
+            ref={tableStickyHeaderRef}
+            className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur"
+          >
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
                 <h4 className="text-sm font-extrabold text-on-surface">

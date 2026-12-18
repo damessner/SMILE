@@ -3,13 +3,14 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, X, Undo2 } from 'lucide-react';
-import { DIALOG_INERT_EXEMPT_ATTR } from './ui/dialogStack';
+import { DIALOG_INERT_EXEMPT_ATTR, hasOpenDialog } from './ui/dialogStack';
 
 /**
  * Toast system.
@@ -54,6 +55,9 @@ const ToastContext = createContext<ToastApi | null>(null);
 const DEFAULT_DURATION = 4000;
 
 const MAX_VISIBLE = 3;
+
+/** Vertical gap (1rem / md:bottom-4) between ToastViewport and its bottom anchor. */
+const TOAST_VIEWPORT_GAP_PX = 16;
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -104,6 +108,25 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       return prev.filter((t) => t.id !== id);
     });
   }, []);
+
+  useEffect(() => {
+    if (toasts.length === 0 || typeof document === 'undefined') return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (hasOpenDialog()) return;
+      const newest = toasts[toasts.length - 1];
+      if (!newest) return;
+      event.preventDefault();
+      dismiss(newest.id);
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [toasts, dismiss]);
 
   const push = useCallback(
     (variant: ToastVariant, message: string, action?: ToastAction, onDismiss?: () => void) => {
@@ -187,8 +210,57 @@ function ToastViewport({
   toasts: Toast[];
   onDismiss: (id: number) => void;
 }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const hasToasts = toasts.length > 0;
+
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (!hasToasts) {
+      root.style.setProperty('--toast-viewport-offset', '0px');
+      return;
+    }
+
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const updateOffset = () => {
+      const computed =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(el)
+          : null;
+      if (computed?.position === 'static') {
+        root.style.setProperty('--toast-viewport-offset', '0px');
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const height = Math.ceil(rect.height || el.offsetHeight || 0);
+      root.style.setProperty('--toast-viewport-offset', `${height + TOAST_VIEWPORT_GAP_PX}px`);
+    };
+
+    updateOffset();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateOffset);
+      observer.observe(el);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', updateOffset);
+    }
+
+    return () => {
+      observer?.disconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', updateOffset);
+      }
+      root.style.setProperty('--toast-viewport-offset', '0px');
+    };
+  }, [hasToasts]);
+
   const viewport = (
     <div
+      ref={viewportRef}
       // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
       // so toasts are reachable with a thumb and never overlap bottom navigation.
       className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2

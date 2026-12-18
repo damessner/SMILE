@@ -3,7 +3,7 @@ import { AlertCircle, Bell, CalendarDays, Mail, RefreshCw, Save, X } from 'lucid
 import type { NotificationClassSubscription } from '../types';
 import { getNotificationPreferences, saveNotificationPreferences } from '../services/api';
 import { useToast } from './Toast';
-import { Dialog, FormField } from './ui';
+import { Dialog, FormField, useStickyScrollPadding } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -36,6 +36,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadReqRef = useRef(0);
   const mountedRef = useRef(true);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  const tableHeadRef = useRef<HTMLTableSectionElement>(null);
 
   const loadPreferences = useCallback(() => {
     const reqId = ++loadReqRef.current;
@@ -71,6 +73,10 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
 
   const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
+
+  useStickyScrollPadding(bodyScrollRef, tableHeadRef, {
+    enabled: !loading && !loadFailed,
+  });
 
   useEffect(() => {
     if (selectedCount === 0 && emailError) {
@@ -157,7 +163,7 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-5 py-4">
           <FormField
             label="Empfängeradresse"
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
@@ -225,7 +231,10 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
             <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline">
               <table className="w-full min-w-[720px] border-collapse text-left text-sm">
                 <caption className="sr-only">E-Mail-Benachrichtigungen pro Klasse</caption>
-                <thead className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted">
+                <thead
+                  ref={tableHeadRef}
+                  className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted"
+                >
                   <tr>
                     <th scope="col" className="px-3 py-2.5 font-bold">Klasse</th>
                     {FLAGS.map((flag) => (

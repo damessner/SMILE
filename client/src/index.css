@@ -221,14 +221,16 @@
   /*
     Layout chrome offsets for WCAG 2.2 SC 2.4.11 (Focus Not Obscured) and
     SC 1.4.10 (Reflow). AppHeader is 64px (h-16), ClassNavBar is 48px
-    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and
-    BulkCardActionBar publishes its live height + bottom gap into
-    --bulk-bar-offset while mounted.
+    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and floating
+    overlays publish their live heights into --bulk-bar-offset,
+    --toast-viewport-offset, and --grid-banner-offset while mounted.
   */
   :root {
     --chrome-top-offset: calc(64px + 48px + env(safe-area-inset-top, 0px) + 16px);
     --chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   :root[data-has-class-nav='false'] {
@@ -242,8 +244,8 @@
   }
 
   html {
-    scroll-padding-top: var(--chrome-top-offset);
-    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + var(--bulk-bar-offset) + 16px);
+    scroll-padding-top: calc(var(--chrome-top-offset) + var(--grid-banner-offset));
+    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + max(var(--bulk-bar-offset), var(--toast-viewport-offset)) + 16px);
   }
 
   html, body {
@@ -1025,6 +1027,8 @@ summary:focus-visible,
     --chrome-top-offset: 0px;
     --chrome-bottom-offset: 0px;
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   html {
