@@ -291,6 +291,40 @@ final class DemoReviewService {
         timeouts.filter { $0.status == "resolved" }
     }
 
+    func getTimeoutHistoryPage(
+        q: String? = nil,
+        from: String? = nil,
+        to: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) -> TimeoutHistoryPage {
+        let needle = q?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = timeouts.filter { item in
+            guard item.status != "active" else { return false }
+            if let needle, !needle.isEmpty {
+                let name = (item.pupil_name ?? "").lowercased()
+                if !name.contains(needle) { return false }
+            }
+            return isInDateRange(item.sent_at, startDate: from, endDate: to)
+        }
+        let safeOffset = max(0, offset)
+        let safeLimit = min(max(1, limit), 200)
+        let pageItems: [TimeoutIncident]
+        if safeOffset < filtered.count {
+            let end = min(filtered.count, safeOffset + safeLimit)
+            pageItems = Array(filtered[safeOffset..<end])
+        } else {
+            pageItems = []
+        }
+        return TimeoutHistoryPage(
+            items: pageItems,
+            total: filtered.count,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + pageItems.count < filtered.count
+        )
+    }
+
     func getStatistics(classId: String, startDate: String? = nil, endDate: String? = nil) -> StatisticsResponse {
         let filterClassId = Int(classId)
         let dateCards = cards.filter { isInDateRange($0.created_at, startDate: startDate, endDate: endDate) }

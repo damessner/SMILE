@@ -355,6 +355,15 @@ data class TimeoutIncident(
     val isNoShow: Boolean get() = status == "no_show"
 }
 
+@Serializable
+data class TimeoutHistoryPage(
+    val items: List<TimeoutIncident> = emptyList(),
+    val total: Int = 0,
+    val limit: Int = 50,
+    val offset: Int = 0,
+    val hasMore: Boolean = false,
+)
+
 // MARK: - School-Wide Bulk Card Results
 
 @Serializable

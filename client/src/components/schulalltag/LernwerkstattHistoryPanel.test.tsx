@@ -9,9 +9,11 @@ import {
 } from './LernwerkstattHistoryPanel';
 
 const getTimeoutHistoryMock = vi.fn();
+const exportTimeoutHistoryCsvMock = vi.fn();
 
 vi.mock('../../services/api', () => ({
   getTimeoutHistory: (...args: unknown[]) => getTimeoutHistoryMock(...args),
+  exportTimeoutHistoryCsv: (...args: unknown[]) => exportTimeoutHistoryCsvMock(...args),
 }));
 
 const CLASSES: SchoolClass[] = [
@@ -44,7 +46,19 @@ function makeHistoryItem(overrides: Partial<TimeoutItem> = {}): TimeoutItem {
 describe('LernwerkstattHistoryPanel', () => {
   beforeEach(() => {
     getTimeoutHistoryMock.mockReset();
-    getTimeoutHistoryMock.mockResolvedValue([]);
+    exportTimeoutHistoryCsvMock.mockReset();
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    exportTimeoutHistoryCsvMock.mockResolvedValue({
+      blob: new Blob(['\ufeff"Schüler*in"\r\n'], { type: 'text/csv;charset=utf-8' }),
+      filename: 'lernwerkstatt_verlauf_2026-12-15.csv',
+      truncated: false,
+    });
   });
 
   it('displays resolution_note as Rückmeldung and resolved_by_short alongside task_assignment', () => {
@@ -66,7 +80,7 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(getTimeoutHistoryMock).not.toHaveBeenCalled();
   });
 
-  it('queries backend with filter params when class, kind, date preset, or search changes', async () => {
+  it('queries backend with paginated includeMeta params when class, kind, or date preset changes', async () => {
     const filteredRow = makeHistoryItem({
       id: 'h2',
       pupil_name: 'Elena Novak',
@@ -76,7 +90,13 @@ describe('LernwerkstattHistoryPanel', () => {
       resolution_note: 'Gespräch geführt',
       resolved_by_short: 'KRA',
     });
-    getTimeoutHistoryMock.mockResolvedValue([filteredRow]);
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [filteredRow],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
 
     render(
       <LernwerkstattHistoryPanel
@@ -97,7 +117,9 @@ describe('LernwerkstattHistoryPanel', () => {
         expect.objectContaining({
           classId: 4,
           kind: 'cooldown',
-          limit: 200,
+          limit: 50,
+          offset: 0,
+          includeMeta: true,
           from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         }),
       );
@@ -109,8 +131,164 @@ describe('LernwerkstattHistoryPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('reveals Von and Bis pickers for Benutzerdefiniert, queries both bounds, and rejects inverted ranges inline', async () => {
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [makeHistoryItem({ id: 'h-custom', pupil_name: 'Lukas Gruber' })],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+    const fromInput = screen.getByLabelText('Von Datum');
+    const toInput = screen.getByLabelText('Bis Datum');
+    expect(fromInput).toBeInTheDocument();
+    expect(toInput).toBeInTheDocument();
+
+    fireEvent.change(fromInput, { target: { value: '2026-09-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-12-15' } });
+
+    await waitFor(() => {
+      expect(getTimeoutHistoryMock).toHaveBeenLastCalledWith({
+        from: '2026-09-01',
+        to: '2026-12-15',
+        limit: 50,
+        offset: 0,
+        includeMeta: true,
+      });
+    });
+
+    getTimeoutHistoryMock.mockClear();
+    fireEvent.change(fromInput, { target: { value: '2026-12-20' } });
+
+    expect(
+      screen.getByText('Das Startdatum darf nicht nach dem Enddatum liegen.'),
+    ).toBeInTheDocument();
+    expect(getTimeoutHistoryMock).not.toHaveBeenCalled();
+  });
+
+  it('shows exact loaded/total count in header and appends next page without duplicates on Mehr laden', async () => {
+    const initialItems = Array.from({ length: 50 }, (_, idx) =>
+      makeHistoryItem({ id: `row-${idx}`, pupil_name: `Pupil ${idx}` }),
+    );
+    const secondPageItems = [
+      // Duplicate of last item on page 1 must be deduplicated
+      makeHistoryItem({ id: 'row-49', pupil_name: 'Pupil 49' }),
+      makeHistoryItem({ id: 'row-50', pupil_name: 'Pupil 50' }),
+      makeHistoryItem({ id: 'row-51', pupil_name: 'Pupil 51' }),
+    ];
+
+    getTimeoutHistoryMock.mockResolvedValueOnce({
+      items: secondPageItems,
+      total: 52,
+      limit: 50,
+      offset: 50,
+      hasMore: false,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={initialItems}
+        defaultTotal={52}
+        defaultHasMore={true}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('history-count-badge')).toHaveTextContent('50 von 52 Einträgen');
+    expect(screen.getByText('50 von 52 Einträgen geladen')).toBeInTheDocument();
+    const loadMoreBtn = screen.getByRole('button', { name: /Mehr laden/i });
+    expect(loadMoreBtn).toHaveTextContent('Mehr laden (2 weitere)');
+
+    fireEvent.click(loadMoreBtn);
+
+    await waitFor(() => {
+      expect(getTimeoutHistoryMock).toHaveBeenCalledWith({
+        limit: 50,
+        offset: 50,
+        includeMeta: true,
+      });
+    });
+
+    expect(await screen.findByText('Pupil 50')).toBeInTheDocument();
+    expect(screen.getByText('Pupil 51')).toBeInTheDocument();
+    // Deduplicated: Pupil 49 only appears once
+    expect(screen.getAllByText('Pupil 49')).toHaveLength(1);
+    expect(screen.getByTestId('history-count-badge')).toHaveTextContent('52 Einträge');
+  });
+
+  it('exports all matching rows via server CSV endpoint with active filters and shows truncation notice', async () => {
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-url');
+    const revokeObjectUrlSpy = vi.fn();
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectUrlSpy,
+      revokeObjectURL: revokeObjectUrlSpy,
+    });
+
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [makeHistoryItem({ id: 'h-1', pupil_name: 'Lukas Gruber' })],
+      total: 248,
+      limit: 50,
+      offset: 0,
+      hasMore: true,
+    });
+    exportTimeoutHistoryCsvMock.mockResolvedValueOnce({
+      blob: new Blob(['\ufeff"Schüler*in"\r\n'], { type: 'text/csv;charset=utf-8' }),
+      filename: 'lernwerkstatt_verlauf_2026-12-15.csv',
+      truncated: true,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Klasse filtern'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Von Datum'), { target: { value: '2026-09-01' } });
+    fireEvent.change(screen.getByLabelText('Bis Datum'), { target: { value: '2026-12-15' } });
+
+    const exportBtn = await screen.findByRole('button', { name: /CSV exportieren \(248\)/i });
+    fireEvent.click(exportBtn);
+
+    await waitFor(() => {
+      expect(exportTimeoutHistoryCsvMock).toHaveBeenCalledWith({
+        classId: 3,
+        from: '2026-09-01',
+        to: '2026-12-15',
+      });
+    });
+
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-url');
+    expect(await screen.findByText(/auf 10\.000 Einträge begrenzt/i)).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
   it('computes Austrian school year start date correctly', () => {
     expect(computeHistoryDateFrom('48h', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
+    expect(computeHistoryDateFrom('custom', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
     expect(computeHistoryDateFrom('7d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-10-08');
     expect(computeHistoryDateFrom('30d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-09-15');
     expect(computeHistoryDateFrom('school_year', new Date('2026-10-15T10:00:00Z'))).toBe(

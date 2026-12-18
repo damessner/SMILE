@@ -1,19 +1,37 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Download, Search, Trash2, TriangleAlert, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  Loader2,
+  Search,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import { escapeCsvCell } from '../../lib/csvExport';
-import { getTimeoutHistory, type TimeoutHistoryParams } from '../../services/api';
+import {
+  exportTimeoutHistoryCsv,
+  getTimeoutHistory,
+  type TimeoutHistoryExportParams,
+  type TimeoutHistoryPageResponse,
+  type TimeoutHistoryParams,
+} from '../../services/api';
 
-export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year';
+export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year' | 'custom';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
+
+const PAGE_SIZE = 50;
 
 const DATE_PRESET_LABELS: Record<HistoryDatePreset, string> = {
   '48h': '48 Stunden',
   '7d': '7 Tage',
   '30d': '30 Tage',
   school_year: 'Schuljahr',
+  custom: 'Benutzerdefiniert',
 };
 
 function toLocalIsoDate(date: Date): string {
@@ -25,13 +43,13 @@ function toLocalIsoDate(date: Date): string {
 
 /**
  * Computes the `from` YYYY-MM-DD query boundary for a date range preset.
- * Returns `undefined` for `48h` so the backend applies its default 48-hour window.
+ * Returns `undefined` for `48h` (backend default 48-hour window) and `custom` (explicit user inputs).
  */
 export function computeHistoryDateFrom(
   preset: HistoryDatePreset,
   now: Date = new Date(),
 ): string | undefined {
-  if (preset === '48h') return undefined;
+  if (preset === '48h' || preset === 'custom') return undefined;
   if (preset === '7d') {
     const d = new Date(now);
     d.setDate(d.getDate() - 7);
@@ -87,8 +105,58 @@ export function buildTimeoutHistoryCsv(items: TimeoutItem[]): string {
   return [header, ...rows].map((row) => row.map(escapeCsvCell).join(';')).join('\r\n');
 }
 
+function normalizeHistoryPage(
+  raw: unknown,
+  fallbackLimit: number,
+  fallbackOffset: number,
+): TimeoutHistoryPageResponse<TimeoutItem> {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw as TimeoutItem[],
+      total: fallbackOffset + raw.length,
+      limit: fallbackLimit,
+      offset: fallbackOffset,
+      hasMore: false,
+    };
+  }
+  if (raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items)) {
+    const page = raw as TimeoutHistoryPageResponse<TimeoutItem>;
+    const items = page.items;
+    const total = typeof page.total === 'number' ? page.total : fallbackOffset + items.length;
+    return {
+      items,
+      total,
+      limit: typeof page.limit === 'number' ? page.limit : fallbackLimit,
+      offset: typeof page.offset === 'number' ? page.offset : fallbackOffset,
+      hasMore: Boolean(page.hasMore),
+    };
+  }
+  return {
+    items: [],
+    total: 0,
+    limit: fallbackLimit,
+    offset: fallbackOffset,
+    hasMore: false,
+  };
+}
+
+function appendUniqueItems(existing: TimeoutItem[], incoming: TimeoutItem[]): TimeoutItem[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set(existing.map((item) => item.id));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 export interface LernwerkstattHistoryPanelProps {
   defaultHistory: TimeoutItem[];
+  defaultTotal?: number;
+  defaultHasMore?: boolean;
   classes: SchoolClass[];
   refreshKey: number;
   canDeleteTimeout: (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) => boolean;
@@ -97,6 +165,8 @@ export interface LernwerkstattHistoryPanelProps {
 
 export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps> = ({
   defaultHistory,
+  defaultTotal,
+  defaultHasMore,
   classes,
   refreshKey,
   canDeleteTimeout,
@@ -107,10 +177,27 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedKind, setSelectedKind] = useState<HistoryKindFilter>('all');
   const [datePreset, setDatePreset] = useState<HistoryDatePreset>('48h');
+  const [customFrom, setCustomFrom] = useState<string>('');
+  const [customTo, setCustomTo] = useState<string>('');
 
+  // Filtered view pagination state
   const [filteredItems, setFilteredItems] = useState<TimeoutItem[] | null>(null);
+  const [filteredTotal, setFilteredTotal] = useState(0);
+  const [filteredHasMore, setFilteredHasMore] = useState(false);
   const [loadingFiltered, setLoadingFiltered] = useState(false);
+
+  // Default 48h view extra pages (loaded on demand via "Mehr laden")
+  const [extraDefaultState, setExtraDefaultState] = useState<{
+    items: TimeoutItem[];
+    total: number;
+    hasMore: boolean;
+  } | null>(null);
+
+  const [loadingMore, setLoadingMore] = useState(false);
   const [filterError, setFilterError] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+
   const fetchGenerationRef = useRef(0);
 
   useEffect(() => {
@@ -122,9 +209,38 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
     return () => clearTimeout(timer);
   }, [searchInput, debouncedSearch]);
 
+  // Reset extra default-view pages whenever defaultHistory or refreshKey updates.
+  useEffect(() => {
+    void refreshKey;
+    void defaultHistory;
+    setExtraDefaultState(null);
+  }, [defaultHistory, refreshKey]);
+
+  const dateRangeError = useMemo(() => {
+    if (datePreset === 'custom' && customFrom && customTo && customFrom > customTo) {
+      return 'Das Startdatum darf nicht nach dem Enddatum liegen.';
+    }
+    return null;
+  }, [datePreset, customFrom, customTo]);
+
   const hasActiveFilters = Boolean(
     debouncedSearch || selectedClassId !== '' || selectedKind !== 'all' || datePreset !== '48h',
   );
+
+  const activeFilterParams = useMemo((): TimeoutHistoryExportParams => {
+    const params: TimeoutHistoryExportParams = {};
+    if (debouncedSearch) params.q = debouncedSearch;
+    if (selectedClassId) params.classId = Number(selectedClassId);
+    if (selectedKind !== 'all') params.kind = selectedKind;
+    if (datePreset === 'custom') {
+      if (customFrom) params.from = customFrom;
+      if (customTo) params.to = customTo;
+    } else {
+      const fromDate = computeHistoryDateFrom(datePreset);
+      if (fromDate) params.from = fromDate;
+    }
+    return params;
+  }, [debouncedSearch, selectedClassId, selectedKind, datePreset, customFrom, customTo]);
 
   const classOptions = useMemo(() => {
     const map = new Map<number, string>();
@@ -143,29 +259,42 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
   useEffect(() => {
     void refreshKey;
+    setExportNotice(null);
+
     if (!hasActiveFilters) {
       fetchGenerationRef.current += 1;
       setFilteredItems(null);
+      setFilteredTotal(0);
+      setFilteredHasMore(false);
       setLoadingFiltered(false);
       setFilterError(null);
       return;
     }
 
+    if (dateRangeError) {
+      fetchGenerationRef.current += 1;
+      setLoadingFiltered(false);
+      return;
+    }
+
     const generation = ++fetchGenerationRef.current;
-    const params: TimeoutHistoryParams = { limit: 200 };
-    if (debouncedSearch) params.q = debouncedSearch;
-    if (selectedClassId) params.classId = Number(selectedClassId);
-    if (selectedKind !== 'all') params.kind = selectedKind;
-    const fromDate = computeHistoryDateFrom(datePreset);
-    if (fromDate) params.from = fromDate;
+    const params: TimeoutHistoryParams = {
+      ...activeFilterParams,
+      limit: PAGE_SIZE,
+      offset: 0,
+      includeMeta: true,
+    };
 
     setLoadingFiltered(true);
     setFilterError(null);
 
     getTimeoutHistory(params)
-      .then((rows) => {
+      .then((raw) => {
         if (fetchGenerationRef.current !== generation) return;
-        setFilteredItems(Array.isArray(rows) ? rows : []);
+        const page = normalizeHistoryPage(raw, PAGE_SIZE, 0);
+        setFilteredItems(page.items);
+        setFilteredTotal(page.total);
+        setFilteredHasMore(page.hasMore);
       })
       .catch((err: unknown) => {
         if (fetchGenerationRef.current !== generation) return;
@@ -180,139 +309,300 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           setLoadingFiltered(false);
         }
       });
-  }, [hasActiveFilters, debouncedSearch, selectedClassId, selectedKind, datePreset, refreshKey]);
+  }, [hasActiveFilters, activeFilterParams, dateRangeError, refreshKey]);
 
-  const displayedItems = hasActiveFilters ? (filteredItems ?? []) : defaultHistory;
+  const displayedItems = hasActiveFilters
+    ? (filteredItems ?? [])
+    : (extraDefaultState?.items ?? defaultHistory);
 
-  const handleExportCsv = () => {
-    if (displayedItems.length === 0) return;
-    const csv = buildTimeoutHistoryCsv(displayedItems);
-    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lernwerkstatt_verlauf_${datePreset}_${toLocalIsoDate(new Date())}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const totalCount = hasActiveFilters
+    ? filteredTotal
+    : (extraDefaultState?.total ?? defaultTotal ?? defaultHistory.length);
+
+  const hasMore = hasActiveFilters
+    ? filteredHasMore
+    : (extraDefaultState?.hasMore ?? defaultHasMore ?? false);
+
+  const handleDatePresetChange = (nextPreset: HistoryDatePreset) => {
+    setDatePreset(nextPreset);
+    if (nextPreset === 'custom' && !customFrom && !customTo) {
+      const today = new Date();
+      const thirtyDaysAgo = new Date(today);
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      setCustomFrom(toLocalIsoDate(thirtyDaysAgo));
+      setCustomTo(toLocalIsoDate(today));
+    }
   };
 
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore || dateRangeError) return;
+    const generation = fetchGenerationRef.current;
+    const nextOffset = displayedItems.length;
+    setLoadingMore(true);
+    setFilterError(null);
+
+    try {
+      const params: TimeoutHistoryParams = {
+        ...activeFilterParams,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
+        includeMeta: true,
+      };
+      const raw = await getTimeoutHistory(params);
+      if (fetchGenerationRef.current !== generation) return;
+      const page = normalizeHistoryPage(raw, PAGE_SIZE, nextOffset);
+      if (hasActiveFilters) {
+        setFilteredItems((prev) => appendUniqueItems(prev ?? [], page.items));
+        setFilteredTotal(page.total);
+        setFilteredHasMore(page.hasMore);
+      } else {
+        setExtraDefaultState((prev) => {
+          const base = prev?.items ?? defaultHistory;
+          return {
+            items: appendUniqueItems(base, page.items),
+            total: page.total,
+            hasMore: page.hasMore,
+          };
+        });
+      }
+    } catch (err: unknown) {
+      if (fetchGenerationRef.current !== generation) return;
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Weitere Einträge konnten nicht geladen werden.';
+      setFilterError(message);
+    } finally {
+      if (fetchGenerationRef.current === generation) {
+        setLoadingMore(false);
+      }
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (exportingCsv || totalCount === 0 || dateRangeError) return;
+    setExportingCsv(true);
+    setFilterError(null);
+    setExportNotice(null);
+
+    try {
+      const { blob, filename, truncated } = await exportTimeoutHistoryCsv(activeFilterParams);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      if (truncated) {
+        setExportNotice(
+          'Hinweis: Der CSV-Export wurde auf 10.000 Einträge begrenzt. Bitte grenzen Sie den Zeitraum weiter ein, um alle Datensätze zu erhalten.',
+        );
+      }
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'CSV-Export konnte nicht erstellt werden.';
+      setFilterError(message);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
+  const remainingCount = Math.max(0, totalCount - displayedItems.length);
+  const nextBatchCount = Math.min(PAGE_SIZE, remainingCount > 0 ? remainingCount : PAGE_SIZE);
+  const progressPercent =
+    totalCount > 0 ? Math.min(100, Math.round((displayedItems.length / totalCount) * 100)) : 0;
+
+  const headerCountLabel =
+    totalCount > displayedItems.length || hasMore
+      ? `${displayedItems.length} von ${totalCount} Einträgen`
+      : totalCount === 1
+        ? '1 Eintrag'
+        : `${totalCount} Einträge`;
+
+  const visibleError = dateRangeError ?? filterError;
+
   return (
-    <section className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md space-y-4">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <h2 className="font-bold text-on-surface text-base flex items-center gap-2 shrink-0">
-          <Clock className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />
-          <span>Lernwerkstatt-Verlauf</span>
-          <span className="px-2 py-0.5 rounded-full bg-surface-3 text-2xs font-semibold text-on-surface-variant tabular">
-            {displayedItems.length}
-          </span>
-        </h2>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Pupil search */}
-          <div className="relative">
-            <Search
-              className="w-3.5 h-3.5 text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Schüler*in suchen…"
-              aria-label="Schüler*in im Verlauf suchen"
-              className="field focus-ring h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted w-44 sm:w-48 transition"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                aria-label="Suche leeren"
-                onClick={() => {
-                  setSearchInput('');
-                  setDebouncedSearch('');
-                }}
-                className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+    <section className="bg-surface-1 border border-hairline rounded-2xl shadow-md overflow-hidden">
+      {/* Card Header */}
+      <div className="px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-hairline">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-surface-2 border border-hairline flex items-center justify-center text-accent shrink-0">
+            <Clock className="w-4 h-4" aria-hidden="true" />
           </div>
-
-          {/* Class filter */}
-          <select
-            aria-label="Klasse filtern"
-            value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
-            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
+          <h2 className="font-bold text-on-surface text-base tracking-tight">
+            Lernwerkstatt-Verlauf
+          </h2>
+          <span
+            data-testid="history-count-badge"
+            className="px-2.5 py-0.5 rounded-full bg-surface-2 border border-hairline text-2xs font-semibold text-on-surface-variant tabular"
           >
-            <option value="">Alle Klassen</option>
-            {classOptions.map((c) => (
-              <option key={c.id} value={String(c.id)}>
-                Klasse {c.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Kind filter */}
-          <select
-            aria-label="Art filtern"
-            value={selectedKind}
-            onChange={(e) => setSelectedKind(e.target.value as HistoryKindFilter)}
-            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
-          >
-            <option value="all">Alle</option>
-            <option value="timeout">Time-Out</option>
-            <option value="cooldown">Cool-Down</option>
-          </select>
-
-          {/* Date range preset */}
-          <select
-            aria-label="Zeitraum filtern"
-            value={datePreset}
-            onChange={(e) => setDatePreset(e.target.value as HistoryDatePreset)}
-            className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
-          >
-            {(Object.keys(DATE_PRESET_LABELS) as HistoryDatePreset[]).map((preset) => (
-              <option key={preset} value={preset}>
-                {DATE_PRESET_LABELS[preset]}
-              </option>
-            ))}
-          </select>
-
-          {/* CSV export */}
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={displayedItems.length === 0}
-            className="pressable focus-ring h-9 px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:pointer-events-none"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>CSV exportieren</span>
-          </button>
+            {headerCountLabel}
+          </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => void handleExportCsv()}
+          disabled={totalCount === 0 || exportingCsv || Boolean(dateRangeError)}
+          className="pressable focus-ring h-9 px-3.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center gap-2 transition tabular disabled:opacity-45 disabled:pointer-events-none"
+        >
+          {exportingCsv ? (
+            <Loader2 className="w-3.5 h-3.5 text-accent animate-spin" aria-hidden="true" />
+          ) : (
+            <Download className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+          )}
+          <span>
+            {exportingCsv
+              ? 'Exportiere…'
+              : totalCount > 0
+                ? `CSV exportieren (${totalCount})`
+                : 'CSV exportieren'}
+          </span>
+        </button>
       </div>
 
-      {filterError && (
+      {/* Filter Toolbar */}
+      <div className="px-4 sm:px-5 py-3 bg-surface-lowest/45 border-b border-hairline flex flex-wrap items-center gap-2.5">
+        {/* Pupil search */}
+        <div className="relative flex-1 min-w-[200px]">
+          <Search
+            className="w-3.5 h-3.5 text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Schüler*in suchen…"
+            aria-label="Schüler*in im Verlauf suchen"
+            className="field focus-ring w-full h-9 pl-8 pr-7 rounded-xl bg-surface-lowest text-xs text-on-surface placeholder:text-on-surface-muted transition"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              aria-label="Suche leeren"
+              onClick={() => {
+                setSearchInput('');
+                setDebouncedSearch('');
+              }}
+              className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Class filter */}
+        <select
+          aria-label="Klasse filtern"
+          value={selectedClassId}
+          onChange={(e) => setSelectedClassId(e.target.value)}
+          className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
+        >
+          <option value="">Alle Klassen</option>
+          {classOptions.map((c) => (
+            <option key={c.id} value={String(c.id)}>
+              Klasse {c.name}
+            </option>
+          ))}
+        </select>
+
+        {/* Kind filter */}
+        <select
+          aria-label="Art filtern"
+          value={selectedKind}
+          onChange={(e) => setSelectedKind(e.target.value as HistoryKindFilter)}
+          className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
+        >
+          <option value="all">Alle</option>
+          <option value="timeout">Time-Out</option>
+          <option value="cooldown">Cool-Down</option>
+        </select>
+
+        {/* Date range preset */}
+        <select
+          aria-label="Zeitraum filtern"
+          value={datePreset}
+          onChange={(e) => handleDatePresetChange(e.target.value as HistoryDatePreset)}
+          className="field focus-ring h-9 px-2.5 rounded-xl bg-surface-lowest text-xs text-on-surface cursor-pointer transition"
+        >
+          {(Object.keys(DATE_PRESET_LABELS) as HistoryDatePreset[]).map((preset) => (
+            <option key={preset} value={preset}>
+              {DATE_PRESET_LABELS[preset]}
+            </option>
+          ))}
+        </select>
+
+        {/* Inline custom date range pickers */}
+        {datePreset === 'custom' && (
+          <div className="flex flex-wrap items-center gap-2 bg-accent-dim/10 border border-accent-dim/35 rounded-xl px-2.5 py-1">
+            <label
+              htmlFor="lw-history-from"
+              className="flex items-center gap-1.5 text-2xs font-semibold text-accent"
+            >
+              <span>Von</span>
+              <input
+                id="lw-history-from"
+                type="date"
+                aria-label="Von Datum"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="field focus-ring h-7 px-2 rounded-lg bg-surface-lowest text-xs text-on-surface tabular"
+              />
+            </label>
+            <span className="text-on-surface-variant" aria-hidden="true">
+              –
+            </span>
+            <label
+              htmlFor="lw-history-to"
+              className="flex items-center gap-1.5 text-2xs font-semibold text-accent"
+            >
+              <span>Bis</span>
+              <input
+                id="lw-history-to"
+                type="date"
+                aria-label="Bis Datum"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="field focus-ring h-7 px-2 rounded-lg bg-surface-lowest text-xs text-on-surface tabular"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+
+      {visibleError && (
         <div
           role="alert"
-          className="rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-critical-soft"
+          className="mx-4 sm:mx-5 mt-3 rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-critical-soft"
         >
           <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
-          <span>{filterError}</span>
+          <span>{visibleError}</span>
+        </div>
+      )}
+
+      {exportNotice && (
+        <div
+          role="status"
+          className="mx-4 sm:mx-5 mt-3 rounded-xl bg-accent-dim/15 border border-accent-dim/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-accent"
+        >
+          <TriangleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{exportNotice}</span>
         </div>
       )}
 
       {loadingFiltered ? (
-        <div className="py-8 text-center text-xs text-on-surface-variant border-t border-hairline">
-          Lade Verlauf…
-        </div>
+        <div className="py-10 text-center text-xs text-on-surface-variant">Lade Verlauf…</div>
       ) : displayedItems.length === 0 ? (
-        <div className="py-8 text-center text-xs text-on-surface-variant border-t border-hairline">
+        <div className="py-10 text-center text-xs text-on-surface-variant">
           {hasActiveFilters
             ? 'Keine Lernwerkstatt-Einträge für die gewählten Filter gefunden.'
             : 'Keine Lernwerkstatt-Einträge in den letzten 48 Stunden.'}
         </div>
       ) : (
-        <div className="divide-y divide-hairline border-t border-hairline max-h-[28rem] overflow-y-auto pr-1">
+        <div className="divide-y divide-hairline max-h-[28rem] overflow-y-auto px-4 sm:px-5">
           {displayedItems.map((h) => {
             const sentTime = new Date(h.sent_at).toLocaleTimeString('de-AT', {
               hour: '2-digit',
@@ -333,7 +623,9 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-semibold text-sm text-on-surface">{h.pupil_name}</span>
-                    <span className="text-xs text-on-surface-variant">Klasse {h.class_name}</span>
+                    <span className="text-2xs font-medium text-on-surface-variant bg-surface-2 px-2 py-0.5 rounded">
+                      Klasse {h.class_name}
+                    </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-2xs font-bold ${
                         h.kind === 'cooldown'
@@ -372,12 +664,12 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
                 <div className="flex items-center gap-2 shrink-0 pt-0.5">
                   <span
-                    className={`text-right text-2xs font-bold ${
+                    className={`rounded-full px-2.5 py-0.5 text-2xs font-bold ${
                       h.status === 'no_show'
-                        ? 'text-critical-soft'
+                        ? 'bg-critical/15 text-critical-soft'
                         : isResolved
-                          ? 'text-positive'
-                          : 'text-accent'
+                          ? 'bg-positive-dim/15 text-positive'
+                          : 'bg-accent-dim/15 text-accent'
                     }`}
                   >
                     {h.status === 'no_show'
@@ -401,6 +693,38 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Bottom Pagination Footer */}
+      {!loadingFiltered && (hasMore || totalCount > displayedItems.length) && (
+        <div className="px-4 sm:px-5 py-3.5 bg-surface-lowest/45 border-t border-hairline flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-on-surface-variant tabular">
+              {displayedItems.length} von {totalCount} Einträgen geladen
+            </span>
+            <div
+              className="w-32 sm:w-36 h-1.5 bg-surface-3 rounded-full overflow-hidden"
+              aria-hidden="true"
+            >
+              <div
+                className="h-full bg-accent-dim rounded-full transition-all w-[var(--progress-width)]"
+                style={{ '--progress-width': `${progressPercent}%` } as React.CSSProperties}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleLoadMore()}
+            disabled={loadingMore || Boolean(dateRangeError)}
+            className="pressable focus-ring h-9 px-3.5 rounded-xl border border-accent text-accent hover:bg-accent-dim/10 text-xs font-semibold inline-flex items-center gap-2 transition tabular disabled:opacity-45 disabled:pointer-events-none"
+          >
+            {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+            <span>
+              {loadingMore ? 'Lade weitere…' : `Mehr laden (${nextBatchCount} weitere)`}
+            </span>
+          </button>
         </div>
       )}
     </section>
