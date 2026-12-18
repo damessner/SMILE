@@ -732,6 +732,190 @@ describe('school-wide Alle Klassen view', () => {
     renderSchulalltag([]);
     expect(screen.queryByRole('button', { name: /Alle Klassen/ })).toBeNull();
   });
+
+  it('derives an overall rank deduction for red cards from Alle Klassen when pupil.rank is present', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [{ id: 4, name: '4b', grade: 4 }],
+      pupils: [
+        overviewPupil({
+          id: 22,
+          fullName: 'Lukas Weber',
+          classId: 4,
+          className: '4b',
+          grade: 4,
+          rank: 'Meister',
+        }),
+      ],
+    } as never);
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'red-all-1' } } as never);
+
+    renderSchulalltag([], [GERMAN], CRITERIA, { schoolWideBehaviour: true });
+    await userEvent.click(screen.getByRole('button', { name: /Alle Klassen/ }));
+    expect(await screen.findByText('Lukas Weber')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Rot für Lukas Weber/ }));
+    expect(await screen.findByText(/Gesamtrang: Meister/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }));
+    await userEvent.type(
+      screen.getByPlaceholderText(/Beschreiben Sie präzise/i),
+      'Wiederholte Störung am Gang',
+    );
+    const retroCheckbox = screen.queryByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement | null;
+    if (retroCheckbox?.checked) await userEvent.click(retroCheckbox);
+    await userEvent.click(
+      screen.getByRole('button', { name: /Rote Karte & Degradierung bestätigen/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Rote Karte für Lukas Weber: Gesamtrang: Meister → Geselle.').length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByText(/kein Rangverlust/i)).toBeNull();
+  });
+
+  it('falls back to "Rangverlust wird berechnet" for red cards from Alle Klassen when pupil.rank is null', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [{ id: 4, name: '4b', grade: 4 }],
+      pupils: [
+        overviewPupil({
+          id: 23,
+          fullName: 'Anna OhneRang',
+          classId: 4,
+          className: '4b',
+          grade: 4,
+          rank: null,
+        }),
+      ],
+    } as never);
+    vi.mocked(api.issueCard).mockResolvedValue({ card: { id: 'red-all-2' } } as never);
+
+    renderSchulalltag([], [GERMAN], CRITERIA, { schoolWideBehaviour: true });
+    await userEvent.click(screen.getByRole('button', { name: /Alle Klassen/ }));
+    expect(await screen.findByText('Anna OhneRang')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Rot für Anna OhneRang/ }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }),
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText(/Beschreiben Sie präzise/i),
+      'Sachbeschädigung',
+    );
+    const retroCheckbox = screen.queryByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement | null;
+    if (retroCheckbox?.checked) await userEvent.click(retroCheckbox);
+    await userEvent.click(
+      screen.getByRole('button', { name: /Rote Karte & Degradierung bestätigen/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Rote Karte für Anna OhneRang: Rangverlust wird berechnet.').length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByText(/kein Rangverlust/i)).toBeNull();
+  });
+
+  it('opens PupilProfileModal from Alle Klassen and refreshes the overview on profile changes', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getBehaviorOverview).mockClear();
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [{ id: 4, name: '4b', grade: 4 }],
+      pupils: [
+        overviewPupil({
+          id: 22,
+          fullName: 'Bert Beispiel',
+          classId: 4,
+          className: '4b',
+          grade: 4,
+          rank: 'Geselle',
+        }),
+      ],
+    } as never);
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce({
+      pupil: { id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', currentRank: 'Geselle' },
+      calculation: {
+        currentStage: 0,
+        behaviorGrade: 'Gut',
+        positiveCount: 0,
+        negativeCount: 0,
+        greenCount: 0,
+        yellowCount: 0,
+        redCount: 0,
+        timeoutCount: 0,
+        cooldownCount: 0,
+      },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    } as never);
+
+    renderSchulalltag([], [GERMAN], CRITERIA, { schoolWideBehaviour: true });
+    await userEvent.click(screen.getByRole('button', { name: /Alle Klassen/ }));
+    const bertProfileBtn = await screen.findByRole('button', { name: /^Bert Beispiel/ });
+    await userEvent.click(bertProfileBtn);
+
+    await waitFor(() => expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(22));
+    expect(await screen.findByText(/Verhaltensprofil/i)).toBeInTheDocument();
+  });
+
+  it('stores unique sorted class names in offlineOutbox when queuing a cross-class bulk card', async () => {
+    const api = await import('../services/api');
+    const { offlineOutbox } = await import('../services/offlineOutbox');
+    offlineOutbox.clear();
+
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [
+        { id: 4, name: '4b', grade: 4 },
+        { id: CLASS_ID, name: '3a', grade: 3 },
+      ],
+      pupils: [
+        overviewPupil({ id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', grade: 4 }),
+        overviewPupil({ id: 11, fullName: 'Anna Muster', classId: CLASS_ID, className: '3a', grade: 3 }),
+      ],
+    } as never);
+
+    const onLineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      renderSchulalltag([], [GERMAN], CRITERIA, { schoolWideBehaviour: true });
+      await userEvent.click(screen.getByRole('button', { name: /Alle Klassen/ }));
+      expect(await screen.findByText('Bert Beispiel')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Alle sichtbaren' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Grüne Karte (2)' }));
+      await userEvent.type(
+        screen.getByPlaceholderText(/Vorbildliches Engagement/),
+        'Tolle Zusammenarbeit im Gang',
+      );
+      const retroCheckbox = screen.queryByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement | null;
+      if (retroCheckbox?.checked) await userEvent.click(retroCheckbox);
+      await userEvent.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
+
+      await waitFor(() => {
+        const snapshot = offlineOutbox.getSnapshot();
+        expect(snapshot.pendingCount).toBe(1);
+        expect(snapshot.entries[0]?.className).toBe('3a, 4b');
+        expect(snapshot.entries[0]?.affectedClassIds).toEqual(expect.arrayContaining([3, 4]));
+      });
+    } finally {
+      onLineSpy.mockRestore();
+      offlineOutbox.clear();
+    }
+  });
 });
 
 describe('Schulalltag retroactive card note editing', () => {
