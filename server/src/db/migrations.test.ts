@@ -185,4 +185,11 @@ describe('schema is owned by the committed migrations', () => {
       /index\('timeout_incidents_red_card_id_idx'\)\s*\.on\(\s*t\.redCardId,?\s*\)\s*\.where\(sql`red_card_id IS NOT NULL`\)/,
     );
   });
+
+  it('migration history adds request_hash to idempotency_keys', () => {
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?idempotency_keys"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?request_hash"?\s+TEXT/i,
+    );
+    expect(schemaSource).toContain("requestHash: text('request_hash')");
+  });
 });

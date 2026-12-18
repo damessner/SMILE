@@ -539,6 +539,7 @@ export const idempotencyKeys = pgTable('idempotency_keys', {
   idempotencyKey: text('idempotency_key').notNull(),
   method: text('method').notNull(),
   path: text('path').notNull(),
+  requestHash: text('request_hash'),
   statusCode: integer('status_code').notNull(),
   responseBody: jsonb('response_body').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
