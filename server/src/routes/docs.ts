@@ -1,12 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { FastifyPluginAsync } from 'fastify';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DEFAULT_DOCS_DIR = path.resolve(__dirname, '../../../docs');
+const DEFAULT_DOCS_DIR = path.resolve(import.meta.dirname, '../../../docs');
 
 /**
  * Explicit allowlist of user-facing documentation files served under /docs/:filename.
