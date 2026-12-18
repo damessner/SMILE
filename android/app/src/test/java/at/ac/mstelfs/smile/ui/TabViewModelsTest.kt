@@ -166,6 +166,57 @@ class TabViewModelsTest {
         assertEquals(1, vm.uiState.value.pupils.size)
     }
 
+    @Test
+    fun schulalltagSortsKvClassesFirstAndLoadsAlertsAndEscalations() = runBlocking {
+        val api = object : FakeSmileApi(delayMs = 10L) {
+            override suspend fun getClasses(): List<SchoolClass> {
+                classesCalls.incrementAndGet()
+                return listOf(
+                    SchoolClass(id = 1, name = "1a", isKv = false),
+                    SchoolClass(id = 2, name = "2b", isKv = true),
+                    SchoolClass(id = 3, name = "3c", isKv = false),
+                )
+            }
+
+            override suspend fun getYellowCardAlerts(): List<at.ac.mstelfs.smile.data.YellowCardAlert> =
+                listOf(
+                    at.ac.mstelfs.smile.data.YellowCardAlert(
+                        pupilId = 101,
+                        pupilName = "Max Mustermann",
+                        classId = 2,
+                        className = "2b",
+                        yellowCount = 2,
+                    ),
+                )
+
+            override suspend fun getTimeoutEscalations(): at.ac.mstelfs.smile.data.TimeoutEscalationsResponse =
+                at.ac.mstelfs.smile.data.TimeoutEscalationsResponse(
+                    totalPendingCount = 1,
+                    readOnly = true,
+                    pendingEscalations = listOf(
+                        at.ac.mstelfs.smile.data.TimeoutEscalationItem(
+                            id = "esc-1",
+                            pupilId = 101,
+                            pupilName = "Max Mustermann",
+                            classId = 2,
+                            className = "2b",
+                            milestoneCount = 3,
+                            totalTimeouts = 3,
+                            status = "pending",
+                        ),
+                    ),
+                )
+        }
+        val vm = SchulalltagViewModel(api)
+        vm.ensureInitialLoaded()
+
+        val state = vm.uiState.value
+        assertEquals(listOf(2, 1, 3), state.classes.map { it.id })
+        assertEquals(1, state.yellowAlerts.size)
+        assertEquals(1, state.escalations.size)
+        assertTrue(state.escalationsReadOnly)
+    }
+
     // MARK: - LernwerkstattViewModel tests
 
     @Test
@@ -282,7 +333,7 @@ class TabViewModelsTest {
 
     // MARK: - Fake SmileApi
 
-    private class FakeSmileApi(
+    private open class FakeSmileApi(
         private val delayMs: Long = 0L,
         private val failTimetable: Boolean = false,
         private val failActiveTimeouts: Boolean = false,

@@ -7,8 +7,10 @@ import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
+import at.ac.mstelfs.smile.data.TimeoutEscalationsResponse
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
+import at.ac.mstelfs.smile.data.YellowCardAlert
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -27,6 +29,8 @@ data class SchulalltagUiState(
     val classCards: List<ClassCardItem> = emptyList(),
     val classTimeouts: List<TimeoutIncident> = emptyList(),
     val timetable: TimetableResponse? = null,
+    val yellowAlerts: List<YellowCardAlert> = emptyList(),
+    val escalations: TimeoutEscalationsResponse? = null,
     val searchQuery: String = "",
     val selectedRankFilter: AssessmentRank? = null,
     val isLoading: Boolean = false,
@@ -55,16 +59,29 @@ class SchulalltagViewModel(
         initialLoadInProgress = true
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
-            // Wave 1: fetch classes, timetable (optional), and active timeouts (optional) concurrently.
-            val (loadedClasses, loadedTimetable, activeTimeouts) = coroutineScope {
+            // Wave 1: fetch classes, timetable (optional), active timeouts (optional), and yellow-card alerts (optional) concurrently.
+            val (loadedClasses, loadedTimetable, activeTimeouts, loadedAlerts) = coroutineScope {
                 val classesDeferred = async { api.getClasses() }
                 val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
-                Triple(classesDeferred.await(), timetableDeferred.await(), activeDeferred.await())
+                val alertsDeferred = async { runOptional { api.getYellowCardAlerts() } }
+                InitialWaveResult(
+                    classes = classesDeferred.await(),
+                    timetable = timetableDeferred.await(),
+                    activeTimeouts = activeDeferred.await(),
+                    yellowAlerts = alertsDeferred.await(),
+                )
             }
 
-            val filteredClasses = loadedClasses.filter { it.id != 999 }
+            val filteredClasses = loadedClasses
+                .filter { it.id != 999 }
+                .sortedByDescending { it.isKv == true }
             activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+            val loadedEscalations = if (filteredClasses.any { it.isKv == true }) {
+                runOptional { api.getTimeoutEscalations() }
+            } else {
+                null
+            }
 
             val currentSelected = _uiState.value.selectedClassId
             val lessonClassId = loadedTimetable?.currentLesson?.classId
@@ -78,6 +95,8 @@ class SchulalltagViewModel(
                 it.copy(
                     classes = filteredClasses,
                     timetable = loadedTimetable,
+                    yellowAlerts = loadedAlerts ?: it.yellowAlerts,
+                    escalations = loadedEscalations ?: it.escalations,
                     selectedClassId = nextSelectedClassId,
                 )
             }
@@ -141,15 +160,22 @@ class SchulalltagViewModel(
         }
 
         try {
+            val hasKvClass = _uiState.value.classes.any { it.isKv == true }
             val result = coroutineScope {
                 val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
+                val alertsDeferred = async { runOptional { api.getYellowCardAlerts() } }
+                val escalationsDeferred = async {
+                    if (hasKvClass) runOptional { api.getTimeoutEscalations() } else null
+                }
                 val pupilsDeferred = async { api.getClassPupils(classId) }
                 val cardsDeferred = async { api.getClassCards(classId) }
                 val timeoutsDeferred = async { api.getClassTimeouts(classId) }
                 RefreshWaveResult(
                     timetable = timetableDeferred.await(),
                     activeTimeouts = activeDeferred.await(),
+                    yellowAlerts = alertsDeferred.await(),
+                    escalations = escalationsDeferred.await(),
                     pupils = pupilsDeferred.await().pupils,
                     cards = cardsDeferred.await(),
                     timeouts = timeoutsDeferred.await(),
@@ -159,15 +185,23 @@ class SchulalltagViewModel(
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
             _uiState.update { state ->
                 val updatedTimetable = result.timetable ?: state.timetable
+                val updatedAlerts = result.yellowAlerts ?: state.yellowAlerts
+                val updatedEscalations = result.escalations ?: state.escalations
                 if (state.selectedClassId == classId) {
                     state.copy(
                         timetable = updatedTimetable,
+                        yellowAlerts = updatedAlerts,
+                        escalations = updatedEscalations,
                         pupils = result.pupils,
                         classCards = result.cards,
                         classTimeouts = result.timeouts,
                     )
                 } else {
-                    state.copy(timetable = updatedTimetable)
+                    state.copy(
+                        timetable = updatedTimetable,
+                        yellowAlerts = updatedAlerts,
+                        escalations = updatedEscalations,
+                    )
                 }
             }
         } catch (e: CancellationException) {
@@ -243,9 +277,18 @@ class SchulalltagViewModel(
             null
         }
 
+    private data class InitialWaveResult(
+        val classes: List<SchoolClass>,
+        val timetable: TimetableResponse?,
+        val activeTimeouts: List<TimeoutIncident>?,
+        val yellowAlerts: List<YellowCardAlert>?,
+    )
+
     private data class RefreshWaveResult(
         val timetable: TimetableResponse?,
         val activeTimeouts: List<TimeoutIncident>?,
+        val yellowAlerts: List<YellowCardAlert>?,
+        val escalations: TimeoutEscalationsResponse?,
         val pupils: List<PupilWithData>,
         val cards: List<ClassCardItem>,
         val timeouts: List<TimeoutIncident>,

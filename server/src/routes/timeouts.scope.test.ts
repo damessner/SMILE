@@ -22,7 +22,7 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock, broadcastMock, broadcastToClassMock, queueEscalationUpdateMock } = vi.hoisted(() => ({
+const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, kvClassIdsMock, findPupilMock, getPupilMock, broadcastMock, broadcastToClassMock, queueEscalationUpdateMock } = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
   timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
@@ -38,6 +38,7 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
   globalAccessMock: vi.fn<(user: unknown) => Promise<{ classIds: number[] | null }>>(async () => ({
     classIds: null,
   })),
+  kvClassIdsMock: vi.fn<(user: unknown) => Promise<number[]>>(async () => []),
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
   getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId, classId: 3, fullName: 'Lukas Berger' })),
   broadcastMock: vi.fn(),
@@ -102,6 +103,7 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
     ...actual,
     getClassAccess: classAccessMock,
     getGlobalAccess: globalAccessMock,
+    getKvClassIds: kvClassIdsMock,
     findPupilInClass: findPupilMock,
     getPupil: getPupilMock,
   };
@@ -160,10 +162,13 @@ beforeEach(() => {
   queryMock.mockResolvedValue({ rows: [] });
   timeoutVisibility.mockResolvedValue({ onDuty: false, classIds: [] });
   currentUser = { id: 'u1', username: 'tester', role: 'teacher', teacherId: 42 };
+  dbSelectMock.mockReset();
   dbSelectMock.mockReturnValue([]);
   dbUpdateReturningMock.mockReturnValue([]);
   classAccessMock.mockResolvedValue({ exists: true, canRecord: true } as never);
   globalAccessMock.mockResolvedValue({ classIds: null });
+  kvClassIdsMock.mockReset();
+  kvClassIdsMock.mockResolvedValue([]);
   findPupilMock.mockResolvedValue({ id: 5 } as never);
   getPupilMock.mockResolvedValue({ id: 5, classId: 3, fullName: 'Lukas Berger' } as never);
 });
@@ -646,6 +651,92 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
       method: 'PATCH',
       url: '/api/timeouts/escalations',
       payload: { pupilId: 5, milestoneCount: 3, contactChannel: 'phone' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/timeouts/escalations returns 200 with readOnly: true scoped to KV classes for homeroom teachers', async () => {
+    currentUser = { id: 'u-kv', username: 'kvteacher', role: 'teacher', teacherId: 77 };
+    kvClassIdsMock.mockResolvedValueOnce([3]);
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_id: 5,
+          pupil_name: 'Jonas Weber',
+          class_id: 3,
+          class_name: '3a',
+          total_timeouts: 3,
+          last_timeout_at: new Date('2026-12-08T09:15:00Z'),
+        },
+      ],
+    });
+    dbSelectMock
+      // 1st select: isSchoolLeader -> getTeacher(77)
+      .mockReturnValueOnce([{ id: 77, shortName: 'KVT', fullName: 'KV Teacher' }])
+      // 2nd select: timeout_escalations for candidate pupils
+      .mockReturnValueOnce([
+        {
+          id: 'esc-3',
+          pupilId: 5,
+          milestoneCount: 3,
+          handledBy: 42,
+          handledAt: new Date('2026-12-09T10:00:00Z'),
+          handledByShort: 'SLC',
+          handledByName: 'M. Berg',
+          notes: 'Eltern angerufen',
+          status: 'contact_pending',
+          parentContactedAt: null,
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          scheduledFor: null,
+          completedAt: null,
+          reopenedAt: null,
+          reopenedBy: null,
+          reopenedByShort: null,
+          reopenReason: null,
+          updatedAt: new Date('2026-12-09T10:00:00Z'),
+        },
+      ])
+      // 3rd select: timeout_incidents history for candidate pupils
+      .mockReturnValueOnce([]);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.readOnly).toBe(true);
+    expect(body.totalPendingCount).toBe(1);
+    expect(body.pendingEscalations).toHaveLength(1);
+    expect(body.pendingEscalations[0]).toMatchObject({
+      pupilId: 5,
+      classId: 3,
+      milestoneCount: 3,
+      status: 'contact_pending',
+      handledByShort: 'SLC',
+    });
+
+    const [sql, params] = queryMock.mock.calls[0]!;
+    expect(sql).toContain('sc.id = ANY($2::int[])');
+    expect(params).toEqual([3, [3]]);
+  });
+
+  it('GET /api/timeouts/escalations rejects non-KV non-leadership teachers with 403', async () => {
+    currentUser = { id: 'u-subject', username: 'subject', role: 'teacher', teacherId: 88 };
+    dbSelectMock.mockReturnValueOnce([{ id: 88, shortName: 'SUB', fullName: 'Subject Teacher' }]);
+    kvClassIdsMock.mockResolvedValueOnce([]);
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/escalations' });
+    expect(res.statusCode).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it('POST /api/timeouts/escalations/acknowledge rejects KV teachers with 403', async () => {
+    currentUser = { id: 'u-kv', username: 'kvteacher', role: 'teacher', teacherId: 77 };
+    dbSelectMock.mockReturnValueOnce([{ id: 77, shortName: 'KVT', fullName: 'KV Teacher' }]);
+    kvClassIdsMock.mockResolvedValueOnce([3]);
+    const res = await app!.inject({
+      method: 'POST',
+      url: '/api/timeouts/escalations/acknowledge',
+      payload: { pupilId: 5, milestoneCount: 3 },
     });
     expect(res.statusCode).toBe(403);
     expect(dbMock.transaction).not.toHaveBeenCalled();

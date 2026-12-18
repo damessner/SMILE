@@ -355,6 +355,40 @@ data class TimeoutIncident(
     val isNoShow: Boolean get() = status == "no_show"
 }
 
+// MARK: - KV Daily Digest (Yellow-Card Alerts & Read-Only Escalations)
+
+@Serializable
+data class YellowCardAlert(
+    @SerialName("pupil_id") val pupilId: Int,
+    @SerialName("pupil_name") val pupilName: String,
+    @SerialName("class_id") val classId: Int? = null,
+    @SerialName("class_name") val className: String,
+    @SerialName("yellow_count") val yellowCount: Int,
+)
+
+@Serializable
+data class TimeoutEscalationItem(
+    val id: String? = null,
+    val pupilId: Int,
+    val pupilName: String,
+    val classId: Int? = null,
+    val className: String,
+    val milestoneCount: Int,
+    val totalTimeouts: Int,
+    val status: String? = null,
+    val handledByShort: String? = null,
+    val handledByName: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class TimeoutEscalationsResponse(
+    val pendingEscalations: List<TimeoutEscalationItem> = emptyList(),
+    val handledEscalations: List<TimeoutEscalationItem> = emptyList(),
+    val totalPendingCount: Int = 0,
+    val readOnly: Boolean? = null,
+)
+
 // MARK: - School-Wide Bulk Card Results
 
 @Serializable

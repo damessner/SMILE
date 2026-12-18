@@ -514,6 +514,16 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
+    func getYellowCardAlerts() async throws -> [YellowCardAlert] {
+        if isDemoMode { return demoService.getYellowCardAlerts() }
+        return try await request("/cards/alerts")
+    }
+
+    func getTimeoutEscalations() async throws -> TimeoutEscalationsResponse {
+        if isDemoMode { return demoService.getTimeoutEscalations() }
+        return try await request("/timeouts/escalations")
+    }
+
     func issueCard(
         pupilId: Int,
         classId: Int,
