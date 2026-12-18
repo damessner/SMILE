@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
@@ -142,5 +143,31 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(lines[1]).toContain('"\'-HUB"');
     expect(lines[1]).toContain('"Time-Out"');
     expect(lines[1]).toContain('"MEY"');
+  });
+
+  it('returns focus to the search input when clearing via keyboard on Suche leeren', async () => {
+    const user = userEvent.setup();
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText('Schüler*in im Verlauf suchen');
+    await user.type(searchInput, 'Jonas');
+
+    const clearBtn = screen.getByRole('button', { name: 'Suche leeren' });
+    clearBtn.focus();
+    expect(document.activeElement).toBe(clearBtn);
+
+    await user.keyboard('{Enter}');
+
+    expect(searchInput).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Suche leeren' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(searchInput);
   });
 });

@@ -1,7 +1,6 @@
 import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
-  Search,
   Plus,
   CheckSquare,
   X,
@@ -53,7 +52,7 @@ import {
 } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { LiveRegion } from './ui';
+import { LiveRegion, SearchInput, focusSafeTarget } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
@@ -2459,38 +2458,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           {/* Unified action bar: search + filter segments | sort + shortcuts + multi-select + LW + scope */}
           <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-[260px]">
-              <div className="relative w-full sm:max-w-[280px] shrink-0">
-                <Search
-                  className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Lernende suchen..."
-                  aria-label="Lernende suchen"
-                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
-                />
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    aria-label="Suche leeren"
-                    onClick={() => setSearchQuery('')}
-                    className="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                ) : (
+              <SearchInput
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Lernende suchen..."
+                aria-label="Lernende suchen"
+                clearLabel="Suche leeren"
+                className="relative w-full sm:max-w-[280px] shrink-0"
+                iconClassName="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                inputClassName="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
+                clearButtonClassName="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
+                clearIconClassName="w-4 h-4"
+                trailingHint={
                   <kbd
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-surface-highest text-on-surface-variant text-2xs font-bold pointer-events-none"
                     aria-hidden="true"
                   >
                     ⌘K
                   </kbd>
-                )}
-              </div>
+                }
+              />
 
               <div
                 className="flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl overflow-x-auto no-scrollbar w-fit max-w-full"
@@ -2776,6 +2764,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           setFilterRank('all');
                           setSearchQuery('');
                           setHideAbsent(false);
+                          focusSafeTarget(searchInputRef.current);
                         }}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
                       >

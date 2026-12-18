@@ -344,4 +344,39 @@ describe('PupilProfileModal Tab 3 history filters', () => {
     expect(document.activeElement).toBe(tabs[2]);
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[2]!.id);
   });
+
+  it('focuses the Alle filter button instead of the dialog container when resetting history filters via keyboard', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Tolle Mitarbeit im Labor/);
+
+    await user.click(screen.getByRole('button', { name: 'Rot' }));
+    const resetBtn = screen.getByRole('button', { name: 'Filter zurücksetzen' });
+    resetBtn.focus();
+    expect(document.activeElement).toBe(resetBtn);
+
+    await user.keyboard('{Enter}');
+
+    const alleBtn = screen.getByRole('button', { name: 'Alle' });
+    const dialog = screen.getByRole('dialog');
+    expect(screen.queryByRole('button', { name: 'Filter zurücksetzen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(alleBtn);
+    expect(document.activeElement).not.toBe(dialog);
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });

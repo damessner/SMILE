@@ -219,4 +219,63 @@ describe('LoginModal', () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ username: 'ofj' })));
   });
+
+  it('hands off focus to the next view input on keyboard view switches and skips initial mount', async () => {
+    const user = userEvent.setup();
+    render(<LoginModal onSuccess={vi.fn()} />);
+
+    // Initial mount does not hijack focus.
+    const usernameInput = screen.getByLabelText('Benutzername / Lehrerkürzel');
+    expect(document.activeElement).not.toBe(usernameInput);
+
+    // Keyboard activation of "Passwort vergessen?" moves focus to #reset-identifier.
+    const forgotTrigger = await screen.findByRole('button', { name: /passwort vergessen\?/i });
+    forgotTrigger.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByLabelText(/benutzername oder e-mail-adresse/i));
+
+    // Keyboard activation of "Zurück zur Anmeldung" returns focus to #username.
+    const backBtn = screen.getByRole('button', { name: /zurück zur anmeldung/i });
+    backBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByLabelText('Benutzername / Lehrerkürzel'));
+  });
+
+  it('hands off focus from reset view on Neuen Link anfordern, Zurück zur Anmeldung, and reset completion', async () => {
+    window.location.hash = '#resetToken=focus-token-1234567890';
+    const user = userEvent.setup();
+    const { unmount } = render(<LoginModal onSuccess={vi.fn()} />);
+
+    // Hash-driven transition to reset view focuses #reset-new-password.
+    const newPwInput = screen.getByLabelText(/^neues passwort$/i);
+    expect(document.activeElement).toBe(newPwInput);
+
+    // "Neuen Link anfordern" moves focus to #reset-identifier.
+    const newLinkBtn = await screen.findByRole('button', { name: /neuen link anfordern/i });
+    newLinkBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByLabelText(/benutzername oder e-mail-adresse/i));
+    unmount();
+
+    // "Zurück zur Anmeldung" from reset view moves focus to #username.
+    window.location.hash = '#resetToken=focus-token-back-1234';
+    const secondRender = render(<LoginModal onSuccess={vi.fn()} />);
+    const resetBackBtn = screen.getByRole('button', { name: /zurück zur anmeldung/i });
+    resetBackBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByLabelText('Benutzername / Lehrerkürzel'));
+    secondRender.unmount();
+
+    // Completing password reset moves focus to #username.
+    window.location.hash = '#resetToken=focus-token-complete-1234';
+    render(<LoginModal onSuccess={vi.fn()} />);
+    await user.type(screen.getByLabelText(/^neues passwort$/i), 'SicheresPasswort2026');
+    await user.type(screen.getByLabelText(/neues passwort bestätigen/i), 'SicheresPasswort2026');
+    await user.click(screen.getByRole('button', { name: /passwort speichern/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /anmelden/i })).toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(screen.getByLabelText('Benutzername / Lehrerkürzel'));
+  });
 });
