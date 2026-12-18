@@ -152,6 +152,57 @@ describe('Dialog', () => {
     expect(document.querySelector('[data-print-modal-root="true"]')).toBeNull();
     expect(trigger).toHaveFocus();
   });
+
+  it('applies default scroll containment and responsive backdrop padding when panelClassName omits max-h- and overflow-', () => {
+    render(
+      <Dialog
+        onClose={vi.fn()}
+        labelledBy="scroll-default-title"
+        backdropId="scroll-default-backdrop"
+        panelId="scroll-default-panel"
+        panelClassName="w-full max-w-md bg-surface-1 p-4 sm:p-6"
+      >
+        <h2 id="scroll-default-title">Scrollable Modal</h2>
+        <button type="button">OK</button>
+      </Dialog>,
+    );
+
+    const backdrop = document.getElementById('scroll-default-backdrop');
+    expect(backdrop?.className).toContain('overflow-y-auto');
+    expect(backdrop?.className).toContain('p-2 sm:p-4');
+
+    const panel = document.getElementById('scroll-default-panel');
+    expect(panel?.className).toContain('max-h-[calc(100dvh-1rem)]');
+    expect(panel?.className).toContain('sm:max-h-[calc(100dvh-2rem)]');
+    expect(panel?.className).toContain('overflow-y-auto');
+  });
+
+  it('skips default panel max-h/overflow when panelClassName already defines max-h- or overflow- (e.g. WebUntisConnectModal)', () => {
+    render(
+      <Dialog
+        onClose={vi.fn()}
+        labelledBy="custom-scroll-title"
+        backdropId="custom-scroll-backdrop"
+        backdropClassName="p-0 backdrop-blur-sm"
+        panelId="custom-scroll-panel"
+        panelClassName="w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+      >
+        <h2 id="custom-scroll-title">Custom Scroll Modal</h2>
+        <button type="button">Close</button>
+      </Dialog>,
+    );
+
+    const backdrop = document.getElementById('custom-scroll-backdrop');
+    expect(backdrop?.className).toContain('overflow-y-auto');
+    expect(backdrop?.className).toContain('p-0');
+    expect(backdrop?.className).not.toContain('p-2 sm:p-4');
+
+    const panel = document.getElementById('custom-scroll-panel');
+    expect(panel?.className).toContain('max-h-[90vh]');
+    expect(panel?.className).toContain('overflow-hidden');
+    expect(panel?.className).not.toContain('max-h-[calc(100dvh-1rem)]');
+    expect(panel?.className).not.toContain('overflow-y-auto');
+  });
 });
 
 describe('useDialogA11y', () => {

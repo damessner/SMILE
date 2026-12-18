@@ -1045,6 +1045,20 @@ summary:focus-visible,
     width: 100%;
     max-width: 100%;
   }
+
+  .fullscreen-modal-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .fullscreen-modal-pane {
+    overflow: visible;
+  }
+
+  .fullscreen-modal-sticky {
+    position: static;
+  }
 }
 
 @media print {

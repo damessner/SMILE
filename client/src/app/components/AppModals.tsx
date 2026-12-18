@@ -315,7 +315,7 @@ export function AppModals({
             }}
             labelledBy="webuntis-autosync-optin-title"
             initialFocusRef={autoSyncYesRef}
-            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-md p-6 shadow-xl space-y-4"
+            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-md p-4 sm:p-6 shadow-xl space-y-4"
           >
             <div className="space-y-2">
               <h2
@@ -338,7 +338,7 @@ export function AppModals({
               <p className="text-xs font-semibold text-critical">{autoSyncPromptError}</p>
             )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
               <Button
                 type="button"
                 variant="secondary"

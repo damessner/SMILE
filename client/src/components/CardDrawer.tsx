@@ -191,7 +191,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
       onClose={onClose}
       align="sheet"
       labelledBy="card-drawer-title"
-      panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-6 shadow-lg relative animate-modal-in"
+      panelClassName="w-full max-w-md bg-surface-1 border border-hairline rounded-3xl p-4 sm:p-6 shadow-lg relative animate-modal-in"
     >
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -303,7 +303,7 @@ export const CardDrawer: React.FC<CardDrawerProps> = ({
           outsideActiveLesson={outsideLesson}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             onClick={() => handleIssue('green')}
             disabled={loading || !note.trim()}
