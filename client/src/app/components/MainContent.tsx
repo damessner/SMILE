@@ -243,6 +243,7 @@ export function MainContent({
           isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
           onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
+          onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
         />
       );
     }

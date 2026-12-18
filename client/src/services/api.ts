@@ -1336,12 +1336,18 @@ export interface WebUntisOutboxItem {
   time: string | null;
   eventKind: string | null;
   text: string | null;
+  pupilName?: string | null;
+  className?: string | null;
+  canRetry?: boolean;
+  deliveryMode?: 'personal' | 'service';
 }
 
 export interface WebUntisOutboxResponse {
   items: WebUntisOutboxItem[];
   pendingCount: number;
   failedCount: number;
+  canRetryAny?: boolean;
+  serviceAccountAvailable?: boolean;
 }
 
 export async function getWebUntisOutbox(): Promise<WebUntisOutboxResponse> {
@@ -1351,13 +1357,37 @@ export async function getWebUntisOutbox(): Promise<WebUntisOutboxResponse> {
 
 export interface WebUntisOutboxRetryResponse {
   success: boolean;
-  queued: boolean;
+  queued?: boolean;
   requeued: number;
+  result?: { processed: number; succeeded: number; retried: number; failed: number };
 }
 
 export async function retryWebUntisOutbox(): Promise<WebUntisOutboxRetryResponse> {
   const res = await apiFetch('/webuntis/outbox/retry', {
     method: 'POST',
+  });
+  return unwrap(res);
+}
+
+export async function retryWebUntisOutboxItem(id: string): Promise<WebUntisOutboxRetryResponse> {
+  const res = await apiFetch(`/webuntis/outbox/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  });
+  return unwrap(res);
+}
+
+export async function discardWebUntisOutboxItem(
+  id: string,
+): Promise<{ success: boolean; deleted: number }> {
+  const res = await apiFetch(`/webuntis/outbox/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return unwrap(res);
+}
+
+export async function clearFailedWebUntisOutbox(): Promise<{ success: boolean; deleted: number }> {
+  const res = await apiFetch('/webuntis/outbox/failed', {
+    method: 'DELETE',
   });
   return unwrap(res);
 }

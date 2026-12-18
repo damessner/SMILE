@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  clearFailedWebUntisOutbox,
+  discardWebUntisOutboxItem,
   getWebUntisAccount,
   getWebUntisOutbox,
   retryWebUntisOutbox,
+  retryWebUntisOutboxItem,
   type WebUntisAccountStatus,
   type WebUntisOutboxResponse,
 } from '../../services/api';
@@ -11,6 +14,9 @@ import type { User } from '../../types';
 const POLL_INTERVAL_MS = 60_000;
 const RETRY_POLL_INTERVAL_MS = 1_500;
 const RETRY_POLL_MAX_ATTEMPTS = 10;
+
+/** Dispatched on `window` whenever the teacher connects or disconnects their WebUntis account. */
+export const WEBUNTIS_ACCOUNT_CHANGED_EVENT = 'smile:webuntis-account-changed';
 
 const AUTH_ERROR_PATTERN =
   /webuntis_auth_failed|webuntis_not_connected|nicht verknüpft|kein persönliches webuntis-konto|passwort|zugangsdaten|anmeldung|authentifiz|ungültig|abgelaufen|unauthorized|forbidden|\b401\b|\b403\b/i;
@@ -31,8 +37,13 @@ export interface UseWebUntisOutboxResult {
   outbox: WebUntisOutboxResponse | null;
   accountStatus: WebUntisAccountStatus | null;
   retrying: boolean;
+  clearingFailed: boolean;
+  busyItemIds: ReadonlySet<string>;
   refresh: () => Promise<WebUntisOutboxResponse | null>;
   retryOutbox: () => Promise<void>;
+  retryItem: (id: string) => Promise<void>;
+  discardItem: (id: string) => Promise<void>;
+  clearFailed: () => Promise<void>;
   handleAccountConnected: () => Promise<void>;
   handleAccountDisconnected: () => Promise<void>;
 }
@@ -52,6 +63,8 @@ export function useWebUntisOutbox(
   const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
   const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [clearingFailed, setClearingFailed] = useState(false);
+  const [busyItemIds, setBusyItemIds] = useState<Set<string>>(() => new Set());
 
   const reqIdRef = useRef(0);
   const outboxRef = useRef<WebUntisOutboxResponse | null>(null);
@@ -71,6 +84,15 @@ export function useWebUntisOutbox(
       currentUser.role !== 'pupil' &&
       !currentUser.viewAs,
   );
+
+  const setItemBusy = useCallback((id: string, busy: boolean) => {
+    setBusyItemIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   const refresh = useCallback(async (): Promise<WebUntisOutboxResponse | null> => {
     if (!isEligible) return null;
@@ -114,12 +136,16 @@ export function useWebUntisOutbox(
       setOutbox(null);
       setAccountStatus(null);
       setRetrying(false);
+      setClearingFailed(false);
+      setBusyItemIds(new Set());
       return;
     }
 
     setOutbox(null);
     setAccountStatus(null);
     setRetrying(false);
+    setClearingFailed(false);
+    setBusyItemIds(new Set());
     void refresh();
 
     const onFocus = () => {
@@ -205,7 +231,77 @@ export function useWebUntisOutbox(
     }
   }, [clearRetryPoll, isEligible, refresh, toast]);
 
+  const retryItem = useCallback(
+    async (id: string) => {
+      if (!isEligible) return;
+      setItemBusy(id, true);
+      try {
+        const res = await retryWebUntisOutboxItem(id);
+        await refresh();
+        if ((res?.result?.succeeded ?? 0) > 0) {
+          toast?.success('WebUntis-Eintrag erfolgreich nachgesendet.');
+        } else if ((res?.result?.failed ?? 0) > 0) {
+          toast?.error('WebUntis-Eintrag konnte weiterhin nicht gesendet werden.');
+        }
+      } catch (err) {
+        toast?.error(
+          err instanceof Error
+            ? err.message
+            : 'WebUntis-Eintrag konnte nicht erneut gesendet werden.',
+        );
+      } finally {
+        setItemBusy(id, false);
+      }
+    },
+    [isEligible, refresh, setItemBusy, toast],
+  );
+
+  const discardItem = useCallback(
+    async (id: string) => {
+      if (!isEligible) return;
+      setItemBusy(id, true);
+      try {
+        await discardWebUntisOutboxItem(id);
+        await refresh();
+        toast?.success('WebUntis-Eintrag verworfen.');
+      } catch (err) {
+        toast?.error(
+          err instanceof Error ? err.message : 'WebUntis-Eintrag konnte nicht verworfen werden.',
+        );
+      } finally {
+        setItemBusy(id, false);
+      }
+    },
+    [isEligible, refresh, setItemBusy, toast],
+  );
+
+  const clearFailed = useCallback(async () => {
+    if (!isEligible) return;
+    setClearingFailed(true);
+    try {
+      const res = await clearFailedWebUntisOutbox();
+      await refresh();
+      const deleted = res?.deleted ?? 0;
+      if (deleted > 0) {
+        toast?.success(
+          deleted === 1
+            ? '1 fehlgeschlagener WebUntis-Eintrag entfernt.'
+            : `${deleted} fehlgeschlagene WebUntis-Einträge entfernt.`,
+        );
+      }
+    } catch (err) {
+      toast?.error(
+        err instanceof Error
+          ? err.message
+          : 'Fehlgeschlagene WebUntis-Einträge konnten nicht entfernt werden.',
+      );
+    } finally {
+      setClearingFailed(false);
+    }
+  }, [isEligible, refresh, toast]);
+
   const handleAccountConnected = useCallback(async () => {
+    window.dispatchEvent(new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: true } }));
     const previousFailed = outboxRef.current?.failedCount ?? 0;
     const latest = await refresh();
     const failedCount = latest?.failedCount ?? previousFailed;
@@ -215,6 +311,7 @@ export function useWebUntisOutbox(
   }, [refresh, retryOutbox]);
 
   const handleAccountDisconnected = useCallback(async () => {
+    window.dispatchEvent(new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: false } }));
     await refresh();
   }, [refresh]);
 
@@ -222,8 +319,13 @@ export function useWebUntisOutbox(
     outbox,
     accountStatus,
     retrying,
+    clearingFailed,
+    busyItemIds,
     refresh,
     retryOutbox,
+    retryItem,
+    discardItem,
+    clearFailed,
     handleAccountConnected,
     handleAccountDisconnected,
   };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WEBUNTIS_ACCOUNT_CHANGED_EVENT } from '../app/hooks/useWebUntisOutbox';
 import { localDateKey } from '../components/schulalltag/dateHelpers';
 import { getWebUntisAbsences, type WebUntisAbsenceItem } from '../services/api';
 
@@ -230,6 +231,16 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
   useEffect(() => {
     setAbsences([]);
     void load(classId);
+  }, [classId, load]);
+
+  useEffect(() => {
+    const handleAccountChanged = () => {
+      void load(classId);
+    };
+    window.addEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    return () => {
+      window.removeEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    };
   }, [classId, load]);
 
   // Keep active absence windows up to date while absences are loaded for this class.
