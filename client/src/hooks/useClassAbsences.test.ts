@@ -6,6 +6,7 @@ import {
   isAbsenceActiveAt,
   parseAbsenceTimeToMinutes,
   useClassAbsences,
+  useSchoolAbsences,
 } from './useClassAbsences';
 import * as api from '../services/api';
 import type { WebUntisAbsenceItem } from '../services/api';
@@ -210,5 +211,58 @@ describe('useClassAbsences hook', () => {
 
     expect(result.current.activeAbsenceByPupilId.has(99)).toBe(true);
     expect(result.current.activeAbsenceByPupilId.has(11)).toBe(false);
+  });
+});
+
+describe('useSchoolAbsences hook', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('fetches school-wide absences without classId when enabled and stays idle when disabled', async () => {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+      absences: [
+        absence({
+          id: 10,
+          studentId: 42,
+          classId: 4,
+          startDate: today,
+          endDate: today,
+          startTime: '0000',
+          endTime: '2359',
+          excused: false,
+        }),
+      ],
+    });
+
+    const { result, rerender } = renderHook(({ enabled }) => useSchoolAbsences(enabled), {
+      initialProps: { enabled: false },
+    });
+
+    expect(result.current.status).toBe('idle');
+    expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.status).toBe('loaded'));
+    expect(api.getWebUntisAbsences).toHaveBeenCalledWith(today);
+    expect(result.current.activeAbsenceByPupilId.has(42)).toBe(true);
+  });
+
+  it('fails open with disconnected status on 409 WEBUNTIS_NOT_CONNECTED', async () => {
+    vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+      Object.assign(new Error('WebUntis nicht verbunden'), {
+        status: 409,
+        code: 'WEBUNTIS_NOT_CONNECTED',
+      }),
+    );
+
+    const { result } = renderHook(() => useSchoolAbsences(true));
+
+    await waitFor(() => expect(result.current.status).toBe('disconnected'));
+    expect(result.current.activeAbsenceByPupilId.size).toBe(0);
   });
 });

@@ -732,6 +732,116 @@ describe('school-wide Alle Klassen view', () => {
     renderSchulalltag([]);
     expect(screen.queryByRole('button', { name: /Alle Klassen/ })).toBeNull();
   });
+
+  it('opens PupilProfileModal from Alle Klassen, refreshes school-wide counts on save, and switches to single-class view on class header click', async () => {
+    const user = userEvent.setup();
+    const api = await import('../services/api');
+    const overviewResponse = {
+      schoolWide: true,
+      classes: [
+        { id: CLASS_ID, name: '3a', grade: 3 },
+        { id: 4, name: '4b', grade: 4 },
+      ],
+      pupils: [
+        overviewPupil({ id: 11, fullName: 'Anna Muster' }),
+        overviewPupil({ id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', grade: 4 }),
+      ],
+    };
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue(overviewResponse as never);
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValue({
+      pupil: { id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', currentRank: 'Geselle' },
+      calculation: {
+        currentStage: 0,
+        behaviorGrade: 'Gut',
+        positiveCount: 0,
+        negativeCount: 0,
+        greenCount: 0,
+        yellowCount: 0,
+        redCount: 0,
+        timeoutCount: 0,
+        cooldownCount: 0,
+      },
+      stages: [
+        {
+          level: 0,
+          title: 'Neutrale Basis',
+          type: 'neutral',
+          description: 'Regulärer Schulalltag',
+          thresholdLabel: 'Startbasis',
+          defaultGrade: 'Gut',
+        },
+      ],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    } as never);
+
+    const onSelectClass = vi.fn();
+    const onViewModeChange = vi.fn();
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN],
+      isKv: true,
+    };
+    const class4b: SchoolClass = {
+      id: 4,
+      name: '4b',
+      grade: 4,
+      mySubjects: [GERMAN],
+      isKv: true,
+    };
+    const currentUser: User = {
+      id: 'u1',
+      username: 'teacher1',
+      role: 'teacher',
+      teacherId: 1,
+    };
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <Schulalltag
+            currentClass={currentClass}
+            classes={[currentClass, class4b]}
+            pupils={[]}
+            currentUser={currentUser}
+            criteria={CRITERIA}
+            viewMode="all"
+            onViewModeChange={onViewModeChange}
+            onSelectClass={onSelectClass}
+            onRefreshClassData={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('Bert Beispiel')).toBeInTheDocument();
+    const overviewCallsBeforeProfile = vi.mocked(api.getBehaviorOverview).mock.calls.length;
+
+    // Clicking pupil name pill opens PupilProfileModal for pupil 22
+    await user.click(screen.getByRole('button', { name: /^Bert Beispiel/i }));
+    await waitFor(() => expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(22));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    // Saving a behavior action inside PupilProfileModal triggers onRefreshParent -> reloads getBehaviorOverview
+    const noteInput = await screen.findByPlaceholderText(/Notiz\/Protokoll für/i);
+    await user.type(noteInput, 'Elterngespräch dokumentiert');
+    await user.click(screen.getByRole('button', { name: /Maßnahme festhalten/i }));
+
+    await waitFor(() =>
+      expect(vi.mocked(api.getBehaviorOverview).mock.calls.length).toBeGreaterThan(
+        overviewCallsBeforeProfile,
+      ),
+    );
+
+    // Close modal and click Klasse 4b header -> calls onSelectClass(4) and switches to class view
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Schließen/i }));
+    await user.click(screen.getByRole('button', { name: /^Klasse 4b/i }));
+    expect(onSelectClass).toHaveBeenCalledWith(4);
+    expect(onViewModeChange).toHaveBeenCalledWith('class');
+  });
 });
 
 describe('Schulalltag retroactive card note editing', () => {
