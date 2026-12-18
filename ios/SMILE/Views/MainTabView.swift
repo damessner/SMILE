@@ -9,6 +9,7 @@ struct MainTabView: View {
     @State private var activeTimeoutCount: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
+    @State private var showOutboxSheet = false
 
     enum AppTab: Hashable {
         case schulalltag
@@ -74,6 +75,9 @@ struct MainTabView: View {
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewSheet()
         }
+        .sheet(isPresented: $showOutboxSheet) {
+            OutboxQueueSheet(outbox: api.outbox)
+        }
         .task {
             if user.viewAs != true, !ReleaseNotesStore.hasSeen(username: user.username) {
                 ReleaseNotesStore.markSeen(username: user.username)
@@ -99,7 +103,9 @@ struct MainTabView: View {
     @ToolbarContentBuilder
     private var accountToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            OutboxStatusPill(outbox: api.outbox)
+            OutboxStatusPill(outbox: api.outbox) {
+                showOutboxSheet = true
+            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
@@ -212,36 +218,208 @@ struct AccountSheetView: View {
 
 private struct OutboxStatusPill: View {
     @ObservedObject var outbox: OfflineOutboxStore
+    let onTap: () -> Void
+
+    private var hasFailures: Bool { outbox.failedCount > 0 }
+
+    private var foregroundTint: Color {
+        hasFailures
+            ? Color(red: 0.99, green: 0.65, blue: 0.65)
+            : Color(red: 0.98, green: 0.75, blue: 0.14)
+    }
+
+    private var backgroundTint: Color {
+        hasFailures ? Color.red.opacity(0.22) : Color.orange.opacity(0.18)
+    }
+
+    private var strokeTint: Color {
+        hasFailures ? Color.red.opacity(0.55) : Color.orange.opacity(0.45)
+    }
+
+    private var statusText: String {
+        if outbox.isFlushing {
+            return "Synchronisiere…"
+        }
+        if hasFailures {
+            return "\(outbox.failedCount) fehlgeschlagen"
+        }
+        return "\(outbox.pendingCount) ausstehend"
+    }
 
     var body: some View {
-        if outbox.pendingCount > 0 || outbox.isFlushing {
-            Button {
-                Task { await outbox.flush() }
-            } label: {
+        if outbox.pendingCount > 0 || outbox.failedCount > 0 || outbox.isFlushing {
+            Button(action: onTap) {
                 HStack(spacing: 5) {
                     if outbox.isFlushing {
                         ProgressView()
                             .controlSize(.mini)
-                            .tint(.orange)
+                            .tint(foregroundTint)
                     } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(systemName: hasFailures ? "exclamationmark.circle.fill" : "arrow.triangle.2.circlepath")
                             .font(.caption2.weight(.bold))
                     }
-                    Text(outbox.isFlushing ? "Synchronisiere…" : "\(outbox.pendingCount) ausstehend")
+                    Text(statusText)
                         .font(.caption2.weight(.bold))
                 }
-                .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                .foregroundStyle(foregroundTint)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.orange.opacity(0.18), in: Capsule())
+                .background(backgroundTint, in: Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                        .stroke(strokeTint, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
-            .disabled(outbox.isFlushing)
-            .accessibilityLabel("Ausstehende Offline-Änderungen synchronisieren")
+            .accessibilityLabel(
+                hasFailures
+                    ? "Fehlgeschlagene Offline-Änderungen anzeigen"
+                    : "Offline-Warteschlange anzeigen"
+            )
         }
+    }
+}
+
+struct OutboxQueueSheet: View {
+    @ObservedObject var outbox: OfflineOutboxStore
+    @Environment(\.dismiss) private var dismiss
+
+    private static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_AT")
+        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
+        return formatter
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !outbox.failedEntries.isEmpty || !outbox.pendingEntries.isEmpty {
+                    Section {
+                        if !outbox.failedEntries.isEmpty {
+                            Button {
+                                Task { await outbox.retryAllFailed() }
+                            } label: {
+                                Label("Alle erneut senden", systemImage: "arrow.clockwise")
+                                    .fontWeight(.semibold)
+                            }
+                            .disabled(outbox.isFlushing)
+                        }
+                        if !outbox.pendingEntries.isEmpty {
+                            Button {
+                                Task { await outbox.flush() }
+                            } label: {
+                                Label(
+                                    outbox.isFlushing ? "Synchronisiere…" : "Jetzt synchronisieren",
+                                    systemImage: "arrow.triangle.2.circlepath"
+                                )
+                                .fontWeight(.semibold)
+                            }
+                            .disabled(outbox.isFlushing)
+                        }
+                    }
+                }
+
+                if !outbox.failedEntries.isEmpty {
+                    Section("Fehlgeschlagen (\(outbox.failedEntries.count))") {
+                        ForEach(outbox.failedEntries) { entry in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .foregroundStyle(.red)
+                                    Text(entry.displayLabel)
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(Self.timestampFormatter.string(from: entry.createdAt))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Text(entry.lastError ?? "Eintrag konnte nicht gesendet werden.")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+
+                                HStack(spacing: 12) {
+                                    Button {
+                                        Task { await outbox.retry(id: entry.id) }
+                                    } label: {
+                                        Label("Erneut senden", systemImage: "arrow.clockwise")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.blue)
+                                    .controlSize(.small)
+                                    .disabled(outbox.isFlushing)
+
+                                    Button(role: .destructive) {
+                                        outbox.discard(id: entry.id)
+                                    } label: {
+                                        Label("Verwerfen", systemImage: "trash")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+
+                if !outbox.pendingEntries.isEmpty {
+                    Section("Ausstehend (\(outbox.pendingEntries.count))") {
+                        ForEach(outbox.pendingEntries) { entry in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(entry.displayLabel)
+                                        .font(.subheadline.weight(.semibold))
+                                    HStack(spacing: 6) {
+                                        Text(Self.timestampFormatter.string(from: entry.createdAt))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                        if entry.status == .sending {
+                                            Text("· Wird gesendet…")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.orange)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Button("Verwerfen", role: .destructive) {
+                                    outbox.discard(id: entry.id)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(entry.status == .sending)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                if outbox.failedEntries.isEmpty && outbox.pendingEntries.isEmpty {
+                    Section {
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.green)
+                            Text("Alle Änderungen wurden synchronisiert.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                    }
+                }
+            }
+            .navigationTitle("Offline-Warteschlange")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

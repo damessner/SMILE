@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
@@ -196,6 +198,8 @@ fun SchulalltagScreen(
     val isLoading = uiState.isLoading
     var isRefreshing by remember { mutableStateOf(false) }
     var bulkErrorMessage by remember { mutableStateOf<String?>(null) }
+    var offlineNoticeMessage by remember { mutableStateOf<String?>(null) }
+    var offlineNoticeJob by remember { mutableStateOf<Job?>(null) }
     val errorMessage = bulkErrorMessage ?: uiState.errorMessage
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
@@ -233,6 +237,16 @@ fun SchulalltagScreen(
         undoDismissJob = scope.launch {
             delay(8_000)
             undoBatch = null
+        }
+    }
+
+    fun showOfflineNotice(message: String) {
+        offlineNoticeJob?.cancel()
+        bulkErrorMessage = null
+        offlineNoticeMessage = message
+        offlineNoticeJob = scope.launch {
+            delay(6_000)
+            offlineNoticeMessage = null
         }
     }
 
@@ -280,6 +294,8 @@ fun SchulalltagScreen(
     }
     LaunchedEffect(outboxSnapshot.lastFlushedAt) {
         if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
+            offlineNoticeJob?.cancel()
+            offlineNoticeMessage = null
             viewModel.loadClassDetails(selectedClassId)
         }
     }
@@ -435,6 +451,45 @@ fun SchulalltagScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                 )
+            }
+
+            offlineNoticeMessage?.let { notice ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFCA8100).copy(alpha = 0.22f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Default.CloudSync,
+                        contentDescription = null,
+                        tint = Color(0xFFFFB95F),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        notice,
+                        color = Color(0xFFFFB95F),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            offlineNoticeJob?.cancel()
+                            offlineNoticeMessage = null
+                        },
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Hinweis schließen",
+                            tint = Color(0xFFFFB95F),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
             }
 
             errorMessage?.let { error ->
@@ -598,9 +653,13 @@ fun SchulalltagScreen(
                         action = action,
                         classId = classId,
                         behaviorTags = behaviorTags,
-                        onSuccess = {
+                        onSuccess = { queuedOffline ->
                             pendingAction = null
-                            scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                            if (queuedOffline) {
+                                showOfflineNotice("Offline gespeichert. Wird automatisch gesendet.")
+                            } else {
+                                scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                            }
                         },
                         onDismiss = { pendingAction = null },
                     )
@@ -625,19 +684,23 @@ fun SchulalltagScreen(
                         selectedPupils = targets,
                         classId = classId,
                         behaviorTags = behaviorTags,
-                        onSuccess = { createdIds ->
+                        onSuccess = { createdIds, queuedOffline ->
                             pendingBulkCardKind = null
                             exitSelectionMode()
-                            if (createdIds.isNotEmpty()) {
-                                showUndoBanner(
-                                    BulkUndoBatch(
-                                        cardIds = createdIds,
-                                        cardType = bulkKind.apiType,
-                                        count = createdIds.size,
+                            if (queuedOffline) {
+                                showOfflineNotice("Offline gespeichert. Sammelvergabe kann in der Offline-Warteschlange verworfen werden.")
+                            } else {
+                                if (createdIds.isNotEmpty()) {
+                                    showUndoBanner(
+                                        BulkUndoBatch(
+                                            cardIds = createdIds,
+                                            cardType = bulkKind.apiType,
+                                            count = createdIds.size,
+                                        )
                                     )
-                                )
+                                }
+                                scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
                             }
-                            scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
                         },
                         onDismiss = { pendingBulkCardKind = null },
                     )
@@ -672,8 +735,12 @@ fun SchulalltagScreen(
                         }
                     }
                 },
-                onCardUpdated = {
-                    scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                onCardUpdated = { queuedOffline ->
+                    if (queuedOffline) {
+                        showOfflineNotice("Offline gespeichert. Wird automatisch gesendet.")
+                    } else {
+                        scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                    }
                 },
                 onDeleteTimeout = { timeoutId ->
                     if (!isReadOnly) {
@@ -1191,7 +1258,7 @@ private fun ActionConfirmContent(
     action: PendingPupilAction,
     classId: Int,
     behaviorTags: List<BehaviorTag>,
-    onSuccess: () -> Unit,
+    onSuccess: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
@@ -1233,25 +1300,28 @@ private fun ActionConfirmContent(
                     retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
                 } else null
                 val periodVal = if (isRetroactive) retroactivePeriod else null
-                when (action.kind) {
+                val queuedOffline = when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal).queuedOffline
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal).queuedOffline
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal).queuedOffline
                     PendingPupilAction.ActionKind.Timeout -> {
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
                             tagId = selectedTagId,
                         )
+                        false
                     }
-                    PendingPupilAction.ActionKind.Cooldown ->
+                    PendingPupilAction.ActionKind.Cooldown -> {
                         api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId)
+                        false
+                    }
                 }
                 Haptics.run { view.notify(true) }
-                onSuccess()
+                onSuccess(queuedOffline)
             } catch (e: Exception) {
                 Haptics.run { view.notify(false) }
                 errorMessage = e.localizedMessage
@@ -1386,7 +1456,7 @@ private fun BulkCardConfirmContent(
     selectedPupils: List<PupilWithData>,
     classId: Int,
     behaviorTags: List<BehaviorTag>,
-    onSuccess: (List<String>) -> Unit,
+    onSuccess: (List<String>, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
@@ -1413,7 +1483,7 @@ private fun BulkCardConfirmContent(
                 } else null
                 val periodVal = if (isRetroactive) retroactivePeriod else null
                 val targets = selectedPupils.map { BulkCardTarget(pupilId = it.id, classId = classId) }
-                val response = api.issueBulkCards(
+                val result = api.issueBulkCards(
                     items = targets,
                     cardType = cardKind.apiType,
                     note = note,
@@ -1422,7 +1492,7 @@ private fun BulkCardConfirmContent(
                     retroactivePeriod = periodVal,
                 )
                 Haptics.run { view.notify(true) }
-                onSuccess(response.cards.map { it.id })
+                onSuccess(result.response.cards.map { it.id }, result.queuedOffline)
             } catch (e: Exception) {
                 Haptics.run { view.notify(false) }
                 errorMessage = e.localizedMessage
@@ -1560,7 +1630,7 @@ private fun PupilHistoryContent(
     isReadOnly: Boolean,
     allBehaviorTags: List<BehaviorTag>,
     onRevokeCard: (String) -> Unit,
-    onCardUpdated: () -> Unit,
+    onCardUpdated: (Boolean) -> Unit,
     onDeleteTimeout: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1744,7 +1814,7 @@ private fun PupilHistoryContent(
                                             noteError = null
                                             scope.launch {
                                                 try {
-                                                    api.updateCardNote(
+                                                    val result = api.updateCardNote(
                                                         cardId = card.id,
                                                         note = editNote,
                                                         tagId = editTagId,
@@ -1752,7 +1822,7 @@ private fun PupilHistoryContent(
                                                     )
                                                     Haptics.run { view.notify(true) }
                                                     editingCardId = null
-                                                    onCardUpdated()
+                                                    onCardUpdated(result.queuedOffline)
                                                 } catch (e: Exception) {
                                                     Haptics.run { view.notify(false) }
                                                     noteError = e.localizedMessage

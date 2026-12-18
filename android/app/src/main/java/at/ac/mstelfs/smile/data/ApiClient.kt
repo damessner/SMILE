@@ -219,12 +219,49 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) : SmileApi {
+data class OutboxWriteResult(val queuedOffline: Boolean)
+
+data class BulkCardsWriteResult(
+    val response: BulkCardsResponse,
+    val queuedOffline: Boolean,
+)
+
+class ApiClient private constructor(
+    private val appContext: Context?,
+    private val prefs: android.content.SharedPreferences,
+    customClient: OkHttpClient?,
+    customOutbox: OfflineOutboxStore?,
+) : SmileApi {
+
+    constructor(appContext: Context) : this(
+        appContext = appContext,
+        prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        customClient = null,
+        customOutbox = null,
+    )
+
+    internal constructor(
+        prefs: android.content.SharedPreferences,
+        httpClient: OkHttpClient,
+        outboxStore: OfflineOutboxStore,
+    ) : this(
+        appContext = null,
+        prefs = prefs,
+        customClient = httpClient,
+        customOutbox = outboxStore,
+    )
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
         const val KEY_SERVER_URL = "smile_server_base_url"
         const val KEY_LAST_USERNAME = "smile_last_username"
+
+        private fun cardTypeGermanLabel(cardType: String): String = when (cardType) {
+            "green" -> "Grüne Karte"
+            "yellow" -> "Gelbe Karte"
+            "red" -> "Rote Karte"
+            else -> "Karte"
+        }
     }
 
     val json = Json {
@@ -232,7 +269,6 @@ class ApiClient(private val appContext: Context) : SmileApi {
         isLenient = true
     }
 
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val initialServerResolution = ServerAddress.resolvePersistedServerURL(prefs.getString(KEY_SERVER_URL, null))
 
     var baseURL: String
@@ -258,25 +294,29 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
     private val client: OkHttpClient
-    val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
+    val outbox: OfflineOutboxStore = customOutbox ?: OfflineOutboxStore.create(
+        requireNotNull(appContext) { "appContext is required when customOutbox is null" }
+    )
 
     init {
         if (initialServerResolution.rejectedURL != null) {
             prefs.edit().putString(KEY_SERVER_URL, initialServerResolution.url).apply()
             cookieJar.clearAll()
         }
-        val trustManager = buildTrustManager()
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(trustManager), null)
+        client = customClient ?: run {
+            val trustManager = buildTrustManager()
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf(trustManager), null)
+            }
+            OkHttpClient.Builder()
+                .cookieJar(cookieJar)
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .callTimeout(120, TimeUnit.SECONDS)
+                .sslSocketFactory(sslContext.socketFactory, trustManager)
+                .build()
         }
-        client = OkHttpClient.Builder()
-            .cookieJar(cookieJar)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(120, TimeUnit.SECONDS)
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .build()
 
         outbox.setExecutor { entry -> replayOutboxEntry(entry) }
     }
@@ -305,7 +345,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
     }
 
     private fun loadInternalRootCa(): X509Certificate? = try {
-        appContext.assets.open("smile-internal-ca.cer").use { input ->
+        appContext?.assets?.open("smile-internal-ca.cer")?.use { input ->
             CertificateFactory.getInstance("X.509").generateCertificate(input) as X509Certificate
         }
     } catch (_: Exception) {
@@ -345,13 +385,22 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return "$base/api$path"
     }
 
-    private suspend fun perform(path: String, method: String = "GET", bodyJson: String? = null): String {
+    private suspend fun perform(
+        path: String,
+        method: String = "GET",
+        bodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ): String {
         val request = Request.Builder()
             .url(makeURL(path))
             // The 30-second polling in the views must always see fresh server state.
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json")
             .apply {
+                val trimmedKey = idempotencyKey?.trim()
+                if (!trimmedKey.isNullOrEmpty()) {
+                    header("Idempotency-Key", trimmedKey)
+                }
                 if (bodyJson != null) {
                     header("Content-Type", "application/json")
                     method(method, bodyJson.toRequestBody("application/json".toMediaType()))
@@ -421,8 +470,9 @@ class ApiClient(private val appContext: Context) : SmileApi {
         path: String,
         method: String = "GET",
         bodyJson: String? = null,
+        idempotencyKey: String? = null,
     ): T {
-        val text = perform(path, method, bodyJson)
+        val text = perform(path, method, bodyJson, idempotencyKey)
         return try {
             json.decodeFromString<T>(text)
         } catch (e: Exception) {
@@ -433,8 +483,13 @@ class ApiClient(private val appContext: Context) : SmileApi {
     private fun jsonBody(builder: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String =
         buildJsonObject(builder).toString()
 
-    private suspend fun performNoContent(path: String, method: String = "POST", bodyJson: String? = null) {
-        perform(path, method, bodyJson)
+    private suspend fun performNoContent(
+        path: String,
+        method: String = "POST",
+        bodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        perform(path, method, bodyJson, idempotencyKey)
     }
 
     // MARK: - Auth
@@ -570,20 +625,21 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
-    ) {
+    ): OutboxWriteResult {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
-            return
+            return OutboxWriteResult(queuedOffline = false)
         }
         try {
             sendIssueCardRequest(
                 pupilId, classId, cardType, note, tagId,
                 retroactiveDate, retroactivePeriod,
             )
+            return OutboxWriteResult(queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.Card,
-                label = "Karte ($cardType) für Schüler #$pupilId",
+                label = "${cardTypeGermanLabel(cardType)} vergeben",
                 path = "/cards",
                 classId = classId,
                 payload = OutboxPayload.IssueCard(
@@ -596,6 +652,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                     retroactivePeriod = retroactivePeriod,
                 ),
             )
+            return OutboxWriteResult(queuedOffline = true)
         }
     }
 
@@ -607,6 +664,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        idempotencyKey: String? = null,
     ) {
         val body = jsonBody {
             put("pupilId", pupilId)
@@ -620,7 +678,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        performNoContent("/cards", method = "POST", bodyJson = body)
+        performNoContent("/cards", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun issueBulkCards(
@@ -630,7 +688,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
-    ): BulkCardsResponse {
+    ): BulkCardsWriteResult {
         if (cardType != "green" && cardType != "yellow") {
             throw ApiException.ServerError(
                 400,
@@ -639,13 +697,17 @@ class ApiClient(private val appContext: Context) : SmileApi {
             )
         }
         if (isDemoMode.value) {
-            return demoService.issueBulkCards(items, cardType, note, tagId)
+            return BulkCardsWriteResult(
+                response = demoService.issueBulkCards(items, cardType, note, tagId),
+                queuedOffline = false,
+            )
         }
         try {
-            return sendIssueBulkCardsRequest(
+            val response = sendIssueBulkCardsRequest(
                 items, cardType, note, tagId,
                 retroactiveDate, retroactivePeriod,
             )
+            return BulkCardsWriteResult(response = response, queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.Card,
@@ -661,7 +723,10 @@ class ApiClient(private val appContext: Context) : SmileApi {
                     retroactivePeriod = retroactivePeriod,
                 ),
             )
-            return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
+            return BulkCardsWriteResult(
+                response = BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList()),
+                queuedOffline = true,
+            )
         }
     }
 
@@ -672,6 +737,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        idempotencyKey: String? = null,
     ): BulkCardsResponse {
         val body = jsonBody {
             putJsonArray("items") {
@@ -691,7 +757,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("retroactivePeriod", retroactivePeriod)
             }
         }
-        return request("/cards/bulk", method = "POST", bodyJson = body)
+        return request("/cards/bulk", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun revokeBulkCards(cardIds: List<String>) {
@@ -712,13 +778,14 @@ class ApiClient(private val appContext: Context) : SmileApi {
         note: String?,
         tagId: String? = null,
         includeTagId: Boolean = false,
-    ) {
+    ): OutboxWriteResult {
         if (isDemoMode.value) {
             demoService.updateCardNote(cardId, note, tagId, includeTagId)
-            return
+            return OutboxWriteResult(queuedOffline = false)
         }
         try {
             sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
+            return OutboxWriteResult(queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.Note,
@@ -731,6 +798,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                     includeTagId = includeTagId,
                 ),
             )
+            return OutboxWriteResult(queuedOffline = true)
         }
     }
 
@@ -739,6 +807,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
         note: String?,
         tagId: String?,
         includeTagId: Boolean,
+        idempotencyKey: String? = null,
     ) {
         val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val body = jsonBody {
@@ -748,7 +817,7 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 if (cleanTag != null) put("tagId", cleanTag) else put("tagId", JsonNull)
             }
         }
-        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body)
+        performNoContent("/cards/$cardId/note", method = "PUT", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
     suspend fun revokeCard(cardId: String) {
@@ -897,7 +966,13 @@ class ApiClient(private val appContext: Context) : SmileApi {
         return request("/pupils/$pupilId/behavior-profile")
     }
 
-    private suspend fun sendSaveProposedRankRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+    private suspend fun sendSaveProposedRankRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        rank: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/status",
             bodyJson = jsonBody {
@@ -906,10 +981,17 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("subjectCode", subjectCode)
                 put("proposedStatus", rank)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
-    private suspend fun sendSubmitEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String, rank: String) {
+    private suspend fun sendSubmitEvaluationRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        rank: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/submit",
             bodyJson = jsonBody {
@@ -918,10 +1000,16 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("subjectCode", subjectCode)
                 put("proposedStatus", rank)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
-    private suspend fun sendReopenEvaluationRequest(pupilId: Int, classId: Int, subjectCode: String) {
+    private suspend fun sendReopenEvaluationRequest(
+        pupilId: Int,
+        classId: Int,
+        subjectCode: String,
+        idempotencyKey: String? = null,
+    ) {
         performNoContent(
             "/evaluations/reopen",
             bodyJson = jsonBody {
@@ -929,30 +1017,37 @@ class ApiClient(private val appContext: Context) : SmileApi {
                 put("classId", classId)
                 put("subjectCode", subjectCode)
             },
+            idempotencyKey = idempotencyKey,
         )
     }
 
-    private suspend fun replayOutboxEntry(entry: OutboxEntry) {
+    internal suspend fun replayOutboxEntry(entry: OutboxEntry) {
         when (val payload = entry.payload) {
             is OutboxPayload.IssueCard -> sendIssueCardRequest(
                 payload.pupilId, payload.classId, payload.cardType, payload.note, payload.tagId,
                 payload.retroactiveDate, payload.retroactivePeriod,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.IssueBulkCards -> sendIssueBulkCardsRequest(
                 payload.items, payload.cardType, payload.note, payload.tagId,
                 payload.retroactiveDate, payload.retroactivePeriod,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.UpdateCardNote -> sendUpdateCardNoteRequest(
                 payload.cardId, payload.note, payload.tagId, payload.includeTagId,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.SaveProposedRank -> sendSaveProposedRankRequest(
                 payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.SubmitEvaluation -> sendSubmitEvaluationRequest(
                 payload.pupilId, payload.classId, payload.subjectCode, payload.rank,
+                idempotencyKey = entry.id,
             )
             is OutboxPayload.ReopenEvaluation -> sendReopenEvaluationRequest(
                 payload.pupilId, payload.classId, payload.subjectCode,
+                idempotencyKey = entry.id,
             )
         }
     }
