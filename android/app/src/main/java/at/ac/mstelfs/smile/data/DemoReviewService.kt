@@ -9,7 +9,11 @@ import java.time.temporal.ChronoUnit
  * authenticate against the school server. Direct port of the iOS
  * `DemoReviewService`.
  */
-class DemoReviewService {
+class DemoReviewService internal constructor(
+    private val behaviorTags: List<BehaviorTag>,
+) {
+
+    constructor() : this(defaultBehaviorTags)
 
     companion object {
         const val DEMO_USERNAME = "apple-review"
@@ -17,6 +21,25 @@ class DemoReviewService {
 
         fun matchesCredentials(username: String, password: String): Boolean =
             username.trim().lowercase() == DEMO_USERNAME && password == DEMO_PASSWORD
+
+        private val defaultBehaviorTags = listOf(
+            BehaviorTag(id = "demo-tag-g1", targetType = "green", label = "Vorbildliche Mitarbeit", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-g2", targetType = "green", label = "Hilfsbereitschaft", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-g3", targetType = "green", label = "Tolle Gruppenarbeit", isActive = true, sortOrder = 3),
+            BehaviorTag(id = "demo-tag-g4", targetType = "green", label = "Verantwortungsbewusst", isActive = true, sortOrder = 4),
+            BehaviorTag(id = "demo-tag-y1", targetType = "yellow", label = "Unterrichtsstörung", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-y2", targetType = "yellow", label = "Arbeitsmaterial vergessen", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-y3", targetType = "yellow", label = "Regelverstoß", isActive = true, sortOrder = 3),
+            BehaviorTag(id = "demo-tag-y4", targetType = "yellow", label = "Handy im Unterricht", isActive = true, sortOrder = 4),
+            BehaviorTag(id = "demo-tag-r1", targetType = "red", label = "Schwere Unterrichtsstörung", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-r2", targetType = "red", label = "Respektloses Verhalten", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-r3", targetType = "red", label = "Gefährdung anderer", isActive = true, sortOrder = 3),
+            BehaviorTag(id = "demo-tag-t1", targetType = "timeout", label = "Wiederholte Störung", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-t2", targetType = "timeout", label = "Arbeitsverweigerung", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-t3", targetType = "timeout", label = "Konflikt in der Klasse", isActive = true, sortOrder = 3),
+            BehaviorTag(id = "demo-tag-c1", targetType = "cooldown", label = "Kurze Auszeit benötigt", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-c2", targetType = "cooldown", label = "Überforderung / Unruhe", isActive = true, sortOrder = 2),
+        )
     }
 
     val demoUser = User(
@@ -62,25 +85,6 @@ class DemoReviewService {
     private val timeouts = mutableListOf<TimeoutIncident>()
     private val evaluations = mutableListOf<Evaluation>()
     private var nextIdCounter = 100
-
-    private val behaviorTags = listOf(
-        BehaviorTag(id = "demo-tag-g1", targetType = "green", label = "Vorbildliche Mitarbeit", isActive = true, sortOrder = 1),
-        BehaviorTag(id = "demo-tag-g2", targetType = "green", label = "Hilfsbereitschaft", isActive = true, sortOrder = 2),
-        BehaviorTag(id = "demo-tag-g3", targetType = "green", label = "Tolle Gruppenarbeit", isActive = true, sortOrder = 3),
-        BehaviorTag(id = "demo-tag-g4", targetType = "green", label = "Verantwortungsbewusst", isActive = true, sortOrder = 4),
-        BehaviorTag(id = "demo-tag-y1", targetType = "yellow", label = "Unterrichtsstörung", isActive = true, sortOrder = 1),
-        BehaviorTag(id = "demo-tag-y2", targetType = "yellow", label = "Arbeitsmaterial vergessen", isActive = true, sortOrder = 2),
-        BehaviorTag(id = "demo-tag-y3", targetType = "yellow", label = "Regelverstoß", isActive = true, sortOrder = 3),
-        BehaviorTag(id = "demo-tag-y4", targetType = "yellow", label = "Handy im Unterricht", isActive = true, sortOrder = 4),
-        BehaviorTag(id = "demo-tag-r1", targetType = "red", label = "Schwere Unterrichtsstörung", isActive = true, sortOrder = 1),
-        BehaviorTag(id = "demo-tag-r2", targetType = "red", label = "Respektloses Verhalten", isActive = true, sortOrder = 2),
-        BehaviorTag(id = "demo-tag-r3", targetType = "red", label = "Gefährdung anderer", isActive = true, sortOrder = 3),
-        BehaviorTag(id = "demo-tag-t1", targetType = "timeout", label = "Wiederholte Störung", isActive = true, sortOrder = 1),
-        BehaviorTag(id = "demo-tag-t2", targetType = "timeout", label = "Arbeitsverweigerung", isActive = true, sortOrder = 2),
-        BehaviorTag(id = "demo-tag-t3", targetType = "timeout", label = "Konflikt in der Klasse", isActive = true, sortOrder = 3),
-        BehaviorTag(id = "demo-tag-c1", targetType = "cooldown", label = "Kurze Auszeit benötigt", isActive = true, sortOrder = 1),
-        BehaviorTag(id = "demo-tag-c2", targetType = "cooldown", label = "Überforderung / Unruhe", isActive = true, sortOrder = 2),
-    )
 
     init {
         reset()
@@ -169,8 +173,6 @@ class DemoReviewService {
             isLockedByConference = false,
         )
     }
-
-    fun getBehaviorTags(): List<BehaviorTag> = behaviorTags
 
     fun getClassCards(classId: Int): List<ClassCardItem> = cards.filter { it.classId == classId }
 
