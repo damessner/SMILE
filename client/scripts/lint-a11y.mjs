@@ -451,15 +451,15 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           Boolean(getAttr(attrs, 'aria-labelledby')) ||
           hasSpreadAttr(attrs);
         if (!hasAccessibleName) {
-          violations.push(
-            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
-          );
+          fileViolations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
         }
       }
 
       if (tag === 'th') {
         if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
-          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+          fileViolations.push(
+            `${at}  <th> without scope attribute (use scope="col" or scope="row")`,
+          );
         }
       }
 
@@ -468,7 +468,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
           (hasNonEmptyJsxChildren(node.children) || Boolean(getAttr(attrs, 'children')))
         ) {
-          violations.push(
+          fileViolations.push(
             `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
           );
         }
@@ -496,21 +496,24 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
           Boolean(getAttr(attrs, 'aria-labelledby')) ||
           hasSpreadAttr(attrs);
         if (!hasAccessibleName) {
-          violations.push(
-            `${at}  <table> without <caption>, aria-label, or aria-labelledby`,
-          );
+          fileViolations.push(`${at}  <table> without <caption>, aria-label, or aria-labelledby`);
         }
       }
 
       if (tag === 'th') {
         if (!getAttr(attrs, 'scope') && !hasSpreadAttr(attrs)) {
-          violations.push(`${at}  <th> without scope attribute (use scope="col" or scope="row")`);
+          fileViolations.push(
+            `${at}  <th> without scope attribute (use scope="col" or scope="row")`,
+          );
         }
       }
 
       if (tag === 'Meter') {
-        if (isTruthyBooleanAttr(getAttr(attrs, 'decorative')) && Boolean(getAttr(attrs, 'children'))) {
-          violations.push(
+        if (
+          isTruthyBooleanAttr(getAttr(attrs, 'decorative')) &&
+          Boolean(getAttr(attrs, 'children'))
+        ) {
+          fileViolations.push(
             `${at}  <Meter decorative> must not contain children (aria-hidden="true" hides them from screen readers)`,
           );
         }
