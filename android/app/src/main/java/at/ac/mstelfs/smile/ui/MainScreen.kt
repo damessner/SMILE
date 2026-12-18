@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.ServerAddress
@@ -107,13 +108,22 @@ fun MainScreen(api: ApiClient, user: User) {
         key = "statistics:$sessionKey",
         factory = remember(api) { StatisticsViewModel.factory(api) },
     )
+    val escalationsViewModel: EscalationsViewModel = viewModel(
+        key = "escalations:$sessionKey",
+        factory = remember(api) { EscalationsViewModel.factory(api) },
+    )
 
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.Schulalltag) }
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
+    var pendingEscalationCount by remember(sessionKey) { mutableIntStateOf(0) }
+    var escalationsForbidden by remember(sessionKey) { mutableStateOf(false) }
+    var showEscalationsSheet by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
+    val isDemoMode by api.isDemoMode.collectAsState()
+    val canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
 
@@ -132,9 +142,19 @@ fun MainScreen(api: ApiClient, user: User) {
         try {
             activeTimeoutCount = api.getActiveTimeouts().size
         } catch (_: Exception) { /* keep old badge on transient errors */ }
+        if ((user.isSchoolLeadership || isDemoMode) && !escalationsForbidden) {
+            try {
+                pendingEscalationCount = api.getTimeoutEscalations().totalPendingCount
+            } catch (e: ApiException.ServerError) {
+                if (e.status == 403) {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            } catch (_: Exception) { /* keep old badge on transient errors */ }
+        }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(sessionKey, isDemoMode) {
         if (user.viewAs != true && !ReleaseNotesStore.hasSeen(context, user.username)) {
             ReleaseNotesStore.markSeen(context, user.username)
             showWhatsNew = true
@@ -191,6 +211,40 @@ fun MainScreen(api: ApiClient, user: User) {
                     }
                 },
                 actions = {
+                    if (canShowEscalations) {
+                        Row(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF93000A), CircleShape)
+                                .clickable { showEscalationsSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Mahnungen",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFDAD6),
+                            )
+                            if (pendingEscalationCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFFFF5451), CircleShape)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = pendingEscalationCount.toString(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF5C0008),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     // Account chip
                     Row(
                         modifier = Modifier
@@ -274,6 +328,26 @@ fun MainScreen(api: ApiClient, user: User) {
                 AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
                 AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
+        }
+    }
+
+    if (showEscalationsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showEscalationsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF152031),
+        ) {
+            EscalationsSheetContent(
+                viewModel = escalationsViewModel,
+                isReadOnly = user.viewAs == true,
+                readOnlyUsername = user.actUsername ?: user.username,
+                onPendingCountChanged = { pendingEscalationCount = it },
+                onForbidden = {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                },
+                onDismiss = { showEscalationsSheet = false },
+            )
         }
     }
 

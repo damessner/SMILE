@@ -88,6 +88,16 @@ interface SmileApi {
 }
 
 /**
+ * Escalation API contract for school leadership so EscalationsViewModel can be
+ * unit-tested with a fake implementation without Android Context or sockets.
+ */
+interface EscalationsApi {
+    suspend fun getTimeoutEscalations(): TimeoutEscalationsResponse
+    suspend fun updateTimeoutEscalation(request: UpdateTimeoutEscalationRequest): EscalationMutationResponse
+    suspend fun acknowledgeTimeoutEscalation(request: AcknowledgeTimeoutEscalationRequest): EscalationMutationResponse
+}
+
+/**
  * OkHttp CookieJar that persists cookies in SharedPreferences — the Android
  * equivalent of iOS `HTTPCookieStorage.shared` (session-cookie auth like the browser).
  */
@@ -239,7 +249,7 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) : SmileApi {
+class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
@@ -934,6 +944,64 @@ class ApiClient(private val appContext: Context) : SmileApi {
             resolutionNote?.trim()?.takeIf { it.isNotEmpty() }?.let { put("resolutionNote", it) }
         }
         performNoContent("/timeouts/$id/no-show", method = "POST", bodyJson = body)
+    }
+
+    // MARK: - Timeout Escalations (Schulleitung)
+
+    override suspend fun getTimeoutEscalations(): TimeoutEscalationsResponse {
+        if (isDemoMode.value) return demoService.getTimeoutEscalations()
+        return request("/timeouts/escalations")
+    }
+
+    override suspend fun updateTimeoutEscalation(
+        request: UpdateTimeoutEscalationRequest,
+    ): EscalationMutationResponse {
+        if (isDemoMode.value) return demoService.updateTimeoutEscalation(request)
+        val body = jsonBody {
+            put("pupilId", request.pupilId)
+            put("milestoneCount", request.milestoneCount)
+            request.status?.let { put("status", it.wireValue) }
+            if (request.includeContactChannel) {
+                val channel = request.contactChannel
+                if (channel != null) put("contactChannel", channel.wireValue) else put("contactChannel", JsonNull)
+            }
+            if (request.includeParentContactedAt) {
+                val contacted = request.parentContactedAt?.trim()?.takeIf { it.isNotEmpty() }
+                if (contacted != null) put("parentContactedAt", contacted) else put("parentContactedAt", JsonNull)
+            }
+            request.logContactAttempt?.let { put("logContactAttempt", it) }
+            request.contactAttempts?.let { put("contactAttempts", it.coerceIn(0, 100)) }
+            if (request.includeScheduledFor) {
+                val scheduled = request.scheduledFor?.trim()?.takeIf { it.isNotEmpty() }
+                if (scheduled != null) put("scheduledFor", scheduled) else put("scheduledFor", JsonNull)
+            }
+            if (request.includeNotes) {
+                val cleanNotes = request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }
+                if (cleanNotes != null) put("notes", cleanNotes) else put("notes", JsonNull)
+            }
+            if (request.includeReopenReason) {
+                val cleanReason = request.reopenReason?.trim()?.take(EscalationLimits.MAX_REOPEN_REASON_LENGTH)?.takeIf { it.isNotEmpty() }
+                if (cleanReason != null) put("reopenReason", cleanReason) else put("reopenReason", JsonNull)
+            }
+        }
+        return request("/timeouts/escalations", method = "PATCH", bodyJson = body)
+    }
+
+    override suspend fun acknowledgeTimeoutEscalation(
+        request: AcknowledgeTimeoutEscalationRequest,
+    ): EscalationMutationResponse {
+        if (isDemoMode.value) return demoService.acknowledgeTimeoutEscalation(request)
+        val body = jsonBody {
+            put("pupilId", request.pupilId)
+            put("milestoneCount", request.milestoneCount)
+            request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }?.let {
+                put("notes", it)
+            }
+            request.contactChannel?.let { put("contactChannel", it.wireValue) }
+            request.scheduledFor?.trim()?.takeIf { it.isNotEmpty() }?.let { put("scheduledFor", it) }
+            request.parentContactedAt?.trim()?.takeIf { it.isNotEmpty() }?.let { put("parentContactedAt", it) }
+        }
+        return request("/timeouts/escalations/acknowledge", method = "POST", bodyJson = body)
     }
 
     // MARK: - Schulstatistik

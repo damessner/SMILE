@@ -20,6 +20,19 @@ data class User(
 ) {
     val displayName: String get() = teacher?.fullName ?: username
     val shortBadge: String get() = teacher?.shortName ?: username.uppercase()
+
+    /**
+     * School leadership = Schulleitung (SLC, MED) plus the system administrator.
+     * Mirrors `client/src/app/helpers.ts` (`isSchoolLeadershipUser`) and
+     * `server/src/lib/guards.ts` (`isSchoolLeader`).
+     */
+    val isSchoolLeadership: Boolean
+        get() {
+            if (role == "pupil") return false
+            if (role == "admin") return true
+            val teacherShort = teacher?.shortName?.trim()?.uppercase()
+            return teacherShort == "MED" || teacherShort == "SLC"
+        }
 }
 
 @Serializable
@@ -570,3 +583,119 @@ data class ActivePupilAbsence(
         get() = if (pillDetails.isNotEmpty()) "Abwesend · $pillDetails" else "Abwesend"
 }
 
+// MARK: - Timeout Escalations (Schulleitung)
+
+@Serializable
+enum class EscalationStatus(val wireValue: String) {
+    @SerialName("open") Open("open"),
+    @SerialName("contact_pending") ContactPending("contact_pending"),
+    @SerialName("scheduled") Scheduled("scheduled"),
+    @SerialName("completed") Completed("completed");
+
+    companion object {
+        fun fromWireValue(raw: String?): EscalationStatus =
+            entries.firstOrNull { it.wireValue == raw } ?: Open
+    }
+}
+
+@Serializable
+enum class EscalationContactChannel(val wireValue: String, val label: String) {
+    @SerialName("phone") Phone("phone", "Telefon"),
+    @SerialName("email") Email("email", "E-Mail"),
+    @SerialName("in_person") InPerson("in_person", "Persönlich"),
+    @SerialName("other") Other("other", "Sonstiges");
+
+    companion object {
+        fun fromWireValue(raw: String?): EscalationContactChannel? =
+            entries.firstOrNull { it.wireValue == raw }
+    }
+}
+
+@Serializable
+data class EscalationTimeoutHistoryRow(
+    val id: String,
+    val pupilId: Int? = null,
+    val sentAt: String = "",
+    val taskAssignment: String = "",
+    val status: String = "",
+    val resolvedAt: String? = null,
+    val sentByShort: String? = null,
+)
+
+@Serializable
+data class TimeoutEscalationItem(
+    val id: String? = null,
+    val pupilId: Int,
+    val pupilName: String,
+    val classId: Int? = null,
+    val className: String,
+    val milestoneCount: Int,
+    val totalTimeouts: Int,
+    val status: String = "open",
+    val handledAt: String? = null,
+    val handledByShort: String? = null,
+    val handledByName: String? = null,
+    val notes: String? = null,
+    val parentContactedAt: String? = null,
+    val contactChannel: String? = null,
+    val contactAttempts: Int = 0,
+    val scheduledFor: String? = null,
+    val completedAt: String? = null,
+    val reopenedAt: String? = null,
+    val reopenedBy: Int? = null,
+    val reopenedByShort: String? = null,
+    val reopenReason: String? = null,
+    val updatedAt: String? = null,
+    val timeoutsHistory: List<EscalationTimeoutHistoryRow> = emptyList(),
+) {
+    /** Stable key matching web `pupilId-milestoneCount` (id is null before first save). */
+    val stableKey: String get() = "$pupilId-$milestoneCount"
+
+    val resolvedStatus: EscalationStatus get() = EscalationStatus.fromWireValue(status)
+    val resolvedContactChannel: EscalationContactChannel?
+        get() = EscalationContactChannel.fromWireValue(contactChannel)
+}
+
+@Serializable
+data class TimeoutEscalationsResponse(
+    val pendingEscalations: List<TimeoutEscalationItem> = emptyList(),
+    val handledEscalations: List<TimeoutEscalationItem> = emptyList(),
+    val totalPendingCount: Int = pendingEscalations.size,
+)
+
+data class UpdateTimeoutEscalationRequest(
+    val pupilId: Int,
+    val milestoneCount: Int,
+    val status: EscalationStatus? = null,
+    val contactChannel: EscalationContactChannel? = null,
+    val includeContactChannel: Boolean = false,
+    val parentContactedAt: String? = null,
+    val includeParentContactedAt: Boolean = false,
+    val logContactAttempt: Boolean? = null,
+    val contactAttempts: Int? = null,
+    val scheduledFor: String? = null,
+    val includeScheduledFor: Boolean = false,
+    val notes: String? = null,
+    val includeNotes: Boolean = false,
+    val reopenReason: String? = null,
+    val includeReopenReason: Boolean = false,
+)
+
+data class AcknowledgeTimeoutEscalationRequest(
+    val pupilId: Int,
+    val milestoneCount: Int,
+    val notes: String? = null,
+    val contactChannel: EscalationContactChannel? = null,
+    val scheduledFor: String? = null,
+    val parentContactedAt: String? = null,
+)
+
+@Serializable
+data class EscalationMutationResponse(
+    val success: Boolean = true,
+)
+
+object EscalationLimits {
+    const val MAX_NOTES_LENGTH = 2000
+    const val MAX_REOPEN_REASON_LENGTH = 1000
+}
