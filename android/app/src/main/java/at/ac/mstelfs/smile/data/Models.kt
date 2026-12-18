@@ -303,25 +303,6 @@ data class BulkCardTarget(
     val classId: Int,
 )
 
-@Serializable
-data class BulkIssuedCardItem(
-    val id: String,
-    val pupilId: Int,
-    val classId: Int,
-    val teacherId: Int? = null,
-    val cardType: String, // "green" | "yellow"
-    val note: String? = null,
-    val createdAt: String,
-    val revokedAt: String? = null,
-)
-
-@Serializable
-data class BulkIssueCardsResponse(
-    val cards: List<BulkIssuedCardItem>,
-    val alertTriggered: Boolean = false,
-    val alertPupilIds: List<Int>? = null,
-)
-
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 @Serializable

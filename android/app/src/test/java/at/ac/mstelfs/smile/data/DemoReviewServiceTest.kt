@@ -119,9 +119,24 @@ class DemoReviewServiceTest {
         val demo = DemoReviewService()
         val all = demo.getBehaviorTags()
         assertTrue(all.isNotEmpty())
+        assertTrue(all.all { it.isActive })
         val green = demo.getBehaviorTags("green")
         assertTrue(green.isNotEmpty())
         assertTrue(green.all { it.targetType == "green" && it.isActive })
+    }
+
+    @Test
+    fun getBehaviorTagsWithoutArgumentsExcludesInactiveTags() {
+        val demo = DemoReviewService(
+            behaviorTags = listOf(
+                BehaviorTag(id = "tag-active", targetType = "green", label = "Aktiv", isActive = true, sortOrder = 1),
+                BehaviorTag(id = "tag-inactive", targetType = "green", label = "Inaktiv", isActive = false, sortOrder = 2),
+            ),
+        )
+
+        val tags = demo.getBehaviorTags()
+        assertEquals(listOf("tag-active"), tags.map { it.id })
+        assertTrue(tags.all { it.isActive })
     }
 
     @Test
