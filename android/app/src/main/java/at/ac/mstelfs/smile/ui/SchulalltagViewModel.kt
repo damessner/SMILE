@@ -2,13 +2,16 @@ package at.ac.mstelfs.smile.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import at.ac.mstelfs.smile.data.AbsenceEvaluator
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
+import at.ac.mstelfs.smile.data.WebUntisAbsenceItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -26,6 +29,8 @@ data class SchulalltagUiState(
     val pupils: List<PupilWithData> = emptyList(),
     val classCards: List<ClassCardItem> = emptyList(),
     val classTimeouts: List<TimeoutIncident> = emptyList(),
+    val absences: List<WebUntisAbsenceItem> = emptyList(),
+    val absencesStatus: ClassAbsencesStatus = ClassAbsencesStatus.Idle,
     val timetable: TimetableResponse? = null,
     val searchQuery: String = "",
     val selectedRankFilter: AssessmentRank? = null,
@@ -84,18 +89,26 @@ class SchulalltagViewModel(
 
             // Wave 2: fetch class-scoped details concurrently without repeating getActiveTimeouts.
             if (nextSelectedClassId != null) {
-                val (pData, cData, tData) = coroutineScope {
+                val wave2 = coroutineScope {
                     val pupilsDeferred = async { api.getClassPupils(nextSelectedClassId) }
                     val cardsDeferred = async { api.getClassCards(nextSelectedClassId) }
                     val timeoutsDeferred = async { api.getClassTimeouts(nextSelectedClassId) }
-                    Triple(pupilsDeferred.await(), cardsDeferred.await(), timeoutsDeferred.await())
+                    val absencesDeferred = async { fetchAbsences(nextSelectedClassId) }
+                    InitialWave2Result(
+                        pupils = pupilsDeferred.await().pupils,
+                        cards = cardsDeferred.await(),
+                        timeouts = timeoutsDeferred.await(),
+                        absences = absencesDeferred.await(),
+                    )
                 }
                 _uiState.update { state ->
                     if (state.selectedClassId == nextSelectedClassId) {
                         state.copy(
-                            pupils = pData.pupils,
-                            classCards = cData,
-                            classTimeouts = tData,
+                            pupils = wave2.pupils,
+                            classCards = wave2.cards,
+                            classTimeouts = wave2.timeouts,
+                            absences = wave2.absences.absences,
+                            absencesStatus = wave2.absences.status,
                             hasLoadedInitialData = true,
                         )
                     } else {
@@ -103,7 +116,13 @@ class SchulalltagViewModel(
                     }
                 }
             } else {
-                _uiState.update { it.copy(hasLoadedInitialData = true) }
+                _uiState.update {
+                    it.copy(
+                        absences = emptyList(),
+                        absencesStatus = ClassAbsencesStatus.Idle,
+                        hasLoadedInitialData = true,
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -147,12 +166,14 @@ class SchulalltagViewModel(
                 val pupilsDeferred = async { api.getClassPupils(classId) }
                 val cardsDeferred = async { api.getClassCards(classId) }
                 val timeoutsDeferred = async { api.getClassTimeouts(classId) }
+                val absencesDeferred = async { fetchAbsences(classId) }
                 RefreshWaveResult(
                     timetable = timetableDeferred.await(),
                     activeTimeouts = activeDeferred.await(),
                     pupils = pupilsDeferred.await().pupils,
                     cards = cardsDeferred.await(),
                     timeouts = timeoutsDeferred.await(),
+                    absences = absencesDeferred.await(),
                 )
             }
 
@@ -165,6 +186,8 @@ class SchulalltagViewModel(
                         pupils = result.pupils,
                         classCards = result.cards,
                         classTimeouts = result.timeouts,
+                        absences = result.absences.absences,
+                        absencesStatus = result.absences.status,
                     )
                 } else {
                     state.copy(timetable = updatedTimetable)
@@ -188,11 +211,13 @@ class SchulalltagViewModel(
                 val cardsDeferred = async { api.getClassCards(classId) }
                 val timeoutsDeferred = async { api.getClassTimeouts(classId) }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
+                val absencesDeferred = async { fetchAbsences(classId) }
                 ClassDetailsResult(
                     pupils = pupilsDeferred.await().pupils,
                     cards = cardsDeferred.await(),
                     timeouts = timeoutsDeferred.await(),
                     activeTimeouts = activeDeferred.await(),
+                    absences = absencesDeferred.await(),
                 )
             }
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
@@ -202,6 +227,8 @@ class SchulalltagViewModel(
                         pupils = result.pupils,
                         classCards = result.cards,
                         classTimeouts = result.timeouts,
+                        absences = result.absences.absences,
+                        absencesStatus = result.absences.status,
                     )
                 } else {
                     state
@@ -216,7 +243,13 @@ class SchulalltagViewModel(
 
     suspend fun selectClass(classId: Int) {
         if (_uiState.value.selectedClassId == classId) return
-        _uiState.update { it.copy(selectedClassId = classId) }
+        _uiState.update {
+            it.copy(
+                selectedClassId = classId,
+                absences = emptyList(),
+                absencesStatus = ClassAbsencesStatus.Loading,
+            )
+        }
         loadClassDetails(classId)
     }
 
@@ -243,12 +276,40 @@ class SchulalltagViewModel(
             null
         }
 
+    private suspend fun fetchAbsences(classId: Int): AbsencesResult =
+        try {
+            val response = api.getWebUntisAbsences(AbsenceEvaluator.localDateKey(), classId)
+            AbsencesResult(response.absences, ClassAbsencesStatus.Loaded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val status = if (AbsenceEvaluator.isWebUntisNotConnectedError(e)) {
+                ClassAbsencesStatus.Disconnected
+            } else {
+                ClassAbsencesStatus.Unavailable
+            }
+            AbsencesResult(emptyList(), status)
+        }
+
+    private data class AbsencesResult(
+        val absences: List<WebUntisAbsenceItem>,
+        val status: ClassAbsencesStatus,
+    )
+
+    private data class InitialWave2Result(
+        val pupils: List<PupilWithData>,
+        val cards: List<ClassCardItem>,
+        val timeouts: List<TimeoutIncident>,
+        val absences: AbsencesResult,
+    )
+
     private data class RefreshWaveResult(
         val timetable: TimetableResponse?,
         val activeTimeouts: List<TimeoutIncident>?,
         val pupils: List<PupilWithData>,
         val cards: List<ClassCardItem>,
         val timeouts: List<TimeoutIncident>,
+        val absences: AbsencesResult,
     )
 
     private data class ClassDetailsResult(
@@ -256,6 +317,7 @@ class SchulalltagViewModel(
         val cards: List<ClassCardItem>,
         val timeouts: List<TimeoutIncident>,
         val activeTimeouts: List<TimeoutIncident>?,
+        val absences: AbsencesResult,
     )
 
     companion object {
