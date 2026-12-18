@@ -96,6 +96,7 @@ describe('timeout sweeper', () => {
     // Broadcasts enriched payload to both pupil class and LW room 999
     const expectedEvent = {
       type: 'TIMEOUT_RESOLVED',
+      classId: 3,
       incident: sampleIncident,
       pupilName: 'Max Muster',
       className: '3a',
@@ -137,6 +138,7 @@ describe('timeout sweeper', () => {
 
     const expectedEvent = {
       type: 'TIMEOUT_NO_SHOW',
+      classId: 4,
       incident: noShowIncident,
       pupilName: 'Max Muster',
       className: '3a',
@@ -165,16 +167,18 @@ describe('timeout sweeper', () => {
 
     const first = await sweepOverdueTimeouts(now, 5);
     expect(first).toBe(1);
-    expect(broadcastMock).toHaveBeenCalledWith(3, {
+    const expectedOverdueEvent = {
       type: 'TIMEOUT_OVERDUE',
+      classId: 3,
       incident: overdueIncident,
       pupilName: 'Lena Huber',
       className: '3a',
       sentByTeacherId: 7,
       resolvedByShort: null,
       resolutionNote: null,
-    });
-    expect(broadcastMock).toHaveBeenCalledWith(LW_CLASS_ID, expect.objectContaining({ type: 'TIMEOUT_OVERDUE' }));
+    };
+    expect(broadcastMock).toHaveBeenCalledWith(3, expectedOverdueEvent);
+    expect(broadcastMock).toHaveBeenCalledWith(LW_CLASS_ID, expectedOverdueEvent);
 
     broadcastMock.mockClear();
     const second = await sweepOverdueTimeouts(now, 5);
