@@ -199,6 +199,9 @@ export function AppModals({
       {allClassesExportOpen && currentUser && (
         <AllClassesConferenceExportModal
           classes={classes}
+          roundName={roundName}
+          submissionDeadline={submissionDeadline}
+          officialConferenceDate={officialConferenceDate}
           onClose={() => setAllClassesExportOpen(false)}
         />
       )}
