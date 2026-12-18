@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Printer,
+  Download,
   Sparkles,
   Crown,
   Clock,
@@ -21,6 +22,12 @@ import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
+import {
+  describePupilHistoryFilter,
+  downloadPupilProfileCsv,
+  type PupilProfileFilterState,
+} from '../lib/pupilProfileExport';
+import { PupilDossierPrintModal } from './PupilDossierPrintModal';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
 import { Button, Dialog, FormField, IconButton, SegmentedTabs, TabPanel } from './ui';
@@ -88,6 +95,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>(initialTab);
   const [selectedStage, setSelectedStage] = useState<BehaviorStage | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [showPrintModal, setShowPrintModal] = useState(false);
 
   // Tab 3 (Karten- & Vorfallshistorie) filter state
   const [historyTypes, setHistoryTypes] = useState<PupilHistoryEntryType[]>(
@@ -269,8 +277,40 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     }
   };
 
+  const activeHistoryFilterState = useMemo<PupilProfileFilterState>(() => {
+    const selectedTag = availableHistoryTags.find((t) => t.id === historyTagId);
+    return {
+      types: historyTypes,
+      startDate: historyStartDate,
+      endDate: historyEndDate,
+      tagId: historyTagId,
+      tagLabel: selectedTag?.label,
+      query: historyQuery,
+    };
+  }, [availableHistoryTags, historyTypes, historyStartDate, historyEndDate, historyTagId, historyQuery]);
+
+  const activeFilterSummary = useMemo(
+    () => describePupilHistoryFilter(activeHistoryFilterState),
+    [activeHistoryFilterState],
+  );
+
   const handlePrint = () => {
-    window.print();
+    setShowPrintModal(true);
+  };
+
+  const handleExportCsv = () => {
+    if (!profile) return;
+    downloadPupilProfileCsv({
+      profile,
+      filteredCards,
+      filteredTimeouts,
+      filter: activeHistoryFilterState,
+    });
+    toast.success(
+      hasActiveHistoryFilter
+        ? `Gefilterter CSV-Export für ${profile.pupil.fullName} (${profile.pupil.className}) gestartet.`
+        : `CSV-Export für ${profile.pupil.fullName} (${profile.pupil.className}) gestartet.`,
+    );
   };
 
   if (loading && !profile) {
@@ -330,11 +370,16 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const grade = calculation.behaviorGrade;
 
   return (
+    <>
     <Dialog
       onClose={onClose}
       labelledBy="pupil-profile-modal-title"
-      printIsolated
-      backdropClassName="print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
+      printIsolated={!showPrintModal}
+      backdropClassName={
+        showPrintModal
+          ? 'print:hidden'
+          : 'print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible'
+      }
       panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:static print:inset-auto print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible print:text-black print-paper-on-print"
     >
         {/* Top Header Bar */}
@@ -377,6 +422,16 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               <Crown className="w-4 h-4" />
               <span>Verhaltensnote: {grade}</span>
             </span>
+
+            <IconButton
+              label="CSV exportieren"
+              tooltip
+              variant="secondary"
+              onClick={handleExportCsv}
+              className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface border-hairline-strong print:hidden"
+            >
+              <Download className="w-4 h-4" />
+            </IconButton>
 
             <IconButton
               label="Drucken / PDF"
@@ -432,6 +487,32 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             ]}
           />
         </div>
+
+        {hasActiveHistoryFilter && (
+          <div
+            role="status"
+            className="shrink-0 bg-amber-500/10 border-b border-amber-500/30 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-2xs text-caution print:hidden"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>Aktive Historienfilter ({activeFilterSummary}):</strong> CSV-Export und Druck-Dossier enthalten{' '}
+                <strong className="tabular">
+                  {filteredCards.length + filteredTimeouts.length} von {cards.length + timeouts.length}
+                </strong>{' '}
+                Historieneinträgen.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={resetHistoryFilters}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-2xs font-bold text-on-surface transition focus-ring cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Alle anzeigen</span>
+            </button>
+          </div>
+        )}
 
         {/* Tab Content Container */}
         <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6 print:overflow-visible print:p-2">
@@ -968,5 +1049,16 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
           )}
         </div>
     </Dialog>
+    {showPrintModal && (
+      <PupilDossierPrintModal
+        profile={profile}
+        filteredCards={filteredCards}
+        filteredTimeouts={filteredTimeouts}
+        filter={activeHistoryFilterState}
+        onExportCsv={handleExportCsv}
+        onClose={() => setShowPrintModal(false)}
+      />
+    )}
+    </>
   );
 };
