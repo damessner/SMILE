@@ -153,10 +153,6 @@ struct SchulalltagView: View {
         }
     }
 
-        return AnyView(
-            EmptyView()
-        )
-
     var body: some View {
         VStack(spacing: 0) {
             // Top Timetable & Class Controls
