@@ -12,6 +12,9 @@
  *     <label>, or direct <FormField> ownership
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
+ *   - <StatusIndicator> elements must provide a non-empty `label` prop
+ *   - empty <span> status dots with `title` and dot utility classes must not rely on
+ *     color/title alone without visible or `sr-only` text (WCAG 1.1.1, 1.4.1)
  *   - <Meter decorative> elements must not wrap children inside `aria-hidden="true"`
  *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
  *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
@@ -188,6 +191,38 @@ function getHeadingLevel(tag) {
 
 const HAIRLINE_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?hairline(?:-strong)?(?:\/\d+)?$/;
 const LOW_OPACITY_BORDER_RE = /^(?:[a-z0-9-]+:)?border-(?:[trblxy]-)?[a-z0-9-]+\/(\d+)$/;
+const DOT_ROUNDED_FULL_RE = /^(?:[a-z0-9-]+:)?rounded-full$/;
+const DOT_WIDTH_RE = /^(?:[a-z0-9-]+:)?w-(?:1(?:\.5)?|2(?:\.5)?|3(?:\.5)?|4)$/;
+const DOT_HEIGHT_RE = /^(?:[a-z0-9-]+:)?h-(?:1(?:\.5)?|2(?:\.5)?|3(?:\.5)?|4)$/;
+const DOT_SIZE_RE = /^(?:[a-z0-9-]+:)?size-(?:1(?:\.5)?|2(?:\.5)?|3(?:\.5)?|4)$/;
+
+function isDotUtilitySpan(attrs) {
+  const tokens = collectClassNameTokens(attrs);
+  if (!tokens.some((token) => DOT_ROUNDED_FULL_RE.test(token))) return false;
+  if (tokens.some((token) => DOT_SIZE_RE.test(token))) return true;
+  return (
+    tokens.some((token) => DOT_WIDTH_RE.test(token)) &&
+    tokens.some((token) => DOT_HEIGHT_RE.test(token))
+  );
+}
+
+function hasEmptyStaticLabel(labelAttr) {
+  if (!labelAttr || !labelAttr.initializer) return true;
+  const staticVal = getStaticStringValue(labelAttr);
+  if (staticVal !== null) return staticVal.trim().length === 0;
+  if (ts.isJsxExpression(labelAttr.initializer) && labelAttr.initializer.expression) {
+    const expr = unwrapParens(labelAttr.initializer.expression);
+    if (
+      expr.kind === ts.SyntaxKind.NullKeyword ||
+      expr.kind === ts.SyntaxKind.UndefinedKeyword ||
+      expr.kind === ts.SyntaxKind.FalseKeyword ||
+      (ts.isIdentifier(expr) && expr.text === 'undefined')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function collectClassNameTokens(attrs) {
   const classAttr = getAttr(attrs, 'className');
@@ -412,6 +447,25 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
+      if (tag === 'StatusIndicator') {
+        const labelAttr = getAttr(attrs, 'label');
+        if (hasEmptyStaticLabel(labelAttr)) {
+          fileViolations.push(`${at}  <StatusIndicator> requires a non-empty label prop`);
+        }
+      }
+
+      if (tag === 'span') {
+        if (
+          Boolean(getAttr(attrs, 'title')) &&
+          isDotUtilitySpan(attrs) &&
+          !hasVisibleTextOrNonIconChild(node.children)
+        ) {
+          fileViolations.push(
+            `${at}  empty <span> status dot with title lacks visible or sr-only text — use StatusIndicator (WCAG 1.1.1 / 1.4.1)`,
+          );
+        }
+      }
+
       if (tag === 'select' || tag === 'textarea') {
         if (!isControlLabeled(attrs, ctx.insideLabel, ctx.directChildOfFormField)) {
           fileViolations.push(
@@ -521,6 +575,21 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         const staticVal = getStaticStringValue(labelAttr);
         if (!labelAttr || (staticVal !== null && staticVal.trim().length === 0)) {
           fileViolations.push(`${at}  <IconButton> requires a non-empty label prop`);
+        }
+      }
+
+      if (tag === 'StatusIndicator') {
+        const labelAttr = getAttr(attrs, 'label');
+        if (hasEmptyStaticLabel(labelAttr)) {
+          fileViolations.push(`${at}  <StatusIndicator> requires a non-empty label prop`);
+        }
+      }
+
+      if (tag === 'span') {
+        if (Boolean(getAttr(attrs, 'title')) && isDotUtilitySpan(attrs)) {
+          fileViolations.push(
+            `${at}  empty <span> status dot with title lacks visible or sr-only text — use StatusIndicator (WCAG 1.1.1 / 1.4.1)`,
+          );
         }
       }
 

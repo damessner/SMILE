@@ -43,6 +43,12 @@ export {
   type StatusBannerLiveMode,
 } from './StatusBanner';
 export {
+  StatusIndicator,
+  type StatusIndicatorProps,
+  type StatusIndicatorTone,
+  type StatusIndicatorLabelVisibility,
+} from './StatusIndicator';
+export {
   LiveRegion,
   type LiveRegionProps,
   type LiveRegionPoliteness,

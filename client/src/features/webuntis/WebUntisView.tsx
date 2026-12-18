@@ -1,5 +1,5 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
-import { Button, Dialog, FormField, IconButton, LiveRegion, SegmentedTabs, StatusBanner } from '../../components/ui';
+import { Button, Dialog, FormField, IconButton, LiveRegion, SegmentedTabs, StatusBanner, StatusIndicator } from '../../components/ui';
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -1288,15 +1288,25 @@ export function WebUntisView({
                           {dayLessons.length}
                         </span>
                         {dayMissingLehrstoff > 0 && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+                          <StatusIndicator
+                            tone="caution"
+                            icon={<AlertCircle className="w-3 h-3" />}
+                            count={dayMissingLehrstoff}
+                            label={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
+                            labelVisibility="sr-only"
                             title={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
+                            className="gap-0.5"
                           />
                         )}
                         {dayMissingAttendance > 0 && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"
+                          <StatusIndicator
+                            tone="error"
+                            icon={<UserX className="w-3 h-3" />}
+                            count={dayMissingAttendance}
+                            label={`${dayMissingAttendance}x Anwesenheit fehlt`}
+                            labelVisibility="sr-only"
                             title={`${dayMissingAttendance}x Anwesenheit fehlt`}
+                            className="gap-0.5"
                           />
                         )}
                       </div>

@@ -211,9 +211,11 @@ describe('WebUntisView', () => {
       />,
     );
 
-    // Summary chips
-    expect(await screen.findByText('1x Lehrstoff fehlt')).toBeInTheDocument();
-    expect(screen.getByText('1x Anwesenheit fehlt')).toBeInTheDocument();
+    // Summary chips + accessible day-header StatusIndicator labels
+    const missingLehrstoffLabels = await screen.findAllByText('1x Lehrstoff fehlt');
+    expect(missingLehrstoffLabels.length).toBeGreaterThanOrEqual(2);
+    const missingAttendanceLabels = screen.getAllByText('1x Anwesenheit fehlt');
+    expect(missingAttendanceLabels.length).toBeGreaterThanOrEqual(2);
 
     // Card badges
     expect(screen.getByText('Lehrstoff fehlt')).toBeInTheDocument();

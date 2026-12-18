@@ -14,7 +14,7 @@ import type {
   BehaviorOverview,
   BehaviorOverviewPupil,
 } from '../services/api';
-import { Button, Checkbox, EmptyState, LiveRegion, Skeleton } from './ui';
+import { Button, Checkbox, EmptyState, LiveRegion, Skeleton, StatusIndicator } from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 
 const MAX_BULK_SELECTION = 60;
@@ -509,12 +509,22 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                           <span className="inline-flex items-center gap-1" title="Rote Karten">
                             <span className="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true" />{pupil.counts.red} Rot
                           </span>
-                          <span className="inline-flex items-center gap-1" title="Time-Outs">
-                            <Clock className="w-2.5 h-2.5 text-warning" aria-hidden="true" />{pupil.counts.timeout}
-                          </span>
-                          <span className="inline-flex items-center gap-1" title="Cool-Downs">
-                            <Snowflake className="w-2.5 h-2.5 text-info" aria-hidden="true" />{pupil.counts.cooldown}
-                          </span>
+                          <StatusIndicator
+                            tone="muted"
+                            icon={<Clock className="w-2.5 h-2.5 text-warning" />}
+                            count={pupil.counts.timeout}
+                            label="Time-Out"
+                            labelVisibility="visible"
+                            title="Time-Outs"
+                          />
+                          <StatusIndicator
+                            tone="muted"
+                            icon={<Snowflake className="w-2.5 h-2.5 text-info" />}
+                            count={pupil.counts.cooldown}
+                            label="Cool-Down"
+                            labelVisibility="visible"
+                            title="Cool-Downs"
+                          />
                         </div>
                       </div>
                     </div>
