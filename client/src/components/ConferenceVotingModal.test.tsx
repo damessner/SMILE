@@ -552,12 +552,14 @@ describe('ConferenceVotingModal hardening regressions', () => {
       expect(pill?.className).not.toContain('bg-rose-500');
     }
 
-    // Carousel button tooltip reads '1. Anna Muster (Offen)' and uses neutral slate dot.
+    // Carousel button tooltip reads '1. Anna Muster (Offen)' and uses neutral monogram badge.
     const carouselBtn = screen.getByTitle('1. Anna Muster (Offen)');
     expect(carouselBtn).toBeInTheDocument();
-    const dot = carouselBtn.querySelector('span.rounded-full');
-    expect(dot?.className).toContain('bg-surface-highest');
-    expect(dot?.className).not.toContain('bg-rose-500');
+    const monogram = carouselBtn.querySelector('span.rounded-full');
+    expect(monogram?.className).toContain('bg-surface-2/50');
+    expect(monogram?.className).not.toContain('bg-rose-500');
+    expect(monogram?.textContent).toContain('–');
+    expect(monogram?.querySelector('.sr-only')?.textContent).toBe('Offen');
     expect(screen.queryByTitle(/\(null\)/)).toBeNull();
   });
 

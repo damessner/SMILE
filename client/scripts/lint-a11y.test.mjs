@@ -137,3 +137,77 @@ describe('lint-a11y heading hierarchy rules', () => {
     assert.match(violations[2], /<h1> inside \.map\(\) callback/);
   });
 });
+
+describe('lint-a11y status indicator rules', () => {
+  it('flags empty title-only status dot spans (self-closing and empty open/close)', () => {
+    const code = `
+      export function BadDots({ active }: { active: boolean }) {
+        return (
+          <div>
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title="Lehrstoff fehlt" />
+            <span className={\`w-2.5 h-2.5 rounded-full \${active ? 'bg-positive' : 'bg-critical'}\`} title="Aktiv"></span>
+            <span className="size-2 rounded-full bg-rose-400" title="Anwesenheit fehlt" />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'BadDots.tsx');
+    assert.equal(violations.length, 3);
+    for (const v of violations) {
+      assert.match(v, /empty <span> status dot with title lacks visible or sr-only text/);
+    }
+  });
+
+  it('allows decorative dots without title and dot spans containing visible or sr-only text', () => {
+    const code = `
+      export function GoodDots() {
+        return (
+          <div>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            <span className="w-2 h-2 rounded-full bg-amber-400" title="Warnung">
+              <span className="sr-only">Warnung</span>
+            </span>
+            <span className="w-5 h-5 rounded-full bg-surface-2" title="Initialen">M</span>
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'GoodDots.tsx'), []);
+  });
+
+  it('flags <StatusIndicator> elements missing a non-empty label prop', () => {
+    const code = `
+      export function BadStatusIndicators() {
+        return (
+          <div>
+            <StatusIndicator tone="caution" />
+            <StatusIndicator label="" tone="error" />
+            <StatusIndicator label="   " tone="success" />
+            <StatusIndicator label={undefined} tone="info" />
+            <StatusIndicator tone="muted"></StatusIndicator>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'BadStatusIndicators.tsx');
+    assert.equal(violations.length, 5);
+    for (const v of violations) {
+      assert.match(v, /<StatusIndicator> requires a non-empty label prop/);
+    }
+  });
+
+  it('allows <StatusIndicator> with non-empty static or dynamic label props', () => {
+    const code = `
+      export function GoodStatusIndicators({ count }: { count: number }) {
+        return (
+          <div>
+            <StatusIndicator label="Aktuelle Stunde" labelVisibility="sr-only" />
+            <StatusIndicator label={\`\${count}x Lehrstoff fehlt\`} count={count} labelVisibility="sr-only" />
+            <StatusIndicator label="Time-Out" count={count} labelVisibility="visible" />
+          </div>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'GoodStatusIndicators.tsx'), []);
+  });
+});
