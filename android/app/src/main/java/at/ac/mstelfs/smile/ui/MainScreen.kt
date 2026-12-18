@@ -43,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
@@ -60,11 +63,12 @@ import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+internal enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
     Lernwerkstatt("Lernwerkstatt", Icons.Default.Schedule),
     Statistik("Schulstatistik", Icons.Default.BarChart),
@@ -72,6 +76,55 @@ private enum class AppTab(val label: String, val icon: androidx.compose.ui.graph
 
 internal fun buildSessionKey(user: User, baseURL: String): String =
     "${user.username}|${user.actUsername.orEmpty()}|$baseURL"
+
+internal fun shouldRefreshActiveBadgeOnManualRefresh(selectedTab: AppTab): Boolean =
+    selectedTab == AppTab.Statistik
+
+internal suspend fun dispatchMainPollingTick(
+    selectedTab: AppTab,
+    schulalltagViewModel: SchulalltagViewModel,
+    lernwerkstattViewModel: LernwerkstattViewModel,
+    refreshActiveBadge: suspend () -> Unit,
+) {
+    when (selectedTab) {
+        AppTab.Schulalltag -> schulalltagViewModel.refreshFromServer()
+        AppTab.Lernwerkstatt -> lernwerkstattViewModel.loadData()
+        AppTab.Statistik -> refreshActiveBadge()
+    }
+}
+
+internal suspend fun runLifecycleAwarePolling(
+    lifecycle: Lifecycle,
+    intervalMs: Long = 30_000L,
+    onTick: suspend () -> Unit,
+) {
+    runForegroundPollingWithGate(
+        intervalMs = intervalMs,
+        repeatWhileForeground = { block ->
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block)
+        },
+        onTick = onTick,
+    )
+}
+
+internal suspend fun runForegroundPollingWithGate(
+    intervalMs: Long = 30_000L,
+    repeatWhileForeground: suspend (suspend CoroutineScope.() -> Unit) -> Unit,
+    onTick: suspend () -> Unit,
+) {
+    var hasEnteredForegroundOnce = false
+    repeatWhileForeground {
+        if (hasEnteredForegroundOnce) {
+            onTick()
+        }
+        hasEnteredForegroundOnce = true
+        while (isActive) {
+            delay(intervalMs)
+            if (!isActive) break
+            onTick()
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,12 +179,22 @@ fun MainScreen(api: ApiClient, user: User) {
             ReleaseNotesStore.markSeen(context, user.username)
             showWhatsNew = true
         }
-        refreshActiveBadge()
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            refreshActiveBadge()
-        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, selectedTab, schulalltagViewModel, lernwerkstattViewModel, api) {
+        runLifecycleAwarePolling(
+            lifecycle = lifecycleOwner.lifecycle,
+            intervalMs = 30_000L,
+            onTick = {
+                dispatchMainPollingTick(
+                    selectedTab = selectedTab,
+                    schulalltagViewModel = schulalltagViewModel,
+                    lernwerkstattViewModel = lernwerkstattViewModel,
+                    refreshActiveBadge = ::refreshActiveBadge,
+                )
+            },
+        )
     }
 
     Scaffold(
@@ -171,7 +234,9 @@ fun MainScreen(api: ApiClient, user: User) {
                     } else {
                         IconButton(onClick = {
                             refreshTrigger++
-                            scope.launch { refreshActiveBadge() }
+                            if (shouldRefreshActiveBadgeOnManualRefresh(selectedTab)) {
+                                scope.launch { refreshActiveBadge() }
+                            }
                         }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
                         }
