@@ -1211,4 +1211,154 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
   });
+
+  it('announces share-link copy, pupil table search counts/empty state, and drill-down drawer status without moving focus', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    let resolveIncidents: ((payload: unknown) => void) | undefined;
+    (api.getStatisticsIncidents as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveIncidents = resolve;
+        }),
+    );
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText('Schulstatistik');
+
+    // 1. Share-link copy confirmation in persistent sr-only LiveRegion without moving focus
+    const copyButton = screen.getByRole('button', { name: /Link kopieren/i });
+    const statusRegionsBefore = screen.getAllByRole('status');
+    expect(statusRegionsBefore.length).toBeGreaterThanOrEqual(2);
+    for (const region of statusRegionsBefore) {
+      expect(region).toHaveAttribute('aria-atomic', 'true');
+      expect(region).toHaveClass('sr-only');
+    }
+
+    copyButton.focus();
+    await userEvent.click(copyButton);
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('status')
+          .some((el) => el.textContent?.includes('Link in die Zwischenablage kopiert.')),
+      ).toBe(true);
+    });
+    expect(document.activeElement).toBe(copyButton);
+
+    // 2. Pupil table search announces debounced match count and empty state without moving focus
+    const searchInput = screen.getByLabelText('Schüler nach Name suchen');
+    searchInput.focus();
+    await userEvent.type(searchInput, 'Anna');
+    await waitFor(
+      () => {
+        expect(
+          screen
+            .getAllByRole('status')
+            .some((el) => el.textContent?.includes('1 Schüler gefunden.')),
+        ).toBe(true);
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    await userEvent.clear(searchInput);
+    await userEvent.type(searchInput, 'Niemand');
+    await waitFor(
+      () => {
+        expect(
+          screen
+            .getAllByRole('status')
+            .some((el) => el.textContent?.includes('Keine Schüler gefunden.')),
+        ).toBe(true);
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    // 3. Drill-down drawer announces loading, match count, and empty state without moving focus
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
+    await userEvent.click(cellBtn);
+
+    const drawer = await screen.findByRole('complementary', { name: 'Vorfallsdetails' });
+    const drawerStatus = within(drawer).getByRole('status');
+    expect(drawerStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(drawerStatus).toHaveClass('sr-only');
+    expect(drawerStatus).toHaveTextContent('Vorfälle werden geladen');
+
+    resolveIncidents?.({
+      items: [
+        {
+          id: 'inc-1',
+          source: 'card',
+          type: 'yellow',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MK',
+          tagId: 'tag-1',
+          tagLabel: 'Störung',
+          note: 'Zwischenrufen',
+          timestamp: new Date(2026, 10, 3, 10, 0, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+        {
+          id: 'inc-2',
+          source: 'card',
+          type: 'red',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'SL',
+          tagId: 'tag-1',
+          tagLabel: 'Störung',
+          note: 'Wiederholte Störung',
+          timestamp: new Date(2026, 10, 3, 10, 15, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    await waitFor(
+      () => {
+        expect(drawerStatus).toHaveTextContent('2 Vorfälle gefunden.');
+      },
+      { timeout: 1000 },
+    );
+
+    // Search inside drawer for zero matches
+    (api.getStatisticsIncidents as any).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    const drawerSearch = within(drawer).getByLabelText('Vorfälle durchsuchen');
+    drawerSearch.focus();
+    await userEvent.type(drawerSearch, 'unbekannt');
+
+    await waitFor(
+      () => {
+        expect(drawerStatus).toHaveTextContent(
+          'Keine passenden Vorfälle für diesen Filter gefunden.',
+        );
+      },
+      { timeout: 1500 },
+    );
+    expect(document.activeElement).toBe(drawerSearch);
+    expect(within(drawer).getByRole('status')).toBe(drawerStatus);
+  });
 });

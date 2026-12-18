@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PupilSelector } from './PupilSelector';
 import type { PupilWithData } from '../../types';
 import type { FolderTab } from './types';
@@ -142,5 +142,68 @@ describe('PupilSelector search and keyboard navigation', () => {
     fireEvent.keyDown(options[0]!, { key: 'ArrowUp' });
     expect(options[2]).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(options[2]);
+  });
+
+  describe('polite live-region search announcements', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('stays silent on mount and announces debounced match counts and Keine Treffer without moving focus', () => {
+      vi.useFakeTimers();
+      const pupils = [
+        makePupil(1, 'Anna Beispiel', 'E1'),
+        makePupil(2, 'Ben Mustermann', 'E2'),
+        makePupil(3, 'Clara Test', 'E1'),
+      ];
+
+      render(
+        <PupilSelector
+          folderTab="offen"
+          openCount={3}
+          submittedCount={0}
+          currentList={pupils}
+          selectedPupilId={1}
+          isAllSubjectsMode={false}
+          subjectCodes={['E']}
+          activeSubjectCode="E"
+          onSelectFolder={vi.fn()}
+          onSelectPupil={vi.fn()}
+          calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+        />,
+      );
+
+      const statusRegion = screen.getByRole('status');
+      expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+      expect(statusRegion).toHaveClass('sr-only');
+      expect(statusRegion).toBeEmptyDOMElement();
+
+      const searchInput = screen.getByLabelText('Schüler*in filtern');
+      searchInput.focus();
+      expect(document.activeElement).toBe(searchInput);
+
+      // Rapid typing settles on the latest count after 200ms
+      fireEvent.change(searchInput, { target: { value: 'E1' } });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(statusRegion).toBeEmptyDOMElement();
+
+      fireEvent.change(searchInput, { target: { value: 'Mustermann' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(statusRegion).toHaveTextContent('1 Schüler*in gefunden.');
+      expect(document.activeElement).toBe(searchInput);
+
+      // Zero matches announces Keine Treffer
+      fireEvent.change(searchInput, { target: { value: 'Niemand' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(statusRegion).toHaveTextContent('Keine Treffer');
+      expect(document.activeElement).toBe(searchInput);
+      expect(screen.getByRole('status')).toBe(statusRegion);
+    });
   });
 });

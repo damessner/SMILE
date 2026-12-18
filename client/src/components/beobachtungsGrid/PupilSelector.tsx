@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, CheckCircle2, Folder, FolderCheck, Search, Users, X } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { IconButton, Listbox, ListboxOption, SegmentedTabs } from '../ui';
+import { IconButton, Listbox, ListboxOption, LiveRegion, SegmentedTabs, formatCountStatus } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -56,6 +56,16 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
   }, [currentList, searchQuery, activeSubjectCode]);
 
   const filteredPupilIds = useMemo(() => filteredList.map((p) => p.id), [filteredList]);
+  const pupilFilterLiveStatus = formatCountStatus(filteredList.length, {
+    singular: 'Schüler*in gefunden.',
+    plural: 'Schüler*innen gefunden.',
+    zero:
+      currentList.length > 0
+        ? 'Keine Treffer'
+        : folderTab === 'offen'
+          ? 'Alle Schüler bewertet!'
+          : 'Noch keine Einreichungen',
+  });
 
   return (
     <div className="w-full lg:w-80 bg-surface-1 border border-hairline rounded-3xl p-3 sm:p-4 flex flex-col max-h-[44vh] lg:max-h-[86vh] overflow-hidden shadow-lg shrink-0">
@@ -172,6 +182,10 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
           )}
         </div>
       )}
+
+      <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>
+        {pupilFilterLiveStatus}
+      </LiveRegion>
 
       {/* Pupil List according to active folder */}
       <Listbox

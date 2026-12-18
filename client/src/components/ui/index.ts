@@ -44,6 +44,8 @@ export {
 } from './StatusBanner';
 export {
   LiveRegion,
+  formatCountStatus,
+  type FormatCountStatusOptions,
   type LiveRegionProps,
   type LiveRegionPoliteness,
 } from './LiveRegion';

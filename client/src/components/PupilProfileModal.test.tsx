@@ -344,4 +344,56 @@ describe('PupilProfileModal Tab 3 history filters', () => {
     expect(document.activeElement).toBe(tabs[2]);
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[2]!.id);
   });
+
+  it('keeps Tab 3 polite LiveRegion silent on mount and announces updated counts and empty states when filters change', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Tolle Mitarbeit im Labor/);
+
+    const tabpanel = screen.getByRole('tabpanel');
+    const statusRegion = tabpanel.querySelector('[role="status"]');
+    expect(statusRegion).not.toBeNull();
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toHaveClass('sr-only');
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rot' }));
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          '1 Verhaltenskarte. Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+
+    const keywordInput = screen.getByLabelText('Stichwort');
+    await userEvent.type(keywordInput, 'unauffindbar');
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          'Keine Verhaltenskarten für die aktuellen Filter gefunden. Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(keywordInput);
+    expect(tabpanel.querySelector('[role="status"]')).toBe(statusRegion);
+  });
 });

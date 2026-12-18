@@ -143,4 +143,67 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(lines[1]).toContain('"Time-Out"');
     expect(lines[1]).toContain('"MEY"');
   });
+
+  it('announces loading, filtered result counts, and zero-match messages in a persistent polite LiveRegion', async () => {
+    let resolveFetch: ((rows: TimeoutItem[]) => void) | undefined;
+    getTimeoutHistoryMock.mockImplementationOnce(
+      () =>
+        new Promise<TimeoutItem[]>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const statusRegion = screen.getByRole('status');
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toHaveClass('sr-only');
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    const classSelect = screen.getByLabelText('Klasse filtern');
+    classSelect.focus();
+    fireEvent.change(classSelect, { target: { value: '4' } });
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent('Lade Verlauf…');
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(classSelect);
+
+    resolveFetch?.([
+      makeHistoryItem({ id: 'h2', pupil_name: 'Elena Novak', class_id: 4, class_name: '4b' }),
+      makeHistoryItem({ id: 'h3', pupil_name: 'Lukas Hofer', class_id: 4, class_name: '4b' }),
+    ]);
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent('2 Lernwerkstatt-Einträge gefunden.');
+      },
+      { timeout: 1000 },
+    );
+    expect(screen.getByRole('status')).toBe(statusRegion);
+
+    getTimeoutHistoryMock.mockResolvedValueOnce([]);
+    fireEvent.change(screen.getByLabelText('Art filtern'), { target: { value: 'cooldown' } });
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          'Keine Lernwerkstatt-Einträge für die gewählten Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+    expect(screen.getByRole('status')).toBe(statusRegion);
+  });
 });
