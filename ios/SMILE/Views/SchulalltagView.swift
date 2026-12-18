@@ -1,5 +1,51 @@
 import SwiftUI
 
+struct PupilRowSummary: Equatable {
+    var greenCount: Int = 0
+    var yellowCount: Int = 0
+    var redCount: Int = 0
+    var timeoutCount: Int = 0
+    var cooldownCount: Int = 0
+    var activeIncident: TimeoutIncident? = nil
+
+    static let empty = PupilRowSummary()
+}
+
+func buildRowSummaries(
+    cards: [ClassCardItem],
+    timeouts: [TimeoutIncident]
+) -> [Int: PupilRowSummary] {
+    var summaries: [Int: PupilRowSummary] = [:]
+
+    for card in cards {
+        switch card.card_type {
+        case "green":
+            summaries[card.pupil_id, default: PupilRowSummary()].greenCount += 1
+        case "yellow":
+            summaries[card.pupil_id, default: PupilRowSummary()].yellowCount += 1
+        case "red":
+            summaries[card.pupil_id, default: PupilRowSummary()].redCount += 1
+        default:
+            break
+        }
+    }
+
+    for incident in timeouts {
+        var summary = summaries[incident.pupil_id] ?? PupilRowSummary()
+        if incident.isCooldown {
+            summary.cooldownCount += 1
+        } else {
+            summary.timeoutCount += 1
+        }
+        if incident.status == "active" && summary.activeIncident == nil {
+            summary.activeIncident = incident
+        }
+        summaries[incident.pupil_id] = summary
+    }
+
+    return summaries
+}
+
 struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
@@ -10,6 +56,7 @@ struct SchulalltagView: View {
     @State private var pupils: [PupilWithData] = []
     @State private var classCards: [ClassCardItem] = []
     @State private var classTimeouts: [TimeoutIncident] = []
+    @State private var rowSummaries: [Int: PupilRowSummary] = [:]
     @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
 
@@ -152,10 +199,6 @@ struct SchulalltagView: View {
             return matchesSearch && matchesRank
         }
     }
-
-        return AnyView(
-            EmptyView()
-        )
 
     var body: some View {
         VStack(spacing: 0) {
@@ -503,92 +546,96 @@ struct SchulalltagView: View {
         }
     }
 
+    @ViewBuilder
     private func pupilRow(for pupil: PupilWithData) -> some View {
         let rank = pupil.effectiveRank(forSubject: displayedSubjectCode)
-        let greenCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "green" }.count
-        let yellowCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "yellow" }.count
-        let redCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "red" }.count
-        let timeoutCount = classTimeouts.filter { $0.pupil_id == pupil.id && !$0.isCooldown }.count
-        let cooldownCount = classTimeouts.filter { $0.pupil_id == pupil.id && $0.isCooldown }.count
-        let activeIncident = classTimeouts.first { $0.pupil_id == pupil.id && $0.status == "active" }
+        let summary = rowSummaries[pupil.id] ?? .empty
         let isSelected = selectedPupilIds.contains(pupil.id)
 
         if isSelectionMode {
-            return AnyView(
-                Button {
-                    togglePupilSelection(pupil.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? Color.blue : Color.clear)
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Circle()
-                                        .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
-                                )
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
-                        }
-
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(rank.color)
-                            .frame(width: 5, height: 36)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(pupil.fullName)
-                                .font(.subheadline.weight(.bold))
+            Button {
+                togglePupilSelection(pupil.id)
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(isSelected ? Color.blue : Color.clear)
+                            .frame(width: 22, height: 22)
+                            .overlay(
+                                Circle()
+                                    .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
+                            )
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text(rank.rawValue)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(rank.color)
                         }
-
-                        Spacer(minLength: 4)
-                        countersBlock(
-                            green: greenCount,
-                            yellow: yellowCount,
-                            red: redCount,
-                            timeout: timeoutCount,
-                            cooldown: cooldownCount
-                        )
                     }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            )
-        }
 
-        return AnyView(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(rank.color)
+                        .frame(width: 5, height: 36)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pupil.fullName)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(rank.rawValue)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(rank.color)
+                    }
+
+                    Spacer(minLength: 4)
+                    countersBlock(
+                        green: summary.greenCount,
+                        yellow: summary.yellowCount,
+                        red: summary.redCount,
+                        timeout: summary.timeoutCount,
+                        cooldown: summary.cooldownCount
+                    )
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
             ViewThatFits(in: .horizontal) {
                 // Wide layout (iPad / Landscape)
                 HStack(spacing: 10) {
-                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: summary.activeIncident)
                     Spacer(minLength: 4)
-                    countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
-                    actionButtonsBlock(for: pupil, activeIncident: activeIncident)
+                    countersBlock(
+                        green: summary.greenCount,
+                        yellow: summary.yellowCount,
+                        red: summary.redCount,
+                        timeout: summary.timeoutCount,
+                        cooldown: summary.cooldownCount
+                    )
+                    actionButtonsBlock(for: pupil, activeIncident: summary.activeIncident)
                 }
 
                 // Compact layout (iPhone Portrait)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: summary.activeIncident)
                         Spacer()
-                        countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
+                        countersBlock(
+                            green: summary.greenCount,
+                            yellow: summary.yellowCount,
+                            red: summary.redCount,
+                            timeout: summary.timeoutCount,
+                            cooldown: summary.cooldownCount
+                        )
                     }
                     HStack {
                         Spacer()
-                        actionButtonsBlock(for: pupil, activeIncident: activeIncident)
+                        actionButtonsBlock(for: pupil, activeIncident: summary.activeIncident)
                     }
                 }
             }
             .padding(.vertical, 4)
-        )
+        }
     }
 
     private func togglePupilSelection(_ pupilId: Int) {
@@ -975,6 +1022,7 @@ struct SchulalltagView: View {
             self.pupils = pData.pupils
             self.classCards = cData
             self.classTimeouts = tData
+            self.rowSummaries = buildRowSummaries(cards: cData, timeouts: tData)
             if let active = activeData {
                 onActiveCountChanged(active.count)
             }

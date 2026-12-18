@@ -517,8 +517,7 @@ fun SchulalltagScreen(
                         PupilRow(
                             pupil = pupil,
                             subjectCode = displayedSubjectCode,
-                            cards = classCards,
-                            timeouts = classTimeouts,
+                            summary = uiState.pupilRowSummaries[pupil.id] ?: PupilRowSummary.EMPTY,
                             isReadOnly = isReadOnly,
                             isSelectionMode = isSelectionMode,
                             isSelected = pupil.id in selectedPupilIds,
@@ -727,8 +726,7 @@ private fun RankChip(
 private fun PupilRow(
     pupil: PupilWithData,
     subjectCode: String?,
-    cards: List<ClassCardItem>,
-    timeouts: List<TimeoutIncident>,
+    summary: PupilRowSummary,
     isReadOnly: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -738,12 +736,7 @@ private fun PupilRow(
 ) {
     val view = LocalView.current
     val rank = pupil.effectiveRank(subjectCode)
-    val greenCount = cards.count { it.pupilId == pupil.id && it.cardType == "green" }
-    val yellowCount = cards.count { it.pupilId == pupil.id && it.cardType == "yellow" }
-    val redCount = cards.count { it.pupilId == pupil.id && it.cardType == "red" }
-    val timeoutCount = timeouts.count { it.pupilId == pupil.id && !it.isCooldown }
-    val cooldownCount = timeouts.count { it.pupilId == pupil.id && it.isCooldown }
-    val activeIncident = timeouts.firstOrNull { it.pupilId == pupil.id && it.status == "active" }
+    val activeIncident = summary.activeIncident
 
     val rowBackground = if (isSelectionMode && isSelected) {
         Color(0xFF4D8EFF).copy(alpha = 0.14f)
@@ -820,7 +813,13 @@ private fun PupilRow(
                     }
                 }
             }
-            CountersBlock(greenCount, yellowCount, redCount, timeoutCount, cooldownCount)
+            CountersBlock(
+                summary.greenCount,
+                summary.yellowCount,
+                summary.redCount,
+                summary.timeoutCount,
+                summary.cooldownCount,
+            )
         }
         if (!isSelectionMode) {
             Row(
