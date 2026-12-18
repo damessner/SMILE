@@ -1009,6 +1009,9 @@ struct BehaviorTagGrid: View {
     let tags: [BehaviorTag]
     @Binding var selectedTagId: String?
     let accentColor: Color
+    var isDisabled: Bool = false
+    var instantSubmit: Bool = false
+    var onTagTap: ((String?) -> Void)? = nil
 
     private var filteredTags: [BehaviorTag] {
         tags
@@ -1026,13 +1029,16 @@ struct BehaviorTagGrid: View {
 
     var body: some View {
         if !filteredTags.isEmpty {
-            Section("Schulweite Verhaltenstags") {
+            Section {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(filteredTags) { tag in
                         let isSelected = selectedTagId == tag.id
                         Button {
+                            guard !isDisabled else { return }
                             Haptics.impact(.light)
-                            selectedTagId = isSelected ? nil : tag.id
+                            let nextTagId = isSelected ? nil : tag.id
+                            selectedTagId = nextTagId
+                            onTagTap?(nextTagId)
                         } label: {
                             HStack(spacing: 6) {
                                 Text(tag.label)
@@ -1044,6 +1050,10 @@ struct BehaviorTagGrid: View {
                                     Image(systemName: "checkmark.circle.fill")
                                         .font(.caption)
                                         .foregroundStyle(accentColor)
+                                } else if instantSubmit {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(accentColor.opacity(0.75))
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
@@ -1061,11 +1071,109 @@ struct BehaviorTagGrid: View {
                                     )
                             )
                             .foregroundStyle(isSelected ? .white : .primary)
+                            .opacity(isDisabled ? 0.5 : 1.0)
                         }
                         .buttonStyle(.plain)
+                        .disabled(isDisabled)
                     }
                 }
                 .padding(.vertical, 4)
+            } header: {
+                HStack {
+                    Text("Schulweite Verhaltenstags")
+                    Spacer()
+                    if instantSubmit {
+                        Text("Tippen vergibt sofort")
+                            .font(.caption2.weight(.semibold))
+                            .textCase(nil)
+                            .foregroundStyle(accentColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct LessonSlotSummarySection: View {
+    @Binding var isRetroactive: Bool
+    @Binding var retroactiveDate: Date
+    @Binding var retroactivePeriod: Int
+    let outsideLesson: Bool
+    let isTimeout: Bool
+    let accentColor: Color
+
+    @State private var expanded = false
+
+    private var dateLabel: String {
+        let cal = Calendar.current
+        if cal.isDateInToday(retroactiveDate) { return "Heute" }
+        if cal.isDateInYesterday(retroactiveDate) { return "Gestern" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd.MM."
+        return formatter.string(from: retroactiveDate)
+    }
+
+    private var summaryText: String {
+        let suffix = (!isRetroactive || outsideLesson) ? " (Standard)" : ""
+        return "Stunde: \(dateLabel), \(retroactivePeriod). Stunde\(suffix)"
+    }
+
+    var body: some View {
+        Section {
+            HStack(spacing: 8) {
+                Image(systemName: "clock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(summaryText)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button(expanded ? "Fertig" : "Ändern") {
+                    expanded.toggle()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accentColor)
+            }
+
+            if expanded {
+                Toggle(
+                    isTimeout
+                        ? "Nachtrag für vergangene Stunde"
+                        : "Stunde / Nachtrag zuordnen",
+                    isOn: $isRetroactive
+                )
+                if !isTimeout && outsideLesson && isRetroactive {
+                    Text("Außerhalb einer laufenden Unterrichtsstunde — vorgeschlagene Stunde wird automatisch verwendet.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                DatePicker(
+                    "Datum",
+                    selection: Binding(
+                        get: { retroactiveDate },
+                        set: { newDate in
+                            if !isRetroactive { isRetroactive = true }
+                            retroactiveDate = newDate
+                        }
+                    ),
+                    in: Calendar.current.date(byAdding: .day, value: -6, to: Date())!...Date(),
+                    displayedComponents: .date
+                )
+                Picker(
+                    "Unterrichtsstunde",
+                    selection: Binding(
+                        get: { retroactivePeriod },
+                        set: { newPeriod in
+                            if !isRetroactive { isRetroactive = true }
+                            retroactivePeriod = newPeriod
+                        }
+                    )
+                ) {
+                    ForEach(1...10, id: \.self) { p in
+                        Text("\(p). Stunde").tag(p)
+                    }
+                }
             }
         }
     }
@@ -1144,8 +1252,16 @@ struct ActionConfirmSheet: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    private var isRedCard: Bool {
+        action.kind == .red
+    }
+
+    private var isStandardCard: Bool {
+        action.kind == .green || action.kind == .yellow
+    }
+
     private var isCard: Bool {
-        action.kind == .green || action.kind == .yellow || action.kind == .red
+        isStandardCard || isRedCard
     }
 
     private var requiresTagOrNote: Bool {
@@ -1153,10 +1269,14 @@ struct ActionConfirmSheet: View {
     }
 
     private var hasReason: Bool {
-        if isCard {
+        if isRedCard {
             return !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         return selectedTagId != nil || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var instantTagSubmit: Bool {
+        isStandardCard && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var noteSectionTitle: String {
@@ -1165,8 +1285,12 @@ struct ActionConfirmSheet: View {
             return selectedTagId == nil
                 ? "Arbeitsauftrag / Notiz (Pflichtfeld ohne Tag)"
                 : "Arbeitsauftrag / Notiz (optional)"
-        case .green, .yellow, .red:
+        case .red:
             return "Begründung / Freitext-Notiz (Pflichtfeld)"
+        case .green, .yellow:
+            return selectedTagId == nil
+                ? "Begründung / Notiz (optional bei Tag)"
+                : "Begründung / Notiz (optional mit Tag)"
         default:
             return "Notiz / Begründung (optional)"
         }
@@ -1206,7 +1330,14 @@ struct ActionConfirmSheet: View {
                     targetType: action.kind.targetType,
                     tags: behaviorTags,
                     selectedTagId: $selectedTagId,
-                    accentColor: action.kind.accentColor
+                    accentColor: action.kind.accentColor,
+                    isDisabled: isSubmitting,
+                    instantSubmit: instantTagSubmit,
+                    onTagTap: { nextTagId in
+                        if let nextTagId, instantTagSubmit, !isSubmitting {
+                            Task { await submit(tagIdOverride: nextTagId) }
+                        }
+                    }
                 )
 
                 Section(noteSectionTitle) {
@@ -1221,32 +1352,14 @@ struct ActionConfirmSheet: View {
                 }
 
                 if action.kind == .timeout || isCard {
-                    Section("Stundenzuordnung / Zeitpunkt") {
-                        Toggle(
-                            action.kind == .timeout
-                                ? "Nachtrag für vergangene Stunde"
-                                : "Stunde / Nachtrag zuordnen",
-                            isOn: $isRetroactive
-                        )
-                        if isCard && outsideLesson && isRetroactive {
-                            Text("Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                        if isRetroactive {
-                            DatePicker(
-                                "Datum",
-                                selection: $retroactiveDate,
-                                in: Calendar.current.date(byAdding: .day, value: -6, to: Date())!...Date(),
-                                displayedComponents: .date
-                            )
-                            Picker("Unterrichtsstunde", selection: $retroactivePeriod) {
-                                ForEach(1...10, id: \.self) { p in
-                                    Text("\(p). Stunde").tag(p)
-                                }
-                            }
-                        }
-                    }
+                    LessonSlotSummarySection(
+                        isRetroactive: $isRetroactive,
+                        retroactiveDate: $retroactiveDate,
+                        retroactivePeriod: $retroactivePeriod,
+                        outsideLesson: outsideLesson,
+                        isTimeout: action.kind == .timeout,
+                        accentColor: action.kind.accentColor
+                    )
                 }
             }
             .onAppear {
@@ -1276,12 +1389,14 @@ struct ActionConfirmSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func submit() async {
+    private func submit(tagIdOverride: String? = nil) async {
+        guard !isSubmitting else { return }
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
 
         do {
+            let effectiveTagId = tagIdOverride ?? selectedTagId
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd"
             let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
@@ -1289,22 +1404,22 @@ struct ActionConfirmSheet: View {
 
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: effectiveTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: effectiveTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: effectiveTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
             case .timeout:
                 try await api.sendToTimeout(
                     pupilId: action.pupil.id,
                     classId: classId,
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                    tagId: selectedTagId,
+                    tagId: effectiveTagId,
                     retroactiveDate: dateKey,
                     retroactivePeriod: periodVal
                 )
             case .cooldown:
-                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
+                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: effectiveTagId)
             }
             Haptics.notify(.success)
             onSuccess()
@@ -1375,35 +1490,27 @@ struct BulkCardConfirmSheet: View {
                     targetType: cardKind.rawValue,
                     tags: behaviorTags,
                     selectedTagId: $selectedTagId,
-                    accentColor: cardKind.accentColor
+                    accentColor: cardKind.accentColor,
+                    isDisabled: isSubmitting
                 )
 
-                Section("Begründung / Freitext-Notiz (Pflichtfeld)") {
+                Section(
+                    selectedTagId == nil
+                        ? "Begründung / Notiz (optional bei Tag)"
+                        : "Begründung / Notiz (optional mit Tag)"
+                ) {
                     TextField("Gemeinsame Notiz für alle ausgewählten Schüler*innen…", text: $note, axis: .vertical)
                         .lineLimit(3...5)
                 }
 
-                Section("Stundenzuordnung / Zeitpunkt") {
-                    Toggle("Stunde / Nachtrag zuordnen", isOn: $isRetroactive)
-                    if outsideLesson && isRetroactive {
-                        Text("Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    if isRetroactive {
-                        DatePicker(
-                            "Datum",
-                            selection: $retroactiveDate,
-                            in: Calendar.current.date(byAdding: .day, value: -6, to: Date())!...Date(),
-                            displayedComponents: .date
-                        )
-                        Picker("Unterrichtsstunde", selection: $retroactivePeriod) {
-                            ForEach(1...10, id: \.self) { p in
-                                Text("\(p). Stunde").tag(p)
-                            }
-                        }
-                    }
-                }
+                LessonSlotSummarySection(
+                    isRetroactive: $isRetroactive,
+                    retroactiveDate: $retroactiveDate,
+                    retroactivePeriod: $retroactivePeriod,
+                    outsideLesson: outsideLesson,
+                    isTimeout: false,
+                    accentColor: cardKind.accentColor
+                )
             }
             .onAppear {
                 let status = smileLessonStatus()
@@ -1423,7 +1530,11 @@ struct BulkCardConfirmSheet: View {
                         Task { await submit() }
                     }
                     .fontWeight(.bold)
-                    .disabled(isSubmitting || selectedPupils.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(
+                        isSubmitting
+                            || selectedPupils.isEmpty
+                            || (selectedTagId == nil && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    )
                 }
             }
         }

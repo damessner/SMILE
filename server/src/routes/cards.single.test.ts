@@ -15,6 +15,13 @@ const state = vi.hoisted(() => ({
     unknown
   > | null,
   existingCard: null as Record<string, unknown> | null,
+  behaviorTags: [] as Array<{
+    id: string;
+    targetType: string;
+    label: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>,
   insertedCards: [] as Array<Record<string, unknown>>,
   insertedAudits: [] as Array<{ table: string | null; values: Record<string, unknown> }>,
   yellowCounts: [] as Array<{ pupilId: number; count: number }>,
@@ -87,6 +94,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
           if (tableName(table) === 'teachers') {
             return {
               limit: async () => [{ shortName: state.teacherShort }],
+            };
+          }
+          if (tableName(table) === 'behavior_tags') {
+            return {
+              limit: async () => state.behaviorTags.slice(0, 1),
             };
           }
           if (fields && 'count' in fields) {
@@ -235,6 +247,7 @@ beforeEach(() => {
   (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = true;
   state.insertedCards = [];
   state.insertedAudits = [];
+  state.behaviorTags = [];
   state.yellowCounts = [];
   state.autoSyncCards = true;
   state.teacherShort = 'MUE';
@@ -412,6 +425,93 @@ describe('POST /api/cards (single-card issuance regressions)', () => {
     expect(queueWebUntisEventMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'green', pupilName: 'Bert Beispiel', teacherShort: 'MUE' }),
     );
+  });
+
+  it('accepts green and yellow cards with a valid tagId and empty note, forwarding tag label to WebUntis and notifications', async () => {
+    const TAG_GREEN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    state.behaviorTags = [
+      {
+        id: TAG_GREEN,
+        targetType: 'green',
+        label: 'Vorbildliches Engagement',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+    state.autoSyncCards = true;
+
+    const greenRes = await postCard({
+      pupilId: 22,
+      classId: 2,
+      cardType: 'green',
+      note: '',
+      tagId: TAG_GREEN,
+    });
+    expect(greenRes.statusCode).toBe(201);
+    expect(greenRes.json().card).toMatchObject({
+      cardType: 'green',
+      note: null,
+      tagId: TAG_GREEN,
+      tagLabel: 'Vorbildliches Engagement',
+    });
+    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'green',
+        note: 'Vorbildliches Engagement',
+      }),
+    );
+    expect(queueNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: 'Vorbildliches Engagement',
+      }),
+    );
+
+    const TAG_YELLOW = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    state.behaviorTags = [
+      {
+        id: TAG_YELLOW,
+        targetType: 'yellow',
+        label: 'Unterrichtsstörung',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+    const yellowRes = await postCard({
+      pupilId: 22,
+      classId: 2,
+      cardType: 'yellow',
+      tagId: TAG_YELLOW,
+    });
+    expect(yellowRes.statusCode).toBe(201);
+    expect(yellowRes.json().card).toMatchObject({
+      cardType: 'yellow',
+      note: null,
+      tagId: TAG_YELLOW,
+      tagLabel: 'Unterrichtsstörung',
+    });
+  });
+
+  it('still rejects red cards with an empty note even when a valid tagId is provided', async () => {
+    const TAG_RED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    state.behaviorTags = [
+      {
+        id: TAG_RED,
+        targetType: 'red',
+        label: 'Körperliche Gewalt',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+
+    const res = await postCard({
+      pupilId: 22,
+      classId: 2,
+      cardType: 'red',
+      note: '   ',
+      tagId: TAG_RED,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(state.insertedCards).toHaveLength(0);
   });
 
   it('keeps hasPersistedTeacherActor after class and pupil checks in POST /api/cards', async () => {

@@ -719,6 +719,7 @@ describe('school-wide Alle Klassen view', () => {
 
     expect(await screen.findByText(/Klasse 4b\)/)).toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Hilfsbereit in Mathematik');
+    await userEvent.click(screen.getByRole('button', { name: 'Ändern' }));
     const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
     if (retroCheckbox.checked) await userEvent.click(retroCheckbox);
     await userEvent.click(screen.getByRole('button', { name: 'Karte jetzt vergeben' }));
@@ -2265,6 +2266,7 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       expect(screen.getByText(/Grüne Karte an 2 Schüler\*innen vergeben/)).toBeInTheDocument();
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Starke Gruppenarbeit');
+      await user.click(screen.getByRole('button', { name: 'Ändern' }));
       const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
       if (retroCheckbox.checked) await user.click(retroCheckbox);
 
@@ -2686,6 +2688,60 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       await waitFor(() => {
         expect(noteInput).toHaveValue('');
       });
+
+      // Switching QuickInlineNoteBar toggle to Gelb triggers zero parent re-renders and saves a yellow card with undo
+      schulalltagRenderSpy.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Gelb' }));
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+      expect(noteInput).toHaveAttribute('placeholder', 'Kurznotiz hinzufügen (als gelbe Karte)...');
+
+      fireEvent.change(noteInput, { target: { value: 'Arbeitsmaterial vergessen' } });
+      expect(schulalltagRenderSpy).toHaveBeenCalledTimes(0);
+
+      vi.mocked(api.issueCard).mockResolvedValueOnce({ success: true, card: { id: 'c-yellow-1' } } as any);
+      vi.mocked(api.revokeCard).mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+      await waitFor(() => {
+        expect(vi.mocked(api.issueCard)).toHaveBeenCalledWith(1, CLASS_ID, 'yellow', 'Arbeitsmaterial vergessen');
+      });
+      const undoBtns = await screen.findAllByRole('button', { name: 'Rückgängig' });
+      fireEvent.click(undoBtns.at(-1)!);
+      await waitFor(() => {
+        expect(vi.mocked(api.revokeCard)).toHaveBeenCalledWith('c-yellow-1');
+      });
+
+      // Offline yellow inline note queues with cardType: 'yellow'
+      const { offlineOutbox } = await import('../services/offlineOutbox');
+      vi.mocked(api.apiJson).mockClear();
+      Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false });
+      try {
+        fireEvent.change(noteInput, { target: { value: 'Offline Gelb' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
+        await waitFor(() => {
+          expect(noteInput).toHaveValue('');
+        });
+        expect(offlineOutbox.getSnapshot().pendingCount).toBe(1);
+
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+        await act(async () => {
+          await offlineOutbox.flush();
+        });
+        expect(vi.mocked(api.apiJson)).toHaveBeenCalledWith(
+          '/cards',
+          expect.objectContaining({
+            method: 'POST',
+            body: JSON.stringify({
+              pupilId: 1,
+              classId: CLASS_ID,
+              cardType: 'yellow',
+              note: 'Offline Gelb',
+            }),
+          }),
+        );
+      } finally {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+        offlineOutbox.clear();
+      }
     } finally {
       schulalltagRenderSpy.mockRestore();
     }
@@ -3008,6 +3064,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Super');
+      await user.click(screen.getByRole('button', { name: 'Ändern' }));
       const retroCheckbox1 = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
       if (retroCheckbox1.checked) await user.click(retroCheckbox1);
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
@@ -3040,6 +3097,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       // Select tag, enter mandatory note and queue offline -> flush verifies tagId is forwarded
       await user.click(tagBtn2);
       await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Freundlicher Umgang');
+      await user.click(screen.getByRole('button', { name: 'Ändern' }));
       const retroCheckbox2 = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
       if (retroCheckbox2.checked) await user.click(retroCheckbox2);
       Object.defineProperty(window.navigator, 'onLine', {
@@ -3252,6 +3310,105 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         'Aktuell keine Schüler im Time-Out oder Cool-Down!',
       );
       expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
+    });
+  });
+
+  describe('one-tap preset tag awards and collapsed lesson slot summary', () => {
+    it('awards a single green card on one preset tag chip tap with empty note, shows Rückgängig undo toast, and keeps explicit confirm when note is typed', async () => {
+      const api = await import('../services/api');
+      const user = userEvent.setup();
+      vi.mocked(api.issueCard).mockClear();
+      vi.mocked(api.revokeCard).mockClear();
+
+      const tagSpy = vi.spyOn(useBehaviorTagsModule, 'useBehaviorTags').mockReturnValue({
+        tags: [
+          {
+            id: 'tag-green-1',
+            targetType: 'green',
+            label: 'Vorbildliches Engagement',
+            isActive: true,
+            sortOrder: 1,
+          },
+          {
+            id: 'tag-green-2',
+            targetType: 'green',
+            label: 'Hilfsbereitschaft',
+            isActive: true,
+            sortOrder: 2,
+          },
+        ],
+        loading: false,
+        refresh: vi.fn(),
+        setTags: vi.fn(),
+      } as any);
+
+      try {
+        vi.mocked(api.issueCard).mockResolvedValueOnce({
+          success: true,
+          card: { id: 'instant-card-1' },
+        } as any);
+
+        renderSchulalltag([pupil(1, 'Anna Gruber')]);
+        await screen.findByText('Anna Gruber');
+
+        // Tap 1: open green card modal
+        await user.click(screen.getByRole('button', { name: 'Grüne Karte für Anna Gruber' }));
+
+        expect(await screen.findByText('Tippen vergibt sofort')).toBeInTheDocument();
+        // Lesson slot is collapsed into a single summary row with Ändern button
+        expect(screen.getByText(/Stunde:/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ändern' })).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i })).toBeNull();
+
+        // Tap 2: tap preset tag chip -> submits immediately without clicking confirm
+        await user.click(screen.getByRole('button', { name: 'Vorbildliches Engagement' }));
+
+        await waitFor(() => {
+          expect(api.issueCard).toHaveBeenCalledTimes(1);
+        });
+        const firstCall = vi.mocked(api.issueCard).mock.calls[0]!;
+        expect(firstCall[0]).toBe(1);
+        expect(firstCall[1]).toBe(CLASS_ID);
+        expect(firstCall[2]).toBe('green');
+        expect(firstCall[3]).toBe('');
+        expect(firstCall[4]).toBe('tag-green-1');
+
+        // Modal closes and Rückgängig undo toast appears
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
+        await user.click(undoBtn);
+        await waitFor(() => {
+          expect(api.revokeCard).toHaveBeenCalledWith('instant-card-1');
+        });
+
+        // When a note is already typed, tapping a tag chip selects it without immediately submitting
+        vi.mocked(api.issueCard).mockClear();
+        vi.mocked(api.issueCard).mockResolvedValueOnce({
+          success: true,
+          card: { id: 'manual-card-2' },
+        } as any);
+
+        await user.click(screen.getByRole('button', { name: 'Grüne Karte für Anna Gruber' }));
+        await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Zusatznotiz');
+        expect(screen.queryByText('Tippen vergibt sofort')).toBeNull();
+
+        const tagBtn = screen.getByRole('button', { name: 'Hilfsbereitschaft' });
+        await user.click(tagBtn);
+        expect(tagBtn).toHaveAttribute('aria-pressed', 'true');
+        expect(api.issueCard).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: 'Karte jetzt vergeben' }));
+        await waitFor(() => {
+          expect(api.issueCard).toHaveBeenCalledTimes(1);
+        });
+        const secondCall = vi.mocked(api.issueCard).mock.calls[0]!;
+        expect(secondCall[3]).toBe('Zusatznotiz');
+        expect(secondCall[4]).toBe('tag-green-2');
+      } finally {
+        tagSpy.mockRestore();
+      }
     });
   });
 });
