@@ -1,19 +1,17 @@
-import { AlertTriangle, WifiOff, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, WifiOff, RefreshCw, X } from 'lucide-react';
 import { StatusBanner } from '../../components/ui/StatusBanner';
-import type { WebUntisOutboxResponse } from '../../services/api';
+import type { WebUntisOutboxResponse, YellowCardAlert } from '../../services/api';
 import { isWebUntisAuthError } from '../hooks/useWebUntisOutbox';
 
-export interface YellowCardAlert {
-  pupil_id: number;
-  pupil_name: string;
-  class_name: string;
-  yellow_count: number;
-}
+export type { YellowCardAlert };
 
 export interface AppBannersProps {
   yellowAlertError: string | null;
   yellowAlerts: YellowCardAlert[];
   onRetryAlerts: () => void;
+  onSelectYellowAlert?: (alert: YellowCardAlert) => void;
+  onOpenKvDigest?: () => void;
   isLockedByConference: boolean;
   isOnline?: boolean;
   connectionError?: string | null;
@@ -30,10 +28,13 @@ export interface AppBannersProps {
   onOpenQueueDrawer?: () => void;
 }
 
-/** Alert-load failure, offline/reconnect outbox, WebUntis sync error, and conference-lock notices shown above the main content. */
+/** Alert-load failure, yellow-card threshold warnings, offline/reconnect outbox, WebUntis sync error, and conference-lock notices shown above the main content. */
 export function AppBanners({
   yellowAlertError,
+  yellowAlerts,
   onRetryAlerts,
+  onSelectYellowAlert,
+  onOpenKvDigest,
   isLockedByConference,
   isOnline = true,
   connectionError = null,
@@ -49,6 +50,18 @@ export function AppBanners({
   onOpenWebUntisConnect,
   onOpenQueueDrawer,
 }: AppBannersProps) {
+  const [dismissedAlertsKey, setDismissedAlertsKey] = useState<string | null>(null);
+
+  const alertsKey = yellowAlerts
+    .map((a) => `${a.pupil_id}:${a.yellow_count}`)
+    .sort()
+    .join(',');
+  const showYellowAlertBanner = yellowAlerts.length > 0 && dismissedAlertsKey !== alertsKey;
+  const yellowAlertSummary =
+    yellowAlerts.length === 1
+      ? 'Gelbe-Karten-Hinweis · 1 Schüler*in ab 2 Gelben Karten'
+      : `Gelbe-Karten-Hinweis · ${yellowAlerts.length} Schüler*innen ab 2 Gelben Karten`;
+
   const showReconnectBanner = !isOnline || Boolean(connectionError) || queuedCount > 0;
   const activePending = pendingCount ?? Math.max(0, queuedCount - failedCount);
   const savedLabel =
@@ -179,6 +192,54 @@ export function AppBanners({
             )}
           </div>
         </StatusBanner>
+      )}
+
+      {/* Active Yellow-Card Threshold Alerts Banner */}
+      {showYellowAlertBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="yellow-card-alert-banner"
+          className="bg-accent/10 border-b border-accent/30 px-3 sm:px-6 py-2"
+        >
+          <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+              <div className="flex items-center gap-2 text-accent font-semibold text-xs shrink-0">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{yellowAlertSummary}</span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {yellowAlerts.map((alert) => (
+                  <button
+                    key={`${alert.pupil_id}-${alert.class_name}`}
+                    type="button"
+                    onClick={() => onSelectYellowAlert?.(alert)}
+                    className="pressable focus-ring px-2.5 py-1 rounded-full bg-surface-1 border border-accent/40 text-accent hover:bg-surface-2 text-2xs font-semibold tabular-nums transition"
+                  >
+                    {alert.pupil_name} ({alert.class_name} · {alert.yellow_count} Gelbe)
+                  </button>
+                ))}
+              </div>
+              {onOpenKvDigest && (
+                <button
+                  type="button"
+                  onClick={onOpenKvDigest}
+                  className="pressable focus-ring px-2.5 py-1 rounded-lg bg-accent hover:brightness-105 text-on-accent text-2xs font-bold transition shrink-0"
+                >
+                  KV-Übersicht öffnen
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedAlertsKey(alertsKey)}
+              aria-label="Hinweis schließen"
+              className="focus-ring p-1 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-2 transition shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Alert Load Error Banner */}

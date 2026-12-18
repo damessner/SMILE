@@ -12,6 +12,9 @@ struct SchulalltagView: View {
     @State private var classTimeouts: [TimeoutIncident] = []
     @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
+    @State private var yellowAlerts: [YellowCardAlert] = []
+    @State private var escalations: TimeoutEscalationsResponse?
+    @State private var showKvDigestSheet = false
 
     @State private var searchQuery = ""
     @State private var selectedRankFilter: AssessmentRank? = nil
@@ -371,6 +374,21 @@ struct SchulalltagView: View {
             )
             .environmentObject(api)
         }
+        .sheet(isPresented: $showKvDigestSheet) {
+            if let cls = currentClass {
+                KvDigestSheet(
+                    schoolClass: cls,
+                    pupils: pupils,
+                    cards: classCards,
+                    timeouts: classTimeouts,
+                    yellowAlerts: yellowAlerts.filter { $0.class_id == cls.id || $0.class_name == cls.name },
+                    escalations: {
+                        let all = (escalations?.pendingEscalations ?? []) + (escalations?.handledEscalations ?? [])
+                        return all.filter { $0.classId == cls.id || $0.className == cls.name }
+                    }()
+                )
+            }
+        }
         .onReceive(api.outbox.$lastFlushedAt.dropFirst()) { _ in
             if let cid = selectedClassId {
                 Task { await loadClassDetails(classId: cid) }
@@ -441,11 +459,16 @@ struct SchulalltagView: View {
                 HStack(spacing: 8) {
                     Menu {
                         ForEach(classes) { cls in
+                            let alertCount = yellowAlerts.filter { $0.class_id == cls.id || $0.class_name == cls.name }.count
                             Button {
                                 selectedClassId = cls.id
                             } label: {
                                 HStack {
-                                    Text("Klasse \(cls.name)")
+                                    Text(
+                                        "Klasse \(cls.name)"
+                                            + (cls.isKv == true ? " · KV" : "")
+                                            + (alertCount > 0 ? " (\(alertCount))" : "")
+                                    )
                                     if cls.id == selectedClassId {
                                         Image(systemName: "checkmark")
                                     }
@@ -457,6 +480,14 @@ struct SchulalltagView: View {
                             Image(systemName: "graduationcap.fill")
                             Text("Klasse \(currentClass?.name ?? "–")")
                                 .fontWeight(.bold)
+                            if currentClass?.isKv == true {
+                                Text("KV")
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color.purple.opacity(0.35), in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
                         }
@@ -465,6 +496,46 @@ struct SchulalltagView: View {
                         .padding(.vertical, 7)
                         .background(Color.blue.opacity(0.22), in: Capsule())
                         .foregroundStyle(.white)
+                    }
+
+                    if currentClass?.isKv == true {
+                        let kvClass = currentClass
+                        let kvAlertCount = yellowAlerts.filter {
+                            $0.class_id == kvClass?.id || $0.class_name == kvClass?.name
+                        }.count
+                        let kvEscCount = (escalations?.pendingEscalations ?? []).filter {
+                            $0.classId == kvClass?.id || $0.className == kvClass?.name
+                        }.count
+                        let kvBadge = kvAlertCount + kvEscCount
+
+                        Button {
+                            Haptics.impact(.light)
+                            showKvDigestSheet = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "list.clipboard")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.orange)
+                                Text("KV-Übersicht")
+                                    .font(.caption.weight(.bold))
+                                if kvBadge > 0 {
+                                    Text("\(kvBadge)")
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.orange, in: Capsule())
+                                        .foregroundStyle(.black)
+                                }
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
+                            .overlay(
+                                Capsule().stroke(Color.orange.opacity(0.4), lineWidth: 1)
+                            )
+                            .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     Divider().frame(height: 20)
@@ -930,16 +1001,26 @@ struct SchulalltagView: View {
             async let timetableReq = try? api.getCurrentTimetable()
             async let activeReq = try? api.getActiveTimeouts()
             async let tagsReq = try? api.getBehaviorTags()
+            async let alertsReq = try? api.getYellowCardAlerts()
 
             let loadedClasses = try await classesReq
             let loadedTimetable = await timetableReq
             let activeTimeouts = await activeReq
             let loadedTags = await tagsReq
+            let loadedAlerts = await alertsReq
 
-            self.classes = loadedClasses.filter { $0.id != 999 }
+            self.classes = loadedClasses
+                .filter { $0.id != 999 }
+                .sorted { ($0.isKv == true) && ($1.isKv != true) }
             self.timetable = loadedTimetable
             if let tags = loadedTags {
                 self.behaviorTags = tags
+            }
+            if let alerts = loadedAlerts {
+                self.yellowAlerts = alerts
+            }
+            if self.classes.contains(where: { $0.isKv == true }) {
+                self.escalations = try? await api.getTimeoutEscalations()
             }
             if let active = activeTimeouts {
                 onActiveCountChanged(active.count)
@@ -988,11 +1069,21 @@ struct SchulalltagView: View {
     private func refreshFromServer() async {
         async let timetableReq = try? api.getCurrentTimetable()
         async let activeReq = try? api.getActiveTimeouts()
+        async let alertsReq = try? api.getYellowCardAlerts()
 
         let loadedTimetable = await timetableReq
         let activeTimeouts = await activeReq
+        let loadedAlerts = await alertsReq
 
         self.timetable = loadedTimetable
+        if let alerts = loadedAlerts {
+            self.yellowAlerts = alerts
+        }
+        if self.classes.contains(where: { $0.isKv == true }) {
+            if let loadedEscalations = try? await api.getTimeoutEscalations() {
+                self.escalations = loadedEscalations
+            }
+        }
         if let active = activeTimeouts {
             onActiveCountChanged(active.count)
         }
@@ -1807,5 +1898,232 @@ struct PupilHistorySheet: View {
             return out.string(from: date)
         }
         return String(iso.prefix(16))
+    }
+}
+
+// MARK: - KV Daily Digest Sheet
+
+struct KvDigestSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let schoolClass: SchoolClass
+    let pupils: [PupilWithData]
+    let cards: [ClassCardItem]
+    let timeouts: [TimeoutIncident]
+    let yellowAlerts: [YellowCardAlert]
+    let escalations: [TimeoutEscalationItem]
+
+    enum DateWindow: String, CaseIterable {
+        case today = "Heute"
+        case sevenDays = "7 Tage"
+    }
+
+    enum FeedFilter: String, CaseIterable {
+        case all = "Alle"
+        case yellow = "Gelb"
+        case red = "Rot"
+        case timeout = "Time-Out"
+    }
+
+    @State private var dateWindow: DateWindow = .today
+    @State private var feedFilter: FeedFilter = .all
+
+    private var pupilNameById: [Int: String] {
+        Dictionary(uniqueKeysWithValues: pupils.map { ($0.id, $0.fullName) })
+    }
+
+    private var filteredCards: [ClassCardItem] {
+        let now = Date()
+        let cutoff: Date = dateWindow == .today
+            ? Calendar.current.startOfDay(for: now)
+            : (Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now)
+
+        return cards
+            .sorted { $0.created_at > $1.created_at }
+            .filter { card in
+                guard let created = parseISO(card.created_at), created >= cutoff else { return false }
+                switch feedFilter {
+                case .all: return true
+                case .yellow: return card.card_type == "yellow"
+                case .red: return card.card_type == "red"
+                case .timeout: return card.card_type == "cooldown"
+                }
+            }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                // Section 1: Gelbe-Karten-Warnungen
+                Section {
+                    if yellowAlerts.isEmpty {
+                        Text("Keine aktiven Gelbe-Karten-Warnungen in Klasse \(schoolClass.name).")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(yellowAlerts) { alert in
+                            HStack(spacing: 10) {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 8, height: 8)
+                                Text("\(alert.pupil_name): \(alert.yellow_count) Gelbe Karten")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Gelbe-Karten-Warnungen")
+                        Spacer()
+                        Text("\(yellowAlerts.count) aktiv")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                // Section 2: Time-Out-Eskalationen (Schreibgeschützt)
+                Section("Time-Out-Eskalationen (Schreibgeschützt)") {
+                    if escalations.isEmpty {
+                        Text("Keine Time-Out-Eskalationen in Klasse \(schoolClass.name).")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(escalations) { item in
+                            HStack(spacing: 8) {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(escalationLine(item))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                // Section 3: Chronologischer Klassen-Feed
+                Section {
+                    Picker("Zeitraum", selection: $dateWindow) {
+                        ForEach(DateWindow.allCases, id: \.self) { window in
+                            Text(window.rawValue).tag(window)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(FeedFilter.allCases, id: \.self) { chip in
+                                let active = feedFilter == chip
+                                Button(chip.rawValue) {
+                                    feedFilter = chip
+                                }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(active ? Color.orange : Color.white.opacity(0.08), in: Capsule())
+                                .foregroundStyle(active ? .black : .primary)
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if filteredCards.isEmpty {
+                        Text("Keine Einträge für den gewählten Filter.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(filteredCards) { card in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(formatTime(card.created_at))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Text(pupilNameById[card.pupil_id] ?? "Schüler*in #\(card.pupil_id)")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(cardLabel(card.card_type))
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(cardColor(card.card_type).opacity(0.2), in: Capsule())
+                                        .foregroundStyle(cardColor(card.card_type))
+                                    Spacer()
+                                    if let short = card.teacher_short, !short.isEmpty {
+                                        Text(short)
+                                            .font(.caption2.weight(.bold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                                    }
+                                }
+                                if let tag = card.tag_label, !tag.isEmpty {
+                                    Text(card.note?.isEmpty == false ? "\(tag) · \(card.note!)" : tag)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if let note = card.note, !note.isEmpty {
+                                    Text(note)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                } header: {
+                    Text("Chronologischer Klassen-Feed")
+                }
+            }
+            .navigationTitle("KV-Übersicht · Klasse \(schoolClass.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func escalationLine(_ item: TimeoutEscalationItem) -> String {
+        let statusLabel: String
+        switch item.status {
+        case "completed": statusLabel = "Erledigt"
+        case "contact_pending", "scheduled": statusLabel = "In Bearbeitung"
+        default: statusLabel = "Offen"
+        }
+        let leader = item.handledByShort ?? item.handledByName
+        let suffix = leader.map { " (SL: \($0))" } ?? ""
+        return "\(item.pupilName) · \(item.milestoneCount). Time-Out · \(statusLabel)\(suffix)"
+    }
+
+    private func cardColor(_ type: String) -> Color {
+        switch type {
+        case "green": return .green
+        case "yellow": return .orange
+        case "red": return .red
+        default: return .cyan
+        }
+    }
+
+    private func cardLabel(_ type: String) -> String {
+        switch type {
+        case "green": return "Grüne Karte"
+        case "yellow": return "Gelbe Karte"
+        case "red": return "Rote Karte"
+        default: return "Cool-Down"
+        }
+    }
+
+    private func parseISO(_ iso: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
+    private func formatTime(_ iso: String) -> String {
+        guard let date = parseISO(iso) else { return String(iso.prefix(16)) }
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "de_AT")
+        out.dateFormat = dateWindow == .today ? "HH:mm" : "dd.MM. HH:mm"
+        return out.string(from: date)
     }
 }

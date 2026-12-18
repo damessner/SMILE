@@ -490,9 +490,17 @@ export async function archiveBehaviorTag(id: string): Promise<{ tag: BehaviorTag
   return unwrap(res);
 }
 
-export async function getYellowCardAlerts() {
+export interface YellowCardAlert {
+  pupil_id: number;
+  pupil_name: string;
+  class_id?: number;
+  class_name: string;
+  yellow_count: number;
+}
+
+export async function getYellowCardAlerts(): Promise<YellowCardAlert[]> {
   const res = await apiFetch('/cards/alerts');
-  return unwrap<any[]>(res);
+  return unwrap<YellowCardAlert[]>(res);
 }
 
 export async function getClassCards(classId: number) {
@@ -987,6 +995,7 @@ export interface TimeoutEscalationsResponse {
   pendingEscalations: PendingEscalation[];
   handledEscalations: HandledEscalation[];
   totalPendingCount: number;
+  readOnly?: boolean;
 }
 
 export interface AcknowledgeTimeoutEscalationResponse {

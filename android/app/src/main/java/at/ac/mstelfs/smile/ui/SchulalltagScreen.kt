@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -81,9 +82,11 @@ import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
+import at.ac.mstelfs.smile.data.TimeoutEscalationItem
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
+import at.ac.mstelfs.smile.data.YellowCardAlert
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
@@ -94,6 +97,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 // MARK: - Rank & card colors (mirror the iOS palette)
 
@@ -191,6 +195,8 @@ fun SchulalltagScreen(
     val classTimeouts = uiState.classTimeouts
     var behaviorTags by remember { mutableStateOf<List<BehaviorTag>>(emptyList()) }
     val timetable = uiState.timetable
+    val yellowAlerts = uiState.yellowAlerts
+    val escalations = uiState.escalations
     val searchQuery = uiState.searchQuery
     val selectedRankFilter = uiState.selectedRankFilter
     val isLoading = uiState.isLoading
@@ -200,6 +206,7 @@ fun SchulalltagScreen(
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+    var showKvDigestSheet by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
 
     // Multi-select & bulk card state
@@ -357,16 +364,52 @@ fun SchulalltagScreen(
                             ) {
                                 Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Text("Klasse ${currentClass?.name ?: "–"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                if (currentClass?.isKv == true) {
+                                    Text(
+                                        "KV",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .background(Color(0xFFA855F7).copy(alpha = 0.4f), CircleShape)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
                                 Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
                             DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
                                 classes.forEach { cls ->
+                                    val clsAlertCount = yellowAlerts.count { it.classId == cls.id || it.className == cls.name }
                                     DropdownMenuItem(
                                         text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
                                                 Text("Klasse ${cls.name}")
+                                                if (cls.isKv == true) {
+                                                    Text(
+                                                        "KV",
+                                                        color = Color(0xFFD8B4FE),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier
+                                                            .background(Color(0xFFA855F7).copy(alpha = 0.25f), CircleShape)
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                                if (clsAlertCount > 0) {
+                                                    Text(
+                                                        "$clsAlertCount",
+                                                        color = Color(0xFF2A1700),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier
+                                                            .background(Color(0xFFF59E0B), CircleShape)
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
                                                 if (cls.id == selectedClassId) {
-                                                    Spacer(Modifier.width(6.dp))
                                                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 }
                                             }
@@ -375,6 +418,53 @@ fun SchulalltagScreen(
                                             classMenuExpanded = false
                                             scope.launch { viewModel.selectClass(cls.id) }
                                         },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (currentClass?.isKv == true) {
+                            val kvAlertsCount = yellowAlerts.count {
+                                it.classId == currentClass.id || it.className == currentClass.name
+                            }
+                            val kvEscCount = escalations?.pendingEscalations.orEmpty().count {
+                                it.classId == currentClass.id || it.className == currentClass.name
+                            }
+                            val kvBadge = kvAlertsCount + kvEscCount
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFF59E0B).copy(alpha = 0.16f))
+                                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), CircleShape)
+                                    .clickable {
+                                        Haptics.run { view.impact() }
+                                        showKvDigestSheet = true
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Color(0xFFF59E0B),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    "KV-Übersicht",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                                if (kvBadge > 0) {
+                                    Text(
+                                        "$kvBadge",
+                                        color = Color(0xFF2A1700),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .background(Color(0xFFF59E0B), CircleShape)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
                                     )
                                 }
                             }
@@ -691,6 +781,30 @@ fun SchulalltagScreen(
                 },
                 onDismiss = { historyPupil = null },
             )
+        }
+
+        if (showKvDigestSheet && currentClass != null) {
+            val allClassEscalations = (
+                escalations?.pendingEscalations.orEmpty() +
+                    escalations?.handledEscalations.orEmpty()
+                ).filter { it.classId == currentClass.id || it.className == currentClass.name }
+
+            ModalBottomSheet(
+                onDismissRequest = { showKvDigestSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SmileSurfaceCard,
+            ) {
+                KvDigestBottomSheetContent(
+                    schoolClass = currentClass,
+                    pupils = pupils,
+                    cards = classCards,
+                    yellowAlerts = yellowAlerts.filter {
+                        it.classId == currentClass.id || it.className == currentClass.name
+                    },
+                    escalations = allClassEscalations,
+                    onClose = { showKvDigestSheet = false },
+                )
+            }
         }
     }
 }
@@ -1887,4 +2001,268 @@ private fun PupilHistoryContent(
             },
         )
     }
+}
+
+@Composable
+private fun KvDigestBottomSheetContent(
+    schoolClass: SchoolClass,
+    pupils: List<PupilWithData>,
+    cards: List<ClassCardItem>,
+    yellowAlerts: List<YellowCardAlert>,
+    escalations: List<TimeoutEscalationItem>,
+    onClose: () -> Unit,
+) {
+    var dateWindow by remember { mutableStateOf("today") }
+    var cardFilter by remember { mutableStateOf("all") }
+
+    val pupilNameById = remember(pupils) { pupils.associate { it.id to it.fullName } }
+    val filteredCards = remember(cards, dateWindow, cardFilter) {
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now()
+        val cutoff = if (dateWindow == "today") {
+            LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        } else {
+            now.minusSeconds(7L * 24L * 3600L)
+        }
+        cards
+            .sortedByDescending { it.createdAt }
+            .filter { card ->
+                val created = runCatching { Instant.parse(card.createdAt) }.getOrNull() ?: return@filter false
+                if (created.isBefore(cutoff)) return@filter false
+                when (cardFilter) {
+                    "yellow" -> card.cardType == "yellow"
+                    "red" -> card.cardType == "red"
+                    "timeout" -> card.cardType == "cooldown"
+                    else -> true
+                }
+            }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "KV-Übersicht · Klasse ${schoolClass.name}",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            TextButton(onClick = onClose) {
+                Text("Fertig", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Section 1: Gelbe-Karten-Warnungen
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Gelbe-Karten-Warnungen", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("${yellowAlerts.size} aktiv", color = Color(0xFFF59E0B), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            if (yellowAlerts.isEmpty()) {
+                Text(
+                    "Keine aktiven Gelbe-Karten-Warnungen in Klasse ${schoolClass.name}.",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                )
+            } else {
+                yellowAlerts.forEach { alert ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.size(8.dp).background(Color(0xFFF59E0B), CircleShape))
+                        Text(
+                            "${alert.pupilName}: ${alert.yellowCount} Gelbe Karten",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 2: Time-Out-Eskalationen (Schreibgeschützt)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Time-Out-Eskalationen (Schreibgeschützt)",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+            )
+            if (escalations.isEmpty()) {
+                Text(
+                    "Keine Time-Out-Eskalationen in Klasse ${schoolClass.name}.",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                )
+            } else {
+                escalations.forEach { item ->
+                    val statusLabel = when (item.status) {
+                        "completed" -> "Erledigt"
+                        "contact_pending", "scheduled" -> "In Bearbeitung"
+                        else -> "Offen"
+                    }
+                    val leader = item.handledByShort ?: item.handledByName
+                    val suffix = if (leader != null) " (SL: $leader)" else ""
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            "${item.pupilName} · ${item.milestoneCount}. Time-Out · $statusLabel$suffix",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 3: Chronologischer Klassen-Feed
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Chronologischer Klassen-Feed", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("today" to "Heute", "7d" to "7 Tage").forEach { (key, label) ->
+                        val active = dateWindow == key
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f))
+                                .clickable { dateWindow = key }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(label, color = if (active) Color.White else Color.White.copy(alpha = 0.65f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("all" to "Alle", "yellow" to "Gelb", "red" to "Rot", "timeout" to "Time-Out").forEach { (key, label) ->
+                    val active = cardFilter == key
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) Color(0xFFF59E0B) else Color.White.copy(alpha = 0.08f))
+                            .clickable { cardFilter = key }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = if (active) Color(0xFF2A1700) else Color.White.copy(alpha = 0.75f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            if (filteredCards.isEmpty()) {
+                Text(
+                    "Keine Einträge für den gewählten Filter.",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                )
+            } else {
+                filteredCards.forEach { card ->
+                    val pupilName = pupilNameById[card.pupilId] ?: "Schüler*in #${card.pupilId}"
+                    val color = cardColor(card.cardType)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(10.dp))
+                            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    formatKvCardTime(card.createdAt, todayOnly = dateWindow == "today"),
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    fontSize = 11.sp,
+                                )
+                                Text(pupilName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(
+                                    cardLabel(card.cardType),
+                                    color = color,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(color.copy(alpha = 0.18f), CircleShape)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            card.teacherShort?.takeIf { it.isNotBlank() }?.let { short ->
+                                Text(
+                                    short,
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        val detail = listOfNotNull(
+                            card.tagLabel?.takeIf { it.isNotBlank() },
+                            card.note?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · ")
+                        if (detail.isNotEmpty()) {
+                            Text(detail, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatKvCardTime(iso: String, todayOnly: Boolean): String {
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16)
+    val pattern = if (todayOnly) "HH:mm" else "dd.MM. HH:mm"
+    return DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault()).format(instant)
 }

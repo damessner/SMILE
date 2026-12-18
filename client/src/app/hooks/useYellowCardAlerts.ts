@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import { getYellowCardAlerts } from '../../services/api';
+import { getYellowCardAlerts, type YellowCardAlert } from '../../services/api';
 
 /** Yellow-card alert list with its own error channel, so a failed load is never shown as empty. */
 export function useYellowCardAlerts() {
-  const [yellowAlerts, setYellowAlerts] = useState<any[]>([]);
+  const [yellowAlerts, setYellowAlerts] = useState<YellowCardAlert[]>([]);
   const [yellowAlertError, setYellowAlertError] = useState<string | null>(null);
 
   const refreshYellowCardAlerts = useCallback(async () => {

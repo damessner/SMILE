@@ -196,6 +196,26 @@ if (!user.teacherId) return false;
 return isHeadmasterUser(user, await getTeacher(user.teacherId));
 }
 
+/**
+ * Returns the IDs of all non-LW classes where the caller is assigned as homeroom
+ * teacher (`headTeacher1` or `headTeacher2`). Fails closed for pupils and accounts
+ * without a persisted teacher row.
+ */
+export async function getKvClassIds(user: Identity): Promise<number[]> {
+  if (user.role === 'pupil' || !user.teacherId) return [];
+  const teacher = await getTeacher(user.teacherId);
+  if (!teacher) return [];
+
+  const allClasses = await db.select().from(schoolClasses);
+  return allClasses
+    .filter(
+      (cls) =>
+        cls.id !== LW_CLASS_ID &&
+        (kvFieldMatches(cls.headTeacher1, teacher) || kvFieldMatches(cls.headTeacher2, teacher)),
+    )
+    .map((cls) => cls.id);
+}
+
 
 /**
 * Does this teacher hold the Lernwerkstatt slot in the period that is running right now?
