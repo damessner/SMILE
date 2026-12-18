@@ -1383,30 +1383,55 @@ return reply.send(rows.rows);
           )
           .orderBy(desc(timeoutIncidents.sentAt));
 
+    const escalationsByKey = new Map<string, (typeof allEscalations)[number]>();
+    for (const e of allEscalations) {
+      const key = `${e.pupilId}:${e.milestoneCount}`;
+      if (!escalationsByKey.has(key)) {
+        escalationsByKey.set(key, e);
+      }
+    }
+
+    type FormattedTimeoutHistoryItem = {
+      id: (typeof allTimeouts)[number]['id'];
+      pupilId: (typeof allTimeouts)[number]['pupilId'];
+      sentAt: string;
+      taskAssignment: (typeof allTimeouts)[number]['taskAssignment'];
+      status: (typeof allTimeouts)[number]['status'];
+      resolvedAt: string | null;
+      sentByShort: string | null;
+    };
+    const timeoutsByPupil = new Map<number, FormattedTimeoutHistoryItem[]>();
+    for (const t of allTimeouts) {
+      const formatted: FormattedTimeoutHistoryItem = {
+        id: t.id,
+        pupilId: t.pupilId,
+        sentAt: toIsoOrNull(t.sentAt) ?? '',
+        taskAssignment: t.taskAssignment,
+        status: t.status,
+        resolvedAt: toIsoOrNull(t.resolvedAt),
+        sentByShort: t.sentByShort ?? null,
+      };
+      const existing = timeoutsByPupil.get(t.pupilId);
+      if (existing) {
+        existing.push(formatted);
+      } else {
+        timeoutsByPupil.set(t.pupilId, [formatted]);
+      }
+    }
+
     const pendingEscalations: unknown[] = [];
     const handledEscalations: unknown[] = [];
 
     for (const cand of candidates.rows) {
-      const pupilEscalations = allEscalations.filter((e) => e.pupilId === cand.pupil_id);
-      const pupilTimeouts = allTimeouts
-        .filter((t) => t.pupilId === cand.pupil_id)
-        .map((t) => ({
-          id: t.id,
-          pupilId: t.pupilId,
-          sentAt: toIsoOrNull(t.sentAt) ?? '',
-          taskAssignment: t.taskAssignment,
-          status: t.status,
-          resolvedAt: toIsoOrNull(t.resolvedAt),
-          sentByShort: t.sentByShort ?? null,
-        }));
+      const pupilTimeouts = timeoutsByPupil.get(cand.pupil_id) ?? [];
       const total = cand.total_timeouts;
 
       for (let m = config.escalationStep; m <= total; m += config.escalationStep) {
-        const record = pupilEscalations.find((e) => e.milestoneCount === m);
+        const record = escalationsByKey.get(`${cand.pupil_id}:${m}`);
         const status: EscalationStatus = record?.status ?? (record ? 'completed' : 'open');
         const completedAt = record?.completedAt ?? (status === 'completed' ? record?.handledAt ?? null : null);
 
-        const item = {
+        const baseItem = {
           id: record?.id ?? null,
           pupilId: cand.pupil_id,
           pupilName: cand.pupil_name,
@@ -1429,13 +1454,15 @@ return reply.send(rows.rows);
           reopenedByShort: record?.reopenedByShort ?? null,
           reopenReason: record?.reopenReason ?? null,
           updatedAt: toIsoOrNull(record?.updatedAt),
-          timeoutsHistory: pupilTimeouts,
         };
 
         if (status === 'completed') {
-          handledEscalations.push(item);
+          handledEscalations.push(baseItem);
         } else {
-          pendingEscalations.push(item);
+          pendingEscalations.push({
+            ...baseItem,
+            timeoutsHistory: pupilTimeouts,
+          });
         }
       }
     }
