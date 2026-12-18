@@ -326,7 +326,7 @@ struct SchulalltagView: View {
                 onRevokeCard: { cardId in
                     guard !isReadOnly else { return }
                     Task {
-                        try? await api.revokeCard(cardId: cardId)
+                        try? await api.revokeCard(cardId: cardId, pupilName: pupil.fullName)
                         Haptics.notify(.success)
                         if let cid = selectedClassId {
                             await loadClassDetails(classId: cid)
@@ -341,7 +341,8 @@ struct SchulalltagView: View {
                                 cardId: cardId,
                                 note: note,
                                 tagId: tagId,
-                                updateTag: true
+                                updateTag: true,
+                                pupilName: pupil.fullName
                             )
                             Haptics.notify(.success)
                             if let cid = selectedClassId {
@@ -357,7 +358,7 @@ struct SchulalltagView: View {
                     guard !isReadOnly else { return }
                     Task {
                         do {
-                            try await api.deleteTimeout(id: timeoutId)
+                            try await api.deleteTimeout(id: timeoutId, pupilName: pupil.fullName)
                             Haptics.notify(.success)
                             if let cid = selectedClassId {
                                 await loadClassDetails(classId: cid)
@@ -1289,11 +1290,11 @@ struct ActionConfirmSheet: View {
 
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .timeout:
                 try await api.sendToTimeout(
                     pupilId: action.pupil.id,
@@ -1301,10 +1302,11 @@ struct ActionConfirmSheet: View {
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
                     tagId: selectedTagId,
                     retroactiveDate: dateKey,
-                    retroactivePeriod: periodVal
+                    retroactivePeriod: periodVal,
+                    pupilName: action.pupil.fullName
                 )
             case .cooldown:
-                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
+                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId, pupilName: action.pupil.fullName)
             }
             Haptics.notify(.success)
             onSuccess()

@@ -183,4 +183,158 @@ class OfflineOutboxStoreTest {
         assertEquals(0, store.getPendingCount())
         assertFalse(OfflineOutboxStore(file).getEntries().isNotEmpty())
     }
+
+    @Test
+    fun decodesLegacyPersistedOutboxJsonWithoutDataLoss() {
+        val file = File(tempFolder.root, "smile_offline_outbox.json")
+        // Legacy format before status/pupilName/className/detail/lastError/retryCount existed
+        file.writeText(
+            """
+            [
+              {
+                "id": "outbox-legacy-1",
+                "kind": "card",
+                "label": "Karte (green) für Schüler #101",
+                "classId": 3,
+                "path": "/cards",
+                "createdAt": 1700000000000,
+                "payload": {
+                  "type": "issueCard",
+                  "pupilId": 101,
+                  "classId": 3,
+                  "cardType": "green",
+                  "note": "Hilfsbereit"
+                }
+              }
+            ]
+            """.trimIndent(),
+        )
+
+        val store = OfflineOutboxStore(file)
+        assertEquals(1, store.getTotalCount())
+        assertEquals(1, store.getPendingCount())
+        assertEquals(0, store.getFailedCount())
+        val entry = store.getEntries().single()
+        assertEquals("outbox-legacy-1", entry.id)
+        assertEquals(OutboxEntryStatus.Pending, entry.status)
+        assertEquals(null, entry.lastError)
+        assertEquals(null, entry.pupilName)
+        assertEquals(0, entry.retryCount)
+    }
+
+    @Test
+    fun isolatesPermanentClientErrorAsFailedAndContinuesFlushingRemainingPendingEntries() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { true })
+        val failedEntry = store.enqueue(
+            kind = OutboxMutationKind.CardRevoke,
+            label = "Karte zurückziehen",
+            path = "/cards/c-1/revoke",
+            pupilName = "Mia Gruber",
+            className = "2b",
+            detail = "Gelbe Karte widerrufen",
+            payload = OutboxPayload.RevokeCard("c-1"),
+        )
+        val validEntry1 = store.enqueue(
+            kind = OutboxMutationKind.Timeout,
+            label = "Time-Out für Lukas Berger",
+            path = "/timeouts",
+            classId = 3,
+            pupilName = "Lukas Berger",
+            className = "3a",
+            detail = "Aufgabe: Arbeitsblatt S. 14",
+            payload = OutboxPayload.SendToTimeout(101, 3, "Arbeitsblatt S. 14"),
+        )
+        val validEntry2 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutCheckIn,
+            label = "Ankunft bestätigen",
+            path = "/timeouts/to-1/check-in",
+            pupilName = "Emma Leitner",
+            className = "3a",
+            payload = OutboxPayload.CheckInTimeout("to-1"),
+        )
+
+        val executed = mutableListOf<String>()
+        val result = store.flush { entry ->
+            executed.add(entry.id)
+            if (entry.id == failedEntry.id) {
+                throw ApiException.ServerError(400, "Karte wurde bereits zurückgezogen.", null)
+            }
+        }
+
+        assertEquals(listOf(failedEntry.id, validEntry1.id, validEntry2.id), executed)
+        assertEquals(2, result.sentCount)
+        assertEquals(0, result.remainingCount)
+        assertEquals(1, result.failedEntries.size)
+        assertEquals(1, store.getFailedCount())
+        assertEquals(0, store.getPendingCount())
+        assertEquals(1, store.getTotalCount())
+
+        val persisted = OfflineOutboxStore(file).getEntries().single()
+        assertEquals(failedEntry.id, persisted.id)
+        assertEquals(OutboxEntryStatus.Failed, persisted.status)
+        assertEquals("Karte wurde bereits zurückgezogen.", persisted.lastError)
+        assertEquals("Mia Gruber", persisted.pupilName)
+        assertEquals("2b", persisted.className)
+        assertEquals(1, persisted.retryCount)
+    }
+
+    @Test
+    fun retryEntryAndClearFailedManageFailedEntries() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { true })
+        val e1 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutResolve,
+            label = "Time-Out beenden",
+            path = "/timeouts/t1/resolve",
+            payload = OutboxPayload.ResolveTimeout("t1", "Erledigt"),
+        )
+        val e2 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutNoShow,
+            label = "Nicht erschienen",
+            path = "/timeouts/t2/no-show",
+            payload = OutboxPayload.MarkTimeoutNoShow("t2", null),
+        )
+
+        // Both fail permanently
+        store.flush { throw ApiException.ServerError(400, "Bereits abgeschlossen", null) }
+        assertEquals(2, store.getFailedCount())
+        assertEquals(0, store.getPendingCount())
+
+        // Retry single entry e1 -> succeeds, e2 remains failed
+        val retryResult = store.retryEntry(e1.id) { entry ->
+            if (entry.id != e1.id) throw AssertionError("Should only retry e1")
+        }
+        assertEquals(1, retryResult.sentCount)
+        assertEquals(1, store.getFailedCount())
+        assertEquals(e2.id, store.getEntries().single().id)
+
+        // Clear remaining failed entries
+        val cleared = store.clearFailed()
+        assertEquals(1, cleared)
+        assertEquals(0, store.getTotalCount())
+        assertEquals(0, store.getFailedCount())
+    }
+
+    @Test
+    fun attachesIdempotencyKeyHeaderToReplayRequests() {
+        val withKey = ApiClient.buildHttpRequest(
+            baseUrl = "https://smile.schule.intern",
+            path = "/cards",
+            method = "POST",
+            bodyJson = """{"pupilId":1}""",
+            idempotencyKey = "outbox-12345-abc",
+        )
+        assertEquals("outbox-12345-abc", withKey.header("Idempotency-Key"))
+        assertEquals("POST", withKey.method)
+
+        val withoutKey = ApiClient.buildHttpRequest(
+            baseUrl = "https://smile.schule.intern",
+            path = "/cards",
+            method = "POST",
+            bodyJson = """{"pupilId":1}""",
+            idempotencyKey = null,
+        )
+        assertEquals(null, withoutKey.header("Idempotency-Key"))
+    }
 }

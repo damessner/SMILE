@@ -720,6 +720,14 @@ return reply.send(rows.rows);
       const { id } = request.params as { id: string };
       if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
+      }
+
       const [existing] = await db
         .select()
         .from(timeoutIncidents)
@@ -740,7 +748,20 @@ return reply.send(rows.rows);
       }
 
       if (existing.arrivedAt) {
-        return reply.send({ success: true, incident: existing });
+        const replayBody = idempotencyKey
+          ? { success: true, incident: existing, idempotentReplay: true }
+          : { success: true, incident: existing };
+        if (idempotencyKey) {
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            statusCode: 200,
+            body: replayBody,
+          });
+        }
+        return reply.send(replayBody);
       }
 
       const checkedIn = await db.transaction(async (tx) => {
@@ -783,7 +804,20 @@ return reply.send(rows.rows);
           .where(eq(timeoutIncidents.id, id))
           .limit(1);
         if (current && current.status === 'active' && current.arrivedAt) {
-          return reply.send({ success: true, incident: current });
+          const replayBody = idempotencyKey
+            ? { success: true, incident: current, idempotentReplay: true }
+            : { success: true, incident: current };
+          if (idempotencyKey) {
+            await storeIdempotentResponse({
+              userId: user.id,
+              idempotencyKey,
+              method: request.method,
+              path: request.url,
+              statusCode: 200,
+              body: replayBody,
+            });
+          }
+          return reply.send(replayBody);
         }
         return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
       }
@@ -793,7 +827,19 @@ return reply.send(rows.rows);
       broadcastToClass(existing.classId, event);
       broadcastToClass(LW_CLASS_ID, event);
 
-      return reply.send({ success: true, incident: checkedIn });
+      const responseBody = { success: true, incident: checkedIn };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 
@@ -823,6 +869,14 @@ return reply.send(rows.rows);
       const { id } = request.params as { id: string };
       if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
+      const idempotencyKey = extractIdempotencyKey(request);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
+        if (cached) {
+          return reply.status(cached.statusCode).send(cached.body);
+        }
+      }
+
       const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string | null };
       const cleanNote = resolutionNote?.trim();
       if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
@@ -833,9 +887,6 @@ return reply.send(rows.rows);
         .where(eq(timeoutIncidents.id, id))
         .limit(1);
       if (!existing) return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
-      if (existing.status !== 'active') {
-        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-      }
 
       const isIssuer =
         hasPersistedTeacherActor(user.teacherId) && existing.sentByTeacherId === user.teacherId;
@@ -844,6 +895,22 @@ return reply.send(rows.rows);
           error:
             'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
         });
+      }
+
+      if (existing.status !== 'active') {
+        if (idempotencyKey && existing.status === 'no_show') {
+          const replayBody = { success: true, incident: existing, idempotentReplay: true };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
+        }
+        return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
       }
 
       const noShow = await db.transaction(async (tx) => {
@@ -882,7 +949,19 @@ return reply.send(rows.rows);
       broadcastToClass(existing.classId, event);
       broadcastToClass(LW_CLASS_ID, event);
 
-      return reply.send({ success: true, incident: noShow });
+      const responseBody = { success: true, incident: noShow };
+      if (idempotencyKey) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 

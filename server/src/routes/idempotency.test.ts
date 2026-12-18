@@ -523,4 +523,118 @@ describe('Server route idempotency', () => {
     expect(third.statusCode).toBe(200);
     expect(third.json()).toMatchObject({ success: true, id: TIMEOUT_ID, idempotentReplay: true });
   });
+
+  it('treats already-revoked cards on POST /api/cards/bulk-revoke as safe idempotent replay when Idempotency-Key is present', async () => {
+    state.existingCard = {
+      id: CARD_ID,
+      pupilId: 101,
+      classId: 3,
+      teacherId: 42,
+      cardType: 'yellow',
+      note: 'Störung',
+      createdAt: new Date(),
+      revokedAt: null,
+    };
+
+    const first = await app!.inject({
+      method: 'POST',
+      url: '/api/cards/bulk-revoke',
+      headers: { 'idempotency-key': 'outbox-bulk-revoke-1' },
+      payload: { cardIds: [CARD_ID] },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ success: true, revokedCount: 1 });
+    expect(broadcastMock).toHaveBeenCalledTimes(1);
+
+    // Same key hits idempotency cache without re-broadcasting
+    const second = await app!.inject({
+      method: 'POST',
+      url: '/api/cards/bulk-revoke',
+      headers: { 'idempotency-key': 'outbox-bulk-revoke-1' },
+      payload: { cardIds: [CARD_ID] },
+    });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual(first.json());
+    expect(broadcastMock).toHaveBeenCalledTimes(1);
+
+    // Without Idempotency-Key on already-revoked card: still 400
+    const withoutKey = await app!.inject({
+      method: 'POST',
+      url: '/api/cards/bulk-revoke',
+      payload: { cardIds: [CARD_ID] },
+    });
+    expect(withoutKey.statusCode).toBe(400);
+
+    // Different key on already-revoked card by authorized issuer: 200 idempotent replay
+    const withNewKey = await app!.inject({
+      method: 'POST',
+      url: '/api/cards/bulk-revoke',
+      headers: { 'idempotency-key': 'outbox-bulk-revoke-2' },
+      payload: { cardIds: [CARD_ID] },
+    });
+    expect(withNewKey.statusCode).toBe(200);
+    expect(withNewKey.json()).toMatchObject({
+      success: true,
+      revokedCount: 1,
+      idempotentReplay: true,
+    });
+  });
+
+  it('replaying POST /api/timeouts/:id/check-in with Idempotency-Key returns cached response without duplicate broadcast', async () => {
+    state.existingTimeout = {
+      id: TIMEOUT_ID,
+      pupilId: 101,
+      classId: 3,
+      kind: 'timeout',
+      status: 'active',
+      sentByTeacherId: 42,
+      arrivedAt: null,
+    };
+
+    const first = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${TIMEOUT_ID}/check-in`,
+      headers: { 'idempotency-key': 'outbox-checkin-1' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ success: true });
+    expect(broadcastMock).toHaveBeenCalledTimes(2); // class + LW_CLASS_ID
+
+    const second = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${TIMEOUT_ID}/check-in`,
+      headers: { 'idempotency-key': 'outbox-checkin-1' },
+    });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual(first.json());
+    expect(broadcastMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats already-no-show timeout on POST /api/timeouts/:id/no-show as safe idempotent replay when Idempotency-Key is present', async () => {
+    state.existingTimeout = {
+      id: TIMEOUT_ID,
+      pupilId: 101,
+      classId: 3,
+      kind: 'timeout',
+      status: 'no_show',
+      sentByTeacherId: 42,
+      resolvedAt: new Date(),
+    };
+
+    const withoutKey = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${TIMEOUT_ID}/no-show`,
+      payload: { resolutionNote: 'Nicht erschienen' },
+    });
+    expect(withoutKey.statusCode).toBe(400);
+
+    const withKey = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${TIMEOUT_ID}/no-show`,
+      headers: { 'idempotency-key': 'outbox-noshow-1' },
+      payload: { resolutionNote: 'Nicht erschienen' },
+    });
+    expect(withKey.statusCode).toBe(200);
+    expect(withKey.json()).toMatchObject({ success: true, idempotentReplay: true });
+  });
 });
