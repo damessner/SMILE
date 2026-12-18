@@ -336,11 +336,16 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
-    def test_create_ssh_client_raises_when_paramiko_missing(self):
-        with patch.object(ssh_utils, 'paramiko', None):
-            with self.assertRaises(ModuleNotFoundError) as ctx:
-                ssh_utils.create_ssh_client()
+    def test_remote_connect_raises_when_paramiko_missing(self):
+        remote = deploy.Remote()
+        remote.password = 'pw'
+        with (
+            patch.object(ssh_utils, 'paramiko', None),
+            self.assertRaises(ModuleNotFoundError) as ctx,
+        ):
+            remote.connect()
         self.assertIn('paramiko', str(ctx.exception))
+        self.assertEqual(ctx.exception.name, 'paramiko')
 
 
 class TestContainerIdValidation(unittest.TestCase):
