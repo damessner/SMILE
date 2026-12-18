@@ -23,7 +23,16 @@ import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { Button, Dialog, FormField, IconButton, SegmentedTabs, TabPanel } from './ui';
+import {
+  Button,
+  Dialog,
+  FormField,
+  IconButton,
+  LiveRegion,
+  SegmentedTabs,
+  TabPanel,
+  formatCountStatus,
+} from './ui';
 
 export type PupilHistoryEntryType = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
@@ -659,6 +668,23 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
           {activeTab === 'history' && (
             <TabPanel idPrefix="pupil-profile" value="history" className="space-y-6">
               {/* History Filter Toolbar */}
+              <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>
+                {`${formatCountStatus(filteredCards.length, {
+                  singular: 'Verhaltenskarte',
+                  plural: 'Verhaltenskarten',
+                  zero:
+                    hasActiveHistoryFilter && cards.length > 0
+                      ? 'Keine Verhaltenskarten für die aktuellen Filter gefunden'
+                      : 'Keine Verhaltenskarten erfasst',
+                })}. ${formatCountStatus(filteredTimeouts.length, {
+                  singular: 'Time-Out-Einsatz',
+                  plural: 'Time-Out-Einsätze',
+                  zero:
+                    hasActiveHistoryFilter && timeouts.length > 0
+                      ? 'Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden'
+                      : 'Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet',
+                })}.`}
+              </LiveRegion>
               <div
                 aria-label="Historie filtern"
                 className="rounded-2xl bg-surface-1 border border-hairline p-3.5 space-y-3 print:hidden"

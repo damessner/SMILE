@@ -20,6 +20,7 @@ import {
   type TimeoutHistoryPageResponse,
   type TimeoutHistoryParams,
 } from '../../services/api';
+import { LiveRegion, formatCountStatus } from '../ui';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year' | 'custom';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -314,6 +315,17 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const displayedItems = hasActiveFilters
     ? (filteredItems ?? [])
     : (extraDefaultState?.items ?? defaultHistory);
+  const historyLiveStatus = filterError
+    ? ''
+    : loadingFiltered
+      ? 'Lade Verlauf…'
+      : formatCountStatus(displayedItems.length, {
+          singular: 'Lernwerkstatt-Eintrag gefunden.',
+          plural: 'Lernwerkstatt-Einträge gefunden.',
+          zero: hasActiveFilters
+            ? 'Keine Lernwerkstatt-Einträge für die gewählten Filter gefunden.'
+            : 'Keine Lernwerkstatt-Einträge in den letzten 48 Stunden.',
+        });
 
   const totalCount = hasActiveFilters
     ? filteredTotal
@@ -592,6 +604,10 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           <span>{exportNotice}</span>
         </div>
       )}
+
+      <LiveRegion visuallyHidden debounceMs={200} announceOnMount={false}>
+        {historyLiveStatus}
+      </LiveRegion>
 
       {loadingFiltered ? (
         <div className="py-10 text-center text-xs text-on-surface-variant">Lade Verlauf…</div>
