@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
@@ -275,5 +275,63 @@ describe('NotificationSettingsModal', () => {
     );
     expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('anna.berger@schule.at');
     expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
+  });
+
+  it('applies scroll-padding-top on the overflow-y-auto modal body matching the sticky thead height plus buffer', async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    const resizeCallbacks: Array<() => void> = [];
+    class MockResizeObserver {
+      private cb: () => void;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = () => cb([], this as unknown as ResizeObserver);
+        resizeCallbacks.push(this.cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    let theadHeight = 44;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.tagName === 'THEAD' ? theadHeight : 0;
+        return {
+          height,
+          width: 720,
+          top: 0,
+          left: 0,
+          bottom: height,
+          right: 720,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      },
+    );
+
+    try {
+      render(
+        <ToastProvider>
+          <NotificationSettingsModal onClose={vi.fn()} />
+        </ToastProvider>,
+      );
+
+      const table = await screen.findByRole('table', {
+        name: 'E-Mail-Benachrichtigungen pro Klasse',
+      });
+      const scrollBody = table.closest('.overflow-y-auto') as HTMLElement | null;
+      expect(scrollBody).not.toBeNull();
+      expect(scrollBody?.style.scrollPaddingTop).toBe('60px');
+
+      theadHeight = 62;
+      act(() => {
+        for (const cb of resizeCallbacks) cb();
+      });
+      expect(scrollBody?.style.scrollPaddingTop).toBe('78px');
+    } finally {
+      rectSpy.mockRestore();
+      vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
+    }
   });
 });
