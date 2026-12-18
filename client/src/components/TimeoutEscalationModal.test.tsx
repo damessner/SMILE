@@ -237,4 +237,81 @@ describe('TimeoutEscalationModal', () => {
     );
     expect(onUpdated).toHaveBeenCalledTimes(2);
   });
+
+  it('pairs aria-expanded and aria-controls with rendered panel IDs on active and completed escalation cards', async () => {
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [],
+        },
+      ],
+      handledEscalations: [
+        {
+          id: 'esc-1',
+          pupilId: 12,
+          pupilName: 'Mia Hofbauer',
+          classId: 4,
+          className: '3B',
+          milestoneCount: 6,
+          totalTimeouts: 6,
+          status: 'completed',
+          handledAt: '2026-12-09T14:30:00.000Z',
+          completedAt: '2026-12-09T14:30:00.000Z',
+          handledByShort: 'MED',
+          handledByName: 'Dir. Messner',
+          timeoutsHistory: [],
+        },
+      ],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    // Active card starts expanded (first item auto-expands)
+    const activeToggle = await screen.findByRole('button', { name: 'Ausblenden' });
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'true');
+    const activePanelId = activeToggle.getAttribute('aria-controls');
+    expect(activePanelId).toBe('active-escalation-details-10-3');
+    expect(document.getElementById(activePanelId!)).toBeInTheDocument();
+
+    // Collapsing active card updates aria-expanded and removes panel
+    await userEvent.click(activeToggle);
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(activePanelId!)).toBeNull();
+
+    // Switch to completed tab
+    await userEvent.click(screen.getByRole('tab', { name: 'Erledigt (1)' }));
+    const editBtn = screen.getByRole('button', { name: 'Bearbeiten' });
+    const reopenBtn = screen.getByRole('button', { name: 'Wieder öffnen' });
+
+    expect(editBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(editBtn).toHaveAttribute('aria-controls', 'completed-escalation-edit-12-6');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(reopenBtn).toHaveAttribute('aria-controls', 'completed-escalation-reopen-12-6');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeNull();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeNull();
+
+    // Open edit panel
+    await userEvent.click(editBtn);
+    expect(editBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeInTheDocument();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeNull();
+
+    // Open reopen panel (closes edit panel)
+    await userEvent.click(reopenBtn);
+    expect(editBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeNull();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeInTheDocument();
+  });
 });

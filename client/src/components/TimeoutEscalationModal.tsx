@@ -402,6 +402,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const renderActiveCard = (item: EscalationItem) => {
     const key = escalationKey(item);
+    const detailsPanelId = `active-escalation-details-${key}`;
     const isExpanded = Boolean(expandedKeys[key]);
     const isSubmitting = submittingKey === key;
     const draft = getDraft(item);
@@ -433,6 +434,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               type="button"
               onClick={() => toggleExpanded(item)}
               aria-expanded={isExpanded}
+              aria-controls={detailsPanelId}
               className="focus-ring min-h-11 px-3.5 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition"
             >
               {isExpanded ? 'Ausblenden' : 'Bearbeiten'}
@@ -441,7 +443,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         </div>
 
         {isExpanded && (
-          <>
+          <div id={detailsPanelId}>
             {/* Reopen info banner if previously reopened */}
             {item.reopenedAt && (
               <div className="px-5 py-2.5 border-t border-hairline bg-accent/10 text-accent text-2xs flex flex-wrap items-center gap-2 tabular-nums">
@@ -600,7 +602,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
       </section>
     );
@@ -608,6 +610,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const renderCompletedCard = (item: EscalationItem) => {
     const key = escalationKey(item);
+    const editPanelId = `completed-escalation-edit-${key}`;
+    const reopenPanelId = `completed-escalation-reopen-${key}`;
     const isEditing = editingCompletedKey === key;
     const isReopening = reopeningCompletedKey === key;
     const isSubmitting = submittingKey === key;
@@ -678,6 +682,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-expanded={isEditing}
+                aria-controls={editPanelId}
                 onClick={() => {
                   setReopeningCompletedKey(null);
                   setEditingCompletedKey(isEditing ? null : key);
@@ -690,6 +696,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-expanded={isReopening}
+                aria-controls={reopenPanelId}
                 onClick={() => {
                   setEditingCompletedKey(null);
                   setReopeningCompletedKey(isReopening ? null : key);
@@ -705,7 +713,10 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
         {/* Inline Edit Form for Completed Card */}
         {isEditing && (
-          <div className="px-5 py-4 border-t border-hairline bg-surface-1/50 space-y-4">
+          <div
+            id={editPanelId}
+            className="px-5 py-4 border-t border-hairline bg-surface-1/50 space-y-4"
+          >
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               <div className="md:col-span-3">
                 <label
@@ -787,7 +798,10 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
         {/* Inline Reopen Confirmation */}
         {isReopening && (
-          <div className="px-5 py-4 border-t border-hairline bg-critical/5 space-y-3">
+          <div
+            id={reopenPanelId}
+            className="px-5 py-4 border-t border-hairline bg-critical/5 space-y-3"
+          >
             <label
               htmlFor={`reopen-reason-${key}`}
               className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"

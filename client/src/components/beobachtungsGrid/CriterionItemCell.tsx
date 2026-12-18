@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { SoftLock } from '../../hooks/useLiveSync';
 
 // 5 Smileys buttons
@@ -82,6 +82,8 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
   onSelectRating,
 }) => {
   const isLocked = writeBlocked || !!softLock;
+  const descriptionId = useId();
+  const hasDescription = Boolean(description?.trim());
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (isLocked || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -93,6 +95,9 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
 
   return (
     <div
+      role="group"
+      aria-labelledby={hasDescription ? descriptionId : undefined}
+      aria-label={hasDescription ? undefined : itemKey}
       tabIndex={isLocked ? -1 : 0}
       onKeyDown={handleKeyDown}
       className={`crit-cell bg-surface-1 border rounded-xl p-2.5 @md:p-3 flex flex-col justify-between transition focus-ring ${
@@ -114,6 +119,7 @@ export const CriterionItemCell: React.FC<CriterionItemCellProps> = ({
           )}
         </div>
         <p
+          id={hasDescription ? descriptionId : undefined}
           className="crit-desc text-2xs @sm:text-sm text-on-surface-variant font-medium leading-snug mb-2 line-clamp-2 hover:line-clamp-none transition-all cursor-default"
           title={description}
         >
