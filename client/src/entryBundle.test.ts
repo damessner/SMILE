@@ -41,5 +41,12 @@ describe('Production entry bundle hygiene', () => {
     expect(entryCode).not.toContain('Schulweite Verhaltenstags');
     expect(entryCode).not.toContain('Lernwerkstatt – Aktive Time-Out');
     expect(entryCode).not.toContain('Das bisherige Startpasswort gilt für mehrere Konten');
+    expect(entryCode).not.toContain('Lernwerkstatt-Verlauf');
+    expect(entryCode).not.toContain('lernwerkstatt_verlauf_');
+    expect(entryCode).not.toContain('Zurück in die Klasse');
+    expect(entryCode).not.toContain('Warteschlange schließen');
+    expect(entryCode).not.toContain('Lokal auf diesem Gerät gespeichert · Übersteht Neuladen');
+    expect(entryCode).not.toContain('Auswahl aufheben');
+    expect(entryCode).not.toContain('Notiz bearbeiten');
   }, 30_000);
 });
