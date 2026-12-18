@@ -121,6 +121,7 @@ final class APIClient: ObservableObject {
 
     private let demoService = DemoReviewService()
     private let session: URLSession
+    private let wsSession: URLSession
     private let trustDelegate: InternalCATrustDelegate
     let outbox = OfflineOutboxStore()
 
@@ -251,6 +252,14 @@ final class APIClient: ObservableObject {
         self.trustDelegate = InternalCATrustDelegate(trustedHostProvider: { Self.persistedBaseURLHost() })
         self.session = URLSession(configuration: config, delegate: trustDelegate, delegateQueue: nil)
 
+        let wsConfig = URLSessionConfiguration.default
+        wsConfig.timeoutIntervalForRequest = 30
+        wsConfig.timeoutIntervalForResource = 0
+        wsConfig.httpCookieAcceptPolicy = .always
+        wsConfig.httpShouldSetCookies = true
+        wsConfig.httpCookieStorage = HTTPCookieStorage.shared
+        self.wsSession = URLSession(configuration: wsConfig, delegate: trustDelegate, delegateQueue: nil)
+
         if resolution.rejectedURL != nil {
             UserDefaults.standard.set(resolution.url, forKey: Self.serverURLKey)
             clearCookies()
@@ -292,6 +301,38 @@ final class APIClient: ObservableObject {
         }
     }
 
+    nonisolated static func makeWebSocketURL(from rawBaseURL: String) -> URL? {
+        guard let normalized = normalizeServerURL(rawBaseURL) else { return nil }
+        let wsString: String
+        if normalized.hasPrefix("https://") {
+            wsString = "wss://" + normalized.dropFirst("https://".count) + "/ws"
+        } else if normalized.hasPrefix("http://") {
+            wsString = "ws://" + normalized.dropFirst("http://".count) + "/ws"
+        } else {
+            return nil
+        }
+        return URL(string: wsString)
+    }
+
+    func createWebSocketTask() -> URLSessionWebSocketTask? {
+        guard let normalized = Self.normalizeServerURL(baseURL),
+              let wsURL = Self.makeWebSocketURL(from: normalized),
+              let httpURL = URL(string: "\(normalized)/ws") else {
+            return nil
+        }
+        var req = URLRequest(url: wsURL)
+        req.mainDocumentURL = httpURL
+        // Explicitly attach cookies stored for the http(s) origin because URLSessionWebSocketTask
+        // does not always forward https cookies automatically for wss:// URLs.
+        if let cookies = HTTPCookieStorage.shared.cookies(for: httpURL), !cookies.isEmpty {
+            let headers = HTTPCookie.requestHeaderFields(with: cookies)
+            for (field, value) in headers {
+                req.setValue(value, forHTTPHeaderField: field)
+            }
+        }
+        return wsSession.webSocketTask(with: req)
+    }
+
     nonisolated static func buildURLRequest(
         baseURL: String,
         path: String,
@@ -331,10 +372,13 @@ final class APIClient: ObservableObject {
         method: String = "GET",
         body: [String: Any]? = nil,
         rawBody: Data? = nil,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
+        baseURLOverride: String? = nil
     ) async throws -> Data {
+        let raw = baseURLOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveBaseURL = (raw?.isEmpty == false) ? raw! : baseURL
         let req = try Self.buildURLRequest(
-            baseURL: baseURL,
+            baseURL: effectiveBaseURL,
             path: path,
             method: method,
             body: body,
@@ -407,9 +451,10 @@ final class APIClient: ObservableObject {
     private func request<T: Decodable>(
         _ path: String,
         method: String = "GET",
-        body: [String: Any]? = nil
+        body: [String: Any]? = nil,
+        baseURLOverride: String? = nil
     ) async throws -> T {
-        let data = try await perform(path, method: method, body: body)
+        let data = try await perform(path, method: method, body: body, baseURLOverride: baseURLOverride)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -495,6 +540,38 @@ final class APIClient: ObservableObject {
         }
         self.currentUser?.mustChangePassword = false
         return self.currentUser!
+    }
+
+    func getPasswordResetStatus(baseURLOverride: String? = nil) async throws -> PasswordResetStatusResponse {
+        try await request("/auth/password-reset-status", baseURLOverride: baseURLOverride)
+    }
+
+    func requestPasswordReset(
+        identifier: String,
+        baseURLOverride: String? = nil
+    ) async throws -> PasswordResetNoticeResponse {
+        try await request(
+            "/auth/forgot-password",
+            method: "POST",
+            body: ["identifier": identifier.trimmingCharacters(in: .whitespacesAndNewlines)],
+            baseURLOverride: baseURLOverride
+        )
+    }
+
+    func confirmPasswordReset(
+        token: String,
+        newPassword: String,
+        baseURLOverride: String? = nil
+    ) async throws -> PasswordResetNoticeResponse {
+        try await request(
+            "/auth/reset-password",
+            method: "POST",
+            body: [
+                "token": token.trimmingCharacters(in: .whitespacesAndNewlines),
+                "newPassword": newPassword
+            ],
+            baseURLOverride: baseURLOverride
+        )
     }
 
     // MARK: - Timetable & Classes

@@ -122,6 +122,18 @@ fun cardColor(type: String): Color = when (type) {
     else -> Cyan
 }
 
+fun timeoutStatusLabel(item: TimeoutIncident): String = when {
+    item.isNoShow -> "Nicht erschienen"
+    item.status == "active" -> "Aktiv"
+    else -> "Erledigt"
+}
+
+fun timeoutStatusColor(item: TimeoutIncident): Color = when {
+    item.isNoShow -> Red
+    item.status == "active" -> Orange
+    else -> Green
+}
+
 fun cardLabel(type: String): String = when (type) {
     "green" -> "Grüne Karte"
     "yellow" -> "Gelbe Karte"
@@ -2028,11 +2040,19 @@ private fun PupilHistoryContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                val statusColor = timeoutStatusColor(item)
+                                val statusLabel = timeoutStatusLabel(item)
                                 Text(
-                                    if (item.status == "active") "Aktiv" else "Erledigt",
-                                    color = if (item.status == "active") Orange else Green,
+                                    statusLabel,
+                                    color = if (item.isNoShow) Color(0xFFFFB4AB) else statusColor,
                                     fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .background(
+                                            if (item.isNoShow) Color(0xFF93000A).copy(alpha = 0.72f)
+                                            else statusColor.copy(alpha = 0.2f),
+                                            CircleShape,
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                                 IconButton(
                                     onClick = { timeoutToDelete = item },
@@ -2052,6 +2072,13 @@ private fun PupilHistoryContent(
                         }
                         if (item.taskAssignment.isNotEmpty() && item.taskAssignment != item.tagLabel) {
                             Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        }
+                        if (!item.resolutionNote.isNullOrBlank()) {
+                            Text(
+                                "Notiz: ${item.resolutionNote}",
+                                color = if (item.isNoShow) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.65f),
+                                fontSize = 11.sp,
+                            )
                         }
                         Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                     }
