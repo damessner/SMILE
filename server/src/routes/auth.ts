@@ -130,6 +130,7 @@ const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten
  */
 const loginFailures = new Map<string, { count: number; windowStart: number }>();
 const loginIpFailures = new Map<string, { count: number; windowStart: number }>();
+const passwordChangeFailures = new Map<string, { count: number; windowStart: number }>();
 const LOGIN_FAILURE_MAP_SOFT_LIMIT = 10_000;
 
 function loginLockActive(username: string, now: number): boolean {
@@ -180,10 +181,39 @@ function recordLoginIpFailure(ip: string, now: number): void {
   }
 }
 
+function passwordChangeLockActive(userId: string, now: number): boolean {
+  const entry = passwordChangeFailures.get(userId);
+  if (!entry) return false;
+  if (now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    passwordChangeFailures.delete(userId);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordPasswordChangeFailure(userId: string, now: number): void {
+  const entry = passwordChangeFailures.get(userId);
+  if (!entry || now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    passwordChangeFailures.set(userId, { count: 1, windowStart: now });
+  } else {
+    entry.count += 1;
+  }
+  if (passwordChangeFailures.size > LOGIN_FAILURE_MAP_SOFT_LIMIT) {
+    for (const [key, value] of passwordChangeFailures) {
+      if (now - value.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) passwordChangeFailures.delete(key);
+    }
+  }
+}
+
 /** Test helper: forget every recorded failure. */
 export function resetLoginFailures(): void {
   loginFailures.clear();
   loginIpFailures.clear();
+}
+
+/** Test helper: forget every recorded password-change failure. */
+export function resetPasswordChangeFailures(): void {
+  passwordChangeFailures.clear();
 }
 
 /** True when a still-flagged start password is older than the 14-day limit. */
@@ -358,9 +388,26 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           },
         },
       },
+      config: {
+        rateLimit: {
+          max: fastify.rateLimitLoginMax,
+          timeWindow: `${fastify.rateLimitLoginWindowSeconds}s`,
+          // Key on verified account identity (populated by fastify.authenticate in
+          // preValidation, before @fastify/rate-limit runs in preHandler) so IP rotation
+          // cannot bypass the limit and users behind a shared school NAT do not block
+          // each other.
+          keyGenerator: (request) => `password-change:${request.authUser?.id ?? request.ip}`,
+        },
+      },
     },
     async (request, reply) => {
     const authUser = requireAuth(request);
+    const now = Date.now();
+    if (passwordChangeLockActive(authUser.id, now)) {
+      request.log.info({ userId: authUser.id }, 'Password change refused: too many failed attempts');
+      return reply.status(429).send({ error: LOGIN_LOCKED_MESSAGE });
+    }
+
     const { currentPassword, newPassword } = (request.body ?? {}) as { currentPassword?: string; newPassword?: string };
 
     if (!newPassword) {
@@ -378,6 +425,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Bitte geben Sie Ihr bisheriges Passwort an.');
       }
       if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+        recordPasswordChangeFailure(authUser.id, now);
         return reply.status(401).send({
           error: 'Das bisherige Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
@@ -394,6 +442,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Bitte geben Sie Ihr aktuelles Passwort an.');
       }
       if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+        recordPasswordChangeFailure(authUser.id, now);
         return reply.status(401).send({
           error: 'Das aktuelle Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
@@ -434,6 +483,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(409).send({ error: 'Die Sitzung wurde zurückgesetzt. Bitte laden Sie die Seite neu.' });
     }
 
+    passwordChangeFailures.delete(authUser.id);
     clearUserMustChangePassword(authUser.id);
     invalidateTeacherCache();
 
@@ -752,6 +802,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       loginFailures.delete(resetUser.username);
+      passwordChangeFailures.delete(resetUser.id);
       clearUserMustChangePassword(resetUser.id);
       invalidateSessionStateCache(resetUser.id);
       invalidateTeacherCache();
@@ -868,6 +919,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         });
       });
 
+      passwordChangeFailures.delete(user.id);
       markUserMustChangePassword(user.id);
       invalidateTeacherCache();
       closeUserWebSockets(user.id);
