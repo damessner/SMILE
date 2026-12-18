@@ -27,7 +27,7 @@ import {
 import { getConferenceSummary, voteConference, voteAllConference } from '../services/api';
 import { describeParticipation } from '../lib/conferenceParticipation';
 import { useConfirm } from './ConfirmDialog';
-import { Button, IconButton, LiveRegion, Meter, StatusBanner, ToggleGroup, useDialogA11y } from './ui';
+import { Button, IconButton, InfoPopover, LiveRegion, Meter, StatusBanner, ToggleGroup, useDialogA11y } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { getRankVisuals } from '../lib/conferenceEvidence';
 import type { AssessmentRank } from '../lib/pupilItems';
@@ -696,9 +696,19 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                             <span>Vorschlag nach Stunden:</span>
                             <strong className="text-caution font-bold">{p.suggestedRank ?? 'keine Mehrheit'}</strong>
                             {p.hasRedCardDemotion && (
-                              <span className="text-sm text-critical font-semibold" title={`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}>
-                                
-                              </span>
+                              <InfoPopover
+                                align="end"
+                                label="Rückstufung – Begründung anzeigen"
+                                triggerClassName="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-critical font-semibold hover:bg-rose-500/25"
+                                trigger={
+                                  <>
+                                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>Rückstufung</span>
+                                  </>
+                                }
+                              >
+                                {`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}
+                              </InfoPopover>
                             )}
                           </span>
                         </div>

@@ -251,4 +251,60 @@ describe('school-wide behaviour overview', () => {
     expect(srStatus).toHaveTextContent(/0 von 2 Schüler\*innen/);
     expect(document.activeElement).toBe(searchInput);
   });
+
+  it('reveals stage and active incident details via InfoPopover without toggling multi-select row selection', async () => {
+    const user = userEvent.setup();
+    const enrichedOverview: BehaviorOverview = {
+      ...overview,
+      pupils: [
+        pupil({
+          id: 11,
+          fullName: 'Anna Muster',
+          stage: { level: -2, title: 'Verwarnung', type: 'red', behaviorGrade: 'Wenig zufriedenstellend' },
+          activeIncident: {
+            id: 'inc-1',
+            kind: 'timeout',
+            sentAt: '2026-10-07T08:00:00.000Z',
+            taskAssignment: 'Arbeitsblatt S. 12 erledigen',
+          },
+        }),
+      ],
+    };
+
+    render(
+      <AllClassesBehaviorPanel
+        data={enrichedOverview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+
+    const stageBtn = screen.getByRole('button', { name: /Stufe -2/ });
+    expect(stageBtn).not.toHaveAttribute('title');
+    await user.click(stageBtn);
+    expect(
+      screen.getByText('Verwarnung · Verhaltensnote: Wenig zufriedenstellend'),
+    ).toBeInTheDocument();
+    // Clicking the popover trigger must not select the row
+    expect(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' })).not.toBeChecked();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Verwarnung · Verhaltensnote: Wenig zufriedenstellend')).toBeNull();
+    expect(document.activeElement).toBe(stageBtn);
+
+    const incidentBtn = screen.getByRole('button', { name: /Time-Out aktiv/ });
+    expect(incidentBtn).not.toHaveAttribute('title');
+    incidentBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Arbeitsblatt S. 12 erledigen')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Arbeitsblatt S. 12 erledigen')).toBeNull();
+    expect(document.activeElement).toBe(incidentBtn);
+  });
 });

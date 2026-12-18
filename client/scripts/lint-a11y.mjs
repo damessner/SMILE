@@ -16,6 +16,9 @@
  *   - <input>, <select>, <textarea>, and role="checkbox" elements must not use
  *     `border-hairline`, `border-hairline-strong`, or low-opacity border utilities
  *     (WCAG 1.4.11 — use `.field`, `border-(--field-border)`, or solid semantic borders)
+ *   - JSX elements using `hover:line-clamp-none` must also provide `focus-within:line-clamp-none`
+ *     or `group-focus-within:line-clamp-none` (WCAG 1.4.13)
+ *   - empty <span> elements must not carry a `title` attribute (WCAG 1.4.13 / 2.1.1)
  *
  * Run: npm run lint:a11y --workspace=client
  */
@@ -224,6 +227,26 @@ function findLowContrastControlBorders(attrs) {
     }
   }
   return bad;
+}
+
+function hasHoverLineClampWithoutFocusWithin(attrs) {
+  const tokens = collectClassNameTokens(attrs);
+  const hasHoverUnclamp = tokens.some((token) =>
+    /(?:^|:)(?:group-)?hover:line-clamp-none$/.test(token),
+  );
+  if (!hasHoverUnclamp) return false;
+  return !tokens.some((token) =>
+    /(?:^|:)(?:group-)?focus-within:line-clamp-none$/.test(token),
+  );
+}
+
+function hasExplicitVisualDimensions(attrs) {
+  const tokens = collectClassNameTokens(attrs);
+  const hasSize = tokens.some((token) => /^(?:[a-z0-9-]+:)?size-/.test(token));
+  if (hasSize) return true;
+  const hasWidth = tokens.some((token) => /^(?:[a-z0-9-]+:)?w-/.test(token));
+  const hasHeight = tokens.some((token) => /^(?:[a-z0-9-]+:)?h-/.test(token));
+  return hasWidth && hasHeight;
 }
 
 function isInteractiveBorderedControl(tag, attrs) {
@@ -474,6 +497,25 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
+      if (hasHoverLineClampWithoutFocusWithin(attrs)) {
+        fileViolations.push(
+          `${at}  <${tag}> uses hover:line-clamp-none without focus-within:line-clamp-none or group-focus-within:line-clamp-none (WCAG 1.4.13)`,
+        );
+      }
+
+      if (tag === 'span' && Boolean(getAttr(attrs, 'title'))) {
+        const hasContent =
+          hasNonEmptyJsxChildren(node.children) ||
+          Boolean(getAttr(attrs, 'children')) ||
+          Boolean(getAttr(attrs, 'dangerouslySetInnerHTML')) ||
+          hasExplicitVisualDimensions(attrs);
+        if (!hasContent) {
+          fileViolations.push(
+            `${at}  empty <span> with title attribute — use a visible InfoPopover trigger or accessible control instead (WCAG 1.4.13 / 2.1.1)`,
+          );
+        }
+      }
+
       for (const child of node.children) {
         visit(child, {
           ...ctx,
@@ -539,6 +581,24 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         if (badBorders.length > 0) {
           fileViolations.push(
             `${at}  <${tag}> uses low-contrast border utility (${badBorders.join(', ')}) — use .field, border-(--field-border), or a solid semantic border token (WCAG 1.4.11)`,
+          );
+        }
+      }
+
+      if (hasHoverLineClampWithoutFocusWithin(attrs)) {
+        fileViolations.push(
+          `${at}  <${tag}> uses hover:line-clamp-none without focus-within:line-clamp-none or group-focus-within:line-clamp-none (WCAG 1.4.13)`,
+        );
+      }
+
+      if (tag === 'span' && Boolean(getAttr(attrs, 'title'))) {
+        const hasContent =
+          Boolean(getAttr(attrs, 'children')) ||
+          Boolean(getAttr(attrs, 'dangerouslySetInnerHTML')) ||
+          hasExplicitVisualDimensions(attrs);
+        if (!hasContent) {
+          fileViolations.push(
+            `${at}  empty <span> with title attribute — use a visible InfoPopover trigger or accessible control instead (WCAG 1.4.13 / 2.1.1)`,
           );
         }
       }
