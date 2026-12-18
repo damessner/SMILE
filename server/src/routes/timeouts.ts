@@ -460,24 +460,18 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         retroactive: isRetroactive,
       });
     }
-    broadcastToClass(classId, {
-      type: 'TIMEOUT_ISSUED',
+    const issuedEvent = {
+      type: 'TIMEOUT_ISSUED' as const,
+      classId,
       incident: result.incident,
       redCard: null,
       cooldownCard: result.cooldownCard,
       kind,
       totalTimeouts: result.totalTimeouts,
       isEscalationTriggered: result.isEscalationTriggered,
-    });
-    broadcastToClass(LW_CLASS_ID, {
-      type: 'TIMEOUT_ISSUED',
-      incident: result.incident,
-      redCard: null,
-      cooldownCard: result.cooldownCard,
-      kind,
-      totalTimeouts: result.totalTimeouts,
-      isEscalationTriggered: result.isEscalationTriggered,
-    });
+    };
+    broadcastToClass(classId, issuedEvent);
+    broadcastToClass(LW_CLASS_ID, issuedEvent);
 
     const responseBody = {
       success: true,
@@ -686,7 +680,12 @@ return reply.send(rows.rows);
     if (!resolved) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
 
     const meta = await loadTimeoutBroadcastMeta(resolved, safeTeacherId(user.teacherId));
-    const event = { type: 'TIMEOUT_RESOLVED' as const, incident: resolved, ...meta };
+    const event = {
+      type: 'TIMEOUT_RESOLVED' as const,
+      classId: existing.classId,
+      incident: resolved,
+      ...meta,
+    };
     broadcastToClass(existing.classId, event);
     broadcastToClass(LW_CLASS_ID, event);
 
@@ -789,7 +788,12 @@ return reply.send(rows.rows);
       }
 
       const meta = await loadTimeoutBroadcastMeta(checkedIn, safeTeacherId(user.teacherId));
-      const event = { type: 'TIMEOUT_CHECKED_IN' as const, incident: checkedIn, ...meta };
+      const event = {
+        type: 'TIMEOUT_CHECKED_IN' as const,
+        classId: existing.classId,
+        incident: checkedIn,
+        ...meta,
+      };
       broadcastToClass(existing.classId, event);
       broadcastToClass(LW_CLASS_ID, event);
 
@@ -878,7 +882,12 @@ return reply.send(rows.rows);
       if (!noShow) return badRequest(reply, 'Dieser Time-Out wurde soeben abgeschlossen.');
 
       const meta = await loadTimeoutBroadcastMeta(noShow, safeTeacherId(user.teacherId));
-      const event = { type: 'TIMEOUT_NO_SHOW' as const, incident: noShow, ...meta };
+      const event = {
+        type: 'TIMEOUT_NO_SHOW' as const,
+        classId: existing.classId,
+        incident: noShow,
+        ...meta,
+      };
       broadcastToClass(existing.classId, event);
       broadcastToClass(LW_CLASS_ID, event);
 
