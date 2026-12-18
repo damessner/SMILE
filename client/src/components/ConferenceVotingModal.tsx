@@ -34,6 +34,7 @@ import {
   LiveRegion,
   Meter,
   StatusBanner,
+  StatusIndicator,
   ToggleGroup,
   useDialogA11y,
   useStickyScrollPadding,
@@ -1229,14 +1230,22 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                       {pupil.fullName}
                     </button>
                     {pupil.isConfirmed && (
-                      <span title="Beschluss gefasst">
-                        <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
-                      </span>
+                      <StatusIndicator
+                        tone="success"
+                        icon={<CheckCircle2 className="w-4 h-4" />}
+                        label="Beschluss gefasst"
+                        labelVisibility="sr-only"
+                        title="Beschluss gefasst"
+                      />
                     )}
                     {pupil.hasRedCardDemotion && (
-                      <span title="Degradiert durch Karten">
-                        <ShieldAlert className="w-4 h-4 text-critical shrink-0" />
-                      </span>
+                      <StatusIndicator
+                        tone="error"
+                        icon={<ShieldAlert className="w-4 h-4" />}
+                        label="Degradiert durch Karten"
+                        labelVisibility="sr-only"
+                        title="Degradiert durch Karten"
+                      />
                     )}
                   </div>
 
@@ -1394,7 +1403,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-xl py-1">
             {pupils.map((p, idx) => {
               const cur = pupilVotes[p.id] || { rank: p.finalRank ?? p.suggestedRank ?? null };
-              const { barColor: dotColor, label: rankLabel } = getRankVisuals(cur.rank);
+              const { badgeBg, label: rankLabel, shortLabel } = getRankVisuals(cur.rank);
 
               return (
                 <button
@@ -1410,10 +1419,20 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   }`}
                   title={`${idx + 1}. ${p.fullName} (${rankLabel})`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                  <StatusIndicator
+                    symbol={shortLabel}
+                    label={rankLabel}
+                    labelVisibility="sr-only"
+                    className={`w-5 h-5 justify-center rounded-full border text-2xs font-extrabold ${badgeBg}`}
+                  />
                   <span className="truncate max-w-[80px]">{p.fullName.split(' ')[0]}</span>
                   {p.isConfirmed && (
-                    <Check className="w-3 h-3 text-positive" />
+                    <StatusIndicator
+                      tone="success"
+                      icon={<Check className="w-3 h-3" />}
+                      label="Beschluss gefasst"
+                      labelVisibility="sr-only"
+                    />
                   )}
                 </button>
               );

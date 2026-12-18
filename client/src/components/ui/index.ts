@@ -50,6 +50,12 @@ export {
   type StatusBannerLiveMode,
 } from './StatusBanner';
 export {
+  StatusIndicator,
+  type StatusIndicatorProps,
+  type StatusIndicatorTone,
+  type StatusIndicatorLabelVisibility,
+} from './StatusIndicator';
+export {
   LiveRegion,
   formatCountStatus,
   type FormatCountStatusOptions,

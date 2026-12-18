@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, CheckCircle2, Folder, FolderCheck, Users } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { Listbox, ListboxOption, LiveRegion, SearchInput, SegmentedTabs, formatCountStatus } from '../ui';
+import { Listbox, ListboxOption, LiveRegion, SearchInput, SegmentedTabs, StatusIndicator, formatCountStatus } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -226,7 +226,15 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-sm truncate block leading-tight">{p.fullName}</span>
-                    {pDone && <CheckCircle2 className="w-3.5 h-3.5 text-positive shrink-0" />}
+                    {pDone && (
+                      <StatusIndicator
+                        tone="success"
+                        icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        label="Vollständig eingereicht"
+                        labelVisibility="sr-only"
+                        title="Vollständig eingereicht"
+                      />
+                    )}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
                     {activeSubjectCode && p.assignedGroups?.[activeSubjectCode] && (
@@ -235,14 +243,26 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                       </span>
                     )}
                     {p.greenCardCount > 0 && (
-                      <span className="text-2xs text-positive font-bold">
-                        ★ {p.greenCardCount}
-                      </span>
+                      <StatusIndicator
+                        tone="success"
+                        symbol="★"
+                        count={p.greenCardCount}
+                        label={`${p.greenCardCount} ${p.greenCardCount === 1 ? 'Grüne Karte' : 'Grüne Karten'}`}
+                        labelVisibility="sr-only"
+                        title={`${p.greenCardCount} ${p.greenCardCount === 1 ? 'Grüne Karte' : 'Grüne Karten'}`}
+                        className="text-2xs font-bold"
+                      />
                     )}
                     {p.yellowCardCount > 0 && (
-                      <span className="text-2xs text-caution font-bold">
-                        ▲ {p.yellowCardCount}
-                      </span>
+                      <StatusIndicator
+                        tone="caution"
+                        symbol="▲"
+                        count={p.yellowCardCount}
+                        label={`${p.yellowCardCount} ${p.yellowCardCount === 1 ? 'Gelbe Karte' : 'Gelbe Karten'}`}
+                        labelVisibility="sr-only"
+                        title={`${p.yellowCardCount} ${p.yellowCardCount === 1 ? 'Gelbe Karte' : 'Gelbe Karten'}`}
+                        className="text-2xs font-bold"
+                      />
                     )}
                   </div>
                 </div>
