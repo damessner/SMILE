@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, CheckCircle2, Clock, RotateCcw, Sparkles } from 'lucide-react';
+import { Award, BookOpen, CheckCircle2, Clock, RotateCcw, Sparkles } from 'lucide-react';
 import { getRankVisuals } from '../../lib/conferenceEvidence';
 import { scoreSubject, type AssessmentRank } from '../../lib/pupilItems';
 import type { PupilWithData } from '../../types';
@@ -27,6 +27,7 @@ interface PupilHeaderProps {
   onSubmit: () => void;
   onReopen: () => void;
   onReset: () => void;
+  onOpenKelReport?: () => void;
 }
 
 export const PupilHeader: React.FC<PupilHeaderProps> = ({
@@ -49,6 +50,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
   onSubmit,
   onReopen,
   onReset,
+  onOpenKelReport,
 }) => {
   return (
     /* Pupil Header */
@@ -106,6 +108,17 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenKelReport && (
+            <button
+              type="button"
+              onClick={onOpenKelReport}
+              title={`KEL-Bericht für ${pupil.fullName} als Druckvorschau / PDF öffnen`}
+              className="pressable focus-ring px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface border border-hairline-strong font-bold text-sm flex items-center gap-1.5 shadow-sm transition shrink-0"
+            >
+              <Award className="w-3.5 h-3.5 text-caution" aria-hidden="true" />
+              <span>KEL-Bericht</span>
+            </button>
+          )}
           {/* Submit Ranking Button */}
           <button
             type="button"

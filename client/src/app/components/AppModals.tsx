@@ -131,6 +131,8 @@ export function AppModals({
     setActiveCardDrawer,
     activeKelPupil,
     setActiveKelPupil,
+    kelBatchModalOpen,
+    setKelBatchModalOpen,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,
@@ -167,6 +169,7 @@ export function AppModals({
     Boolean(adminRestoreOpen && isSystemAdministrator),
     activeCardDrawer?.pupilId ?? null,
     activeKelPupil?.id ?? null,
+    Boolean(kelBatchModalOpen && currentClass),
     Boolean(pupilManagerOpen && currentClass),
     timeoutEscalationOpen,
     notificationSettingsOpen,
@@ -234,14 +237,19 @@ export function AppModals({
         />
       )}
 
-      {activeKelPupil && currentClass && (
+      {(activeKelPupil || kelBatchModalOpen) && currentClass && (
         <KelPdfModal
-          pupil={activeKelPupil}
+          pupil={activeKelPupil ?? undefined}
+          pupils={kelBatchModalOpen ? pupils : undefined}
           className={currentClass.name}
           criteria={criteria}
           subjects={currentClass.mySubjects}
+          isKv={currentClass.isKv}
           roundName={roundName}
-          onClose={() => setActiveKelPupil(null)}
+          onClose={() => {
+            setActiveKelPupil(null);
+            setKelBatchModalOpen(false);
+          }}
         />
       )}
 

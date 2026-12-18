@@ -285,6 +285,52 @@ export function evaluationForSubject<T extends { subjectCode: string; id?: strin
   return pickNewest(candidates).evaluation;
 }
 
+/** Canonical display names matching server/src/utils/subject.ts CANONICAL_MAP. */
+const SUBJECT_DISPLAY_NAMES: Record<string, string> = {
+  D: 'Deutsch',
+  E: 'Englisch',
+  M: 'Mathematik',
+  BO: 'Berufsorientierung',
+  PH: 'Physik',
+  MUS: 'Musik',
+  TUD: 'Technik und Design',
+  BUB: 'Biologie und Umweltbildung',
+  BS: 'Bewegung und Sport',
+  CH: 'Chemie',
+  DIGGB: 'Digitale Grundbildung',
+  EH: 'Ernährung und Haushalt',
+  GPB: 'Geschichte und Politische Bildung',
+  GWB: 'Geographie und wirtschaftliche Bildung',
+  GZ: 'Geometrisches Zeichnen',
+  ITAL: 'Italienisch',
+  KUG: 'Kunst und Gestaltung',
+  DAZ: 'Deutsch als Zweitsprache',
+  RKATH: 'Katholische Religion',
+  RISLA: 'Islamische Religion',
+  REV: 'Evangelische Religion',
+  BFUR: 'Förderunterricht Religion',
+  BFUM: 'Förderunterricht Mathematik',
+  BFUE: 'Förderunterricht Englisch',
+  SL: 'Soziales Lernen',
+  ZI: 'Zusatzförderung',
+  LW: 'Lernwerkstatt',
+};
+
+/**
+ * Resolve a human-readable German subject name for a subject code, preferring
+ * an explicit match from `knownSubjects` and falling back to the canonical map
+ * or the raw code.
+ */
+export function subjectDisplayName(
+  code: string,
+  knownSubjects?: ReadonlyArray<{ code: string; name: string }>,
+): string {
+  const known = knownSubjects?.find((s) => isSubjectMatch(s.code, code));
+  if (known?.name) return known.name;
+  const canonical = subjectIdentity(code);
+  return Object.hasOwn(SUBJECT_DISPLAY_NAMES, canonical) ? SUBJECT_DISPLAY_NAMES[canonical]! : code;
+}
+
 /**
  * Dedupe raw subject codes by canonical identity, keeping the first-seen
  * spelling for display. Fallback subject lists built from raw evaluation

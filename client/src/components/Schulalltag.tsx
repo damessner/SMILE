@@ -17,6 +17,7 @@ import {
   CircleDashed,
   DoorOpen,
   Printer,
+  Award,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -153,6 +154,10 @@ interface SchulalltagProps {
   isLiveConnected?: boolean;
   /** Opens the teacher class report (Tagesprotokoll) modal. */
   onOpenClassReport?: () => void;
+  /** Opens the single-pupil KEL conference PDF report modal. */
+  onOpenKelReport?: (pupil: PupilWithData) => void;
+  /** Opens the whole-class batch KEL conference PDF report modal. */
+  onOpenClassKelReport?: () => void;
   /** Opens the school-wide behavior tag catalog manager (admin / head teacher). */
   onManageBehaviorTags?: () => void;
 }
@@ -179,6 +184,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   onActiveTimeoutCountChange,
   isLiveConnected = false,
   onOpenClassReport,
+  onOpenKelReport,
+  onOpenClassKelReport,
   onManageBehaviorTags,
 }) => {
   const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
@@ -2641,6 +2648,18 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 )}
               </button>
 
+              {onOpenClassKelReport && pupils.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenClassKelReport}
+                  title={`KEL-Berichte für Klasse ${currentClass.name} als PDF-Paket öffnen`}
+                  className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Award className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                  <span>KEL-Berichte</span>
+                </button>
+              )}
+
               {currentUser.schoolWideBehaviour && (
                 <div className="flex items-center bg-surface-2 border border-hairline p-0.5 rounded-xl">
                   <button
@@ -3622,6 +3641,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             currentUser={currentUser}
             isKv={currentClass?.isKv}
             onClose={() => setActiveProfilePupilId(null)}
+            onOpenKelReport={
+              onOpenKelReport
+                ? () => {
+                    const targetPupil = pupils.find((p) => p.id === activeProfilePupilId);
+                    if (targetPupil) {
+                      setActiveProfilePupilId(null);
+                      onOpenKelReport(targetPupil);
+                    }
+                  }
+                : undefined
+            }
             onRefreshParent={() => {
               if (currentClass) {
                 void loadClassCards(currentClass.id);
