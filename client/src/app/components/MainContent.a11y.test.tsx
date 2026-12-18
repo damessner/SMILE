@@ -72,6 +72,8 @@ const mockModals: AppModals = {
   setActiveCardDrawer: vi.fn(),
   activeKelPupil: null,
   setActiveKelPupil: vi.fn(),
+  kelBatchModalOpen: false,
+  setKelBatchModalOpen: vi.fn(),
   teacherReportModalOpen: false,
   setTeacherReportModalOpen: vi.fn(),
   adminAccountsOpen: false,

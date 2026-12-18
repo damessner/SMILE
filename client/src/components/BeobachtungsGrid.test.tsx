@@ -135,6 +135,7 @@ function renderGrid({
     ...view,
     /** The rating callback, so a test can assert on what a click would write. */
     onRate,
+    onOpenKelReport: props.onOpenKelReport,
     rerenderWith(next: GridOptions) {
       view.rerender(
         <ToastProvider>
@@ -1827,6 +1828,19 @@ describe('Quick-grade selection reflects the rank that will be submitted', () =>
       fireEvent.click(accordionBtn);
       expect(accordionBtn).toHaveAttribute('aria-expanded', 'false');
       expect(document.getElementById(controlsId!)).toBeNull();
+    });
+
+    it('opens the KEL report for the selected pupil when clicking KEL-Bericht in PupilHeader', () => {
+      const anna = pupil(1, 'Anna Gruber', [evaluation('D')]);
+      const { onOpenKelReport } = renderGrid({
+        pupils: [anna],
+        mySubjects: [GERMAN],
+      });
+
+      const kelBtn = screen.getByRole('button', { name: /KEL-Bericht/i });
+      fireEvent.click(kelBtn);
+      expect(onOpenKelReport).toHaveBeenCalledTimes(1);
+      expect(onOpenKelReport).toHaveBeenCalledWith(anna);
     });
   });
 });

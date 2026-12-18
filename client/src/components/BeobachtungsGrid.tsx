@@ -33,6 +33,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
   onSendFocus,
   onSendBlur,
   onRate,
+  onOpenKelReport,
   isLockedByConference,
   canRate = true,
   submissionDeadline = null,
@@ -611,6 +612,7 @@ export const BeobachtungsGrid: React.FC<BeobachtungsGridProps> = ({
           onSubmit={handleSubmitPupil}
           onReopen={handleReopenPupil}
           onReset={handleResetAll}
+          onOpenKelReport={onOpenKelReport ? () => onOpenKelReport(selectedPupil) : undefined}
         />
 
         {/* Single, unified scroll container for the Right Column Body */}

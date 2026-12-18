@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Award,
   X,
   Printer,
   Sparkles,
@@ -43,6 +44,8 @@ export interface PupilProfileModalProps {
   initialHistoryFilter?: PupilHistoryFilter;
   onClose: () => void;
   onRefreshParent?: () => void;
+  /** Opens the KEL conference PDF report modal for this pupil. */
+  onOpenKelReport?: () => void;
 }
 
 const HISTORY_TYPE_OPTIONS: Array<{
@@ -78,6 +81,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   initialHistoryFilter,
   onClose,
   onRefreshParent,
+  onOpenKelReport,
 }) => {
   const toast = useToast();
   const confirm = useConfirm();
@@ -377,6 +381,18 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               <Crown className="w-4 h-4" />
               <span>Verhaltensnote: {grade}</span>
             </span>
+
+            {onOpenKelReport && (
+              <button
+                type="button"
+                onClick={onOpenKelReport}
+                title={`KEL-Bericht für ${pupil.fullName} öffnen`}
+                className="pressable focus-ring px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface border border-hairline-strong font-bold text-sm flex items-center gap-1.5 transition print:hidden"
+              >
+                <Award className="w-4 h-4 text-caution" aria-hidden="true" />
+                <span>KEL-Bericht</span>
+              </button>
+            )}
 
             <IconButton
               label="Drucken / PDF"

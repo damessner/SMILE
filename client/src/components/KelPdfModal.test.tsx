@@ -167,10 +167,16 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
 
     const printBtn = screen.getByRole('button', { name: /Drucken \/ PDF/i });
     const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    const noteInput = screen.getByLabelText(/Optionale Gesprächsnotiz/i);
     expect(printBtn).toHaveFocus();
 
     await user.tab();
     expect(closeBtn).toHaveFocus();
+
+    // Shift+Tab from first control wraps to last control inside the dialog, and Tab wraps back.
+    printBtn.focus();
+    await user.tab({ shift: true });
+    expect(noteInput).toHaveFocus();
     await user.tab();
     expect(printBtn).toHaveFocus();
 
@@ -291,5 +297,228 @@ describe('KelPdfModal subject-scoped KEL report sections', () => {
         name: /Vereinbarte Entwicklungsziele & Nächste Schritte \(D\)/i,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('KelPdfModal holistic batch mode, subject scope, behavior & section controls', () => {
+  it('supports batch class export with pupil checklist, Select All / None, page counts, and per-pupil page breaks', async () => {
+    const user = userEvent.setup();
+    const anna: PupilWithData = {
+      ...pupil(1, 'Anna Gruber', [evaluation('D')]),
+      finalRank: 'Meister',
+    };
+    const lukas: PupilWithData = {
+      ...pupil(2, 'Lukas Moser', [evaluation('D')]),
+      finalRank: 'Geselle',
+    };
+
+    const { baseElement } = render(
+      <KelPdfModal
+        pupils={[anna, lukas]}
+        className="3b"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        isKv
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: /KEL-Berichte · Klasse 3b \(2 Schüler\)/i }),
+    ).toBeInTheDocument();
+
+    const printBtn = screen.getByRole('button', { name: /Drucken \/ PDF \(2 Seiten\)/i });
+    expect(printBtn).toBeEnabled();
+
+    const sheets = baseElement.querySelectorAll('[data-kel-pupil-sheet]');
+    expect(sheets).toHaveLength(2);
+    expect(sheets[0]?.className).toContain('print-class-page');
+    expect(sheets[1]?.className).toContain('print-class-page');
+
+    // Deselect one pupil
+    await user.click(screen.getByLabelText(/Lukas Moser/i));
+    expect(screen.getByRole('button', { name: /Drucken \/ PDF \(1 Seite\)/i })).toBeEnabled();
+    expect(baseElement.querySelectorAll('[data-kel-pupil-sheet]')).toHaveLength(1);
+
+    // Clear all pupils
+    await user.click(screen.getByRole('button', { name: 'Keine' }));
+    expect(screen.getByRole('button', { name: /Drucken \/ PDF \(0 Seiten\)/i })).toBeDisabled();
+    expect(screen.getByText(/Keine Schüler ausgewählt/i)).toBeInTheDocument();
+
+    // Select all again
+    await user.click(screen.getByRole('button', { name: 'Alle auswählen' }));
+    expect(screen.getByRole('button', { name: /Drucken \/ PDF \(2 Seiten\)/i })).toBeEnabled();
+    expect(baseElement.querySelectorAll('[data-kel-pupil-sheet]')).toHaveLength(2);
+  });
+
+  it('defaults subject scope to Alle Fächer for KV and Meine Fächer for non-KV teachers', async () => {
+    const user = userEvent.setup();
+    const anna = pupil(1, 'Anna Gruber', [evaluation('D'), evaluation('M'), evaluation('BUB')]);
+
+    const { rerender } = render(
+      <KelPdfModal
+        pupil={anna}
+        className="3b"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        isKv={false}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Non-KV defaults to "Meine Fächer" (only Deutsch)
+    expect(screen.getByRole('button', { name: 'Meine Fächer' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Deutsch \(D\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mathematik \(M\)/i)).not.toBeInTheDocument();
+
+    // Switching to "Alle Fächer" reveals Mathematik and Biologie und Umweltbildung
+    await user.click(screen.getByRole('button', { name: 'Alle Fächer' }));
+    expect(screen.getByText(/Mathematik \(M\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Biologie und Umweltbildung \(BUB\)/i)).toBeInTheDocument();
+
+    // KV mounts with "Alle Fächer" active by default
+    rerender(
+      <KelPdfModal
+        key="kv-instance"
+        pupil={anna}
+        className="3b"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        isKv
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Alle Fächer' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Biologie und Umweltbildung \(BUB\)/i)).toBeInTheDocument();
+  });
+
+  it('displays confirmed finalRank, behavior card counts, recent card notes, and both comment & nextStep', () => {
+    const anna: PupilWithData = {
+      ...pupil(1, 'Anna Gruber', [
+        {
+          ...evaluation('D'),
+          comment: 'Arbeitet sehr engagiert in Gruppen.',
+          nextStep: 'Wöchentliche Checkliste zur Rechtschreibkontrolle.',
+        },
+        {
+          ...evaluation('M'),
+          // Simulates server-blanked foreign teacher comment
+          comment: null,
+          nextStep: null,
+        },
+      ]),
+      finalRank: 'Meister',
+      greenCardCount: 6,
+      yellowCardCount: 1,
+      redCardCount: 0,
+      cards: [
+        {
+          id: 'c-1',
+          pupilId: 1,
+          classId: CLASS_ID,
+          teacherId: 1,
+          cardType: 'green',
+          tagLabel: 'Hilfsbereitschaft',
+          note: 'Hat Mitschülerin beim Projekt geholfen.',
+          createdAt: '2026-12-10T09:00:00Z',
+        },
+        {
+          id: 'c-revoked',
+          pupilId: 1,
+          classId: CLASS_ID,
+          teacherId: 1,
+          cardType: 'red',
+          note: 'Widerrufene Karte darf nicht erscheinen.',
+          createdAt: '2026-12-11T09:00:00Z',
+          revokedAt: '2026-12-11T10:00:00Z',
+        },
+      ],
+    };
+
+    render(
+      <KelPdfModal
+        pupil={anna}
+        className="3b"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN, MATHS]}
+        isKv
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Offizieller Rang: Meister')).toBeInTheDocument();
+    expect(screen.getByText('6 Grün')).toBeInTheDocument();
+    expect(screen.getByText('1 Gelb')).toBeInTheDocument();
+    expect(screen.getByText('0 Rot')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Hilfsbereitschaft — Hat Mitschülerin beim Projekt geholfen\./i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Widerrufene Karte/i)).not.toBeInTheDocument();
+
+    // Both comment and nextStep render simultaneously for Deutsch
+    expect(screen.getByText('Beobachtungskommentar')).toBeInTheDocument();
+    expect(screen.getByText('Arbeitet sehr engagiert in Gruppen.')).toBeInTheDocument();
+    expect(screen.getByText('Vereinbarter Nächster Schritt')).toBeInTheDocument();
+    expect(
+      screen.getByText('Wöchentliche Checkliste zur Rechtschreibkontrolle.'),
+    ).toBeInTheDocument();
+
+    // Blanked foreign comment in Mathematik falls back cleanly without leaking anything
+    expect(screen.getByText('Noch keine Eintragung.')).toBeInTheDocument();
+  });
+
+  it('toggles visible sections off and renders session-only conversation notes with print hygiene', async () => {
+    const user = userEvent.setup();
+    const anna: PupilWithData = {
+      ...pupil(1, 'Anna Gruber', [
+        {
+          ...evaluation('D'),
+          comment: 'Gute Mitarbeit.',
+          nextStep: 'Mehr laut vorlesen.',
+        },
+      ]),
+      finalRank: 'Meister',
+      greenCardCount: 3,
+      yellowCardCount: 0,
+      redCardCount: 0,
+    };
+
+    const { baseElement } = render(
+      <KelPdfModal
+        pupil={anna}
+        className="3b"
+        criteria={ONE_ITEM_CRITERIA}
+        subjects={[GERMAN]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Sidebar is hidden in print; signature footer avoids page splits
+    const sidebar = baseElement.querySelector('aside');
+    expect(sidebar?.className).toContain('print:hidden');
+    const signatures = baseElement.querySelector('[data-kel-section="signatures"]');
+    expect(signatures?.className).toContain('print-avoid-break');
+
+    // Toggle each section off and verify removal from DOM
+    await user.click(screen.getByLabelText('Bestätigter SMILE-Rang'));
+    expect(baseElement.querySelector('[data-kel-section="finalRank"]')).toBeNull();
+
+    await user.click(screen.getByLabelText('Verhaltenskarten-Übersicht'));
+    expect(baseElement.querySelector('[data-kel-section="behavior"]')).toBeNull();
+
+    await user.click(screen.getByLabelText('6 Beobachtungskriterien'));
+    expect(baseElement.querySelector('[data-kel-section="criteria"]')).toBeNull();
+
+    await user.click(screen.getByLabelText('Kommentar & Nächster Schritt'));
+    expect(baseElement.querySelector('[data-kel-section="comments"]')).toBeNull();
+
+    await user.click(screen.getByLabelText('Unterschriftenzeilen'));
+    expect(baseElement.querySelector('[data-kel-section="signatures"]')).toBeNull();
+
+    // Type session-only conversation note and verify it appears in preview
+    const noteBox = screen.getByLabelText(/Optionale Gesprächsnotiz/i);
+    await user.type(noteBox, 'Eltern wünschen Rückmeldung im Jänner.');
+    const notePreview = baseElement.querySelector('[data-kel-section="session-note"]');
+    expect(notePreview).toHaveTextContent('Eltern wünschen Rückmeldung im Jänner.');
   });
 });

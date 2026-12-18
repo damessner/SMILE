@@ -37,6 +37,8 @@ function createModals(): AppModals {
     setActiveCardDrawer: vi.fn(),
     activeKelPupil: null,
     setActiveKelPupil: vi.fn(),
+    kelBatchModalOpen: false,
+    setKelBatchModalOpen: vi.fn(),
     pupilManagerOpen: false,
     setPupilManagerOpen: vi.fn(),
     conferenceModalOpen: false,

@@ -76,6 +76,8 @@ function createClosedModals(overrides: Partial<AppModalsState> = {}): AppModalsS
     setActiveCardDrawer: vi.fn(),
     activeKelPupil: null,
     setActiveKelPupil: vi.fn(),
+    kelBatchModalOpen: false,
+    setKelBatchModalOpen: vi.fn(),
     pupilManagerOpen: false,
     setPupilManagerOpen: vi.fn(),
     conferenceModalOpen: false,
@@ -365,5 +367,69 @@ describe('AppModals lazy gating', () => {
       expect(setWebUntisAutoSyncCardsMock).toHaveBeenCalledWith(true);
       expect(onChanged).toHaveBeenCalledWith(true);
     });
+  });
+
+  it('mounts KelPdfModal in batch mode when kelBatchModalOpen is true', async () => {
+    const classObj = {
+      id: 3,
+      name: '3b',
+      grade: 7,
+      isKv: true,
+      mySubjects: [{ code: 'D', name: 'Deutsch', isCoreSmile: true }],
+    };
+    const classPupils = [
+      {
+        id: 1,
+        classId: 3,
+        fullName: 'Anna Gruber',
+        isArchived: false,
+        evaluations: [],
+        cards: [],
+        greenCardCount: 2,
+        yellowCardCount: 0,
+        redCardCount: 0,
+        finalRank: 'Meister' as const,
+      },
+      {
+        id: 2,
+        classId: 3,
+        fullName: 'Lukas Moser',
+        isArchived: false,
+        evaluations: [],
+        cards: [],
+        greenCardCount: 1,
+        yellowCardCount: 1,
+        redCardCount: 0,
+        finalRank: 'Geselle' as const,
+      },
+    ];
+
+    render(
+      <AppModals
+        modals={createClosedModals({ kelBatchModalOpen: true })}
+        currentUser={{ ...currentUser, webuntisAutoSyncCards: false }}
+        currentClass={classObj}
+        classes={[classObj]}
+        selectedClassId={3}
+        pupils={classPupils}
+        criteria={[]}
+        isAccountAdministrator={false}
+        isSystemAdministrator={false}
+        canAccessConference={false}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
+        loadClassData={vi.fn().mockResolvedValue(undefined)}
+        refreshPendingTimeoutCount={vi.fn()}
+        onReloadSelectedClass={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /KEL-Berichte · Klasse 3b \(2 Schüler\)/i,
+    });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Drucken \/ PDF \(2 Seiten\)/i })).toBeEnabled();
   });
 });

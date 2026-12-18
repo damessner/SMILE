@@ -6,6 +6,7 @@ import type { CardDrawerTarget } from '../types';
 export function useAppModals() {
   const [activeCardDrawer, setActiveCardDrawer] = useState<CardDrawerTarget | null>(null);
   const [activeKelPupil, setActiveKelPupil] = useState<PupilWithData | null>(null);
+  const [kelBatchModalOpen, setKelBatchModalOpen] = useState(false);
   const [pupilManagerOpen, setPupilManagerOpen] = useState(false);
   const [conferenceModalOpen, setConferenceModalOpen] = useState(false);
   const [teacherReportModalOpen, setTeacherReportModalOpen] = useState(false);
@@ -28,6 +29,7 @@ export function useAppModals() {
   const resetModals = useCallback(() => {
     setActiveCardDrawer(null);
     setActiveKelPupil(null);
+    setKelBatchModalOpen(false);
     setPupilManagerOpen(false);
     setConferenceModalOpen(false);
     setTeacherReportModalOpen(false);
@@ -49,6 +51,8 @@ export function useAppModals() {
     setActiveCardDrawer,
     activeKelPupil,
     setActiveKelPupil,
+    kelBatchModalOpen,
+    setKelBatchModalOpen,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,

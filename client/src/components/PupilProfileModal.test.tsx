@@ -169,6 +169,30 @@ describe('PupilProfileModal error recovery', () => {
     expect(backdrop?.className).toContain('print:static');
     expect(backdrop?.className).toContain('print:inset-auto');
   });
+
+  it('calls onOpenKelReport when clicking the KEL-Bericht button in the header', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(MOCK_PROFILE as any);
+    const onOpenKelReport = vi.fn();
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            onClose={vi.fn()}
+            onOpenKelReport={onOpenKelReport}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    const kelBtn = await screen.findByRole('button', { name: /KEL-Bericht/i });
+    expect(kelBtn.className).toContain('print:hidden');
+    await userEvent.click(kelBtn);
+    expect(onOpenKelReport).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PupilProfileModal Tab 3 history filters', () => {

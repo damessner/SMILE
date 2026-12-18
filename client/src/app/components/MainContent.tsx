@@ -109,7 +109,12 @@ export function MainContent({
   onReopenPupil,
   onBatchUpdate,
 }: MainContentProps) {
-  const { setActiveCardDrawer, setActiveKelPupil, setTeacherReportModalOpen } = modals;
+  const {
+    setActiveCardDrawer,
+    setActiveKelPupil,
+    setKelBatchModalOpen,
+    setTeacherReportModalOpen,
+  } = modals;
 
   if (activeTab === 'statistics') {
     return (
@@ -242,6 +247,8 @@ export function MainContent({
           onActiveTimeoutCountChange={onLwActiveCountChange}
           isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
+          onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
+          onOpenClassKelReport={() => setKelBatchModalOpen(true)}
           onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
         />
       );
