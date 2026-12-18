@@ -76,6 +76,7 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 ```bash
 cd android
+./gradlew lintDebug
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ./gradlew assembleRelease

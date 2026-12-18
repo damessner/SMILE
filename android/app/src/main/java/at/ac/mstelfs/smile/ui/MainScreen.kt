@@ -305,6 +305,7 @@ private fun AccountSheetContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val isDemoMode by api.isDemoMode.collectAsState()
     var showHistory by remember { mutableStateOf(false) }
     var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
 
@@ -323,7 +324,7 @@ private fun AccountSheetContent(
         AccountRow("Name", user.displayName)
         AccountRow("Kürzel / Login", user.shortBadge)
         AccountRow("Rolle", roleLabel(user.role))
-        AccountRow("Server", if (api.isDemoMode.value) "Demo-Modus (Offline)" else api.baseURL)
+        AccountRow("Server", if (isDemoMode) "Demo-Modus (Offline)" else api.baseURL)
         AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
         androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(vertical = 8.dp))
         androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
