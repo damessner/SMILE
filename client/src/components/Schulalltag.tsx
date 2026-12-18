@@ -59,7 +59,7 @@ import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { useClassAbsences } from '../hooks/useClassAbsences';
-import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
+import { canEditCardNote } from './schulalltag/cardNotePermissions';
 import { formatElapsedMinutes } from './schulalltag/dateHelpers';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
 import type {
@@ -70,9 +70,6 @@ import type {
   TimeoutConfirmPayload,
   TimeoutTargetState,
 } from './schulalltag/SchulalltagActionSheets';
-import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
-import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
-import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
 import {
   issueCard,
   issueBulkCards,
@@ -106,6 +103,20 @@ const AllClassesBehaviorPanel = lazyWithRetry(() =>
 );
 const LernwerkstattPanel = lazyWithRetry(() =>
   import('./schulalltag/LernwerkstattPanel').then((m) => ({ default: m.LernwerkstattPanel })),
+);
+const LernwerkstattHistoryPanel = lazyWithRetry(() =>
+  import('./schulalltag/LernwerkstattHistoryPanel').then((m) => ({
+    default: m.LernwerkstattHistoryPanel,
+  })),
+);
+const CardNoteEditor = lazyWithRetry(() =>
+  import('./schulalltag/CardNoteEditor').then((m) => ({ default: m.CardNoteEditor })),
+);
+const BulkCardActionBar = lazyWithRetry(() =>
+  import('./schulalltag/BulkCardActionBar').then((m) => ({ default: m.BulkCardActionBar })),
+);
+const ResolveTimeoutModal = lazyWithRetry(() =>
+  import('./schulalltag/ResolveTimeoutModal').then((m) => ({ default: m.ResolveTimeoutModal })),
 );
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
@@ -244,6 +255,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Roster multi-select state (class view)
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [hasMountedBulkBar, setHasMountedBulkBar] = useState(false);
   const [wholeClassSelectionActive, setWholeClassSelectionActive] = useState(false);
   const [hideAbsent, setHideAbsent] = useState(false);
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
@@ -2116,6 +2128,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     () => pupils.filter((p) => selectedPupilIds.has(p.id)),
     [pupils, selectedPupilIds],
   );
+  const shouldRenderBulkBar = hasMountedBulkBar || selectedClassPupils.length > 0;
+  useEffect(() => {
+    if (selectedClassPupils.length > 0) {
+      setHasMountedBulkBar(true);
+    }
+  }, [selectedClassPupils.length]);
 
   const selectedAbsentCount = useMemo(
     () => selectedClassPupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
@@ -2705,13 +2723,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             />
           </Suspense>
 
-          <LernwerkstattHistoryPanel
-            defaultHistory={timeoutHistory}
-            classes={classes}
-            refreshKey={historyRefreshKey}
-            canDeleteTimeout={canDeleteTimeout}
-            onDeleteTimeout={handleDeleteTimeout}
-          />
+          <ChunkErrorBoundary
+            variant="panel"
+            headingLevel={2}
+            resetKeys={[activeViewMode, currentClass?.id]}
+          >
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-on-surface-muted">
+                  Verlauf wird geladen...
+                </div>
+              }
+            >
+              <LernwerkstattHistoryPanel
+                defaultHistory={timeoutHistory}
+                classes={classes}
+                refreshKey={historyRefreshKey}
+                canDeleteTimeout={canDeleteTimeout}
+                onDeleteTimeout={handleDeleteTimeout}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
         </div>
       ) : isAllClassesView ? (
         <ChunkErrorBoundary
@@ -3345,43 +3377,45 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                           })}
                                         </span>
                                       </div>
-                                      <CardNoteEditor
-                                        cardId={c.id}
-                                        cardType={c.card_type}
-                                        note={c.note}
-                                        tagId={c.tag_id}
-                                        behaviorTags={behaviorTags}
-                                        hasTag={Boolean(c.tag_id || c.tag_label)}
-                                        canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
-                                        isEditing={editingCardId === c.id}
-                                        onStartEdit={() => setEditingCardId(c.id)}
-                                        onCancelEdit={() => setEditingCardId(null)}
-                                        onSaved={async (updatedNote, updatedTagId) => {
-                                          const resolvedTagLabel =
-                                            updatedTagId !== undefined
-                                              ? (updatedTagId
-                                                  ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
-                                                    c.tag_label ??
-                                                    null)
-                                                  : null)
-                                              : c.tag_label;
-                                          setCards((prev) =>
-                                            prev.map((item) =>
-                                              item.id === c.id
-                                                ? {
-                                                    ...item,
-                                                    note: updatedNote,
-                                                    ...(updatedTagId !== undefined
-                                                      ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
-                                                      : {}),
-                                                  }
-                                                : item,
-                                            ),
-                                          );
-                                          setEditingCardId(null);
-                                          await loadClassCards(c.class_id);
-                                        }}
-                                      />
+                                      <Suspense fallback={null}>
+                                        <CardNoteEditor
+                                          cardId={c.id}
+                                          cardType={c.card_type}
+                                          note={c.note}
+                                          tagId={c.tag_id}
+                                          behaviorTags={behaviorTags}
+                                          hasTag={Boolean(c.tag_id || c.tag_label)}
+                                          canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
+                                          isEditing={editingCardId === c.id}
+                                          onStartEdit={() => setEditingCardId(c.id)}
+                                          onCancelEdit={() => setEditingCardId(null)}
+                                          onSaved={async (updatedNote, updatedTagId) => {
+                                            const resolvedTagLabel =
+                                              updatedTagId !== undefined
+                                                ? (updatedTagId
+                                                    ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
+                                                      c.tag_label ??
+                                                      null)
+                                                    : null)
+                                                : c.tag_label;
+                                            setCards((prev) =>
+                                              prev.map((item) =>
+                                                item.id === c.id
+                                                  ? {
+                                                      ...item,
+                                                      note: updatedNote,
+                                                      ...(updatedTagId !== undefined
+                                                        ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
+                                                        : {}),
+                                                    }
+                                                  : item,
+                                              ),
+                                            );
+                                            setEditingCardId(null);
+                                            await loadClassCards(c.class_id);
+                                          }}
+                                        />
+                                      </Suspense>
                                     </div>
                                   </div>
 
@@ -3534,38 +3568,26 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </section>
           )}
 
-          <BulkCardActionBar
-            selectedCount={selectedClassPupils.length}
-            skippedAbsentCount={skippedAbsentPupils.length}
-            selectedAbsentCount={selectedAbsentCount}
-            onIncludeAbsent={
-              skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
-            }
-            onClearSelection={() => {
-              setSelectedPupilIds(new Set());
-              setWholeClassSelectionActive(false);
-            }}
-            onIssueGreen={() => openBulkClassCardModal('green')}
-            onIssueYellow={() => openBulkClassCardModal('yellow')}
-          />
+          {shouldRenderBulkBar && (
+            <Suspense fallback={null}>
+              <BulkCardActionBar
+                selectedCount={selectedClassPupils.length}
+                skippedAbsentCount={skippedAbsentPupils.length}
+                selectedAbsentCount={selectedAbsentCount}
+                onIncludeAbsent={
+                  skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
+                }
+                onClearSelection={() => {
+                  setSelectedPupilIds(new Set());
+                  setWholeClassSelectionActive(false);
+                }}
+                onIssueGreen={() => openBulkClassCardModal('green')}
+                onIssueYellow={() => openBulkClassCardModal('yellow')}
+              />
+            </Suspense>
+          )}
         </>
 
-      )}
-
-      {resolveTarget && (
-        <ResolveTimeoutModal
-          target={resolveTarget}
-          note={resolveNote}
-          onNoteChange={setResolveNote}
-          submitting={submittingResolve}
-          error={resolveError}
-          onClose={() => {
-            setResolveTarget(null);
-            setResolveNote('');
-            setResolveError(null);
-          }}
-          onSubmit={handleConfirmResolve}
-        />
       )}
 
       <ChunkErrorBoundary
@@ -3574,12 +3596,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           setActiveCardModal(null);
           setRedCardTarget(null);
           setTimeoutTarget(null);
+          setResolveTarget(null);
+          setResolveNote('');
+          setResolveError(null);
           setActiveProfilePupilId(null);
         }}
         resetKeys={[
           Boolean(activeCardModal),
           Boolean(redCardTarget),
           Boolean(timeoutTarget),
+          Boolean(resolveTarget),
           activeProfilePupilId,
         ]}
       >
@@ -3590,11 +3616,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 setActiveCardModal(null);
                 setRedCardTarget(null);
                 setTimeoutTarget(null);
+                setResolveTarget(null);
+                setResolveNote('');
+                setResolveError(null);
                 setActiveProfilePupilId(null);
               }}
             />
           }
         >
+        {resolveTarget && (
+          <ResolveTimeoutModal
+            target={resolveTarget}
+            note={resolveNote}
+            onNoteChange={setResolveNote}
+            submitting={submittingResolve}
+            error={resolveError}
+            onClose={() => {
+              setResolveTarget(null);
+              setResolveNote('');
+              setResolveError(null);
+            }}
+            onSubmit={handleConfirmResolve}
+          />
+        )}
         {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}

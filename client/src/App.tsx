@@ -30,9 +30,17 @@ import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
-import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { ModalLoadingFallback } from './components/ModalLoadingFallback';
+import { lazyWithRetry } from './lib/lazyWithRetry';
+
+const OfflineOutboxDrawer = lazyWithRetry(() =>
+  import('./app/components/OfflineOutboxDrawer').then((m) => ({
+    default: m.OfflineOutboxDrawer,
+  })),
+);
 
 const LoginModal = lazy(() =>
   import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
@@ -591,21 +599,31 @@ export function App() {
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
       />
 
-      <OfflineOutboxDrawer
-        isOpen={outboxDrawerOpen}
-        entries={outbox.entries}
-        isOnline={isOnline}
-        isFlushing={outbox.isFlushing}
+      <ChunkErrorBoundary
+        variant="modal"
         onClose={() => setOutboxDrawerOpen(false)}
-        onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
-        onDiscardEntry={(id) => {
-          offlineOutbox.remove(id);
-        }}
-        onSendAll={() => void handleSendAllOutbox()}
-        onClearFailed={() => {
-          offlineOutbox.clearFailed();
-        }}
-      />
+        resetKeys={[outboxDrawerOpen]}
+      >
+        <Suspense fallback={<ModalLoadingFallback onCancel={() => setOutboxDrawerOpen(false)} />}>
+          {outboxDrawerOpen && (
+            <OfflineOutboxDrawer
+              isOpen={outboxDrawerOpen}
+              entries={outbox.entries}
+              isOnline={isOnline}
+              isFlushing={outbox.isFlushing}
+              onClose={() => setOutboxDrawerOpen(false)}
+              onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+              onDiscardEntry={(id) => {
+                offlineOutbox.remove(id);
+              }}
+              onSendAll={() => void handleSendAllOutbox()}
+              onClearFailed={() => {
+                offlineOutbox.clearFailed();
+              }}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       {/* Main Body */}
       {/* Bottom padding clears MobileBottomNav (+ safe-area) and BulkCardActionBar so final rows stay reachable. */}
