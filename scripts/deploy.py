@@ -34,6 +34,7 @@ import hashlib
 import io
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -71,6 +72,7 @@ RELEASES = '/opt/smile-releases'
 SHARED_ENV = '/opt/smile-shared/.env'
 KEEP_RELEASES = 5
 PREV_RE = re.compile(r'^/opt/smile-releases/\d{8}-\d{6}(-legacy)?$')
+HOST_STAGE_DIR_RE = re.compile(r'^/tmp/smile-deploy\.[A-Za-z0-9_-]+$')
 
 # Git-tracked paths that ship. Built output is added from disk (it is gitignored).
 BUNDLE_TRACKED = [
@@ -301,17 +303,19 @@ STAMP='__STAMP__'
 EXPECTED_SHA256='__SHA256__'
 REL=/opt/smile-releases/$STAMP
 INC=/opt/smile-releases/.incoming-$STAMP
-TARBALL=/tmp/smile_update-$STAMP.tar.gz
+STAGE=/opt/smile-releases/.stage-$STAMP
+TARBALL=$STAGE/bundle.tar.gz
 if [ -e "$REL" ]; then echo "ABORT: $REL already exists"; exit 1; fi
 rm -rf "$INC"; mkdir -p "$INC"
 if ! printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL" | sha256sum -c -; then
   echo "ABORT: bundle SHA-256 mismatch for $TARBALL" >&2
-  rm -f "$TARBALL"
+  rm -rf "$STAGE"
   rm -rf "$INC"
   exit 1
 fi
 tar -xzf "$TARBALL" -C "$INC" --no-same-owner
 rm -f "$TARBALL"
+rm -rf "$STAGE"
 for f in VERSION package.json package-lock.json server/package.json client/package.json server/dist/index.js client/dist/index.html server/drizzle/meta/_journal.json; do
   if [ ! -f "$INC/$f" ]; then echo "ABORT: bundle is missing $f"; rm -rf "$INC"; exit 1; fi
 done
@@ -582,7 +586,10 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
     if bundle_sha256 is None:
         bundle_sha256 = sha256_file(bundle_path)
     remote = Remote()
-    tmp_host = f'/tmp/smile_update-{stamp}.tar.gz'
+    host_tmp_dir = None
+    container_stage_dir = f'{RELEASES}/.stage-{stamp}'
+    container_tarball = f'{container_stage_dir}/bundle.tar.gz'
+    container_stage_created = False
     lock = f'{RELEASES}/.deploy.lock'
     lock_held = False
     try:
@@ -615,16 +622,42 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
                   label='1. layout check (one-time migration if /opt/smile is a plain dir)')
         _, before, _ = remote.ex(COUNT_SH, check=False, label=None)
 
+        _, host_tmp_out, _ = remote.host(
+            'd=$(umask 077 && mktemp -d /tmp/smile-deploy.XXXXXX) && chmod 700 "$d" && printf \'%s\\n\' "$d"',
+            timeout=60,
+            label='2. create 0700 staging dir on Proxmox host',
+        )
+        host_tmp_dir = host_tmp_out.strip()
+        if not HOST_STAGE_DIR_RE.fullmatch(host_tmp_dir):
+            host_tmp_dir = None
+            raise DeployError(f'unexpected Proxmox host staging directory: {host_tmp_out.strip()!r}')
+        host_tarball = f'{host_tmp_dir}/bundle.tar.gz'
+
         sftp = remote.ssh.open_sftp()
-        sftp.put(bundle_path, tmp_host)
-        sftp.close()
+        try:
+            sftp.put(bundle_path, host_tarball)
+        finally:
+            sftp.close()
         print('\n  bundle uploaded to Proxmox host')
         remote.host(
-            f"printf '%s  %s\\n' '{bundle_sha256}' '{tmp_host}' | sha256sum -c - "
-            f"|| {{ rm -f '{tmp_host}'; echo 'ABORT: bundle SHA-256 mismatch on Proxmox host' >&2; exit 1; }}",
+            f"printf '%s  %s\\n' {shlex.quote(bundle_sha256)} {shlex.quote(host_tarball)} | sha256sum -c - "
+            f"|| {{ rm -rf -- {shlex.quote(host_tmp_dir)}; echo 'ABORT: bundle SHA-256 mismatch on Proxmox host' >&2; exit 1; }}",
             label='2a. verify bundle sha256 on Proxmox host',
         )
-        remote.host(build_pct_command('push', CID, tmp_host, tmp_host), label='2. push bundle into container')
+        container_stage_created = True
+        remote.host(
+            build_pct_command(
+                'exec', CID, '--',
+                'install', '-d', '-m', '0700', '-o', 'root', '-g', 'root',
+                container_stage_dir,
+            ),
+            timeout=60,
+            label='2b. create 0700 staging dir in container',
+        )
+        remote.host(
+            build_pct_command('push', CID, host_tarball, container_tarball),
+            label='2. push bundle into container',
+        )
         remote.ex(render(EXTRACT_SH, STAMP=stamp, SHA256=bundle_sha256), label='2. extract into new release')
         remote.ex(render(NPM_SH, STAMP=stamp), timeout=900, label='3. npm ci --omit=dev (in release)')
 
@@ -682,11 +715,19 @@ def deploy(bundle_path, stamp, sha, branch, dirty, bundle_sha256=None):
               + ('  (DIRTY: --allow-dirty)' if dirty else ''))
     finally:
         if remote.ssh is not None:
-            # Best-effort cleanup: host tarball, container tarball, partial extraction
-            # dir, then the deploy lock (only if this run acquired it).
-            for cmd in (f'rm -f {tmp_host}',
-                        build_pct_command('exec', CID, '--', 'rm', '-f', tmp_host),
-                        build_pct_command('exec', CID, '--', 'rm', '-rf', f'{RELEASES}/.incoming-{stamp}')):
+            # Best-effort cleanup: host staging dir, container staging dir, partial
+            # extraction dir, then the deploy lock (only if this run acquired it).
+            cleanup_cmds = []
+            if host_tmp_dir:
+                cleanup_cmds.append(f'rm -rf -- {shlex.quote(host_tmp_dir)}')
+            if container_stage_created:
+                cleanup_cmds.append(
+                    build_pct_command('exec', CID, '--', 'rm', '-rf', container_stage_dir)
+                )
+            cleanup_cmds.append(
+                build_pct_command('exec', CID, '--', 'rm', '-rf', f'{RELEASES}/.incoming-{stamp}')
+            )
+            for cmd in cleanup_cmds:
                 try:
                     remote.host(cmd, check=False)
                 except (DeployError, *_ssh_exceptions()) as exc:
