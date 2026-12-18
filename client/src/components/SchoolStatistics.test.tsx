@@ -1698,4 +1698,40 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       clickSpy.mockRestore();
     }
   });
+
+  it('reveals 14-day trend and lastAction details via keyboard-accessible InfoPopover triggers', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics currentUser={mockUser} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    const trendBtn = await screen.findByRole('button', { name: /\+2 – 14-Tage-Trend Details/ });
+    expect(trendBtn).not.toHaveAttribute('title');
+    trendBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Letzte 14 Tage: 2 Einträge · davor: 0')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Letzte 14 Tage: 2 Einträge · davor: 0')).toBeNull();
+    expect(document.activeElement).toBe(trendBtn);
+
+    const lastActionBtn = screen.getByRole('button', {
+      name: /Gespräch in der Direktion – Details zur letzten Maßnahme/,
+    });
+    expect(lastActionBtn).not.toHaveAttribute('title');
+    await user.click(lastActionBtn);
+    expect(
+      screen.getByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+    ).toBeNull();
+    expect(document.activeElement).toBe(lastActionBtn);
+  });
 });

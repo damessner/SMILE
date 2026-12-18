@@ -14,7 +14,7 @@ import type {
   BehaviorOverview,
   BehaviorOverviewPupil,
 } from '../services/api';
-import { Button, Checkbox, EmptyState, LiveRegion, Skeleton } from './ui';
+import { Button, Checkbox, EmptyState, InfoPopover, LiveRegion, Skeleton } from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 
 const MAX_BULK_SELECTION = 60;
@@ -479,24 +479,32 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             </span>
                           </div>
                           {pupil.stage && (
-                            <span
-                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
-                              title={`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
+                            <InfoPopover
+                              stopPropagation
+                              label={`Stufe ${pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level} – Details anzeigen`}
+                              triggerClassName={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
+                              trigger={
+                                <>Stufe {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}</>
+                              }
                             >
-                              Stufe {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}
-                            </span>
+                              {`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
+                            </InfoPopover>
                           )}
                           {pupil.activeIncident && (
-                            <span
-                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
+                            <InfoPopover
+                              stopPropagation
+                              label={`${pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'} – Aufgabe anzeigen`}
+                              triggerClassName={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
                                 pupil.activeIncident.kind === 'cooldown'
                                   ? 'bg-sky-500/15 text-info border-sky-500/40'
                                   : 'bg-rose-500/15 text-critical border-rose-500/40'
                               }`}
-                              title={pupil.activeIncident.taskAssignment}
+                              trigger={
+                                <>{pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'}</>
+                              }
                             >
-                              {pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'}
-                            </span>
+                              {pupil.activeIncident.taskAssignment || 'Keine Aufgabe hinterlegt'}
+                            </InfoPopover>
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-on-surface-muted">

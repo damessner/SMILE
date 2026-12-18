@@ -2817,6 +2817,17 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const badge = await screen.findByTestId('pupil-absent-badge');
       expect(badge).toHaveTextContent('Abwesend · 00:00–23:59 · Entschuldigt');
+      expect(badge.tagName).toBe('BUTTON');
+      expect(badge).not.toHaveAttribute('title');
+
+      // Clicking the absence badge reveals the WebUntis reason without expanding the pupil row
+      await user.click(badge);
+      expect(screen.getByText(/WebUntis Abwesenheit.*Krank/)).toBeInTheDocument();
+      expect(screen.queryByText(/Karten-Verlauf/i)).toBeNull();
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByText(/WebUntis Abwesenheit.*Krank/)).toBeNull();
+      expect(document.activeElement).toBe(badge);
 
       const absentRow = screen.getByText('Noah Abwesend').closest<HTMLElement>('[data-absent="true"]');
       expect(absentRow).not.toBeNull();

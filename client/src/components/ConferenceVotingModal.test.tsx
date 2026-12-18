@@ -922,4 +922,35 @@ describe('ConferenceVotingModal hardening regressions', () => {
       vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
     }
   });
+
+  it('displays a visible keyboard-accessible Rückstufung InfoPopover for red-card demotion and closes only the popover on Escape', async () => {
+    mockSummary([
+      pupil({
+        id: 10,
+        fullName: 'Anna Muster',
+        suggestedRank: 'Meister',
+        hasRedCardDemotion: true,
+      }),
+    ]);
+
+    const { onClose } = renderModal();
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const trigger = screen.getByRole('button', { name: /Rückstufung/ });
+    expect(trigger).toHaveTextContent('Rückstufung');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Ohne Karten wäre die Einordnung Meister')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByText('Ohne Karten wäre die Einordnung Meister')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

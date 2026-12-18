@@ -40,6 +40,7 @@ import {
   EmptyState,
   FormField,
   IconButton,
+  InfoPopover,
   LiveRegion,
   Meter,
   Skeleton,
@@ -2363,37 +2364,45 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                         <td className="py-2 px-3 text-center font-black text-on-surface tabular">{p.total}</td>
                         <td className="py-2 px-3 text-center">
                           {p.trend14d ? (
-                            <span
-                              className={`inline-flex items-center gap-0.5 text-2xs font-bold tabular ${
+                            <InfoPopover
+                              align="center"
+                              label={`${p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta} – 14-Tage-Trend Details`}
+                              triggerClassName={`inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
                                 p.trend14d.delta > 0
                                   ? 'text-critical'
                                   : p.trend14d.delta < 0
                                     ? 'text-positive'
                                     : 'text-on-surface-muted'
                               }`}
-                              title={`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
+                              trigger={
+                                <>
+                                  {p.trend14d.delta > 0 ? (
+                                    <TrendingUp className="w-3 h-3" aria-hidden="true" />
+                                  ) : p.trend14d.delta < 0 ? (
+                                    <TrendingDown className="w-3 h-3" aria-hidden="true" />
+                                  ) : (
+                                    <Minus className="w-3 h-3" aria-hidden="true" />
+                                  )}
+                                  {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
+                                </>
+                              }
                             >
-                              {p.trend14d.delta > 0 ? (
-                                <TrendingUp className="w-3 h-3" />
-                              ) : p.trend14d.delta < 0 ? (
-                                <TrendingDown className="w-3 h-3" />
-                              ) : (
-                                <Minus className="w-3 h-3" />
-                              )}
-                              {p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta}
-                            </span>
+                              {`Letzte 14 Tage: ${p.trend14d.curr} Einträge · davor: ${p.trend14d.prev}`}
+                            </InfoPopover>
                           ) : (
                             <span className="text-on-surface-muted text-2xs">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 text-center">
                           {p.lastAction ? (
-                            <span
-                              className="text-2xs text-on-surface-variant"
-                              title={`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
+                            <InfoPopover
+                              align="center"
+                              label={`${p.lastAction.stageTitle} – Details zur letzten Maßnahme`}
+                              triggerClassName="rounded-md px-1 py-0.5 text-2xs text-on-surface-variant hover:text-on-surface"
+                              trigger={p.lastAction.stageTitle}
                             >
-                              {p.lastAction.stageTitle}
-                            </span>
+                              {`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
+                            </InfoPopover>
                           ) : (
                             <span className="text-on-surface-muted text-2xs">—</span>
                           )}

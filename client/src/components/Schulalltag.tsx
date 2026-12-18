@@ -52,7 +52,7 @@ import {
 } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { hasOpenDialog, LiveRegion, SearchInput, focusSafeTarget } from './ui';
+import { hasOpenDialog, InfoPopover, LiveRegion, SearchInput, focusSafeTarget } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
@@ -2934,16 +2934,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       .filter(Boolean)
                       .join(' · ')
                   : '';
-                const absenceTooltip = activeAbsence
+                const absenceReason = activeAbsence?.reason?.trim() || '';
+                const absenceDetailsText = activeAbsence
                   ? [
                       'WebUntis Abwesenheit',
                       activeAbsence.timeRangeLabel,
                       activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
-                      activeAbsence.reason,
+                      absenceReason,
                     ]
                       .filter(Boolean)
                       .join(' · ')
-                  : undefined;
+                  : '';
 
                 return (
                   <div
@@ -3024,17 +3025,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {rankLabel}
                             </Chip>
-                            {activeAbsence && (
-                              <Chip
-                                tone="muted"
-                                data-testid="pupil-absent-badge"
-                                title={absenceTooltip}
-                                icon={<CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />}
-                                className="rounded-full font-semibold tabular"
-                              >
-                                Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
-                              </Chip>
-                            )}
+                            {activeAbsence &&
+                              (absenceReason ? (
+                                <InfoPopover
+                                  data-testid="pupil-absent-badge"
+                                  stopPropagation
+                                  label={`Abwesend${absencePillDetails ? ` · ${absencePillDetails}` : ''} – Abwesenheitsgrund anzeigen`}
+                                  triggerClassName="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight hover:border-hairline-strong"
+                                  trigger={
+                                    <>
+                                      <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <span>
+                                        Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                      </span>
+                                    </>
+                                  }
+                                >
+                                  {absenceDetailsText}
+                                </InfoPopover>
+                              ) : (
+                                <Chip
+                                  tone="muted"
+                                  data-testid="pupil-absent-badge"
+                                  icon={<CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                                  className="rounded-full font-semibold tabular"
+                                >
+                                  Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                </Chip>
+                              ))}
                             {activeTimeoutIncident && (
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
