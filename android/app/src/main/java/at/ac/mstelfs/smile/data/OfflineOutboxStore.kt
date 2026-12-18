@@ -90,6 +90,13 @@ sealed class OutboxPayload {
 }
 
 @Serializable
+enum class OutboxEntryStatus {
+    @SerialName("pending") Pending,
+    @SerialName("sending") Sending,
+    @SerialName("failed") Failed,
+}
+
+@Serializable
 data class OutboxEntry(
     val id: String,
     val kind: OutboxMutationKind,
@@ -98,13 +105,18 @@ data class OutboxEntry(
     val path: String,
     val createdAt: Long,
     val payload: OutboxPayload,
+    val status: OutboxEntryStatus = OutboxEntryStatus.Pending,
+    val attempts: Int = 0,
+    val lastError: String? = null,
 )
 
 data class OutboxSnapshot(
     val entries: List<OutboxEntry> = emptyList(),
     val pendingCount: Int = 0,
+    val failedCount: Int = 0,
     val isFlushing: Boolean = false,
     val isOnline: Boolean = true,
+    val lastError: String? = null,
     val lastFlushedAt: Long = 0L,
 )
 
@@ -185,6 +197,7 @@ class OfflineOutboxStore(
     private val entries = mutableListOf<OutboxEntry>()
     private var isFlushing = false
     private var isOnline = onlineProvider()
+    private var lastError: String? = null
     private var lastFlushedAt = 0L
 
     @Volatile
@@ -232,7 +245,13 @@ class OfflineOutboxStore(
 
     fun getEntries(): List<OutboxEntry> = synchronized(lock) { entries.toList() }
 
-    fun getPendingCount(): Int = synchronized(lock) { entries.size }
+    fun getPendingCount(): Int = synchronized(lock) {
+        entries.count { it.status == OutboxEntryStatus.Pending || it.status == OutboxEntryStatus.Sending }
+    }
+
+    fun getFailedCount(): Int = synchronized(lock) {
+        entries.count { it.status == OutboxEntryStatus.Failed }
+    }
 
     fun enqueue(
         kind: OutboxMutationKind,
@@ -254,6 +273,9 @@ class OfflineOutboxStore(
             path = path,
             createdAt = System.currentTimeMillis(),
             payload = payload,
+            status = OutboxEntryStatus.Pending,
+            attempts = 0,
+            lastError = null,
         )
         synchronized(lock) {
             entries.add(entry)
@@ -266,16 +288,71 @@ class OfflineOutboxStore(
     fun remove(id: String): Boolean = synchronized(lock) {
         val removed = entries.removeAll { it.id == id }
         if (removed) {
+            if (entries.none { it.status == OutboxEntryStatus.Failed }) {
+                lastError = null
+            }
             persistLocked()
             emitLocked()
         }
         removed
     }
 
+    fun discard(id: String): Boolean = remove(id)
+
+    suspend fun retry(
+        id: String,
+        isClassLocked: ((Int) -> Boolean)? = null,
+        customExecutor: (suspend (OutboxEntry) -> Unit)? = null,
+    ): OutboxFlushResult {
+        val found = synchronized(lock) {
+            val idx = entries.indexOfFirst { it.id == id }
+            if (idx == -1) {
+                false
+            } else {
+                entries[idx] = entries[idx].copy(
+                    status = OutboxEntryStatus.Pending,
+                    lastError = null,
+                )
+                persistLocked()
+                emitLocked()
+                true
+            }
+        }
+        if (!found) {
+            return OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
+        }
+        return flush(isClassLocked = isClassLocked, customExecutor = customExecutor)
+    }
+
+    suspend fun retryAllFailed(
+        isClassLocked: ((Int) -> Boolean)? = null,
+        customExecutor: (suspend (OutboxEntry) -> Unit)? = null,
+    ): OutboxFlushResult {
+        synchronized(lock) {
+            var changed = false
+            for (idx in entries.indices) {
+                if (entries[idx].status == OutboxEntryStatus.Failed) {
+                    entries[idx] = entries[idx].copy(
+                        status = OutboxEntryStatus.Pending,
+                        lastError = null,
+                    )
+                    changed = true
+                }
+            }
+            if (changed) {
+                lastError = null
+                persistLocked()
+                emitLocked()
+            }
+        }
+        return flush(isClassLocked = isClassLocked, customExecutor = customExecutor)
+    }
+
     fun clear() {
         synchronized(lock) {
-            if (entries.isEmpty() && !isFlushing) return
+            if (entries.isEmpty() && !isFlushing && lastError == null) return
             entries.clear()
+            lastError = null
             persistLocked()
             emitLocked()
         }
@@ -289,7 +366,10 @@ class OfflineOutboxStore(
             ?: return OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
 
         return flushMutex.withLock {
-            if (getPendingCount() == 0 || !onlineProvider()) {
+            val hasPending = synchronized(lock) {
+                entries.any { it.status == OutboxEntryStatus.Pending }
+            }
+            if (!hasPending || !onlineProvider()) {
                 return@withLock OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
             }
 
@@ -306,7 +386,17 @@ class OfflineOutboxStore(
                 while (true) {
                     if (!onlineProvider()) break
 
-                    val current = synchronized(lock) { entries.firstOrNull() } ?: break
+                    val current = synchronized(lock) {
+                        val idx = entries.indexOfFirst { it.status == OutboxEntryStatus.Pending }
+                        if (idx == -1) {
+                            null
+                        } else {
+                            val sending = entries[idx].copy(status = OutboxEntryStatus.Sending)
+                            entries[idx] = sending
+                            emitLocked()
+                            sending
+                        }
+                    } ?: break
 
                     if (
                         current.kind == OutboxMutationKind.Rating &&
@@ -319,25 +409,34 @@ class OfflineOutboxStore(
 
                     try {
                         runEntry(current)
-                        val stillHead = synchronized(lock) {
-                            if (entries.firstOrNull()?.id != current.id) {
+                        val stillPresent = synchronized(lock) {
+                            val idx = entries.indexOfFirst { it.id == current.id }
+                            if (idx == -1) {
                                 false
                             } else {
-                                entries.removeAt(0)
+                                entries.removeAt(idx)
+                                lastError = null
                                 persistLocked()
                                 emitLocked()
                                 true
                             }
                         }
-                        if (!stillHead) break
+                        if (!stillPresent) break
                         sentCount += 1
                     } catch (error: Throwable) {
-                        val stillHead = synchronized(lock) { entries.firstOrNull()?.id == current.id }
-                        if (!stillHead) break
+                        val stillPresent = synchronized(lock) {
+                            entries.any { it.id == current.id }
+                        }
+                        if (!stillPresent) break
 
                         if (error is ApiException.Unauthorized) {
                             // Session expired: clear entire queue to prevent cross-session leakage.
-                            clear()
+                            synchronized(lock) {
+                                entries.clear()
+                                lastError = "Sitzung abgelaufen. Ausstehende Änderungen wurden verworfen."
+                                persistLocked()
+                                emitLocked()
+                            }
                             break
                         }
 
@@ -346,8 +445,9 @@ class OfflineOutboxStore(
                                 dropLockedClassRatings(current.classId, lockedClassIds)
                             } else {
                                 synchronized(lock) {
-                                    if (entries.firstOrNull()?.id == current.id) {
-                                        entries.removeAt(0)
+                                    val idx = entries.indexOfFirst { it.id == current.id }
+                                    if (idx != -1) {
+                                        entries.removeAt(idx)
                                         persistLocked()
                                         emitLocked()
                                     }
@@ -357,19 +457,45 @@ class OfflineOutboxStore(
                         }
 
                         if (isOfflineOrNetworkError(error)) {
-                            // Preserve FIFO order: stop flushing and keep head item.
+                            // Preserve FIFO order: revert to pending, stop flushing, and keep queued.
+                            val networkMessage = error.localizedMessage?.takeIf { it.isNotBlank() }
+                                ?: "Keine Verbindung zum Server."
+                            synchronized(lock) {
+                                val idx = entries.indexOfFirst { it.id == current.id }
+                                if (idx != -1) {
+                                    entries[idx] = entries[idx].copy(
+                                        status = OutboxEntryStatus.Pending,
+                                        attempts = entries[idx].attempts + 1,
+                                        lastError = networkMessage,
+                                    )
+                                    lastError = networkMessage
+                                    persistLocked()
+                                    emitLocked()
+                                }
+                            }
                             break
                         }
 
-                        // Non-recoverable server/business error: drop this item so it does not block the queue.
+                        // Permanent server/client error: mark this entry failed and continue flushing later pending entries.
+                        val errorText = error.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Eintrag konnte nicht gesendet werden."
+                        var failedEntry: OutboxEntry? = null
                         synchronized(lock) {
-                            if (entries.firstOrNull()?.id == current.id) {
-                                entries.removeAt(0)
+                            val idx = entries.indexOfFirst { it.id == current.id }
+                            if (idx != -1) {
+                                val updated = entries[idx].copy(
+                                    status = OutboxEntryStatus.Failed,
+                                    attempts = entries[idx].attempts + 1,
+                                    lastError = errorText,
+                                )
+                                entries[idx] = updated
+                                failedEntry = updated
+                                lastError = errorText
                                 persistLocked()
                                 emitLocked()
                             }
                         }
-                        failed.add(current to error)
+                        failedEntry?.let { failed.add(it to error) }
                     }
                 }
             } finally {
@@ -407,7 +533,17 @@ class OfflineOutboxStore(
             if (raw.isBlank()) return
             val decoded = json.decodeFromString<List<OutboxEntry>>(raw)
             entries.clear()
-            entries.addAll(decoded.filterNot { isDisallowedPath(it.path) })
+            entries.addAll(
+                decoded
+                    .filterNot { isDisallowedPath(it.path) }
+                    .map { entry ->
+                        if (entry.status == OutboxEntryStatus.Sending) {
+                            entry.copy(status = OutboxEntryStatus.Pending)
+                        } else {
+                            entry
+                        }
+                    }
+            )
         } catch (_: Exception) {
             entries.clear()
         }
@@ -429,11 +565,17 @@ class OfflineOutboxStore(
     }
 
     private fun emitLocked() {
+        val pending = entries.count {
+            it.status == OutboxEntryStatus.Pending || it.status == OutboxEntryStatus.Sending
+        }
+        val failed = entries.count { it.status == OutboxEntryStatus.Failed }
         _snapshot.value = OutboxSnapshot(
             entries = entries.toList(),
-            pendingCount = entries.size,
+            pendingCount = pending,
+            failedCount = failed,
             isFlushing = isFlushing,
             isOnline = isOnline,
+            lastError = lastError,
             lastFlushedAt = lastFlushedAt,
         )
     }

@@ -17,6 +17,8 @@ struct SchulalltagView: View {
     @State private var selectedRankFilter: AssessmentRank? = nil
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var offlineNoticeMessage: String?
+    @State private var offlineNoticeTask: Task<Void, Never>?
 
     @State private var pendingAction: PendingPupilAction?
     @State private var selectedPupilHistory: PupilWithData?
@@ -162,6 +164,30 @@ struct SchulalltagView: View {
             // Top Timetable & Class Controls
             headerBar
 
+            if let offlineNotice = offlineNoticeMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "icloud.and.arrow.up")
+                        .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Text(offlineNotice)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Spacer()
+                    Button {
+                        offlineNoticeTask?.cancel()
+                        offlineNoticeMessage = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hinweis schließen")
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.18))
+            }
+
             if let error = errorMessage {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -282,8 +308,12 @@ struct SchulalltagView: View {
                     action: action,
                     classId: cid,
                     behaviorTags: behaviorTags,
-                    onSuccess: {
-                        Task { await loadClassDetails(classId: cid) }
+                    onSuccess: { queuedOffline in
+                        if queuedOffline {
+                            showOfflineNotice("Offline gespeichert. Wird automatisch gesendet.")
+                        } else {
+                            Task { await loadClassDetails(classId: cid) }
+                        }
                     }
                 )
                 .environmentObject(api)
@@ -299,18 +329,22 @@ struct SchulalltagView: View {
                     selectedPupils: Array(targets),
                     classId: cid,
                     behaviorTags: behaviorTags,
-                    onSuccess: { createdIds in
+                    onSuccess: { createdIds, queuedOffline in
                         exitSelectionMode()
-                        if !createdIds.isEmpty {
-                            showUndoBanner(
-                                BulkUndoBatch(
-                                    cardIds: createdIds,
-                                    cardType: bulkKind.rawValue,
-                                    count: createdIds.count
+                        if queuedOffline {
+                            showOfflineNotice("Offline gespeichert. Sammelvergabe kann in der Offline-Warteschlange verworfen werden.")
+                        } else {
+                            if !createdIds.isEmpty {
+                                showUndoBanner(
+                                    BulkUndoBatch(
+                                        cardIds: createdIds,
+                                        cardType: bulkKind.rawValue,
+                                        count: createdIds.count
+                                    )
                                 )
-                            )
+                            }
+                            Task { await loadClassDetails(classId: cid) }
                         }
-                        Task { await loadClassDetails(classId: cid) }
                     }
                 )
                 .environmentObject(api)
@@ -337,14 +371,16 @@ struct SchulalltagView: View {
                     guard !isReadOnly else { return }
                     Task {
                         do {
-                            try await api.updateCardNote(
+                            let result = try await api.updateCardNote(
                                 cardId: cardId,
                                 note: note,
                                 tagId: tagId,
                                 updateTag: true
                             )
                             Haptics.notify(.success)
-                            if let cid = selectedClassId {
+                            if result.queuedOffline {
+                                showOfflineNotice("Offline gespeichert. Wird automatisch gesendet.")
+                            } else if let cid = selectedClassId {
                                 await loadClassDetails(classId: cid)
                             }
                         } catch {
@@ -371,8 +407,10 @@ struct SchulalltagView: View {
             )
             .environmentObject(api)
         }
-        .onReceive(api.outbox.$lastFlushedAt.dropFirst()) { _ in
-            if let cid = selectedClassId {
+        .onReceive(api.outbox.$lastFlushedAt.dropFirst()) { flushedAt in
+            if flushedAt != nil, let cid = selectedClassId {
+                offlineNoticeTask?.cancel()
+                offlineNoticeMessage = nil
                 Task { await loadClassDetails(classId: cid) }
             }
         }
@@ -964,6 +1002,18 @@ struct SchulalltagView: View {
         }
     }
 
+    private func showOfflineNotice(_ message: String) {
+        offlineNoticeTask?.cancel()
+        errorMessage = nil
+        offlineNoticeMessage = message
+        offlineNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled {
+                offlineNoticeMessage = nil
+            }
+        }
+    }
+
     private func loadClassDetails(classId: Int) async {
         do {
             async let pupilsRes = api.getClassPupils(classId: classId)
@@ -1133,7 +1183,7 @@ struct ActionConfirmSheet: View {
     let action: SchulalltagView.PendingPupilAction
     let classId: Int
     let behaviorTags: [BehaviorTag]
-    let onSuccess: () -> Void
+    let onSuccess: (Bool) -> Void
 
     @State private var selectedTagId: String? = nil
     @State private var note = ""
@@ -1287,13 +1337,17 @@ struct ActionConfirmSheet: View {
             let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
             let periodVal = isRetroactive ? retroactivePeriod : nil
 
+            let queuedOffline: Bool
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                let result = try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                queuedOffline = result.queuedOffline
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                let result = try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                queuedOffline = result.queuedOffline
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                let result = try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                queuedOffline = result.queuedOffline
             case .timeout:
                 try await api.sendToTimeout(
                     pupilId: action.pupil.id,
@@ -1303,11 +1357,13 @@ struct ActionConfirmSheet: View {
                     retroactiveDate: dateKey,
                     retroactivePeriod: periodVal
                 )
+                queuedOffline = false
             case .cooldown:
                 try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
+                queuedOffline = false
             }
             Haptics.notify(.success)
-            onSuccess()
+            onSuccess(queuedOffline)
             dismiss()
         } catch {
             Haptics.notify(.error)
@@ -1326,7 +1382,7 @@ struct BulkCardConfirmSheet: View {
     let selectedPupils: [PupilWithData]
     let classId: Int
     let behaviorTags: [BehaviorTag]
-    let onSuccess: ([String]) -> Void
+    let onSuccess: ([String], Bool) -> Void
 
     @State private var selectedTagId: String? = nil
     @State private var note = ""
@@ -1441,7 +1497,7 @@ struct BulkCardConfirmSheet: View {
             let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
             let periodVal = isRetroactive ? retroactivePeriod : nil
             let targets = selectedPupils.map { BulkCardTarget(pupilId: $0.id, classId: classId) }
-            let response = try await api.issueBulkCards(
+            let result = try await api.issueBulkCards(
                 items: targets,
                 cardType: cardKind.rawValue,
                 note: note,
@@ -1450,7 +1506,7 @@ struct BulkCardConfirmSheet: View {
                 retroactivePeriod: periodVal
             )
             Haptics.notify(.success)
-            onSuccess(response.cards.map(\.id))
+            onSuccess(result.response.cards.map(\.id), result.queuedOffline)
             dismiss()
         } catch {
             Haptics.notify(.error)

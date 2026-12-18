@@ -91,6 +91,15 @@ final class InternalCATrustDelegate: NSObject, URLSessionDelegate, Sendable {
     }
 }
 
+struct OutboxWriteResult: Equatable {
+    let queuedOffline: Bool
+}
+
+struct BulkCardsWriteResult {
+    let response: BulkCardsResponse
+    let queuedOffline: Bool
+}
+
 @MainActor
 final class APIClient: ObservableObject {
     static let shared = APIClient()
@@ -122,7 +131,7 @@ final class APIClient: ObservableObject {
     private let demoService = DemoReviewService()
     private let session: URLSession
     private let trustDelegate: InternalCATrustDelegate
-    let outbox = OfflineOutboxStore()
+    let outbox: OfflineOutboxStore
 
     private nonisolated static func stripBrackets(_ host: String) -> String {
         if host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2 {
@@ -241,6 +250,7 @@ final class APIClient: ObservableObject {
         let resolution = Self.resolvePersistedServerURL(UserDefaults.standard.string(forKey: Self.serverURLKey))
         self.baseURL = resolution.url
         self.migratedInsecureServerURL = resolution.rejectedURL
+        self.outbox = OfflineOutboxStore()
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
@@ -256,6 +266,18 @@ final class APIClient: ObservableObject {
             clearCookies()
         }
 
+        self.outbox.executor = { [weak self] entry in
+            guard let self else { return .clientError("Client nicht verfügbar") }
+            return await self.replayOutboxEntry(entry)
+        }
+    }
+
+    internal init(session: URLSession, baseURL: String, outbox: OfflineOutboxStore) {
+        self.baseURL = baseURL
+        self.migratedInsecureServerURL = nil
+        self.outbox = outbox
+        self.trustDelegate = InternalCATrustDelegate(trustedHostProvider: { URL(string: baseURL)?.host?.lowercased() })
+        self.session = session
         self.outbox.executor = { [weak self] entry in
             guard let self else { return .clientError("Client nicht verfügbar") }
             return await self.replayOutboxEntry(entry)
@@ -304,7 +326,8 @@ final class APIClient: ObservableObject {
         _ path: String,
         method: String = "GET",
         body: [String: Any]? = nil,
-        rawBody: Data? = nil
+        rawBody: Data? = nil,
+        idempotencyKey: String? = nil
     ) async throws -> Data {
         let url = try makeURL(path)
         var req = URLRequest(url: url)
@@ -314,6 +337,10 @@ final class APIClient: ObservableObject {
         // URLSession would otherwise answer GETs from its heuristic cache.
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        if let key = idempotencyKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "Idempotency-Key")
+        }
 
         if let rawBody = rawBody {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -357,9 +384,14 @@ final class APIClient: ObservableObject {
         throw APIError.serverError(status: http.statusCode, message: message, code: code)
     }
 
-    private func replayOutboxEntry(_ entry: OutboxEntry) async -> OutboxFlushResult {
+    internal func replayOutboxEntry(_ entry: OutboxEntry) async -> OutboxFlushResult {
         do {
-            _ = try await perform(entry.path, method: entry.method, rawBody: entry.bodyData)
+            _ = try await perform(
+                entry.path,
+                method: entry.method,
+                rawBody: entry.bodyData,
+                idempotencyKey: entry.id
+            )
             return .succeeded
         } catch let apiError as APIError {
             switch apiError {
@@ -514,6 +546,16 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
+    private static func cardTypeGermanLabel(_ cardType: String) -> String {
+        switch cardType {
+        case "green": return "Grüne Karte"
+        case "yellow": return "Gelbe Karte"
+        case "red": return "Rote Karte"
+        default: return "Karte"
+        }
+    }
+
+    @discardableResult
     func issueCard(
         pupilId: Int,
         classId: Int,
@@ -522,7 +564,7 @@ final class APIClient: ObservableObject {
         tagId: String? = nil,
         retroactiveDate: String? = nil,
         retroactivePeriod: Int? = nil
-    ) async throws {
+    ) async throws -> OutboxWriteResult {
         if isDemoMode {
             demoService.issueCard(
                 pupilId: pupilId,
@@ -531,7 +573,7 @@ final class APIClient: ObservableObject {
                 note: note?.trimmingCharacters(in: .whitespacesAndNewlines),
                 tagId: tagId
             )
-            return
+            return OutboxWriteResult(queuedOffline: false)
         }
         var body: [String: Any] = [
             "pupilId": pupilId,
@@ -552,8 +594,16 @@ final class APIClient: ObservableObject {
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             _ = try await perform("/cards", method: "POST", rawBody: bodyData)
+            return OutboxWriteResult(queuedOffline: false)
         } catch APIError.networkError {
-            outbox.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: bodyData)
+            outbox.enqueue(
+                kind: .card,
+                method: "POST",
+                path: "/cards",
+                bodyData: bodyData,
+                label: "\(Self.cardTypeGermanLabel(cardType)) vergeben"
+            )
+            return OutboxWriteResult(queuedOffline: true)
         }
     }
 
@@ -564,7 +614,7 @@ final class APIClient: ObservableObject {
         tagId: String? = nil,
         retroactiveDate: String? = nil,
         retroactivePeriod: Int? = nil
-    ) async throws -> BulkCardsResponse {
+    ) async throws -> BulkCardsWriteResult {
         guard cardType == "green" || cardType == "yellow" else {
             throw APIError.serverError(
                 status: 400,
@@ -573,12 +623,13 @@ final class APIClient: ObservableObject {
             )
         }
         if isDemoMode {
-            return demoService.issueBulkCards(
+            let demoResponse = demoService.issueBulkCards(
                 items: items,
                 cardType: cardType,
                 note: note,
                 tagId: tagId
             )
+            return BulkCardsWriteResult(response: demoResponse, queuedOffline: false)
         }
         var body: [String: Any] = [
             "items": items.map { ["pupilId": $0.pupilId, "classId": $0.classId] },
@@ -598,10 +649,20 @@ final class APIClient: ObservableObject {
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             let data = try await perform("/cards/bulk", method: "POST", rawBody: bodyData)
-            return try JSONDecoder().decode(BulkCardsResponse.self, from: data)
+            let decoded = try JSONDecoder().decode(BulkCardsResponse.self, from: data)
+            return BulkCardsWriteResult(response: decoded, queuedOffline: false)
         } catch APIError.networkError {
-            outbox.enqueue(kind: .card, method: "POST", path: "/cards/bulk", bodyData: bodyData)
-            return BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: [])
+            outbox.enqueue(
+                kind: .card,
+                method: "POST",
+                path: "/cards/bulk",
+                bodyData: bodyData,
+                label: "Sammelvergabe (\(items.count) Schüler*innen)"
+            )
+            return BulkCardsWriteResult(
+                response: BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: []),
+                queuedOffline: true
+            )
         } catch let error as APIError {
             throw error
         } catch {
@@ -609,15 +670,16 @@ final class APIClient: ObservableObject {
         }
     }
 
+    @discardableResult
     func updateCardNote(
         cardId: String,
         note: String?,
         tagId: String? = nil,
         updateTag: Bool = false
-    ) async throws {
+    ) async throws -> OutboxWriteResult {
         if isDemoMode {
             demoService.updateCardNote(cardId: cardId, note: note, tagId: tagId, updateTag: updateTag)
-            return
+            return OutboxWriteResult(queuedOffline: false)
         }
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
@@ -630,8 +692,16 @@ final class APIClient: ObservableObject {
         let path = "/cards/\(cardId)/note"
         do {
             _ = try await perform(path, method: "PUT", rawBody: bodyData)
+            return OutboxWriteResult(queuedOffline: false)
         } catch APIError.networkError {
-            outbox.enqueue(kind: .note, method: "PUT", path: path, bodyData: bodyData)
+            outbox.enqueue(
+                kind: .note,
+                method: "PUT",
+                path: path,
+                bodyData: bodyData,
+                label: "Kartennotiz aktualisieren"
+            )
+            return OutboxWriteResult(queuedOffline: true)
         }
     }
 
