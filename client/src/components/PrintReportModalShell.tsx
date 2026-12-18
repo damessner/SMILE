@@ -10,6 +10,7 @@ export interface PrintReportModalShellProps {
   maxWidthClass?: string;
   contentId?: string;
   contentClassName?: string;
+  extraActions?: React.ReactNode;
   onPrint: () => void;
   onClose: () => void;
   children: React.ReactNode;
@@ -28,6 +29,7 @@ export const PrintReportModalShell: React.FC<PrintReportModalShellProps> = ({
   maxWidthClass = 'max-w-4xl',
   contentId,
   contentClassName = 'p-6 print:p-2',
+  extraActions,
   onPrint,
   onClose,
   children,
@@ -49,6 +51,7 @@ export const PrintReportModalShell: React.FC<PrintReportModalShellProps> = ({
           <h2 id={titleId} className="font-bold text-sm text-on-surface truncate">{title}</h2>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {extraActions}
           <Button
             variant="primary"
             size="sm"
