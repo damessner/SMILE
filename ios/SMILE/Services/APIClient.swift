@@ -677,8 +677,7 @@ final class APIClient: ObservableObject {
         taskAssignment: String,
         tagId: String? = nil,
         retroactiveDate: String? = nil,
-        retroactivePeriod: Int? = nil,
-        tagId: String? = nil
+        retroactivePeriod: Int? = nil
     ) async throws {
         if isDemoMode {
             demoService.sendToTimeout(
@@ -707,9 +706,6 @@ final class APIClient: ObservableObject {
             body["retroactive"] = true
             body["retroactiveDate"] = date
             body["retroactivePeriod"] = period
-        }
-        if let tagId = tagId, !tagId.isEmpty {
-            body["tagId"] = tagId
         }
         _ = try await request("/timeouts", method: "POST", body: body) as TimeoutCreated
     }
@@ -761,7 +757,7 @@ final class APIClient: ObservableObject {
             demoService.deleteTimeout(id: id)
             return
         }
-        try await requestWithoutResponse("/timeouts/\(id)", method: "DELETE")
+        _ = try await perform("/timeouts/\(id)", method: "DELETE")
     }
 
     func checkInTimeout(id: String) async throws {

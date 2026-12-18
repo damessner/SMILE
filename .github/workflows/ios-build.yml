@@ -2,7 +2,6 @@ name: SMILE iOS App Build & TestFlight
 
 on:
   push:
-    branches: [main]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-build.yml'
