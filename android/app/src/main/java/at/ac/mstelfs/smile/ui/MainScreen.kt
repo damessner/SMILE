@@ -392,6 +392,7 @@ private fun AccountSheetContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val isDemoMode by api.isDemoMode.collectAsState()
     var showHistory by remember { mutableStateOf(false) }
     var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
 
