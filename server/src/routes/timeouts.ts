@@ -41,8 +41,10 @@ import {
   type TimeoutEscalationUpdateAction,
 } from '../lib/notification-events.js';
 import {
+  computeIdempotencyRequestHash,
   extractIdempotencyKey,
   lookupIdempotentResponse,
+  sendIdempotencyConflict,
   storeIdempotentResponse,
 } from '../lib/idempotency.js';
 
@@ -167,14 +169,6 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
     const user = requireAuth(request);
     if (!assertPasswordCurrent(user, reply)) return;
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
     const {
       pupilId,
       classId,
@@ -265,6 +259,24 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
           'Das Auslösen eines Time-Outs ist nicht verfügbar, weil Ihrem Konto kein Lehrkraftdatensatz zugeordnet ist.',
         code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
       });
+    }
+
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
     }
 
     let result: {
@@ -489,12 +501,13 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       totalTimeouts: result.totalTimeouts,
       isEscalationTriggered: result.isEscalationTriggered,
     };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 201,
         body: responseBody,
       });
@@ -599,14 +612,6 @@ return reply.send(rows.rows);
     const { id } = request.params as { id: string };
     if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
     const { resolutionNote } = (request.body ?? {}) as { resolutionNote?: string };
     const cleanNote = resolutionNote?.trim();
     if (cleanNote && cleanNote.length > 2000) return badRequest(reply, 'Der Hinweis ist zu lang.');
@@ -623,32 +628,46 @@ return reply.send(rows.rows);
       hasPersistedTeacherActor(user.teacherId) &&
       existing.sentByTeacherId === user.teacherId;
 
+    if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
+      return reply.status(403).send({
+        error:
+          'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
+      });
+    }
+
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
+    }
+
     if (existing.status !== 'active') {
-      if (idempotencyKey) {
-        if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-          return reply.status(403).send({
-            error:
-              'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-          });
-        }
+      if (idempotencyKey && requestHash) {
         const replayBody = { success: true, incident: existing, idempotentReplay: true };
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
+          requestHash,
           statusCode: 200,
           body: replayBody,
         });
         return reply.send(replayBody);
       }
       return badRequest(reply, 'Dieser Time-Out ist bereits abgeschlossen.');
-    }
-    if (!isIssuer && !(await canActOnTimeout(user, existing.classId))) {
-      return reply.status(403).send({
-        error:
-          'Sie sind für diese Klasse nicht zuständig und haben heute keine Lernwerkstatt-Aufsicht.',
-      });
     }
 
     // Closing the pupil's time-out and recording who closed it are one write: a release
@@ -691,12 +710,13 @@ return reply.send(rows.rows);
     broadcastToClass(LW_CLASS_ID, event);
 
     const responseBody = { success: true, incident: resolved };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 200,
         body: responseBody,
       });
@@ -902,12 +922,7 @@ return reply.send(rows.rows);
     if (!parseUuidParam(id)) return badRequest(reply, 'Ungültige Time-Out-ID.');
 
     const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
 
     const [existing] = await db
       .select()
@@ -915,7 +930,7 @@ return reply.send(rows.rows);
       .where(eq(timeoutIncidents.id, id))
       .limit(1);
     if (!existing) {
-      if (idempotencyKey && user.role !== 'pupil') {
+      if (idempotencyKey && requestHash && user.role !== 'pupil') {
         const [deletedAudit] = await db
           .select({ actorId: auditLogs.actorId })
           .from(auditLogs)
@@ -932,18 +947,36 @@ return reply.send(rows.rows);
             user.role === 'admin' || isHeadmasterUser(user) || (await isSchoolLeader(user));
           const isOriginalActor =
             hasPersistedTeacherActor(user.teacherId) && deletedAudit.actorId === user.teacherId;
-          if (isLeadership || isOriginalActor) {
-            const replayBody = { success: true, id, idempotentReplay: true };
-            await storeIdempotentResponse({
-              userId: user.id,
-              idempotencyKey,
-              method: request.method,
-              path: request.url,
-              statusCode: 200,
-              body: replayBody,
+          if (!isLeadership && !isOriginalActor) {
+            return reply.status(403).send({
+              error:
+                'Nur die ausstellende Lehrkraft, die Schulleitung oder die Administration darf Time-Outs löschen.',
             });
-            return reply.send(replayBody);
           }
+          const lookup = await lookupIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            requestHash,
+          });
+          if (lookup.status === 'conflict') {
+            return sendIdempotencyConflict(reply);
+          }
+          if (lookup.status === 'hit') {
+            return reply.status(lookup.response.statusCode).send(lookup.response.body);
+          }
+          const replayBody = { success: true, id, idempotentReplay: true };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            requestHash,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
         }
       }
       return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
@@ -960,6 +993,22 @@ return reply.send(rows.rows);
         error:
           'Nur die ausstellende Lehrkraft, die Schulleitung oder die Administration darf Time-Outs löschen.',
       });
+    }
+
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
     }
 
     // The incident row alone is not trusted: it must still match a real pupil of its class.
@@ -1030,12 +1079,13 @@ return reply.send(rows.rows);
     );
 
     const responseBody = { success: true, id };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 200,
         body: responseBody,
       });
