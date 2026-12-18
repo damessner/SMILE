@@ -398,7 +398,9 @@ systemctl daemon-reload
 if [ ! -f /etc/smile/backup.env ]; then
   ENC_KEY=$(openssl rand -hex 32)
   DB_URL=$(grep -E '^DATABASE_URL=' /opt/smile-shared/.env | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
-  cat > /etc/smile/backup.env << EOF_ENV
+  (
+    umask 077
+    cat > /etc/smile/backup.env << EOF_ENV
 DATABASE_URL="${DB_URL}"
 M365_USER="smile@ms-telfs.at"
 M365_PASSWORD=""
@@ -408,6 +410,7 @@ KEEP_INTRADAY_DAYS="3"
 KEEP_DAILY_DAYS="30"
 CLOUD_KEEP_DAYS="7"
 EOF_ENV
+  )
   chown smile:smile /etc/smile/backup.env
   chmod 600 /etc/smile/backup.env
   echo "NOTICE: M365_PASSWORD is empty. Fill it in /etc/smile/backup.env before the backup can run."
