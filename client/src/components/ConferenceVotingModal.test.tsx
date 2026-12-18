@@ -865,4 +865,61 @@ describe('ConferenceVotingModal hardening regressions', () => {
       expect(stateLiveRegion).toHaveTextContent(/Keine aktiven Schüler in Klasse 1B gefunden\./);
     });
   });
+
+  it('applies scroll-padding-top equal to the sticky header height plus buffer in table overview mode and updates on resize', async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    const resizeCallbacks: Array<() => void> = [];
+    class MockResizeObserver {
+      private cb: () => void;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = () => cb([], this as unknown as ResizeObserver);
+        resizeCallbacks.push(this.cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    let stickyHeaderHeight = 76;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.classList.contains('sticky') ? stickyHeaderHeight : 0;
+        return {
+          height,
+          width: 960,
+          top: 0,
+          left: 0,
+          bottom: height,
+          right: 960,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      },
+    );
+
+    try {
+      mockSummary([
+        pupil({ id: 10, fullName: 'Anna Muster', suggestedRank: 'Meister' }),
+        pupil({ id: 11, fullName: 'Bernd Berger', suggestedRank: 'Geselle' }),
+      ]);
+
+      renderModal({ initialViewMode: 'table' });
+
+      const heading = await screen.findByText(/Beschlüsse bearbeiten/);
+      const scrollContainer = heading.closest('.overflow-y-auto') as HTMLElement | null;
+      expect(scrollContainer).not.toBeNull();
+      expect(scrollContainer?.style.scrollPaddingTop).toBe('92px');
+
+      stickyHeaderHeight = 104;
+      act(() => {
+        for (const cb of resizeCallbacks) cb();
+      });
+      expect(scrollContainer?.style.scrollPaddingTop).toBe('120px');
+    } finally {
+      rectSpy.mockRestore();
+      vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
+    }
+  });
 });

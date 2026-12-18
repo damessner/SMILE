@@ -43,6 +43,7 @@ export interface StatusBannerProps
   onDismiss?: () => void;
   dismissLabel?: string;
   as?: 'div' | 'span';
+  ref?: React.Ref<HTMLElement>;
   children?: React.ReactNode;
 }
 
@@ -78,6 +79,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
   onDismiss,
   dismissLabel = 'Schließen',
   as,
+  ref,
   className,
   children,
   ...rest
@@ -93,7 +95,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
   const liveProps = resolveLiveProps(tone, liveMode);
 
   if (!hasContent && persistRegion) {
-    return <Tag {...liveProps} {...rest} className="sr-only" />;
+    return <Tag ref={ref as React.Ref<never>} {...liveProps} {...rest} className="sr-only" />;
   }
 
   const hasCustomTextColor = hasToken(
@@ -108,6 +110,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
     );
     return (
       <Tag
+        ref={ref as React.Ref<never>}
         {...liveProps}
         {...rest}
         className={clsx(
@@ -155,6 +158,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
 
   return (
     <Tag
+      ref={ref as React.Ref<never>}
       {...liveProps}
       {...rest}
       className={clsx(
