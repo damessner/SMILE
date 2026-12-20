@@ -95,6 +95,17 @@ function reconcileInertness(): void {
   const topEntry = dialogStack[dialogStack.length - 1]!;
   const activeContainer = getBodyChildAncestor(topEntry.getContainer());
 
+  if (
+    import.meta.env.DEV &&
+    activeContainer &&
+    (activeContainer.id === 'root' || activeContainer === document.getElementById('root'))
+  ) {
+    console.warn(
+      '[dialogStack] Active dialog is mounted inside #root instead of a document.body portal. ' +
+        'Dialogs and drawers must portal to document.body (e.g. via Dialog or Drawer) so #root can be marked inert and hidden from assistive technology.',
+    );
+  }
+
   // Restore any previously inerted element that is now the active top-of-stack
   // container, exempt, or no longer a direct child of document.body.
   for (const element of Array.from(savedInertStates.keys())) {

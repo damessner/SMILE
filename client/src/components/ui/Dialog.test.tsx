@@ -2,7 +2,7 @@ import { StrictMode, useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Dialog, hasOpenDialog } from './index';
+import { Dialog, Drawer, hasOpenDialog } from './index';
 import { useDialogA11y } from './useDialogA11y';
 import { ToastProvider, useToast } from '../Toast';
 import { ConfirmProvider, useConfirm } from '../ConfirmDialog';
@@ -604,5 +604,128 @@ describe('dialogStack portal, inertness, and toast exemption', () => {
     expect(hasOpenDialog()).toBe(true);
     unmount();
     expect(hasOpenDialog()).toBe(false);
+  });
+
+  it('logs a development warning when an unportaled dialog mounts inside #root', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    function UnportaledDialog() {
+      const { dialogRef, handleKeyDown } = useDialogA11y({
+        onClose: vi.fn(),
+        labelledBy: 'unportaled-title',
+      });
+      return (
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unportaled-title"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+        >
+          <h2 id="unportaled-title">Unportaled Dialog</h2>
+          <button type="button">OK</button>
+        </div>
+      );
+    }
+
+    try {
+      const { unmount } = render(<UnportaledDialog />, { container: rootEl });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('#root');
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('document.body');
+      unmount();
+    } finally {
+      warnSpy.mockRestore();
+      rootEl.remove();
+    }
+  });
+});
+
+describe('Drawer', () => {
+  it('portals to document.body, inerts #root without warning, announces status updates via LiveRegion without moving focus, and restores focus on close', async () => {
+    const user = userEvent.setup();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const rootEl = document.createElement('div');
+    rootEl.id = 'root';
+    document.body.appendChild(rootEl);
+
+    function DrawerHarness() {
+      const [open, setOpen] = useState(false);
+      const [status, setStatus] = useState('');
+      const [alert, setAlert] = useState('');
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open drawer
+          </button>
+          <Drawer
+            open={open}
+            onClose={() => setOpen(false)}
+            labelledBy="test-drawer-title"
+            statusAnnouncement={status}
+            alertAnnouncement={alert}
+          >
+            <h2 id="test-drawer-title">Test Drawer</h2>
+            <button type="button" onClick={() => setStatus('Warteschlange wird gesendet…')}>
+              Send queue
+            </button>
+            <button type="button" onClick={() => setAlert('Senden fehlgeschlagen.')}>
+              Trigger error
+            </button>
+          </Drawer>
+        </div>
+      );
+    }
+
+    try {
+      render(<DrawerHarness />, { container: rootEl });
+      const trigger = screen.getByRole('button', { name: 'Open drawer' });
+      await user.click(trigger);
+
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      const dialog = screen.getByRole('dialog', { name: 'Test Drawer' });
+      expect(dialog.tagName).toBe('ASIDE');
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(rootEl.contains(dialog)).toBe(false);
+      expect(dialog.parentElement?.parentElement).toBe(document.body);
+      expect(rootEl).toHaveAttribute('inert');
+      expect(rootEl).toHaveAttribute('aria-hidden', 'true');
+
+      // Persistent visually hidden LiveRegions are silent on initial mount
+      const statusRegion = screen.getByRole('status');
+      expect(statusRegion).toHaveClass('sr-only');
+      expect(statusRegion).toBeEmptyDOMElement();
+
+      const alertRegion = screen.getByRole('alert');
+      expect(alertRegion).toHaveClass('sr-only');
+      expect(alertRegion).toBeEmptyDOMElement();
+
+      // Status update announces without moving keyboard focus
+      const sendBtn = screen.getByRole('button', { name: 'Send queue' });
+      await user.click(sendBtn);
+      expect(statusRegion).toHaveTextContent('Warteschlange wird gesendet…');
+      expect(sendBtn).toHaveFocus();
+
+      // Alert update announces without moving keyboard focus
+      const errorBtn = screen.getByRole('button', { name: 'Trigger error' });
+      await user.click(errorBtn);
+      expect(alertRegion).toHaveTextContent('Senden fehlgeschlagen.');
+      expect(errorBtn).toHaveFocus();
+
+      // Escape closes drawer, restores #root and trigger focus
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(rootEl).not.toHaveAttribute('inert');
+      expect(rootEl).not.toHaveAttribute('aria-hidden');
+      expect(trigger).toHaveFocus();
+    } finally {
+      warnSpy.mockRestore();
+      rootEl.remove();
+    }
   });
 });
