@@ -2,14 +2,22 @@ package at.ac.mstelfs.smile.ui
 
 import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorStageInfo
+import at.ac.mstelfs.smile.data.BehaviorStageStats
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.ClassPupilsResponse
+import at.ac.mstelfs.smile.data.PupilBehaviorProfile
+import at.ac.mstelfs.smile.data.PupilBehaviorProfileSummary
+import at.ac.mstelfs.smile.data.PupilCardStat
+import at.ac.mstelfs.smile.data.PupilStageCalculation
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
 import at.ac.mstelfs.smile.data.StatClassOption
+import at.ac.mstelfs.smile.data.StatisticsIncidentItem
+import at.ac.mstelfs.smile.data.StatisticsIncidentsResponse
 import at.ac.mstelfs.smile.data.StatisticsResponse
 import at.ac.mstelfs.smile.data.TimeoutHistoryPage
 import at.ac.mstelfs.smile.data.TimeoutIncident
@@ -33,6 +41,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
 
@@ -658,6 +667,205 @@ class TabViewModelsTest {
         assertEquals("2", vm.uiState.value.selectedClassId)
     }
 
+    @Test
+    fun statisticsDatePresetAndCustomRangePersistAcrossTabReentry() = runBlocking {
+        val api = FakeSmileApi(delayMs = 5L)
+        val vm = StatisticsViewModel(api)
+        val fixedToday = LocalDate.of(2026, 12, 20)
+
+        vm.selectDatePreset(StatsDatePreset.Last30, today = fixedToday)
+        vm.ensureLoaded()
+        assertEquals(1, api.statisticsCalls.get())
+        assertEquals(StatsDatePreset.Last30, vm.uiState.value.datePreset)
+        assertEquals("2026-11-21", api.lastStatisticsStartDate)
+        assertEquals("2026-12-20", api.lastStatisticsEndDate)
+
+        // Simulating tab switch away and back: ViewModel keeps preset & skips refetch.
+        vm.ensureLoaded()
+        assertEquals(1, api.statisticsCalls.get())
+        assertEquals(StatsDatePreset.Last30, vm.uiState.value.datePreset)
+
+        // Switching to custom date range persists customStartDate & customEndDate.
+        val customStart = LocalDate.of(2026, 10, 1)
+        val customEnd = LocalDate.of(2026, 10, 31)
+        vm.updateCustomDateRange(customStart, customEnd)
+        vm.ensureLoaded()
+        assertEquals(2, api.statisticsCalls.get())
+        assertEquals(StatsDatePreset.Custom, vm.uiState.value.datePreset)
+        assertEquals(customStart, vm.uiState.value.customStartDate)
+        assertEquals(customEnd, vm.uiState.value.customEndDate)
+        assertEquals("2026-10-01", api.lastStatisticsStartDate)
+        assertEquals("2026-10-31", api.lastStatisticsEndDate)
+
+        // Returning to tab again does not reset or refetch.
+        vm.ensureLoaded()
+        assertEquals(2, api.statisticsCalls.get())
+        assertEquals(StatsDatePreset.Custom, vm.uiState.value.datePreset)
+    }
+
+    @Test
+    fun statisticsCooldownFilterAndPaginationExposeAllPupils() {
+        val pupils = (1..160).map { idx ->
+            PupilCardStat(
+                id = idx,
+                fullName = "Schüler $idx",
+                classId = 1,
+                className = if (idx % 2 == 0) "3a" else "4b",
+                grade = 7,
+                green = 1,
+                yellow = 0,
+                red = if (idx % 10 == 0) 1 else 0,
+                timeout = 0,
+                cooldown = if (idx % 20 == 0) 2 else 0,
+                total = if (idx % 20 == 0) 3 else 1,
+            )
+        }
+
+        val cooldownOnly = filterPupilCardStats(pupils, "", PupilFilter.Cooldown)
+        assertEquals(8, cooldownOnly.size)
+        assertTrue(cooldownOnly.all { it.cooldown > 0 })
+
+        val vm = StatisticsViewModel(FakeSmileApi())
+        assertEquals(100, vm.uiState.value.visiblePupilLimit)
+        assertEquals(100, pupils.take(vm.uiState.value.visiblePupilLimit).size)
+
+        vm.loadMorePupils()
+        assertEquals(200, vm.uiState.value.visiblePupilLimit)
+        assertEquals(160, pupils.take(vm.uiState.value.visiblePupilLimit).size)
+
+        // Changing filter resets pagination back to initial page size.
+        vm.selectPupilFilter(PupilFilter.Cooldown)
+        assertEquals(100, vm.uiState.value.visiblePupilLimit)
+    }
+
+    @Test
+    fun statisticsIncidentDrilldownInheritsDateRangePaginatesAndRetries() = runBlocking {
+        val page1 = StatisticsIncidentsResponse(
+            items = listOf(
+                StatisticsIncidentItem(
+                    id = "inc-1",
+                    source = "timeout",
+                    type = "cooldown",
+                    pupilId = 101,
+                    pupilName = "Lukas Gruber",
+                    classId = 1,
+                    className = "3a",
+                    teacherShort = "HUB",
+                    note = "Kurze Pause",
+                    timestamp = "2026-12-10T09:15:00Z",
+                ),
+            ),
+            total = 2,
+            limit = 50,
+            offset = 0,
+            hasMore = true,
+        )
+        val page2 = StatisticsIncidentsResponse(
+            items = listOf(
+                // Duplicate inc-1 should be deduplicated
+                page1.items.first(),
+                StatisticsIncidentItem(
+                    id = "inc-2",
+                    source = "timeout",
+                    type = "cooldown",
+                    pupilId = 102,
+                    pupilName = "Hannah Moser",
+                    classId = 1,
+                    className = "3a",
+                    teacherShort = "MAY",
+                    note = "Beruhigung",
+                    timestamp = "2026-12-09T10:00:00Z",
+                ),
+            ),
+            total = 2,
+            limit = 50,
+            offset = 1,
+            hasMore = false,
+        )
+        val api = FakeSmileApi(
+            delayMs = 5L,
+            incidentsPageProvider = { offset -> if (offset == 0) page1 else page2 },
+        )
+        val vm = StatisticsViewModel(api)
+        vm.updateCustomDateRange(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 20))
+
+        // KPI drill-down passes cardType and inherits active date range
+        vm.openIncidentDrilldown(
+            title = "Cool-Down",
+            subtitle = "Alle Klassen · 2026-12-01 bis 2026-12-20",
+            classId = "all",
+            cardType = "cooldown",
+        )
+        assertEquals("all", api.lastIncidentsClassId)
+        assertEquals("cooldown", api.lastIncidentsCardType)
+        assertEquals("2026-12-01", api.lastIncidentsStartDate)
+        assertEquals("2026-12-20", api.lastIncidentsEndDate)
+        assertEquals(listOf("inc-1"), vm.uiState.value.incidentDrilldown?.items?.map { it.id })
+        assertTrue(vm.uiState.value.incidentDrilldown?.hasMore == true)
+
+        vm.loadMoreIncidents()
+        assertEquals(listOf("inc-1", "inc-2"), vm.uiState.value.incidentDrilldown?.items?.map { it.id })
+        assertEquals(false, vm.uiState.value.incidentDrilldown?.hasMore)
+
+        // Class row drill-down passes classId and null cardType
+        vm.openIncidentDrilldown(
+            title = "Klasse 2b",
+            subtitle = "2026-12-01 bis 2026-12-20",
+            classId = "2",
+            cardType = null,
+        )
+        assertEquals("2", api.lastIncidentsClassId)
+        assertNull(api.lastIncidentsCardType)
+
+        // Error and retry
+        api.failStatisticsIncidents = true
+        vm.retryIncidentDrilldown()
+        assertNotNull(vm.uiState.value.incidentDrilldown?.errorMessage)
+
+        api.failStatisticsIncidents = false
+        vm.retryIncidentDrilldown()
+        assertNull(vm.uiState.value.incidentDrilldown?.errorMessage)
+        assertEquals(1, vm.uiState.value.incidentDrilldown?.items?.size)
+
+        vm.closeIncidentDrilldown()
+        assertNull(vm.uiState.value.incidentDrilldown)
+    }
+
+    @Test
+    fun statisticsPupilProfileSheetLoadsAndRetries() = runBlocking {
+        val api = FakeSmileApi(delayMs = 5L)
+        val vm = StatisticsViewModel(api)
+        val pupil = PupilCardStat(
+            id = 101,
+            fullName = "Lukas Gruber",
+            classId = 1,
+            className = "3a",
+            grade = 7,
+            green = 4,
+            yellow = 2,
+            red = 1,
+            timeout = 1,
+            cooldown = 2,
+            total = 10,
+        )
+
+        api.failPupilProfile = true
+        vm.openPupilProfile(pupil)
+        assertNotNull(vm.uiState.value.pupilProfileSheet?.errorMessage)
+        assertNull(vm.uiState.value.pupilProfileSheet?.profile)
+
+        api.failPupilProfile = false
+        vm.retryPupilProfile()
+        val sheet = vm.uiState.value.pupilProfileSheet
+        assertNotNull(sheet)
+        assertNull(sheet?.errorMessage)
+        assertEquals(101, sheet?.profile?.pupil?.id)
+        assertEquals("Lukas Gruber", sheet?.profile?.pupil?.fullName)
+
+        vm.closePupilProfile()
+        assertNull(vm.uiState.value.pupilProfileSheet)
+    }
+
     // MARK: - Session key scoping tests
 
     @Test
@@ -804,6 +1012,9 @@ class TabViewModelsTest {
         private val failActiveTimeouts: Boolean = false,
         private val failTimeoutHistory: Boolean = false,
         private val historyPageProvider: ((Int) -> TimeoutHistoryPage)? = null,
+        private val incidentsPageProvider: ((Int) -> StatisticsIncidentsResponse)? = null,
+        var failStatisticsIncidents: Boolean = false,
+        var failPupilProfile: Boolean = false,
         var failBehaviorTags: Boolean = false,
         private val absencesError: Throwable? = null,
         private val absencesByClass: Map<Int, List<WebUntisAbsenceItem>> = emptyMap(),
@@ -821,6 +1032,12 @@ class TabViewModelsTest {
         val webUntisAbsencesCalls = AtomicInteger(0)
         val statisticsCalls = AtomicInteger(0)
         var lastStatisticsClassId: String? = null
+        var lastStatisticsStartDate: String? = null
+        var lastStatisticsEndDate: String? = null
+        var lastIncidentsClassId: String? = null
+        var lastIncidentsStartDate: String? = null
+        var lastIncidentsEndDate: String? = null
+        var lastIncidentsCardType: String? = null
         var lastHistoryQuery: String? = null
         var lastHistoryFrom: String? = null
         var lastHistoryTo: String? = null
@@ -1014,15 +1231,72 @@ class TabViewModelsTest {
             return WebUntisAbsencesResponse(absences = items)
         }
 
-        override suspend fun getStatistics(classId: String): StatisticsResponse {
+        override suspend fun getStatistics(classId: String): StatisticsResponse =
+            getStatistics(classId, null, null)
+
+        override suspend fun getStatistics(
+            classId: String,
+            startDate: String?,
+            endDate: String?,
+        ): StatisticsResponse {
             statisticsCalls.incrementAndGet()
             lastStatisticsClassId = classId
+            lastStatisticsStartDate = startDate
+            lastStatisticsEndDate = endDate
             if (delayMs > 0) delay(delayMs)
             return StatisticsResponse(
                 classes = listOf(
                     StatClassOption(id = 1, name = "1a", grade = 1),
                     StatClassOption(id = 2, name = "2b", grade = 2),
                 ),
+            )
+        }
+
+        override suspend fun getStatisticsIncidents(
+            classId: String,
+            startDate: String?,
+            endDate: String?,
+            cardType: String?,
+            limit: Int,
+            offset: Int,
+        ): StatisticsIncidentsResponse {
+            lastIncidentsClassId = classId
+            lastIncidentsStartDate = startDate
+            lastIncidentsEndDate = endDate
+            lastIncidentsCardType = cardType
+            if (delayMs > 0) delay(delayMs)
+            if (failStatisticsIncidents) throw RuntimeException("Incidents unavailable")
+            incidentsPageProvider?.let { return it(offset) }
+            return StatisticsIncidentsResponse(limit = limit, offset = offset)
+        }
+
+        override suspend fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
+            if (delayMs > 0) delay(delayMs)
+            if (failPupilProfile) throw RuntimeException("Profile unavailable")
+            return PupilBehaviorProfile(
+                pupil = PupilBehaviorProfileSummary(
+                    id = pupilId,
+                    fullName = "Lukas Gruber",
+                    classId = 1,
+                    className = "3a",
+                    currentRank = "Geselle",
+                ),
+                calculation = PupilStageCalculation(
+                    currentStage = 1,
+                    positiveStage = 1,
+                    consequenceStage = 0,
+                    stageInfo = BehaviorStageInfo(
+                        level = 1,
+                        title = "Vorbildlich",
+                        type = "positive",
+                        description = "Zeigt konstant faires Verhalten.",
+                        thresholdLabel = "3+ Grün",
+                        defaultGrade = "Sehr zufriedenstellend",
+                    ),
+                    behaviorGrade = "Sehr zufriedenstellend",
+                    stats = BehaviorStageStats(greenCount = 4, yellowCount = 2, redCount = 1, timeoutCount = 1),
+                ),
+                actions = emptyList(),
             )
         }
     }

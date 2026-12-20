@@ -1225,6 +1225,44 @@ final class APIClient: ObservableObject {
         return try await request("/statistics/overview?\(queryItems.joined(separator: "&"))")
     }
 
+    func getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = nil,
+        endDate: String? = nil,
+        cardType: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) async throws -> StatisticsIncidentsResponse {
+        if isDemoMode {
+            return demoService.getStatisticsIncidents(
+                classId: classId,
+                startDate: startDate,
+                endDate: endDate,
+                cardType: cardType,
+                limit: limit,
+                offset: offset
+            )
+        }
+        var components = URLComponents()
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "classId", value: classId),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+        ]
+        if let startDate = startDate?.trimmingCharacters(in: .whitespacesAndNewlines), !startDate.isEmpty {
+            items.append(URLQueryItem(name: "startDate", value: startDate))
+        }
+        if let endDate = endDate?.trimmingCharacters(in: .whitespacesAndNewlines), !endDate.isEmpty {
+            items.append(URLQueryItem(name: "endDate", value: endDate))
+        }
+        if let cardType = cardType?.trimmingCharacters(in: .whitespacesAndNewlines), !cardType.isEmpty {
+            items.append(URLQueryItem(name: "cardType", value: cardType))
+        }
+        components.queryItems = items
+        let query = components.percentEncodedQuery ?? "classId=all&limit=\(limit)&offset=\(offset)"
+        return try await request("/statistics/incidents?\(query)")
+    }
+
     // MARK: - School-wide Behaviour ("Alle Klassen")
 
     func getBehaviorOverview() async throws -> BehaviorOverview {

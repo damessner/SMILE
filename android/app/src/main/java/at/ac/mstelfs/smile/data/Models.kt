@@ -468,6 +468,35 @@ data class StatisticsResponse(
     val pupilCardStats: List<PupilCardStat>? = null,
 )
 
+@Serializable
+data class StatisticsIncidentItem(
+    val id: String,
+    val source: String,
+    val type: String,
+    val pupilId: Int,
+    val pupilName: String,
+    val classId: Int,
+    val className: String,
+    val teacherShort: String? = null,
+    val tagId: String? = null,
+    val tagLabel: String? = null,
+    val stageTitle: String? = null,
+    val note: String? = null,
+    val timestamp: String,
+    val weekday: Int? = null,
+    val period: Int? = null,
+    val status: String? = null,
+)
+
+@Serializable
+data class StatisticsIncidentsResponse(
+    val items: List<StatisticsIncidentItem> = emptyList(),
+    val total: Int = 0,
+    val limit: Int = 50,
+    val offset: Int = 0,
+    val hasMore: Boolean = false,
+)
+
 // MARK: - Pupil Behavior Profile
 
 @Serializable

@@ -537,6 +537,83 @@ class DemoReviewService internal constructor(
         )
     }
 
+    fun getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = null,
+        endDate: String? = null,
+        cardType: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): StatisticsIncidentsResponse {
+        val filterClassId = classId.toIntOrNull()
+        val allowedTypes = cardType
+            ?.split(",")
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
+            ?: setOf("green", "yellow", "red", "timeout", "cooldown")
+
+        val pupilNames = pupilSeeds.associate { it.id to it.fullName }
+        val classNames = classes.associate { it.id to it.name }
+
+        val cardItems = cards
+            .filter { isWithinDateRange(it.createdAt, startDate, endDate) }
+            .filter { filterClassId == null || it.classId == filterClassId }
+            .filter { it.cardType in allowedTypes }
+            .map { card ->
+                StatisticsIncidentItem(
+                    id = card.id,
+                    source = "card",
+                    type = card.cardType,
+                    pupilId = card.pupilId,
+                    pupilName = pupilNames[card.pupilId] ?: "Schüler #${card.pupilId}",
+                    classId = card.classId,
+                    className = classNames[card.classId] ?: card.classId.toString(),
+                    teacherShort = card.teacherShort,
+                    tagId = card.tagId,
+                    tagLabel = card.tagLabel,
+                    note = card.note,
+                    timestamp = card.createdAt,
+                )
+            }
+
+        val timeoutItems = timeouts
+            .filter { isWithinDateRange(it.sentAt, startDate, endDate) }
+            .filter { filterClassId == null || it.classId == filterClassId }
+            .map { timeout ->
+                val incidentType = if (timeout.kind == "cooldown") "cooldown" else "timeout"
+                StatisticsIncidentItem(
+                    id = timeout.id,
+                    source = "timeout",
+                    type = incidentType,
+                    pupilId = timeout.pupilId,
+                    pupilName = timeout.pupilName ?: pupilNames[timeout.pupilId] ?: "Schüler #${timeout.pupilId}",
+                    classId = timeout.classId,
+                    className = timeout.className ?: classNames[timeout.classId] ?: timeout.classId.toString(),
+                    teacherShort = timeout.sentByShort,
+                    tagId = timeout.tagId,
+                    tagLabel = timeout.tagLabel,
+                    note = timeout.taskAssignment,
+                    timestamp = timeout.sentAt,
+                    status = timeout.status,
+                )
+            }
+            .filter { it.type in allowedTypes }
+
+        val combined = (cardItems + timeoutItems).sortedByDescending { it.timestamp }
+        val safeOffset = maxOf(0, offset)
+        val safeLimit = limit.coerceIn(1, 200)
+        val page = combined.drop(safeOffset).take(safeLimit)
+        return StatisticsIncidentsResponse(
+            items = page,
+            total = combined.size,
+            limit = safeLimit,
+            offset = safeOffset,
+            hasMore = safeOffset + page.size < combined.size,
+        )
+    }
+
     fun getBehaviorOverview(): BehaviorOverview {
         val overviewPupils = pupilSeeds.map { seed ->
             val cls = classes.firstOrNull { it.id == seed.classId }

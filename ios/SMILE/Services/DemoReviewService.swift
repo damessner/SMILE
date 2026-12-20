@@ -576,6 +576,93 @@ final class DemoReviewService {
         )
     }
 
+    func getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = nil,
+        endDate: String? = nil,
+        cardType: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) -> StatisticsIncidentsResponse {
+        let filterClassId = Int(classId)
+        let allowedTypes: Set<String>
+        if let rawType = cardType?.trimmingCharacters(in: .whitespacesAndNewlines), !rawType.isEmpty {
+            let parts = rawType
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+            allowedTypes = parts.isEmpty ? ["green", "yellow", "red", "timeout", "cooldown"] : Set(parts)
+        } else {
+            allowedTypes = ["green", "yellow", "red", "timeout", "cooldown"]
+        }
+
+        let pupilNames = Dictionary(uniqueKeysWithValues: pupilSeeds.map { ($0.id, $0.fullName) })
+        let classNames = Dictionary(uniqueKeysWithValues: classes.map { ($0.id, $0.name) })
+
+        let cardItems: [StatisticsIncidentItem] = cards
+            .filter { isInDateRange($0.created_at, startDate: startDate, endDate: endDate) }
+            .filter { filterClassId == nil || $0.class_id == filterClassId }
+            .filter { allowedTypes.contains($0.card_type) }
+            .map { card in
+                StatisticsIncidentItem(
+                    id: card.id,
+                    source: "card",
+                    type: card.card_type,
+                    pupilId: card.pupil_id,
+                    pupilName: pupilNames[card.pupil_id] ?? "Schüler #\(card.pupil_id)",
+                    classId: card.class_id,
+                    className: classNames[card.class_id] ?? String(card.class_id),
+                    teacherShort: card.teacher_short,
+                    tagId: card.tag_id,
+                    tagLabel: card.tag_label,
+                    stageTitle: nil,
+                    note: card.note,
+                    timestamp: card.created_at,
+                    weekday: nil,
+                    period: nil,
+                    status: nil
+                )
+            }
+
+        let timeoutItems: [StatisticsIncidentItem] = timeouts
+            .filter { isInDateRange($0.sent_at, startDate: startDate, endDate: endDate) }
+            .filter { filterClassId == nil || $0.class_id == filterClassId }
+            .compactMap { timeout in
+                let incidentType = timeout.kind == "cooldown" ? "cooldown" : "timeout"
+                guard allowedTypes.contains(incidentType) else { return nil }
+                return StatisticsIncidentItem(
+                    id: timeout.id,
+                    source: "timeout",
+                    type: incidentType,
+                    pupilId: timeout.pupil_id,
+                    pupilName: timeout.pupil_name ?? pupilNames[timeout.pupil_id] ?? "Schüler #\(timeout.pupil_id)",
+                    classId: timeout.class_id,
+                    className: timeout.class_name ?? classNames[timeout.class_id] ?? String(timeout.class_id),
+                    teacherShort: timeout.sent_by_short,
+                    tagId: timeout.tag_id,
+                    tagLabel: timeout.tag_label,
+                    stageTitle: nil,
+                    note: timeout.task_assignment,
+                    timestamp: timeout.sent_at,
+                    weekday: nil,
+                    period: nil,
+                    status: timeout.status
+                )
+            }
+
+        let combined = (cardItems + timeoutItems).sorted { $0.timestamp > $1.timestamp }
+        let safeOffset = max(0, offset)
+        let safeLimit = min(200, max(1, limit))
+        let page = Array(combined.dropFirst(safeOffset).prefix(safeLimit))
+        return StatisticsIncidentsResponse(
+            items: page,
+            total: combined.count,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + page.count < combined.count
+        )
+    }
+
     func getBehaviorOverview() -> BehaviorOverview {
         let overviewPupils: [BehaviorOverviewPupil] = pupilSeeds.map { seed in
             let cls = classes.first(where: { $0.id == seed.classId })
