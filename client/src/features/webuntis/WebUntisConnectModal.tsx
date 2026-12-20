@@ -13,9 +13,10 @@ import {
 import {
   connectWebUntisAccount,
   disconnectWebUntisAccount,
+  setWebUntisAutoSyncCards,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Button, Dialog, FormField, StatusBanner } from '../../components/ui';
+import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -23,6 +24,8 @@ interface WebUntisConnectModalProps {
   accountStatus: WebUntisAccountStatus | null;
   onSuccess: (result: { teacherShort: string; teacherName?: string }) => void;
   onDisconnected: () => void;
+  autoSyncCards?: boolean | null;
+  onAutoSyncCardsChanged?: (enabled: boolean) => void;
 }
 
 const TELFS_SERVER = 'ms-telfs.webuntis.com';
@@ -36,6 +39,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   accountStatus,
   onSuccess,
   onDisconnected,
+  autoSyncCards,
+  onAutoSyncCardsChanged,
 }) => {
   const currentServer = accountStatus?.account?.server || TELFS_SERVER;
   const currentSchool = accountStatus?.account?.school || TELFS_SCHOOL;
@@ -49,12 +54,14 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
   const [loading, setLoading] = useState<boolean>(false);
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
+  const [savingAutoSync, setSavingAutoSync] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [secretError, setSecretError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const errorBannerId = useId();
+  const autoSyncHeadingId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -353,6 +360,64 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               >
                 {successInfo}
               </StatusBanner>
+            )}
+
+            {/* Automatic card -> Klassenbuch sync preference */}
+            {onAutoSyncCardsChanged && (
+              <div className="p-3.5 rounded-xl bg-surface-2/40 border border-hairline space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p id={autoSyncHeadingId} className="text-sm font-semibold text-on-surface">
+                      Karten automatisch als Klassenbucheintrag
+                    </p>
+                    <p className="text-2xs text-on-surface-muted mt-0.5">
+                      Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken.
+                    </p>
+                  </div>
+                </div>
+                <ToggleGroup<'yes' | 'no'>
+                  aria-labelledby={autoSyncHeadingId}
+                  variant="custom"
+                  value={autoSyncCards === true ? 'yes' : autoSyncCards === false ? 'no' : null}
+                  onChange={async (nextValue) => {
+                    const nextEnabled = nextValue === 'yes';
+                    if (savingAutoSync || autoSyncCards === nextEnabled) return;
+                    setSavingAutoSync(true);
+                    setError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(nextEnabled);
+                      onAutoSyncCardsChanged(nextEnabled);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSync(false);
+                    }
+                  }}
+                  className="flex gap-2"
+                  itemClassName="pressable inline-flex items-center justify-center gap-2 font-bold transition disabled:opacity-40 disabled:cursor-not-allowed min-h-[36px] px-3 text-sm rounded-lg flex-1"
+                  inactiveItemClassName="bg-(--btn-secondary-bg) hover:bg-(--btn-secondary-bg-hover) text-(--btn-secondary-fg) border border-(--btn-secondary-border)"
+                  items={[
+                    {
+                      value: 'yes',
+                      label: 'Ja (Standard)',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
+                    },
+                    {
+                      value: 'no',
+                      label: 'Nein',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-danger-bg) hover:bg-(--btn-danger-bg-hover) text-(--btn-danger-fg) shadow-md',
+                    },
+                  ]}
+                />
+              </div>
             )}
 
             {/* Privacy Note */}

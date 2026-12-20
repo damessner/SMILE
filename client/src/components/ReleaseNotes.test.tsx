@@ -101,7 +101,7 @@ describe('WhatsNewDialog', () => {
 });
 
 describe('ReleaseHistoryModal', () => {
-  it('lists every release and starts the onboarding tour on request', async () => {
+  it('lists every release, renders Hilfe & Support links, and starts the onboarding tour on request', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onStartTour = vi.fn();
@@ -111,6 +111,27 @@ describe('ReleaseHistoryModal', () => {
     expect(
       screen.getByRole('heading', { name: /Hilfe & Versionsverlauf/ }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hilfe & Support' })).toBeInTheDocument();
+
+    const manualLink = screen.getByRole('link', { name: /Benutzerhandbuch \(PDF\)/ });
+    expect(manualLink).toHaveAttribute('href', '/docs/SMILE_Benutzerhandbuch.pdf');
+    expect(manualLink).toHaveAttribute('target', '_blank');
+    expect(manualLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const guideLink = screen.getByRole('link', { name: /Bewertungs-Guide \(PDF\)/ });
+    expect(guideLink).toHaveAttribute('href', '/docs/SMILE_Bewertungs_Guide.pdf');
+    expect(guideLink).toHaveAttribute('target', '_blank');
+    expect(guideLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const supportLink = screen.getByRole('link', { name: /FAQ & Support-Seite/ });
+    expect(supportLink).toHaveAttribute('href', '/docs/support.html');
+    expect(supportLink).toHaveAttribute('target', '_blank');
+    expect(supportLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const emailLink = screen.getByRole('link', { name: /Support per E-Mail/ });
+    expect(emailLink).toHaveAttribute('href', 'mailto:smile@ms-telfs.at');
+    expect(emailLink).not.toHaveAttribute('target');
+
     for (const release of RELEASES) {
       expect(screen.getByText(`v${release.version}`)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: release.title })).toBeInTheDocument();

@@ -61,7 +61,7 @@ def run_cmd(cmd, check=True, capture=True, env=None, secrets=()):
             raise RuntimeError(f"{executable}: refused to pass secret in command-line arguments")
 
     run_env = {**os.environ, **env} if env else None
-    res = subprocess.run(cmd, capture_output=capture, text=True, check=False, env=run_env)
+    res = subprocess.run(cmd, capture_output=capture, text=True, env=run_env, check=False)
     if check and res.returncode != 0:
         raw_err = (res.stderr or "").strip() or (res.stdout or "").strip()
         err = redact_secrets(raw_err, active_secrets)
@@ -252,7 +252,7 @@ def main():
             with open(status_file, "w", encoding="utf-8") as f:
                 json.dump(receipt, f, indent=2)
             log(f"Receipt written to {status_file}")
-        except OSError as e:
+        except (OSError, TypeError, ValueError) as e:
             log(f"Notice: Could not write receipt file: {e}")
 
     finally:
@@ -260,7 +260,7 @@ def main():
         log(f"Cleaning up isolated drill database: {drill_db}...")
         try:
             exec_db_admin(f"DROP DATABASE IF EXISTS {drill_db};")
-        except (RuntimeError, OSError) as e:
+        except (OSError, RuntimeError) as e:
             log(f"Warning: Failed to drop drill db on cleanup: {e}")
         if os.path.exists(temp_dir):
             import shutil

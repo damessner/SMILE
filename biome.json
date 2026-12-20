@@ -53,7 +53,22 @@
         "noUnusedVariables": "error"
       },
       "style": {
-        "useNodejsImportProtocol": "error"
+        "useNodejsImportProtocol": "error",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "node:url": {
+                "importNames": ["fileURLToPath"],
+                "message": "Use native import.meta.dirname or import.meta.filename instead of fileURLToPath(import.meta.url)."
+              },
+              "url": {
+                "importNames": ["fileURLToPath"],
+                "message": "Use native import.meta.dirname or import.meta.filename instead of fileURLToPath(import.meta.url)."
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -65,6 +80,21 @@
           "correctness": {
             "useExhaustiveDependencies": "error",
             "useHookAtTopLevel": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["server/src/lib/password-hash.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "off",
+              "options": {
+                "paths": {}
+              }
+            }
           }
         }
       }
