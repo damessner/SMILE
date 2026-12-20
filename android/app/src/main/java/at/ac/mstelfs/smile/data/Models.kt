@@ -281,7 +281,25 @@ data class BehaviorOverviewPupil(
     val counts: BehaviorOverviewCounts,
     val activeIncident: BehaviorOverviewIncident? = null,
     val canRecord: Boolean,
-)
+) {
+    /**
+     * Minimal snapshot the shared action & history sheets need when the pupil comes
+     * from the school-wide behaviour overview instead of a class roster.
+     */
+    fun toPupilWithData(): PupilWithData = PupilWithData(
+        id = id,
+        classId = classId,
+        fullName = fullName,
+        isArchived = false,
+        evaluations = null,
+        cards = null,
+        greenCardCount = counts.green,
+        yellowCardCount = counts.yellow,
+        redCardCount = counts.red,
+        rankDemotionSteps = null,
+        finalRank = rank,
+    )
+}
 
 @Serializable
 data class BehaviorOverview(
@@ -521,9 +539,72 @@ data class PupilBehaviorProfileSummary(
 )
 
 @Serializable
+data class PupilProfileCardItem(
+    val id: String,
+    @SerialName("card_type") val cardType: String,
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
+    val note: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("teacher_id") val teacherId: Int? = null,
+    @SerialName("teacher_short") val teacherShort: String? = null,
+    @SerialName("teacher_name") val teacherName: String? = null,
+) {
+    fun toClassCardItem(pupilId: Int, classId: Int): ClassCardItem = ClassCardItem(
+        id = id,
+        pupilId = pupilId,
+        classId = classId,
+        teacherId = teacherId,
+        teacherShort = teacherShort,
+        teacherName = teacherName,
+        cardType = cardType,
+        tagId = tagId,
+        tagLabel = tagLabel,
+        note = note,
+        createdAt = createdAt,
+    )
+}
+
+@Serializable
+data class PupilProfileTimeoutItem(
+    val id: String,
+    @SerialName("sent_at") val sentAt: String,
+    @SerialName("recorded_at") val recordedAt: String? = null,
+    val retroactive: Boolean? = null,
+    @SerialName("task_assignment") val taskAssignment: String = "",
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
+    val kind: String? = null,
+    val status: String,
+    @SerialName("resolved_at") val resolvedAt: String? = null,
+    @SerialName("resolution_note") val resolutionNote: String? = null,
+    @SerialName("sent_by_short") val sentByShort: String? = null,
+    @SerialName("resolved_by_short") val resolvedByShort: String? = null,
+) {
+    fun toTimeoutIncident(pupilId: Int, classId: Int): TimeoutIncident = TimeoutIncident(
+        id = id,
+        pupilId = pupilId,
+        classId = classId,
+        sentAt = sentAt,
+        recordedAt = recordedAt,
+        retroactive = retroactive,
+        taskAssignment = taskAssignment,
+        tagId = tagId,
+        tagLabel = tagLabel,
+        kind = kind,
+        status = status,
+        sentByShort = sentByShort,
+        resolvedAt = resolvedAt,
+        resolutionNote = resolutionNote,
+    )
+}
+
+@Serializable
 data class PupilBehaviorProfile(
     val pupil: PupilBehaviorProfileSummary,
     val calculation: PupilStageCalculation,
+    val cards: List<PupilProfileCardItem>? = null,
+    val timeouts: List<PupilProfileTimeoutItem>? = null,
     val actions: List<PupilBehaviorActionItem>? = null,
 )
 

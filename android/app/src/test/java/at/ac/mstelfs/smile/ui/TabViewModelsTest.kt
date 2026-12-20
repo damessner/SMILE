@@ -2,6 +2,10 @@ package at.ac.mstelfs.smile.ui
 
 import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorOverview
+import at.ac.mstelfs.smile.data.BehaviorOverviewCounts
+import at.ac.mstelfs.smile.data.BehaviorOverviewIncident
+import at.ac.mstelfs.smile.data.BehaviorOverviewPupil
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
@@ -483,6 +487,113 @@ class TabViewModelsTest {
         )
     }
 
+    @Test
+    fun behaviorOverviewPupilToPupilWithDataMapsAllFields() {
+        val overviewPupil = BehaviorOverviewPupil(
+            id = 42,
+            fullName = "Hannah Müller",
+            classId = 3,
+            className = "3b",
+            grade = 3,
+            rank = "Lehrling",
+            stage = null,
+            counts = BehaviorOverviewCounts(green = 1, yellow = 2, red = 1, timeout = 1, cooldown = 0),
+            activeIncident = BehaviorOverviewIncident(
+                id = "inc-1",
+                kind = "timeout",
+                sentAt = "2026-12-11T09:00:00Z",
+                taskAssignment = "Aufgabe",
+            ),
+            canRecord = true,
+        )
+
+        val mapped = overviewPupil.toPupilWithData()
+        assertEquals(42, mapped.id)
+        assertEquals(3, mapped.classId)
+        assertEquals("Hannah Müller", mapped.fullName)
+        assertEquals(false, mapped.isArchived)
+        assertEquals(1, mapped.greenCardCount)
+        assertEquals(2, mapped.yellowCardCount)
+        assertEquals(1, mapped.redCardCount)
+        assertEquals("Lehrling", mapped.finalRank)
+        assertEquals(AssessmentRank.Lehrling, mapped.effectiveRank())
+    }
+
+    @Test
+    fun filterAndGroupBehaviorOverviewPupilsFiltersByNameClassRankAndSortsByGradeThenClassName() {
+        val pupils = listOf(
+            BehaviorOverviewPupil(
+                id = 1, fullName = "Tobias Müller-Berger", classId = 4, className = "4a", grade = 4,
+                rank = "Geselle", counts = BehaviorOverviewCounts(2, 0, 0, 0, 0), canRecord = true,
+            ),
+            BehaviorOverviewPupil(
+                id = 2, fullName = "Hannah Müller", classId = 3, className = "3b", grade = 3,
+                rank = "Lehrling", counts = BehaviorOverviewCounts(0, 2, 1, 1, 0), canRecord = true,
+            ),
+            BehaviorOverviewPupil(
+                id = 3, fullName = "Lukas Müller", classId = 2, className = "2a", grade = 2,
+                rank = "Meister", counts = BehaviorOverviewCounts(3, 1, 0, 0, 0), canRecord = false,
+            ),
+            BehaviorOverviewPupil(
+                id = 4, fullName = "Anna Gruber", classId = 5, className = "3a", grade = 3,
+                rank = "Meister", counts = BehaviorOverviewCounts(4, 0, 0, 0, 0), canRecord = true,
+            ),
+        )
+
+        // All pupils grouped & sorted by grade then className: 2a, 3a, 3b, 4a
+        val allGroups = filterAndGroupBehaviorOverviewPupils(pupils, "", null)
+        assertEquals(listOf("2a", "3a", "3b", "4a"), allGroups.map { it.className })
+
+        // Search by name across all classes
+        val nameGroups = filterAndGroupBehaviorOverviewPupils(pupils, "müll", null)
+        assertEquals(listOf("2a", "3b", "4a"), nameGroups.map { it.className })
+
+        // Search by "Klasse <className>"
+        val classPrefixGroups = filterAndGroupBehaviorOverviewPupils(pupils, "Klasse 3b", null)
+        assertEquals(listOf("3b"), classPrefixGroups.map { it.className })
+        assertEquals(listOf("Hannah Müller"), classPrefixGroups.first().pupils.map { it.fullName })
+
+        // Filter by rank
+        val meisterGroups = filterAndGroupBehaviorOverviewPupils(pupils, "", AssessmentRank.Meister)
+        assertEquals(listOf("2a", "3a"), meisterGroups.map { it.className })
+    }
+
+    @Test
+    fun schulalltagAllClassesModeLoadsRefreshesAndReturnsToSameClass() = runBlocking {
+        val api = FakeSmileApi(delayMs = 10L)
+        val vm = SchulalltagViewModel(api)
+        vm.ensureInitialLoaded()
+        assertEquals(2, vm.uiState.value.selectedClassId)
+        assertFalse(vm.uiState.value.isAllClassesMode)
+        api.resetCounters()
+
+        // Entering Alle Klassen loads behavior overview and active timeouts, clearing absences
+        vm.selectAllClasses()
+        assertTrue(vm.uiState.value.isAllClassesMode)
+        assertEquals(1, api.behaviorOverviewCalls.get())
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(0, api.classPupilsCalls.get())
+        assertEquals(ClassAbsencesStatus.Idle, vm.uiState.value.absencesStatus)
+        assertNotNull(vm.uiState.value.behaviorOverview)
+        assertEquals(2, vm.uiState.value.behaviorOverview?.pupils?.size)
+
+        // Periodic refresh in Alle Klassen mode refreshes timetable, active timeouts, and overview
+        api.resetCounters()
+        vm.refreshFromServer()
+        assertEquals(1, api.timetableCalls.get())
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.behaviorOverviewCalls.get())
+        assertEquals(0, api.classPupilsCalls.get())
+
+        // Selecting the previously active class (2) exits Alle Klassen mode and reloads class details
+        api.resetCounters()
+        vm.selectClass(2)
+        assertFalse(vm.uiState.value.isAllClassesMode)
+        assertEquals(2, vm.uiState.value.selectedClassId)
+        assertEquals(1, api.classPupilsCalls.get())
+        assertEquals(0, api.behaviorOverviewCalls.get())
+    }
+
     // MARK: - LernwerkstattViewModel tests
 
     @Test
@@ -820,6 +931,7 @@ class TabViewModelsTest {
         val classTimeoutsCalls = AtomicInteger(0)
         val webUntisAbsencesCalls = AtomicInteger(0)
         val statisticsCalls = AtomicInteger(0)
+        val behaviorOverviewCalls = AtomicInteger(0)
         var lastStatisticsClassId: String? = null
         var lastHistoryQuery: String? = null
         var lastHistoryFrom: String? = null
@@ -836,7 +948,8 @@ class TabViewModelsTest {
                 classCardsCalls.get() +
                 classTimeoutsCalls.get() +
                 webUntisAbsencesCalls.get() +
-                statisticsCalls.get()
+                statisticsCalls.get() +
+                behaviorOverviewCalls.get()
 
         fun resetCounters() {
             classesCalls.set(0)
@@ -849,6 +962,7 @@ class TabViewModelsTest {
             classTimeoutsCalls.set(0)
             webUntisAbsencesCalls.set(0)
             statisticsCalls.set(0)
+            behaviorOverviewCalls.set(0)
         }
 
         override suspend fun getClasses(): List<SchoolClass> {
@@ -1022,6 +1136,40 @@ class TabViewModelsTest {
                 classes = listOf(
                     StatClassOption(id = 1, name = "1a", grade = 1),
                     StatClassOption(id = 2, name = "2b", grade = 2),
+                ),
+            )
+        }
+
+        override suspend fun getBehaviorOverview(): BehaviorOverview {
+            behaviorOverviewCalls.incrementAndGet()
+            if (delayMs > 0) delay(delayMs)
+            return BehaviorOverview(
+                schoolWide = true,
+                classes = listOf(
+                    StatClassOption(id = 1, name = "1a", grade = 1),
+                    StatClassOption(id = 2, name = "2b", grade = 2),
+                ),
+                pupils = listOf(
+                    BehaviorOverviewPupil(
+                        id = 101,
+                        fullName = "Max Mustermann",
+                        classId = 1,
+                        className = "1a",
+                        grade = 1,
+                        rank = "Meister",
+                        counts = BehaviorOverviewCounts(2, 0, 0, 0, 0),
+                        canRecord = true,
+                    ),
+                    BehaviorOverviewPupil(
+                        id = 201,
+                        fullName = "Hannah Müller",
+                        classId = 2,
+                        className = "2b",
+                        grade = 2,
+                        rank = "Lehrling",
+                        counts = BehaviorOverviewCounts(0, 1, 1, 1, 0),
+                        canRecord = true,
+                    ),
                 ),
             )
         }

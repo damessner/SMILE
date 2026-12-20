@@ -23,6 +23,7 @@ final class SchulalltagLoaderTests: XCTestCase {
         private(set) var classPupilsCalls = 0
         private(set) var classCardsCalls = 0
         private(set) var classTimeoutsCalls = 0
+        private(set) var behaviorOverviewCalls = 0
 
         private var inFlight = 0
         private(set) var maxConcurrentRequests = 0
@@ -39,6 +40,7 @@ final class SchulalltagLoaderTests: XCTestCase {
                 + classPupilsCalls
                 + classCardsCalls
                 + classTimeoutsCalls
+                + behaviorOverviewCalls
         }
 
         private func simulateRequest<T>(_ work: () throws -> T) async throws -> T {
@@ -99,6 +101,11 @@ final class SchulalltagLoaderTests: XCTestCase {
 
         func getWebUntisAbsences(date: String, classId: Int?) async throws -> WebUntisAbsencesResponse {
             return try await simulateRequest { WebUntisAbsencesResponse(absences: []) }
+        }
+
+        func getBehaviorOverview() async throws -> BehaviorOverview {
+            behaviorOverviewCalls += 1
+            return try await simulateRequest { demo.getBehaviorOverview() }
         }
     }
 
@@ -198,5 +205,100 @@ final class SchulalltagLoaderTests: XCTestCase {
         XCTAssertNil(refreshResult.timetable)
         XCTAssertNil(refreshResult.activeTimeouts)
         XCTAssertNotNil(refreshResult.classDetails)
+    }
+
+    func testLoadBehaviorOverviewLoadsSchoolWideRosterAndActiveTimeouts() async throws {
+        let api = MockSchulalltagAPI(delayNanoseconds: 10_000_000)
+
+        let result = try await SchulalltagLoader.loadBehaviorOverview(api: api)
+
+        XCTAssertEqual(api.behaviorOverviewCalls, 1)
+        XCTAssertEqual(api.activeTimeoutsCalls, 1)
+        XCTAssertEqual(api.totalCalls, 2)
+        XCTAssertTrue(result.overview.schoolWide)
+        XCTAssertFalse(result.overview.pupils.isEmpty)
+        XCTAssertNotNil(result.activeTimeouts)
+    }
+
+    func testFilterAndGroupBehaviorOverviewPupilsMatchesNameClassPrefixAndRank() {
+        let pupils = [
+            BehaviorOverviewPupil(
+                id: 1,
+                fullName: "Tobias Müller-Berger",
+                classId: 4,
+                className: "4a",
+                grade: 4,
+                rank: "Geselle",
+                stage: nil,
+                counts: BehaviorOverviewCounts(green: 2, yellow: 0, red: 0, timeout: 0, cooldown: 0),
+                activeIncident: nil,
+                canRecord: true
+            ),
+            BehaviorOverviewPupil(
+                id: 2,
+                fullName: "Hannah Müller",
+                classId: 3,
+                className: "3b",
+                grade: 3,
+                rank: "Lehrling",
+                stage: nil,
+                counts: BehaviorOverviewCounts(green: 0, yellow: 2, red: 1, timeout: 1, cooldown: 0),
+                activeIncident: nil,
+                canRecord: true
+            ),
+            BehaviorOverviewPupil(
+                id: 3,
+                fullName: "Lukas Müller",
+                classId: 2,
+                className: "2a",
+                grade: 2,
+                rank: "Meister",
+                stage: nil,
+                counts: BehaviorOverviewCounts(green: 3, yellow: 1, red: 0, timeout: 0, cooldown: 0),
+                activeIncident: nil,
+                canRecord: false
+            ),
+            BehaviorOverviewPupil(
+                id: 4,
+                fullName: "Anna Gruber",
+                classId: 5,
+                className: "3a",
+                grade: 3,
+                rank: "Meister",
+                stage: nil,
+                counts: BehaviorOverviewCounts(green: 4, yellow: 0, red: 0, timeout: 0, cooldown: 0),
+                activeIncident: nil,
+                canRecord: true
+            )
+        ]
+
+        let allGroups = filterAndGroupBehaviorOverviewPupils(
+            pupils: pupils,
+            searchQuery: "",
+            selectedRankFilter: nil
+        )
+        XCTAssertEqual(allGroups.map(\.className), ["2a", "3a", "3b", "4a"])
+
+        let nameGroups = filterAndGroupBehaviorOverviewPupils(
+            pupils: pupils,
+            searchQuery: "müll",
+            selectedRankFilter: nil
+        )
+        XCTAssertEqual(nameGroups.map(\.className), ["2a", "3b", "4a"])
+
+        let classPrefixGroups = filterAndGroupBehaviorOverviewPupils(
+            pupils: pupils,
+            searchQuery: "Klasse 3b",
+            selectedRankFilter: nil
+        )
+        XCTAssertEqual(classPrefixGroups.map(\.className), ["3b"])
+        XCTAssertEqual(classPrefixGroups.first?.pupils.map(\.fullName), ["Hannah Müller"])
+
+        let meisterGroups = filterAndGroupBehaviorOverviewPupils(
+            pupils: pupils,
+            searchQuery: "",
+            selectedRankFilter: .meister
+        )
+        XCTAssertEqual(meisterGroups.map(\.className), ["2a", "3a"])
     }
 }

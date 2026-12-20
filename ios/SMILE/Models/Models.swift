@@ -592,10 +592,96 @@ struct PupilBehaviorProfileSummary: Codable, Equatable {
     let currentRank: String
 }
 
+struct PupilProfileCardItem: Codable, Identifiable, Equatable {
+    let id: String
+    let card_type: String
+    let tag_id: String?
+    let tag_label: String?
+    let note: String?
+    let created_at: String
+    let teacher_id: Int?
+    let teacher_short: String?
+    let teacher_name: String?
+
+    func toClassCardItem(pupilId: Int, classId: Int) -> ClassCardItem {
+        ClassCardItem(
+            id: id,
+            pupil_id: pupilId,
+            class_id: classId,
+            teacher_id: teacher_id,
+            teacher_short: teacher_short,
+            teacher_name: teacher_name,
+            card_type: card_type,
+            tag_id: tag_id,
+            tag_label: tag_label,
+            note: note,
+            created_at: created_at
+        )
+    }
+}
+
+struct PupilProfileTimeoutItem: Codable, Identifiable, Equatable {
+    let id: String
+    let sent_at: String
+    let recorded_at: String?
+    let retroactive: Bool?
+    let task_assignment: String
+    let tag_id: String?
+    let tag_label: String?
+    let kind: String?
+    let status: String
+    let resolved_at: String?
+    let resolution_note: String?
+    let sent_by_short: String?
+    let resolved_by_short: String?
+
+    func toTimeoutIncident(pupilId: Int, classId: Int) -> TimeoutIncident {
+        TimeoutIncident(
+            id: id,
+            pupil_id: pupilId,
+            class_id: classId,
+            sent_by_teacher_id: nil,
+            sent_at: sent_at,
+            recorded_at: recorded_at,
+            retroactive: retroactive,
+            task_assignment: task_assignment,
+            tag_id: tag_id,
+            tag_label: tag_label,
+            kind: kind,
+            status: status,
+            arrived_at: nil,
+            checked_in_by: nil,
+            checked_in_by_short: nil,
+            pupil_name: nil,
+            class_name: nil,
+            sent_by_short: sent_by_short,
+            sent_by_name: nil,
+            resolved_at: resolved_at,
+            resolution_note: resolution_note
+        )
+    }
+}
+
 struct PupilBehaviorProfile: Codable, Equatable {
     let pupil: PupilBehaviorProfileSummary
     let calculation: PupilStageCalculation
+    let cards: [PupilProfileCardItem]?
+    let timeouts: [PupilProfileTimeoutItem]?
     let actions: [PupilBehaviorActionItem]?
+
+    init(
+        pupil: PupilBehaviorProfileSummary,
+        calculation: PupilStageCalculation,
+        cards: [PupilProfileCardItem]? = nil,
+        timeouts: [PupilProfileTimeoutItem]? = nil,
+        actions: [PupilBehaviorActionItem]? = nil
+    ) {
+        self.pupil = pupil
+        self.calculation = calculation
+        self.cards = cards
+        self.timeouts = timeouts
+        self.actions = actions
+    }
 }
 
 // MARK: - WebUntis Absences

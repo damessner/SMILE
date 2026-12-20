@@ -87,6 +87,7 @@ interface SmileApi {
         getStatistics(classId)
     suspend fun getWebUntisAbsences(date: String, classId: Int? = null): WebUntisAbsencesResponse =
         WebUntisAbsencesResponse()
+    suspend fun getBehaviorOverview(): BehaviorOverview
 }
 
 /**
@@ -1357,7 +1358,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
 
     // MARK: - School-wide Behaviour ("Alle Klassen")
 
-    suspend fun getBehaviorOverview(): BehaviorOverview {
+    override suspend fun getBehaviorOverview(): BehaviorOverview {
         if (isDemoMode.value) return demoService.getBehaviorOverview()
         return request("/behavior/overview")
     }

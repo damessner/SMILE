@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -47,6 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -79,6 +81,7 @@ import at.ac.mstelfs.smile.data.AbsenceEvaluator
 import at.ac.mstelfs.smile.data.ActivePupilAbsence
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorOverviewPupil
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.BulkCardTarget
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
@@ -204,6 +207,9 @@ fun SchulalltagScreen(
 
     val classes = uiState.classes
     val selectedClassId = uiState.selectedClassId
+    val isAllClassesMode = uiState.isAllClassesMode
+    val behaviorOverview = uiState.behaviorOverview
+    val isLoadingOverview = uiState.isLoadingOverview
     val pupils = uiState.pupils
     val classCards = uiState.classCards
     val classTimeouts = uiState.classTimeouts
@@ -218,6 +224,8 @@ fun SchulalltagScreen(
 
     var pendingAction by remember { mutableStateOf<PendingPupilAction?>(null) }
     var historyPupil by remember { mutableStateOf<PupilWithData?>(null) }
+    var historyPupilReadOnly by remember { mutableStateOf(false) }
+    var historyReloadTick by remember { mutableIntStateOf(0) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
 
     // Multi-select & bulk card state
@@ -287,10 +295,18 @@ fun SchulalltagScreen(
         wholeClassSelectionActive = wholeClassSelectionActive,
     )
 
+    val overviewGroups = remember(behaviorOverview, searchQuery, selectedRankFilter) {
+        val overviewPupils = behaviorOverview?.pupils.orEmpty()
+        if (overviewPupils.isEmpty()) emptyList()
+        else filterAndGroupBehaviorOverviewPupils(overviewPupils, searchQuery, selectedRankFilter)
+    }
+
     suspend fun triggerRefresh() {
         isRefreshing = true
         try {
-            if (selectedClassId == null) {
+            if (isAllClassesMode) {
+                viewModel.refreshFromServer()
+            } else if (selectedClassId == null) {
                 viewModel.loadInitialData()
             } else {
                 viewModel.refreshFromServer()
@@ -305,8 +321,8 @@ fun SchulalltagScreen(
     LaunchedEffect(viewModel) {
         viewModel.ensureInitialLoaded()
     }
-    LaunchedEffect(selectedClassId) {
-        // Switching classes always clears active multi-select and hide-absent toggle
+    LaunchedEffect(selectedClassId, isAllClassesMode) {
+        // Switching classes or entering Alle Klassen always clears active multi-select and hide-absent toggle
         // so teachers never issue cards to an unintended class or keep stale filters.
         exitSelectionMode()
         hideAbsent = false
@@ -326,8 +342,12 @@ fun SchulalltagScreen(
         }
     }
     LaunchedEffect(outboxSnapshot.lastFlushedAt) {
-        if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
-            viewModel.loadClassDetails(selectedClassId)
+        if (outboxSnapshot.lastFlushedAt > 0L) {
+            if (isAllClassesMode) {
+                viewModel.loadBehaviorOverview()
+            } else if (selectedClassId != null) {
+                viewModel.loadClassDetails(selectedClassId)
+            }
         }
     }
 
@@ -362,7 +382,7 @@ fun SchulalltagScreen(
                                 color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp,
                             )
                         }
-                        if (selectedClassId != lesson.classId) {
+                        if (isAllClassesMode || selectedClassId != lesson.classId) {
                             Button(
                                 onClick = { scope.launch { viewModel.selectClass(lesson.classId) } },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -389,23 +409,55 @@ fun SchulalltagScreen(
                         Box {
                             Row(
                                 modifier = Modifier
-                                    .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                                    .background(
+                                        if (isAllClassesMode) Color(0xFF4D8EFF) else Color(0xFF3B82F6).copy(alpha = 0.22f),
+                                        CircleShape,
+                                    )
                                     .clickable { classMenuExpanded = true }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Klasse ${currentClass?.name ?: "–"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                val pickerContentColor = if (isAllClassesMode) Color(0xFF00285D) else Color.White
+                                Icon(
+                                    if (isAllClassesMode) Icons.Default.School else Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = pickerContentColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    if (isAllClassesMode) "Alle Klassen" else "Klasse ${currentClass?.name ?: "–"}",
+                                    color = pickerContentColor,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                )
+                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = pickerContentColor, modifier = Modifier.size(14.dp))
                             }
                             DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Alle Klassen", fontWeight = FontWeight.Bold)
+                                            if (isAllClassesMode) {
+                                                Spacer(Modifier.width(6.dp))
+                                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        classMenuExpanded = false
+                                        scope.launch { viewModel.selectAllClasses() }
+                                    },
+                                )
+                                if (classes.isNotEmpty()) {
+                                    HorizontalDivider()
+                                }
                                 classes.forEach { cls ->
                                     DropdownMenuItem(
                                         text = {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text("Klasse ${cls.name}")
-                                                if (cls.id == selectedClassId) {
+                                                if (!isAllClassesMode && cls.id == selectedClassId) {
                                                     Spacer(Modifier.width(6.dp))
                                                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 }
@@ -436,24 +488,26 @@ fun SchulalltagScreen(
                             Haptics.run { view.impact() }
                             viewModel.toggleRankFilter(AssessmentRank.Lehrling)
                         }
-                        if (absentPupilCount > 0) {
-                            HideAbsentChip(
-                                absentCount = absentPupilCount,
-                                hideAbsent = hideAbsent,
-                                onClick = {
-                                    Haptics.run { view.impact() }
-                                    hideAbsent = !hideAbsent
-                                },
-                            )
-                        } else if (
-                            uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
-                            uiState.absencesStatus == ClassAbsencesStatus.Unavailable
-                        ) {
-                            AbsencesUnavailableChip()
+                        if (!isAllClassesMode) {
+                            if (absentPupilCount > 0) {
+                                HideAbsentChip(
+                                    absentCount = absentPupilCount,
+                                    hideAbsent = hideAbsent,
+                                    onClick = {
+                                        Haptics.run { view.impact() }
+                                        hideAbsent = !hideAbsent
+                                    },
+                                )
+                            } else if (
+                                uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
+                                uiState.absencesStatus == ClassAbsencesStatus.Unavailable
+                            ) {
+                                AbsencesUnavailableChip()
+                            }
                         }
                     }
 
-                    if (!isReadOnly && pupils.isNotEmpty()) {
+                    if (!isReadOnly && !isAllClassesMode && pupils.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -503,7 +557,18 @@ fun SchulalltagScreen(
                 ) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
                     Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { scope.launch { bulkErrorMessage = null; viewModel.loadInitialData() } }) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                bulkErrorMessage = null
+                                if (isAllClassesMode && classes.isNotEmpty()) {
+                                    viewModel.loadBehaviorOverview()
+                                } else {
+                                    viewModel.loadInitialData()
+                                }
+                            }
+                        },
+                    ) {
                         Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
@@ -514,7 +579,65 @@ fun SchulalltagScreen(
                 onRefresh = { scope.launch { triggerRefresh() } },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                if (isLoading && pupils.isEmpty()) {
+                if (isAllClassesMode) {
+                    if (isLoadingOverview && behaviorOverview == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator()
+                                Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                            }
+                        }
+                    } else if (overviewGroups.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
+                                Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            overviewGroups.forEach { group ->
+                                item(key = "header-${group.classId}") {
+                                    val count = group.pupils.size
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "Klasse ${group.className} · $count ${if (count == 1) "Schüler*in" else "Schüler*innen"}",
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                items(group.pupils, key = { "overview-${it.id}" }) { overviewPupil ->
+                                    val rowCanRecord = !isReadOnly && overviewPupil.canRecord
+                                    OverviewPupilRow(
+                                        pupil = overviewPupil,
+                                        canRecord = rowCanRecord,
+                                        onOpenHistory = {
+                                            historyPupilReadOnly = !rowCanRecord
+                                            historyPupil = overviewPupil.toPupilWithData()
+                                        },
+                                        onAction = { kind ->
+                                            if (rowCanRecord) {
+                                                pendingAction = PendingPupilAction(overviewPupil.toPupilWithData(), kind)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (isLoading && pupils.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator()
@@ -522,83 +645,97 @@ fun SchulalltagScreen(
                         }
                     }
                 } else if (filteredPupils.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
-                        Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 12.dp,
-                        bottom = when {
-                            isSelectionMode && (skippedAbsentIds.isNotEmpty() || selectedAbsentCount > 0) -> 184.dp
-                            isSelectionMode -> 140.dp
-                            undoBatch != null -> 88.dp
-                            else -> 16.dp
-                        },
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            if (isSelectionMode) {
-                                val selectableIds = AbsenceEvaluator.selectWholeClassPresentIds(
-                                    filteredPupilIds = filteredPupils.map { it.id },
-                                    activeAbsenceIds = activeAbsenceByPupilId.keys,
-                                    maxBulkSelection = MAX_BULK_SELECTION,
-                                )
-                                val allSelected = selectableIds.isNotEmpty() && selectableIds.all { it in selectedPupilIds }
-                                Text(
-                                    if (allSelected) "Auswahl leeren" else "Alle auswählen",
-                                    color = Color(0xFF60A5FA),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
+                            Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            if (searchQuery.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Button(
+                                    onClick = {
                                         Haptics.run { view.impact() }
-                                        if (allSelected) {
-                                            selectedPupilIds = emptySet()
-                                            wholeClassSelectionActive = false
-                                        } else {
-                                            selectedPupilIds = selectableIds.toSet()
-                                            wholeClassSelectionActive = true
-                                        }
+                                        scope.launch { viewModel.selectAllClasses() }
                                     },
-                                )
-                            } else {
-                                Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                                ) {
+                                    Text("Alle Klassen durchsuchen", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                    items(filteredPupils, key = { it.id }) { pupil ->
-                        PupilRow(
-                            pupil = pupil,
-                            subjectCode = displayedSubjectCode,
-                            summary = uiState.pupilRowSummaries[pupil.id] ?: PupilRowSummary.EMPTY,
-                            activeAbsence = activeAbsenceByPupilId[pupil.id],
-                            isReadOnly = isReadOnly,
-                            isSelectionMode = isSelectionMode,
-                            isSelected = pupil.id in selectedPupilIds,
-                            onToggleSelect = { togglePupilSelection(pupil.id) },
-                            onOpenHistory = { historyPupil = pupil },
-                            onAction = { kind -> if (!isReadOnly) pendingAction = PendingPupilAction(pupil, kind) },
-                        )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = when {
+                                isSelectionMode && (skippedAbsentIds.isNotEmpty() || selectedAbsentCount > 0) -> 184.dp
+                                isSelectionMode -> 140.dp
+                                undoBatch != null -> 88.dp
+                                else -> 16.dp
+                            },
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
+                                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                if (isSelectionMode) {
+                                    val selectableIds = AbsenceEvaluator.selectWholeClassPresentIds(
+                                        filteredPupilIds = filteredPupils.map { it.id },
+                                        activeAbsenceIds = activeAbsenceByPupilId.keys,
+                                        maxBulkSelection = MAX_BULK_SELECTION,
+                                    )
+                                    val allSelected = selectableIds.isNotEmpty() && selectableIds.all { it in selectedPupilIds }
+                                    Text(
+                                        if (allSelected) "Auswahl leeren" else "Alle auswählen",
+                                        color = Color(0xFF60A5FA),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            Haptics.run { view.impact() }
+                                            if (allSelected) {
+                                                selectedPupilIds = emptySet()
+                                                wholeClassSelectionActive = false
+                                            } else {
+                                                selectedPupilIds = selectableIds.toSet()
+                                                wholeClassSelectionActive = true
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                        items(filteredPupils, key = { it.id }) { pupil ->
+                            PupilRow(
+                                pupil = pupil,
+                                subjectCode = displayedSubjectCode,
+                                summary = uiState.pupilRowSummaries[pupil.id] ?: PupilRowSummary.EMPTY,
+                                activeAbsence = activeAbsenceByPupilId[pupil.id],
+                                isReadOnly = isReadOnly,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = pupil.id in selectedPupilIds,
+                                onToggleSelect = { togglePupilSelection(pupil.id) },
+                                onOpenHistory = {
+                                    historyPupilReadOnly = isReadOnly
+                                    historyPupil = pupil
+                                },
+                                onAction = { kind -> if (!isReadOnly) pendingAction = PendingPupilAction(pupil, kind) },
+                            )
+                        }
                     }
                 }
-            }
             }
         }
 
@@ -670,25 +807,28 @@ fun SchulalltagScreen(
     // Action confirmation sheet
     if (!isReadOnly) {
         pendingAction?.let { action ->
-            val classId = selectedClassId
-            if (classId != null) {
-                ModalBottomSheet(
-                    onDismissRequest = { pendingAction = null },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = SmileSurfaceCard,
-                ) {
-                    ActionConfirmContent(
-                        api = api,
-                        action = action,
-                        classId = classId,
-                        behaviorTags = behaviorTags,
-                        onSuccess = {
-                            pendingAction = null
-                            scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
-                        },
-                        onDismiss = { pendingAction = null },
-                    )
-                }
+            ModalBottomSheet(
+                onDismissRequest = { pendingAction = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SmileSurfaceCard,
+            ) {
+                ActionConfirmContent(
+                    api = api,
+                    action = action,
+                    classId = action.pupil.classId,
+                    behaviorTags = behaviorTags,
+                    onSuccess = {
+                        pendingAction = null
+                        scope.launch {
+                            if (isAllClassesMode) {
+                                viewModel.loadBehaviorOverview()
+                            } else {
+                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                            }
+                        }
+                    },
+                    onDismiss = { pendingAction = null },
+                )
             }
         }
     }
@@ -732,6 +872,7 @@ fun SchulalltagScreen(
 
     // Pupil history sheet
     historyPupil?.let { pupil ->
+        val sheetReadOnly = isReadOnly || historyPupilReadOnly
         ModalBottomSheet(
             onDismissRequest = { historyPupil = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -740,32 +881,48 @@ fun SchulalltagScreen(
             PupilHistoryContent(
                 api = api,
                 pupil = pupil,
-                cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
-                timeouts = classTimeouts.filter { it.pupilId == pupil.id },
-                isReadOnly = isReadOnly,
+                cards = if (isAllClassesMode) emptyList() else classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
+                timeouts = if (isAllClassesMode) emptyList() else classTimeouts.filter { it.pupilId == pupil.id },
+                isReadOnly = sheetReadOnly,
                 allBehaviorTags = behaviorTags,
+                reloadTick = historyReloadTick,
                 onRevokeCard = { cardId ->
-                    if (!isReadOnly) {
+                    if (!sheetReadOnly) {
                         scope.launch {
                             try {
                                 api.revokeCard(cardId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
                                 historyPupil = null
-                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                                if (isAllClassesMode) {
+                                    viewModel.loadBehaviorOverview()
+                                } else {
+                                    selectedClassId?.let { viewModel.loadClassDetails(it) }
+                                }
                             } catch (_: Exception) { }
                         }
                     }
                 },
                 onCardUpdated = {
-                    scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
+                    scope.launch {
+                        if (isAllClassesMode) {
+                            viewModel.loadBehaviorOverview()
+                        } else {
+                            selectedClassId?.let { viewModel.loadClassDetails(it) }
+                        }
+                    }
                 },
                 onDeleteTimeout = { timeoutId ->
-                    if (!isReadOnly) {
+                    if (!sheetReadOnly) {
                         scope.launch {
                             try {
                                 api.deleteTimeout(timeoutId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
-                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                                historyReloadTick++
+                                if (isAllClassesMode) {
+                                    viewModel.loadBehaviorOverview()
+                                } else {
+                                    selectedClassId?.let { viewModel.loadClassDetails(it) }
+                                }
                             } catch (e: Exception) {
                                 Haptics.run { view.notify(false) }
                                 bulkErrorMessage = e.localizedMessage
@@ -1023,6 +1180,95 @@ private fun PupilRow(
 }
 
 
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverviewPupilRow(
+    pupil: BehaviorOverviewPupil,
+    canRecord: Boolean,
+    onOpenHistory: () -> Unit,
+    onAction: (PendingPupilAction.ActionKind) -> Unit,
+) {
+    val view = LocalView.current
+    val rank = AssessmentRank.fromValue(pupil.rank) ?: AssessmentRank.Ausstehend
+    val activeIncident = pupil.activeIncident
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenHistory),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(rank.value, color = rankColor(rank), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            pupil.className,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .background(Color.White.copy(alpha = 0.12f), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                        )
+                        activeIncident?.let { active ->
+                            Text(
+                                if (active.isCooldown) "❄️ Im Cool-Down" else "⏱️ Im Time-Out",
+                                color = if (active.isCooldown) Cyan else Orange,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background((if (active.isCooldown) Cyan else Orange).copy(alpha = 0.2f), CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            CountersBlock(
+                pupil.counts.green,
+                pupil.counts.yellow,
+                pupil.counts.red,
+                pupil.counts.timeout,
+                pupil.counts.cooldown,
+            )
+        }
+        if (canRecord) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                ActionButtonsBlock(
+                    isReadOnly = false,
+                    timeoutDisabled = activeIncident != null,
+                ) { kind ->
+                    when (kind) {
+                        PendingPupilAction.ActionKind.GreenCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.YellowCard -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.RedCard -> { Haptics.run { view.impact(heavy = true) }; onAction(kind) }
+                        PendingPupilAction.ActionKind.Timeout -> { Haptics.run { view.impact() }; onAction(kind) }
+                        PendingPupilAction.ActionKind.Cooldown -> { Haptics.run { view.impact() }; onAction(kind) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun BulkActionBar(
@@ -1800,6 +2046,7 @@ private fun PupilHistoryContent(
     timeouts: List<TimeoutIncident>,
     isReadOnly: Boolean,
     allBehaviorTags: List<BehaviorTag>,
+    reloadTick: Int = 0,
     onRevokeCard: (String) -> Unit,
     onCardUpdated: () -> Unit,
     onDeleteTimeout: (String) -> Unit,
@@ -1815,8 +2062,20 @@ private fun PupilHistoryContent(
     var isSavingNote by remember { mutableStateOf(false) }
     var noteError by remember { mutableStateOf<String?>(null) }
     var timeoutToDelete by remember { mutableStateOf<TimeoutIncident?>(null) }
-    LaunchedEffect(pupil.id) {
+    var profileReloadTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pupil.id, profileReloadTick, reloadTick) {
         behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
+    }
+    val displayedCards = remember(behaviorProfile, cards, pupil.id, pupil.classId) {
+        behaviorProfile?.cards
+            ?.map { it.toClassCardItem(pupil.id, pupil.classId) }
+            ?.filter { it.cardType != "cooldown" }
+            ?: cards
+    }
+    val displayedTimeouts = remember(behaviorProfile, timeouts, pupil.id, pupil.classId) {
+        behaviorProfile?.timeouts
+            ?.map { it.toTimeoutIncident(pupil.id, pupil.classId) }
+            ?: timeouts
     }
 
     Column(
@@ -1876,11 +2135,11 @@ private fun PupilHistoryContent(
 
         // Cards
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-            if (cards.isEmpty()) {
+            Text("Karten (${displayedCards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            if (displayedCards.isEmpty()) {
                 Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
-                cards.forEach { card ->
+                displayedCards.forEach { card ->
                     val isEditing = editingCardId == card.id
                     val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
                     Column(
@@ -1993,6 +2252,7 @@ private fun PupilHistoryContent(
                                                     )
                                                     Haptics.run { view.notify(true) }
                                                     editingCardId = null
+                                                    profileReloadTick++
                                                     onCardUpdated()
                                                 } catch (e: Exception) {
                                                     Haptics.run { view.notify(false) }
@@ -2015,11 +2275,11 @@ private fun PupilHistoryContent(
 
         // Timeouts
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-            if (timeouts.isEmpty()) {
+            Text("Lernwerkstatt: Time-Out & Cool-Down (${displayedTimeouts.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            if (displayedTimeouts.isEmpty()) {
                 Text("Keine Lernwerkstatt-Einträge.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
             } else {
-                timeouts.forEach { item ->
+                displayedTimeouts.forEach { item ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2055,16 +2315,18 @@ private fun PupilHistoryContent(
                                         )
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
-                                IconButton(
-                                    onClick = { timeoutToDelete = item },
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Eintrag löschen",
-                                        tint = Color(0xFFF87171),
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                if (!isReadOnly) {
+                                    IconButton(
+                                        onClick = { timeoutToDelete = item },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Eintrag löschen",
+                                            tint = Color(0xFFF87171),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

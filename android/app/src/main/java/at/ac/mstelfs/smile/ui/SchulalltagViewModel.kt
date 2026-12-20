@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorOverview
+import at.ac.mstelfs.smile.data.BehaviorOverviewPupil
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
@@ -24,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.text.Collator
+import java.util.Locale
 
 @Immutable
 data class PupilRowSummary(
@@ -92,9 +96,58 @@ fun buildPupilRowSummaries(
     return result
 }
 
+@Immutable
+data class BehaviorOverviewClassGroup(
+    val classId: Int,
+    val className: String,
+    val grade: Int,
+    val pupils: List<BehaviorOverviewPupil>,
+)
+
+fun filterAndGroupBehaviorOverviewPupils(
+    pupils: List<BehaviorOverviewPupil>,
+    searchQuery: String,
+    selectedRankFilter: AssessmentRank?,
+): List<BehaviorOverviewClassGroup> {
+    val normalized = searchQuery.trim().lowercase(Locale.GERMAN)
+    val filtered = pupils.filter { pupil ->
+        val matchesRank = selectedRankFilter == null ||
+            AssessmentRank.fromValue(pupil.rank) == selectedRankFilter
+        if (!matchesRank) return@filter false
+        if (normalized.isEmpty()) return@filter true
+        pupil.fullName.lowercase(Locale.GERMAN).contains(normalized) ||
+            pupil.className.lowercase(Locale.GERMAN).contains(normalized) ||
+            "klasse ${pupil.className}".lowercase(Locale.GERMAN).contains(normalized)
+    }
+
+    val byClass = LinkedHashMap<Int, MutableList<BehaviorOverviewPupil>>()
+    for (pupil in filtered) {
+        byClass.getOrPut(pupil.classId) { mutableListOf() }.add(pupil)
+    }
+
+    val collator = Collator.getInstance(Locale.GERMAN)
+    return byClass.entries
+        .map { (classId, groupPupils) ->
+            val first = groupPupils.first()
+            BehaviorOverviewClassGroup(
+                classId = classId,
+                className = first.className,
+                grade = first.grade,
+                pupils = groupPupils,
+            )
+        }
+        .sortedWith(
+            compareBy<BehaviorOverviewClassGroup> { it.grade }
+                .thenComparator { a, b -> collator.compare(a.className, b.className) },
+        )
+}
+
 data class SchulalltagUiState(
     val classes: List<SchoolClass> = emptyList(),
     val selectedClassId: Int? = null,
+    val isAllClassesMode: Boolean = false,
+    val behaviorOverview: BehaviorOverview? = null,
+    val isLoadingOverview: Boolean = false,
     val pupils: List<PupilWithData> = emptyList(),
     val classCards: List<ClassCardItem> = emptyList(),
     val classTimeouts: List<TimeoutIncident> = emptyList(),
@@ -165,8 +218,11 @@ class SchulalltagViewModel(
                 )
             }
 
-            // Wave 2: fetch class-scoped details concurrently without repeating getActiveTimeouts.
-            if (nextSelectedClassId != null) {
+            // Wave 2: fetch either school-wide overview or class-scoped details concurrently.
+            if (_uiState.value.isAllClassesMode) {
+                loadBehaviorOverview(includeActiveTimeouts = false)
+                _uiState.update { it.copy(hasLoadedInitialData = true) }
+            } else if (nextSelectedClassId != null) {
                 val wave2 = coroutineScope {
                     val pupilsDeferred = async { api.getClassPupils(nextSelectedClassId) }
                     val cardsDeferred = async { api.getClassCards(nextSelectedClassId) }
@@ -219,6 +275,39 @@ class SchulalltagViewModel(
      * pupils, cards, and timeouts in a single parallel wave (5 concurrent calls).
      */
     suspend fun refreshFromServer() {
+        if (_uiState.value.isAllClassesMode) {
+            try {
+                val (loadedTimetable, activeTimeouts, overview) = coroutineScope {
+                    val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
+                    val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
+                    val overviewDeferred = async { api.getBehaviorOverview() }
+                    Triple(
+                        timetableDeferred.await(),
+                        activeDeferred.await(),
+                        overviewDeferred.await(),
+                    )
+                }
+                activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+                _uiState.update { state ->
+                    val updatedTimetable = loadedTimetable ?: state.timetable
+                    if (state.isAllClassesMode) {
+                        state.copy(
+                            timetable = updatedTimetable,
+                            behaviorOverview = overview,
+                            errorMessage = null,
+                        )
+                    } else {
+                        state.copy(timetable = updatedTimetable)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+            }
+            return
+        }
+
         val classId = _uiState.value.selectedClassId
         if (classId == null) {
             try {
@@ -326,15 +415,58 @@ class SchulalltagViewModel(
     }
 
     suspend fun selectClass(classId: Int) {
-        if (_uiState.value.selectedClassId == classId) return
+        if (_uiState.value.selectedClassId == classId && !_uiState.value.isAllClassesMode) return
         _uiState.update {
             it.copy(
+                isAllClassesMode = false,
                 selectedClassId = classId,
                 absences = emptyList(),
                 absencesStatus = ClassAbsencesStatus.Loading,
+                errorMessage = null,
             )
         }
         loadClassDetails(classId)
+    }
+
+    suspend fun selectAllClasses() {
+        _uiState.update {
+            it.copy(
+                isAllClassesMode = true,
+                absences = emptyList(),
+                absencesStatus = ClassAbsencesStatus.Idle,
+                errorMessage = null,
+            )
+        }
+        loadBehaviorOverview()
+    }
+
+    suspend fun loadBehaviorOverview(includeActiveTimeouts: Boolean = true) {
+        _uiState.update { it.copy(isLoadingOverview = true, errorMessage = null) }
+        try {
+            val (overview, activeTimeouts) = coroutineScope {
+                val overviewDeferred = async { api.getBehaviorOverview() }
+                val activeDeferred = if (includeActiveTimeouts) {
+                    async { runOptional { api.getActiveTimeouts() } }
+                } else {
+                    null
+                }
+                overviewDeferred.await() to activeDeferred?.await()
+            }
+            activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
+            _uiState.update { state ->
+                if (state.isAllClassesMode) {
+                    state.copy(behaviorOverview = overview)
+                } else {
+                    state
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+        } finally {
+            _uiState.update { it.copy(isLoadingOverview = false) }
+        }
     }
 
     fun updateSearchQuery(query: String) {
