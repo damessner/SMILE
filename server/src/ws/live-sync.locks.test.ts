@@ -23,11 +23,16 @@ const lockMock = vi.hoisted(() => ({
   locked: false,
   acquireCalls: 0,
   sharedAcquireCalls: 0,
+  lockStateCalls: 0,
+  lockStateWithCalls: 0,
   flipLockedDuringAcquire: false,
 }));
 
 vi.mock('../lib/class-round-lock.js', () => ({
-  getClassRoundLockState: vi.fn(async () => lockMock.locked),
+  getClassRoundLockState: vi.fn(async () => {
+    lockMock.lockStateCalls += 1;
+    return lockMock.locked;
+  }),
   acquireClassRoundLock: vi.fn(async () => {
     lockMock.acquireCalls += 1;
     if (lockMock.flipLockedDuringAcquire) {
@@ -40,7 +45,10 @@ vi.mock('../lib/class-round-lock.js', () => ({
       lockMock.locked = true;
     }
   }),
-  getClassRoundLockStateWith: vi.fn(async () => lockMock.locked),
+  getClassRoundLockStateWith: vi.fn(async () => {
+    lockMock.lockStateWithCalls += 1;
+    return lockMock.locked;
+  }),
   isClassRoundLocked: vi.fn((g: boolean, c: boolean) => Boolean(g || c)),
 }));
 
@@ -55,6 +63,10 @@ const dbState = vi.hoisted(() => ({
   evaluationItems: [] as any[],
   /** Makes the empty-cell insert lose the unique-index race and seeds the winner. */
   itemInsertConflicts: false,
+  /** Simulates an atomic UPDATE version mismatch (0 rows returned while row still exists). */
+  itemUpdateVersionMismatch: false,
+  /** Counts SQL statements executed via mocked db (select/insert/update). */
+  statementCount: 0,
 }));
 
 vi.mock('../db/index.js', async () => {
@@ -69,6 +81,7 @@ vi.mock('../db/index.js', async () => {
     where: () => query,
     orderBy: () => query,
     limit: async () => {
+      dbState.statementCount += 1;
       if (query.__table === schema.evaluations) return dbState.evaluations;
       if (query.__table === schema.evaluationItems) return dbState.evaluationItems;
       return [activeRound];
@@ -82,6 +95,7 @@ vi.mock('../db/index.js', async () => {
     insert: (table: unknown) => ({
       values: (values: unknown) => {
         const execInsert = async () => {
+          dbState.statementCount += 1;
           if (table === schema.evaluationItems && dbState.itemInsertConflicts) {
             dbState.evaluationItems = [
               {
@@ -110,8 +124,9 @@ vi.mock('../db/index.js', async () => {
       set: (values: Record<string, unknown>) => ({
         where: () => ({
           returning: async () => {
+            dbState.statementCount += 1;
             const current = dbState.evaluationItems[0];
-            if (!current) return [];
+            if (!current || dbState.itemUpdateVersionMismatch) return [];
             const next = { ...current, ...values, version: (current.version ?? 0) + 1 };
             dbState.evaluationItems[0] = next;
             return [next];
@@ -155,6 +170,8 @@ vi.mock('../lib/guards.js', () => ({
   findPupilInClass: vi.fn(async (pupilId: number) => ({ id: pupilId, classId: 101 })),
   canRatePupilSubject: vi.fn(async () => true),
   canRateSubject: vi.fn((access: any, code: string) => access.subjects.some((subject: any) => subject.code === code)),
+  invalidateClassAccessCache: vi.fn(),
+  invalidateGuardCaches: vi.fn(),
   MAX_POSTGRES_INTEGER: 2_147_483_647,
   parsePositiveInt: (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null,
   hasPersistedTeacherActor: (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0,
@@ -219,9 +236,13 @@ afterEach(() => {
   dbState.evaluations = [];
   dbState.evaluationItems = [];
   dbState.itemInsertConflicts = false;
+  dbState.itemUpdateVersionMismatch = false;
+  dbState.statementCount = 0;
   lockMock.locked = false;
   lockMock.acquireCalls = 0;
   lockMock.sharedAcquireCalls = 0;
+  lockMock.lockStateCalls = 0;
+  lockMock.lockStateWithCalls = 0;
   lockMock.flipLockedDuringAcquire = false;
   vi.mocked(getPersistedUserSessionState).mockReset().mockResolvedValue({
     sessionVersion: 0,
@@ -512,8 +533,12 @@ describe('subject-scoped WebSocket cell locks', () => {
     const socket = new TestSocket();
     await subscribe(socket);
 
-    const { getClassRoundLockState } = await import('../lib/class-round-lock.js');
-    vi.mocked(getClassRoundLockState).mockResolvedValueOnce(true);
+    const rubric = await import('../lib/rubric.js');
+    vi.mocked(rubric.loadRubricIndex).mockResolvedValue({ keyToCriterion: new Map() } as never);
+    vi.mocked(rubric.resolveCriterionId).mockReturnValue(1 as never);
+    vi.mocked(rubric.isValidRating).mockReturnValue(true);
+
+    lockMock.locked = true;
 
     await socket.receive({
       type: 'UPDATE_RATING',
@@ -528,6 +553,7 @@ describe('subject-scoped WebSocket cell locks', () => {
       },
     });
 
+    expect(lockMock.sharedAcquireCalls).toBe(1);
     expect(socket.messages).toContainEqual({
       type: 'ERROR',
       message: 'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
@@ -608,5 +634,241 @@ describe('subject-scoped WebSocket cell locks', () => {
       clientMutationId: 'mut-submitted-1',
     });
     expect(dbState.evaluationItems).toEqual([]);
+  });
+
+  it('executes 0 DB statements on warm CELL_FOCUS and at most 4 statements on warm UPDATE_RATING', async () => {
+    const socket = new TestSocket();
+    await subscribe(socket);
+
+    const rubric = await import('../lib/rubric.js');
+    vi.mocked(rubric.loadRubricIndex).mockResolvedValue({ keyToCriterion: new Map() } as never);
+    vi.mocked(rubric.resolveCriterionId).mockReturnValue('criterion-1' as never);
+    vi.mocked(rubric.isValidRating).mockReturnValue(true);
+
+    dbState.evaluations = [{ id: 'eval-1', subjectCode: 'D', isSubmitted: false }];
+    dbState.evaluationItems = [
+      {
+        id: 'item-1',
+        evaluationId: 'eval-1',
+        itemKey: 'org_1',
+        rating: '+',
+        version: 1,
+        updatedByTeacherId: 1,
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ];
+
+    // Warm CELL_FOCUS should execute 0 DB statements.
+    dbState.statementCount = 0;
+    lockMock.sharedAcquireCalls = 0;
+    lockMock.lockStateCalls = 0;
+    lockMock.lockStateWithCalls = 0;
+    await socket.receive({
+      type: 'CELL_FOCUS',
+      payload: { classId: 101, pupilId: 501, itemKey: 'org_1', subjectCode: 'D' },
+    });
+    expect(dbState.statementCount + lockMock.sharedAcquireCalls + lockMock.lockStateCalls + lockMock.lockStateWithCalls).toBe(0);
+
+    // Warm UPDATE_RATING (expectedVersion > 0) should execute at most 4 DB statements:
+    // 1. acquireClassRoundSharedLock, 2. getClassRoundLockStateWith, 3. SELECT evaluations, 4. UPDATE evaluation_items.
+    dbState.statementCount = 0;
+    lockMock.sharedAcquireCalls = 0;
+    lockMock.lockStateCalls = 0;
+    lockMock.lockStateWithCalls = 0;
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_1',
+        rating: '++',
+        expectedVersion: 1,
+        clientMutationId: 'mut-warm-update',
+      },
+    });
+    expect(socket.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-warm-update' });
+    expect(lockMock.lockStateCalls).toBe(0); // pre-tx lock check removed
+    expect(dbState.statementCount + lockMock.sharedAcquireCalls + lockMock.lockStateWithCalls).toBeLessThanOrEqual(4);
+
+    // Warm UPDATE_RATING (expectedVersion === 0) should also execute at most 4 DB statements.
+    dbState.statementCount = 0;
+    lockMock.sharedAcquireCalls = 0;
+    lockMock.lockStateCalls = 0;
+    lockMock.lockStateWithCalls = 0;
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_2',
+        rating: '+',
+        expectedVersion: 0,
+        clientMutationId: 'mut-warm-insert',
+      },
+    });
+    expect(socket.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'mut-warm-insert' });
+    expect(lockMock.lockStateCalls).toBe(0);
+    expect(dbState.statementCount + lockMock.sharedAcquireCalls + lockMock.lockStateWithCalls).toBeLessThanOrEqual(4);
+  });
+
+  it('returns conflict_missing when expectedVersion > 0 targets a deleted or non-existent item', async () => {
+    const socket = new TestSocket();
+    await subscribe(socket);
+
+    const rubric = await import('../lib/rubric.js');
+    vi.mocked(rubric.loadRubricIndex).mockResolvedValue({ keyToCriterion: new Map() } as never);
+    vi.mocked(rubric.resolveCriterionId).mockReturnValue('criterion-1' as never);
+    vi.mocked(rubric.isValidRating).mockReturnValue(true);
+
+    dbState.evaluations = [{ id: 'eval-1', subjectCode: 'D', isSubmitted: false }];
+    dbState.evaluationItems = [];
+
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_1',
+        rating: '+',
+        expectedVersion: 2,
+        clientMutationId: 'mut-missing-1',
+      },
+    });
+
+    expect(socket.messages).toContainEqual({
+      type: 'CONFLICT',
+      message: 'Konflikt: Die Bewertung wurde seit dem letzten Laden geändert.',
+      evaluationId: 'eval-1',
+      classId: 101,
+      pupilId: 501,
+      itemKey: 'org_1',
+      subjectCode: 'D',
+      currentRating: '',
+      currentVersion: 0,
+      updatedBy: '',
+      clientMutationId: 'mut-missing-1',
+    });
+  });
+
+  it('returns conflict_item with lostInsertRace=false when expectedVersion > 0 mismatches current version', async () => {
+    const socket = new TestSocket();
+    await subscribe(socket);
+
+    const rubric = await import('../lib/rubric.js');
+    vi.mocked(rubric.loadRubricIndex).mockResolvedValue({ keyToCriterion: new Map() } as never);
+    vi.mocked(rubric.resolveCriterionId).mockReturnValue('criterion-1' as never);
+    vi.mocked(rubric.isValidRating).mockReturnValue(true);
+
+    const winnerAt = new Date('2026-01-02T10:00:00.000Z');
+    dbState.evaluations = [{ id: 'eval-1', subjectCode: 'D', isSubmitted: false }];
+    dbState.evaluationItems = [
+      {
+        id: 'item-1',
+        evaluationId: 'eval-1',
+        itemKey: 'org_1',
+        rating: '++',
+        version: 4,
+        updatedByTeacherId: 2,
+        updatedAt: winnerAt,
+      },
+    ];
+    dbState.itemUpdateVersionMismatch = true;
+
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_1',
+        rating: '+',
+        expectedVersion: 3,
+        clientMutationId: 'mut-stale-1',
+      },
+    });
+
+    expect(socket.messages).toContainEqual({
+      type: 'CONFLICT',
+      message: 'Konflikt: Eine Kollegin oder ein Kollege hat diesen Wert gerade geändert.',
+      evaluationId: 'eval-1',
+      classId: 101,
+      pupilId: 501,
+      itemKey: 'org_1',
+      subjectCode: 'D',
+      currentRating: '++',
+      currentVersion: 4,
+      updatedAt: winnerAt.toISOString(),
+      clientMutationId: 'mut-stale-1',
+    });
+  });
+
+  it('enforces archived-pupil rules: rejects expectedVersion === 0 and allows expectedVersion > 0', async () => {
+    const socket = new TestSocket();
+    await subscribe(socket);
+
+    const { findPupilInClass } = await import('../lib/guards.js');
+    const rubric = await import('../lib/rubric.js');
+    vi.mocked(rubric.loadRubricIndex).mockResolvedValue({ keyToCriterion: new Map() } as never);
+    vi.mocked(rubric.resolveCriterionId).mockReturnValue('criterion-1' as never);
+    vi.mocked(rubric.isValidRating).mockReturnValue(true);
+
+    vi.mocked(findPupilInClass).mockImplementation(async (pupilId, classId, opts) =>
+      opts?.allowArchived
+        ? { id: pupilId, classId, fullName: 'Archived Pupil', isArchived: true }
+        : undefined,
+    );
+
+    dbState.evaluations = [{ id: 'eval-arch', subjectCode: 'D', isSubmitted: false }];
+    dbState.evaluationItems = [
+      {
+        id: 'item-arch',
+        evaluationId: 'eval-arch',
+        itemKey: 'org_1',
+        rating: '+',
+        version: 1,
+        updatedByTeacherId: 1,
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ];
+
+    // expectedVersion === 0 must be rejected for an archived pupil
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_1',
+        rating: '++',
+        expectedVersion: 0,
+        clientMutationId: 'mut-arch-0',
+      },
+    });
+    expect(socket.messages).toContainEqual({
+      type: 'ERROR',
+      message: 'Dieser Schüler gehört nicht zu dieser Klasse.',
+      clientMutationId: 'mut-arch-0',
+    });
+
+    // expectedVersion > 0 must succeed for correcting an existing rating on an archived pupil
+    await socket.receive({
+      type: 'UPDATE_RATING',
+      payload: {
+        classId: 101,
+        pupilId: 501,
+        subjectCode: 'D',
+        itemKey: 'org_1',
+        rating: '++',
+        expectedVersion: 1,
+        clientMutationId: 'mut-arch-1',
+      },
+    });
+    expect(socket.messages).toContainEqual({
+      type: 'RATING_ACK',
+      clientMutationId: 'mut-arch-1',
+    });
   });
 });

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, pupils, pupilBehaviorActions, schoolClasses } from '../db/schema.js';
 import { validateBehaviorTag } from '../lib/behavior-tags.js';
-import { assertPasswordCurrent, badRequest, forbid, getClassAccess, getPupil, hasPersistedTeacherActor, LW_CLASS_ID, MAX_POSTGRES_INTEGER, parseIdParam, parseUuidParam, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { assertPasswordCurrent, badRequest, forbid, getClassAccess, getPupil, hasPersistedTeacherActor, invalidatePupilCache, LW_CLASS_ID, MAX_POSTGRES_INTEGER, parseIdParam, parseUuidParam, requireAuth, safeTeacherId } from '../lib/guards.js';
 import { BEHAVIOR_STAGES, computePupilBehaviorStage } from '../lib/behavior-stages.js';
 import { effectiveCardDemotionSteps } from '../lib/rank-demotion.js';
 import { demoteBy, isRank, RANKS, type Rank } from '../lib/ranking.js';
@@ -100,6 +100,8 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
       return created;
     });
 
+    invalidatePupilCache(newPupil.id, newPupil.classId);
+
     broadcastToClass(newPupil.classId, {
       type: 'PUPIL_ROSTER_CHANGED',
       classId: newPupil.classId,
@@ -194,6 +196,8 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
       return updated;
     });
 
+    invalidatePupilCache(pid);
+
     broadcastToClass(updatedPupil.classId, {
       type: 'PUPIL_ROSTER_CHANGED',
       classId: updatedPupil.classId,
@@ -247,6 +251,8 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
 
       return row;
     });
+
+    invalidatePupilCache(pid, existing.classId);
 
     broadcastToClass(existing.classId, {
       type: 'PUPIL_ROSTER_CHANGED',

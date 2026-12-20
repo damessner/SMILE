@@ -15,9 +15,25 @@ const auditEntries: any[] = [];
 
 // The restore route migrates the restored database before reporting success; the stub
 // can be switched to fail so the rollback-on-migration-failure path stays covered.
-const migrationsMock = vi.hoisted(() => ({ calls: 0, fail: false }));
+const migrationsMock = vi.hoisted(() => ({ calls: 0, fail: false, selectCalls: 0 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
+  const makeSelectChain = () => {
+    const chain: any = {
+      from: () => chain,
+      where: () => chain,
+      orderBy: () => chain,
+      limit: async () => {
+        migrationsMock.selectCalls += 1;
+        return [];
+      },
+      then: (fn: any) => {
+        migrationsMock.selectCalls += 1;
+        return Promise.resolve([]).then(fn);
+      },
+    };
+    return chain;
+  };
   return {
     ...(await importOriginal<typeof import('../db/index.js')>()),
     db: {
@@ -27,12 +43,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
           return [data];
         },
       }),
-      select: () => ({
-        from: () => ({
-          limit: async () => [],
-          then: (fn: any) => Promise.resolve([]).then(fn),
-        }),
-      }),
+      select: () => makeSelectChain(),
     },
     getPool: () => ({
       query: async () => ({ rows: [] }),
@@ -290,6 +301,22 @@ describe('POST /api/backup/restore: failure path and rollback', () => {
   });
 
   it('closes live sockets and holds the gate before the first destructive call', async () => {
+    const guards = await import('../lib/guards.js');
+    const rounds = await import('../lib/rounds.js');
+    guards.invalidateGuardCaches();
+    rounds.invalidateLatestRoundCache();
+
+    // Populate guard and round caches before restore.
+    await guards.getClassAccess({ role: 'admin' }, 99999);
+    await guards.findPupilInClass(99999, 99999);
+    await rounds.getLatestRound();
+    const callsAfterWarm = migrationsMock.selectCalls;
+    // Warm hits before restore should execute 0 DB selects.
+    await guards.getClassAccess({ role: 'admin' }, 99999);
+    await guards.findPupilInClass(99999, 99999);
+    await rounds.getLatestRound();
+    expect(migrationsMock.selectCalls).toBe(callsAfterWarm);
+
     const res = await restore({ backupId: path.basename(backupFile) });
 
     expect(res.statusCode).toBe(200);
@@ -303,6 +330,13 @@ describe('POST /api/backup/restore: failure path and rollback', () => {
     expect(auditEntries.some((e) => e.action === 'DATABASE_RESTORED')).toBe(true);
     // The restored dump is migrated to the current schema before success is reported.
     expect(migrationsMock.calls).toBe(1);
+
+    // Restore must have invalidated ClassAccess, pupil, and latest-round caches immediately.
+    const callsAfterRestore = migrationsMock.selectCalls;
+    await guards.getClassAccess({ role: 'admin' }, 99999);
+    await guards.findPupilInClass(99999, 99999);
+    await rounds.getLatestRound();
+    expect(migrationsMock.selectCalls).toBe(callsAfterRestore + 3);
   });
 
   it('rolls back when the restored database cannot be migrated to the current schema', async () => {

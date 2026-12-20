@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { getTableName } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ClassAccess, Identity } from '../lib/guards.js';
+import { invalidateLatestRoundCache } from '../lib/rounds.js';
 
 /**
  * State the lock-endpoint tests below drive through the mocked modules. Kept in
@@ -442,6 +443,7 @@ function lockSessionCookie(app: FastifyInstance): string {  return app.jwt.sign(
 }
 
 function resetLockState(): void {
+  invalidateLatestRoundCache();
   lockState.round = { id: 'round-1', isLocked: false };
   lockState.classLockRow = { isLocked: false };
   lockState.pupil = { id: 7001, classId: 1 };

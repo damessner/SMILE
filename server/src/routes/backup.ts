@@ -35,7 +35,8 @@ import {
   timetableLessons,
   webuntisSyncOutbox,
 } from '../db/schema.js';
-import { assertPasswordCurrent, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { assertPasswordCurrent, invalidateGuardCaches, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { invalidateLatestRoundCache } from '../lib/rounds.js';
 import { invalidateSessionStateCache } from '../lib/session.js';
 import type { AuthUser } from '../lib/guards.js';
 import { parsePageParams } from '../lib/pagination.js';
@@ -168,7 +169,8 @@ async function rollbackToSafety(
 async function invalidateAfterRestore(): Promise<void> {
   await getPool().query('UPDATE users SET session_version = session_version + 1');
   invalidateSessionStateCache();
-  invalidateTeacherCache();
+  invalidateGuardCaches();
+  invalidateLatestRoundCache();
 }
 
 /**

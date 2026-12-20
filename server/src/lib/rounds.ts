@@ -19,11 +19,26 @@ import { observationRounds } from '../db/schema.js';
  * does not imply which of two same-instant rounds is newer; callers that need
  * that ordering must set distinct timestamps.
  */
-export async function getLatestRound() {
+type ObservationRoundRow = typeof observationRounds.$inferSelect;
+
+const LATEST_ROUND_CACHE_TTL_MS = 15_000;
+let latestRoundCache: { round: ObservationRoundRow | null; expiresAt: number } | null = null;
+
+export function invalidateLatestRoundCache(): void {
+  latestRoundCache = null;
+}
+
+export async function getLatestRound(): Promise<ObservationRoundRow | null> {
+  if (latestRoundCache && latestRoundCache.expiresAt > Date.now()) {
+    return latestRoundCache.round;
+  }
+
   const [round] = await db
     .select()
     .from(observationRounds)
     .orderBy(desc(observationRounds.createdAt), desc(observationRounds.id))
     .limit(1);
-  return round ?? null;
+  const result = round ?? null;
+  latestRoundCache = { round: result, expiresAt: Date.now() + LATEST_ROUND_CACHE_TTL_MS };
+  return result;
 }

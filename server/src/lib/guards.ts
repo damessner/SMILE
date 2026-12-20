@@ -89,6 +89,7 @@ export async function getTeacher(teacherId: number): Promise<TeacherRow | null> 
 
 export function invalidateTeacherCache(): void {
   teacherCache.clear();
+  classAccessCache.clear();
 }
 
 export function isHeadmasterUser(user: Identity, teacher?: TeacherRow | null): boolean {
@@ -393,41 +394,58 @@ function buildClassAccess(
   };
 }
 
+const classAccessCache = new Map<string, { access: ClassAccess; expiresAt: number }>();
+const CLASS_ACCESS_CACHE_TTL_MS = 30_000;
+
+export function invalidateClassAccessCache(): void {
+  classAccessCache.clear();
+}
+
 /**
  * Resolve everything a handler needs to make an authorization decision for one class,
  * in a fixed number of queries. Prefer this over ad-hoc checks so the rules stay in one place.
  */
 export async function getClassAccess(user: Identity, classId: number): Promise<ClassAccess> {
-  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
-  if (!cls) return buildClassAccess(user, classId, null, null, [], false);
+  const cacheKey = `${user.role}:${user.teacherId ?? 'none'}:${classId}`;
+  const cached = classAccessCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.access;
 
-  if (user.role === 'admin') {
-    return buildClassAccess(user, classId, cls, null, [], false);
+  const [cls] = await db.select().from(schoolClasses).where(eq(schoolClasses.id, classId)).limit(1);
+  let access: ClassAccess;
+  if (!cls) {
+    access = buildClassAccess(user, classId, null, null, [], false);
+  } else if (user.role === 'admin') {
+    access = buildClassAccess(user, classId, cls, null, [], false);
+  } else {
+    const [teacher, assignments] = await Promise.all([
+      user.teacherId ? getTeacher(user.teacherId) : Promise.resolve(null),
+      user.teacherId
+        ? db
+            .select({
+              subjectName: teachingAssignments.subjectName,
+              subjectCode: teachingAssignments.subjectCode,
+            })
+            .from(teachingAssignments)
+            .where(
+              and(
+                eq(teachingAssignments.teacherId, user.teacherId),
+                eq(teachingAssignments.classId, classId),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+    const isHeadmaster = isHeadmasterUser(user, teacher);
+    const isLwDuty =
+      !isHeadmaster && user.role !== 'pupil' && classId === LW_CLASS_ID && user.teacherId
+        ? await hasLwDutySlot(user.teacherId)
+        : false;
+
+    access = buildClassAccess(user, classId, cls, teacher, assignments, isLwDuty);
   }
 
-  const teacher = user.teacherId ? await getTeacher(user.teacherId) : null;
-  const assignments = user.teacherId
-    ? await db
-        .select({
-          subjectName: teachingAssignments.subjectName,
-          subjectCode: teachingAssignments.subjectCode,
-        })
-        .from(teachingAssignments)
-        .where(
-          and(
-            eq(teachingAssignments.teacherId, user.teacherId),
-            eq(teachingAssignments.classId, classId),
-          ),
-        )
-    : [];
-
-  const isHeadmaster = isHeadmasterUser(user, teacher);
-  const isLwDuty =
-    !isHeadmaster && user.role !== 'pupil' && classId === LW_CLASS_ID && user.teacherId
-      ? await hasLwDutySlot(user.teacherId)
-      : false;
-
-  return buildClassAccess(user, classId, cls, teacher, assignments, isLwDuty);
+  classAccessCache.set(cacheKey, { access, expiresAt: Date.now() + CLASS_ACCESS_CACHE_TTL_MS });
+  return access;
 }
 
 /**
@@ -543,6 +561,25 @@ export function canRateSubject(access: ClassAccess, subjectCode: string): boolea
  * Returns `null` for unrestricted users (admin/headmaster), otherwise the set of
  * pupil ids this teacher may write in that subject.
  */
+interface CachedSubjectGroups {
+  byTeacher: Map<number, number[]> | null;
+  expiresAt: number;
+}
+
+const rateablePupilIdsCache = new Map<string, CachedSubjectGroups>();
+const RATEABLE_PUPIL_IDS_CACHE_TTL_MS = 30_000;
+
+export function invalidateRateablePupilIdsCache(classId?: number): void {
+  if (classId === undefined) {
+    rateablePupilIdsCache.clear();
+    return;
+  }
+  const prefix = `${classId}:`;
+  for (const key of rateablePupilIdsCache.keys()) {
+    if (key.startsWith(prefix)) rateablePupilIdsCache.delete(key);
+  }
+}
+
 export async function rateablePupilIdsForSubject(
   access: ClassAccess,
   teacherId: number | null | undefined,
@@ -554,21 +591,43 @@ export async function rateablePupilIdsForSubject(
   const known = normalizeKnownSubject(subjectCode);
   if (!known || !hasPersistedTeacherActor(teacherId)) return new Set<number>();
 
-  const rows = await db
-    .select({
-      pupilId: pupilSubjectTeachers.pupilId,
-      teacherId: pupilSubjectTeachers.teacherId,
-    })
-    .from(pupilSubjectTeachers)
-    .where(
-      and(
-        eq(pupilSubjectTeachers.classId, classId),
-        eq(pupilSubjectTeachers.subjectCode, known.code),
-      ),
-    );
+  const key = `${classId}:${known.code}`;
+  const cached = rateablePupilIdsCache.get(key);
+  let byTeacher: Map<number, number[]> | null;
+  if (cached && cached.expiresAt > Date.now()) {
+    byTeacher = cached.byTeacher;
+  } else {
+    const rows = await db
+      .select({
+        pupilId: pupilSubjectTeachers.pupilId,
+        teacherId: pupilSubjectTeachers.teacherId,
+      })
+      .from(pupilSubjectTeachers)
+      .where(
+        and(
+          eq(pupilSubjectTeachers.classId, classId),
+          eq(pupilSubjectTeachers.subjectCode, known.code),
+        ),
+      );
 
-  if (rows.length === 0) return null;
-  return new Set(rows.filter((row) => row.teacherId === teacherId).map((row) => row.pupilId));
+    if (rows.length === 0) {
+      byTeacher = null;
+    } else {
+      byTeacher = new Map<number, number[]>();
+      for (const row of rows) {
+        const list = byTeacher.get(row.teacherId);
+        if (list) list.push(row.pupilId);
+        else byTeacher.set(row.teacherId, [row.pupilId]);
+      }
+    }
+    rateablePupilIdsCache.set(key, {
+      byTeacher,
+      expiresAt: Date.now() + RATEABLE_PUPIL_IDS_CACHE_TTL_MS,
+    });
+  }
+
+  if (byTeacher === null) return null;
+  return new Set(byTeacher.get(teacherId) ?? []);
 }
 
 /** True when this teacher may write this pupil in this class/subject. */
@@ -607,21 +666,56 @@ export interface PupilLookup {
  * Correction paths that must keep working on an already-filed record (card
  * note edit, time-out delete) pass `{ allowArchived: true }` explicitly.
  */
+const pupilInClassCache = new Map<string, { row: PupilLookup | undefined; expiresAt: number }>();
+const PUPIL_CACHE_TTL_MS = 30_000;
+
+export function invalidatePupilCache(pupilId?: number, classId?: number): void {
+  if (pupilId === undefined) {
+    pupilInClassCache.clear();
+    return;
+  }
+  if (classId !== undefined) {
+    pupilInClassCache.delete(`${classId}:${pupilId}`);
+    return;
+  }
+  const suffix = `:${pupilId}`;
+  for (const key of pupilInClassCache.keys()) {
+    if (key.endsWith(suffix)) pupilInClassCache.delete(key);
+  }
+}
+
+/** Clear every short-TTL authorization and lookup cache held by `guards.ts`. */
+export function invalidateGuardCaches(): void {
+  teacherCache.clear();
+  classAccessCache.clear();
+  rateablePupilIdsCache.clear();
+  pupilInClassCache.clear();
+}
+
 export async function findPupilInClass(
   pupilId: number,
   classId: number,
   opts?: { allowArchived?: boolean },
 ): Promise<PupilLookup | undefined> {
-  const [row] = await db
-    .select({
-      id: pupils.id,
-      classId: pupils.classId,
-      fullName: pupils.fullName,
-      isArchived: pupils.isArchived,
-    })
-    .from(pupils)
-    .where(and(eq(pupils.id, pupilId), eq(pupils.classId, classId)))
-    .limit(1);
+  const key = `${classId}:${pupilId}`;
+  const cached = pupilInClassCache.get(key);
+  let row: PupilLookup | undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    row = cached.row;
+  } else {
+    const [fetched] = await db
+      .select({
+        id: pupils.id,
+        classId: pupils.classId,
+        fullName: pupils.fullName,
+        isArchived: pupils.isArchived,
+      })
+      .from(pupils)
+      .where(and(eq(pupils.id, pupilId), eq(pupils.classId, classId)))
+      .limit(1);
+    row = fetched;
+    pupilInClassCache.set(key, { row, expiresAt: Date.now() + PUPIL_CACHE_TTL_MS });
+  }
   if (!row) return undefined;
   if (row.isArchived && !opts?.allowArchived) return undefined;
   return row;

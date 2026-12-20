@@ -31,7 +31,14 @@ const dbState = vi.hoisted(() => ({
     fullName: string;
     isArchived: boolean;
   }>,
+  pupilSubjectTeachers: [] as Array<{
+    classId: number;
+    subjectCode: string;
+    pupilId: number;
+    teacherId: number;
+  }>,
   selectTables: [] as string[],
+  throwOnTable: null as string | null,
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -51,6 +58,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
         }
       })();
       const params = whereExpr ? dialect.sqlToQuery(whereExpr).params : [];
+
+      if (name && dbState.throwOnTable === name) {
+        throw new Error(`simulated db error on ${name}`);
+      }
 
       switch (name) {
         case 'teachers':
@@ -85,6 +96,14 @@ vi.mock('../db/index.js', async (importOriginal) => {
             ? dbState.pupils.filter((p) => params.includes(p.id))
             : dbState.pupils;
         }
+        case 'pupil_subject_teachers': {
+          if (params.length >= 2) {
+            return dbState.pupilSubjectTeachers.filter(
+              (r) => r.classId === params[0] && r.subjectCode === params[1],
+            );
+          }
+          return dbState.pupilSubjectTeachers;
+        }
         default:
           return [];
       }
@@ -105,8 +124,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
         return query;
       },
       limit: async (n: number) => evaluate().slice(0, n),
-      then: <T>(onFulfilled: (value: unknown[]) => T) =>
-        Promise.resolve(evaluate()).then(onFulfilled),
+      then: <T>(
+        onFulfilled: (value: unknown[]) => T,
+        onRejected?: (reason: unknown) => T,
+      ) => new Promise<unknown[]>((resolve) => resolve(evaluate())).then(onFulfilled, onRejected),
     };
     return query;
   }
@@ -128,6 +149,10 @@ import {
   getClassAccessMap,
   getGlobalAccess,
   hasPersistedTeacherActor,
+  invalidateClassAccessCache,
+  invalidateGuardCaches,
+  invalidatePupilCache,
+  invalidateRateablePupilIdsCache,
   invalidateTeacherCache,
   isHeadmasterUser,
   kvFieldMatches,
@@ -136,6 +161,7 @@ import {
   parseIdParam,
   parsePositiveInt,
   parseUuidParam,
+  rateablePupilIdsForSubject,
   safeTeacherId,
   type ClassAccess,
   type Identity,
@@ -909,6 +935,8 @@ describe('getClassAccessMap authorization parity with getClassAccess', () => {
 
 describe('findPupilsInClasses batch lookup parity with findPupilInClass', () => {
   beforeEach(() => {
+    invalidateGuardCaches();
+    dbState.throwOnTable = null;
     dbState.selectTables = [];
     dbState.pupils = [
       { id: 1, classId: 10, fullName: 'Anna Active', isArchived: false },
@@ -968,5 +996,127 @@ describe('findPupilsInClasses batch lookup parity with findPupilInClass', () => 
     expect(dbState.selectTables).toEqual(['pupils']);
     expect(withArchived.size).toBe(60);
     expect(withArchived.has(1)).toBe(true);
+  });
+});
+
+describe('short-TTL guard caches and invalidation helpers', () => {
+  beforeEach(() => {
+    invalidateGuardCaches();
+    dbState.throwOnTable = null;
+    dbState.selectTables = [];
+    dbState.teachers = [
+      { id: 30, shortName: 'COR', fullName: 'Clara Core', active: true },
+    ];
+    dbState.schoolClasses = [
+      { id: 2, name: '2B', grade: 2, headTeacher1: null, headTeacher2: null },
+    ];
+    dbState.teachingAssignments = [
+      { id: 1, teacherId: 30, classId: 2, subjectCode: 'D', subjectName: 'Deutsch' },
+    ];
+    dbState.pupils = [
+      { id: 10, classId: 2, fullName: 'Anna Active', isArchived: false },
+      { id: 11, classId: 2, fullName: 'Ben Archived', isArchived: true },
+    ];
+    dbState.pupilSubjectTeachers = [
+      { classId: 2, subjectCode: 'D', pupilId: 10, teacherId: 30 },
+    ];
+  });
+
+  afterEach(() => {
+    dbState.throwOnTable = null;
+    vi.useRealTimers();
+  });
+
+  it('caches getClassAccess for 30s, does not cache DB errors, and clears on invalidation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-12T08:00:00.000Z'));
+    const user: Identity = { role: 'teacher', teacherId: 30 };
+
+    // Transient DB error must not be cached
+    dbState.throwOnTable = 'school_classes';
+    await expect(getClassAccess(user, 2)).rejects.toThrow('simulated db error');
+    dbState.throwOnTable = null;
+
+    dbState.selectTables = [];
+    const first = await getClassAccess(user, 2);
+    expect(first.canRate).toBe(true);
+    expect(dbState.selectTables.length).toBeGreaterThan(0);
+
+    // Warm hit executes 0 queries
+    dbState.selectTables = [];
+    const second = await getClassAccess(user, 2);
+    expect(second).toEqual(first);
+    expect(dbState.selectTables).toEqual([]);
+
+    // Explicit invalidation forces a fresh DB read
+    dbState.teachingAssignments = [];
+    invalidateClassAccessCache();
+    const afterInvalidation = await getClassAccess(user, 2);
+    expect(afterInvalidation.canRate).toBe(false);
+    expect(dbState.selectTables).toContain('school_classes');
+
+    // Advancing past 30s TTL also expires cache
+    dbState.teachingAssignments = [
+      { id: 1, teacherId: 30, classId: 2, subjectCode: 'D', subjectName: 'Deutsch' },
+    ];
+    vi.advanceTimersByTime(30_001);
+    dbState.selectTables = [];
+    const afterExpiry = await getClassAccess(user, 2);
+    expect(afterExpiry.canRate).toBe(true);
+    expect(dbState.selectTables).toContain('school_classes');
+  });
+
+  it('caches findPupilInClass for 30s while preserving allowArchived filtering on every hit', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-12T08:00:00.000Z'));
+
+    // Warm cache via allowArchived: true (like CELL_FOCUS)
+    dbState.selectTables = [];
+    const archivedVisible = await findPupilInClass(11, 2, { allowArchived: true });
+    expect(archivedVisible?.id).toBe(11);
+    expect(dbState.selectTables).toEqual(['pupils']);
+
+    // Subsequent allowArchived: false call hits cache (0 queries) and still rejects archived pupil
+    dbState.selectTables = [];
+    const archivedRejected = await findPupilInClass(11, 2, { allowArchived: false });
+    expect(archivedRejected).toBeUndefined();
+    expect(dbState.selectTables).toEqual([]);
+
+    // Archiving pupil 10 + invalidatePupilCache immediately takes effect
+    expect((await findPupilInClass(10, 2))?.id).toBe(10);
+    dbState.pupils[0]!.isArchived = true;
+    invalidatePupilCache(10, 2);
+    dbState.selectTables = [];
+    expect(await findPupilInClass(10, 2)).toBeUndefined();
+    expect(dbState.selectTables).toEqual(['pupils']);
+    expect((await findPupilInClass(10, 2, { allowArchived: true }))?.id).toBe(10);
+  });
+
+  it('caches rateablePupilIdsForSubject for 30s and clears immediately on invalidation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-12T08:00:00.000Z'));
+    const access = await getClassAccess({ role: 'teacher', teacherId: 30 }, 2);
+
+    dbState.selectTables = [];
+    const first = await rateablePupilIdsForSubject(access, 30, 2, 'D');
+    expect(first).toEqual(new Set([10]));
+    expect(dbState.selectTables).toEqual(['pupil_subject_teachers']);
+
+    // Warm hit executes 0 queries
+    dbState.selectTables = [];
+    const second = await rateablePupilIdsForSubject(access, 30, 2, 'D');
+    expect(second).toEqual(new Set([10]));
+    expect(dbState.selectTables).toEqual([]);
+
+    // Invalidating clears stale subject-group entry immediately
+    dbState.pupilSubjectTeachers = [
+      { classId: 2, subjectCode: 'D', pupilId: 10, teacherId: 30 },
+      { classId: 2, subjectCode: 'D', pupilId: 11, teacherId: 30 },
+    ];
+    invalidateRateablePupilIdsCache(2);
+    dbState.selectTables = [];
+    const refreshed = await rateablePupilIdsForSubject(access, 30, 2, 'D');
+    expect(refreshed).toEqual(new Set([10, 11]));
+    expect(dbState.selectTables).toEqual(['pupil_subject_teachers']);
   });
 });

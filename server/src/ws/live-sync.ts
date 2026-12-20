@@ -9,7 +9,7 @@ import { config } from '../config.js';
 import { getPersistedUserSessionState, type PersistedUserSessionState } from '../lib/session.js';
 import { TokenBucket } from '../lib/ws-rate-limit.js';
 import { safeErrorLogFields } from '../lib/log-safety.js';
-import { getClassAccess, findPupilInClass, canRatePupilSubject, canRateSubject, hasPersistedTeacherActor, MAX_POSTGRES_INTEGER, parsePositiveInt, LW_CLASS_ID, type AuthUser } from '../lib/guards.js';
+import { getClassAccess, findPupilInClass, canRatePupilSubject, canRateSubject, hasPersistedTeacherActor, invalidateClassAccessCache, invalidateGuardCaches, MAX_POSTGRES_INTEGER, parsePositiveInt, LW_CLASS_ID, type AuthUser } from '../lib/guards.js';
 import { isValidRating, invalidateRubricCache, loadRubricIndex, resolveCriterionId } from '../lib/rubric.js';
 import { normalizeKnownSubject, normalizeSubject } from '../utils/subject.js';
 import {
@@ -18,7 +18,7 @@ import {
   getClassRoundLockStateWith,
   isClassRoundLocked,
 } from '../lib/class-round-lock.js';
-import { getLatestRound } from '../lib/rounds.js';
+import { getLatestRound, invalidateLatestRoundCache } from '../lib/rounds.js';
 import { isRestoreInProgress } from '../lib/restore-lock.js';
 
 /** Minimal shape we rely on; `ws` satisfies this. */
@@ -142,37 +142,25 @@ const allClients = new Set<ClientConnection>();
 const activeSoftLocks = new Map<string, ActiveSoftLock>();
 
 /**
- * Cache class-read verdicts for broadcast fan-out. `ensureLiveSession` already
- * costs one read per recipient; re-running the full class access resolution on
- * every broadcast would add several more. A 30s window is short enough that a
- * removed assignment stops receiving data quickly.
- */
-const classAccessCache = new Map<string, { allowed: boolean; expiresAt: number }>();
-const CLASS_ACCESS_CACHE_TTL_MS = 30_000;
-
-/**
  * `true` = read allowed, `false` = access was revoked, `null` = the lookup failed and we do
  * not know. The third state matters: a transient database error used to be folded into
  * "revoked", which evicted the teacher from the room (and cached the denial for 30 s) on a
  * single failed SELECT, while the error frame the client received carried no way back in.
+ *
+ * Delegates to the shared 30-second `getClassAccess` cache in `guards.ts` so `onUpdateRating`,
+ * `onCellFocus`, and `broadcastToClass` reuse one warm entry per user and class without
+ * caching transient DB errors.
  */
 async function canStillReadClass(
   client: ClientConnection,
   classId: number,
 ): Promise<boolean | null> {
-  const key = `${client.user.id}:${classId}`;
-  const cached = classAccessCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.allowed;
-
-  let allowed = false;
   try {
-    allowed = (await getClassAccess(client.user, classId)).canRead;
+    return (await getClassAccess(client.user, classId)).canRead;
   } catch {
     // Do not cache and do not decide: skip this one broadcast for this recipient.
     return null;
   }
-  classAccessCache.set(key, { allowed, expiresAt: Date.now() + CLASS_ACCESS_CACHE_TTL_MS });
-  return allowed;
 }
 
 function softLockKey(classId: number, subjectCode: string, pupilId: number, itemKey: string): string {
@@ -284,21 +272,22 @@ const getActiveRound = getLatestRound;
 // Connection handling
 // ---------------------------------------------------------------------------
 
-function leaveRoom(client: ClientConnection, classId: number): void {
+function leaveRoom(client: ClientConnection, classId: number): Promise<void> {
   const room = classRooms.get(classId);
-  if (!room) return;
-  releaseClientLocks(client, classId);
+  if (!room) return Promise.resolve();
+  const broadcast = releaseClientLocks(client, classId);
   room.delete(client);
   client.roomIds.delete(classId);
   if (room.size === 0) classRooms.delete(classId);
+  return broadcast;
 }
 
-function releaseSoftLock(key: string, expected?: ActiveSoftLock): void {
+function releaseSoftLock(key: string, expected?: ActiveSoftLock): Promise<void> {
   const lock = activeSoftLocks.get(key);
-  if (!lock || (expected && lock !== expected)) return;
+  if (!lock || (expected && lock !== expected)) return Promise.resolve();
   clearTimeout(lock.timeout);
   activeSoftLocks.delete(key);
-  broadcastToClass(
+  return broadcastToClass(
     lock.classId,
     {
       type: 'CELL_UNLOCKED',
@@ -311,12 +300,14 @@ function releaseSoftLock(key: string, expected?: ActiveSoftLock): void {
   );
 }
 
-function releaseClientLocks(client: ClientConnection, classId?: number): void {
+function releaseClientLocks(client: ClientConnection, classId?: number): Promise<void> {
+  const broadcasts: Promise<void>[] = [];
   for (const [key, lock] of activeSoftLocks) {
     if (lock.owner === client && (classId === undefined || lock.classId === classId)) {
-      releaseSoftLock(key, lock);
+      broadcasts.push(releaseSoftLock(key, lock));
     }
   }
+  return broadcasts.length === 0 ? Promise.resolve() : Promise.all(broadcasts).then(() => undefined);
 }
 
 function removeClient(client: ClientConnection): void {
@@ -517,7 +508,7 @@ async function onUnsubscribe(client: ClientConnection, payload: unknown): Promis
     return;
   }
   const classId = parsePositiveInt(payload?.classId);
-  if (classId && client.roomIds.has(classId)) leaveRoom(client, classId);
+  if (classId && client.roomIds.has(classId)) await leaveRoom(client, classId);
 }
 
 function ws_disconnect(client: ClientConnection): void {
@@ -532,15 +523,16 @@ async function onCellFocus(client: ClientConnection, payload: unknown): Promise<
   const knownSubject = normalizeKnownSubject(payload?.subjectCode);
   if (!classId || !client.roomIds.has(classId) || !pupilId || !itemKey || !knownSubject) return;
 
-  const access = await getClassAccess(client.user, classId);
-  if (!canRateSubject(access, knownSubject.code)) return;
-  if (!(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))) return;
-
   // Focus is advisory presence only; allow it for archived pupils so a cell
   // that is still rendered does not lose its lock signal. Writes reject them.
-  const pupil = await findPupilInClass(pupilId, classId, { allowArchived: true });
+  const [access, pupil, rubric] = await Promise.all([
+    getClassAccess(client.user, classId),
+    findPupilInClass(pupilId, classId, { allowArchived: true }),
+    loadRubricIndex(),
+  ]);
+  if (!canRateSubject(access, knownSubject.code)) return;
+  if (!(await canRatePupilSubject(access, client.user.teacherId, pupilId, classId, knownSubject.code))) return;
   if (!pupil) return;
-  const rubric = await loadRubricIndex();
   if (!resolveCriterionId(rubric, itemKey)) return;
 
   // A soft lock is advisory, but stealing it silently leaves the previous owner
@@ -662,7 +654,19 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  const access = await getClassAccess(client.user, classId);
+  // Run independent slow-changing lookups concurrently so cold-cache misses pay one
+  // parallel round trip instead of sequential waits, while warm caches hit memory.
+  // A stated version above zero means the client is correcting a cell that is already
+  // filed, which must keep working for an archived pupil (the archive is irreversible and
+  // the rating is part of the official record). Version 0 creates a new cell: that is a
+  // new official write on a pupil who is invisible on every roster, so it stays rejected.
+  const [access, round, pupil, rubric] = await Promise.all([
+    getClassAccess(client.user, classId),
+    getActiveRound(),
+    findPupilInClass(pupilId, classId, { allowArchived: expectedVersion > 0 }),
+    loadRubricIndex(),
+  ]);
+
   if (!access.canRate) {
     sendRatingError(client, clientMutationId, 'Zugriff verweigert: Sie sind für diese Klasse nicht als Lehrkraft eingeteilt.');
     return;
@@ -684,20 +688,8 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  const round = await getActiveRound();
   if (!round || round.isLocked) {
     sendRatingError(client, clientMutationId, 'Es ist kein offener Bewertungszeitraum.');
-    return;
-  }
-
-  const isClassLocked = await getClassRoundLockState(round.id, classId);
-  if (isClassLocked) {
-    sendRatingError(
-      client,
-      clientMutationId,
-      'Die Klassenkonferenz ist gesperrt. Bewertungen können nicht mehr geändert werden.',
-      'CLASS_CONFERENCE_LOCKED',
-    );
     return;
   }
 
@@ -706,11 +698,6 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  // A stated version above zero means the client is correcting a cell that is already
-  // filed, which must keep working for an archived pupil (the archive is irreversible and
-  // the rating is part of the official record). Version 0 creates a new cell: that is a
-  // new official write on a pupil who is invisible on every roster, so it stays rejected.
-  const pupil = await findPupilInClass(pupilId, classId, { allowArchived: expectedVersion > 0 });
   if (!pupil) {
     sendRatingError(client, clientMutationId, 'Dieser Schüler gehört nicht zu dieser Klasse.');
     return;
@@ -725,7 +712,6 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
     return;
   }
 
-  const rubric = await loadRubricIndex();
   const criterionId = resolveCriterionId(rubric, itemKey);
   if (!criterionId) {
     sendRatingError(client, clientMutationId, 'Unbekanntes Beobachtungsmerkmal.');
@@ -820,22 +806,7 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       return { kind: 'submitted' };
     }
 
-    const [existingItem] = await tx
-      .select()
-      .from(evaluationItems)
-      .where(
-        and(
-          eq(evaluationItems.evaluationId, evalRecord.id),
-          eq(evaluationItems.itemKey, itemKey),
-        ),
-      )
-      .limit(1);
-
-    if (!existingItem && payload.expectedVersion !== undefined && expectedVersion > 0) {
-      return { kind: 'conflict_missing', evaluationId: evalRecord.id };
-    }
-
-    if (!existingItem) {
+    if (expectedVersion === 0) {
       const [newItem] = await tx
         .insert(evaluationItems)
         .values({
@@ -851,8 +822,8 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
         .returning();
 
       if (!newItem) {
-        // Both clients read this empty cell as "no row" and both inserted; one lost the race
-        // on the unique index. Answer with a reconcilable CONFLICT so the loser applies what landed.
+        // Another client already inserted this cell on the unique index (evaluationId, itemKey).
+        // Answer with a reconcilable CONFLICT so the loser applies what landed.
         const [winner] = await tx
           .select()
           .from(evaluationItems)
@@ -890,7 +861,8 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       })
       .where(
         and(
-          eq(evaluationItems.id, existingItem.id),
+          eq(evaluationItems.evaluationId, evalRecord.id),
+          eq(evaluationItems.itemKey, itemKey),
           eq(evaluationItems.version, expectedVersion),
         ),
       )
@@ -900,8 +872,17 @@ async function onUpdateRating(client: ClientConnection, payload: unknown): Promi
       const [latest] = await tx
         .select()
         .from(evaluationItems)
-        .where(eq(evaluationItems.id, existingItem.id))
+        .where(
+          and(
+            eq(evaluationItems.evaluationId, evalRecord.id),
+            eq(evaluationItems.itemKey, itemKey),
+          ),
+        )
         .limit(1);
+
+      if (!latest) {
+        return { kind: 'conflict_missing', evaluationId: evalRecord.id };
+      }
 
       return {
         kind: 'conflict_item',
@@ -1037,7 +1018,7 @@ export function closeAllWebSockets(code = CLOSE_GOING_AWAY, reason = 'server shu
   }
   allClients.clear();
   classRooms.clear();
-  classAccessCache.clear();
+  invalidateClassAccessCache();
 }
 
 export interface SocketCloseNotice {
@@ -1094,6 +1075,7 @@ export function resetLiveSyncForTests(): void {
   activeSoftLocks.clear();
   classRooms.clear();
   allClients.clear();
-  classAccessCache.clear();
+  invalidateGuardCaches();
+  invalidateLatestRoundCache();
   invalidateRubricCache();
 }
