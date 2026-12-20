@@ -403,17 +403,17 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                   items={[
                     {
                       value: 'yes',
-                      label: 'Ja (Standard)',
+                      label: 'Ja',
                       disabled: savingAutoSync,
                       activeClassName:
                         'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
                     },
                     {
                       value: 'no',
-                      label: 'Nein',
+                      label: 'Nein (Standard)',
                       disabled: savingAutoSync,
                       activeClassName:
-                        'bg-(--btn-danger-bg) hover:bg-(--btn-danger-bg-hover) text-(--btn-danger-fg) shadow-md',
+                        'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
                     },
                   ]}
                 />

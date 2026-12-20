@@ -18,10 +18,11 @@ import {
 } from './sync.js';
 import { isWebUntisError } from './errors.js';
 
-const { enqueued, enqueuedBatches, cancelPendingMock } = vi.hoisted(() => ({
+const { enqueued, enqueuedBatches, cancelPendingMock, hasActiveOrSentMock } = vi.hoisted(() => ({
   enqueued: [] as Array<Record<string, unknown>>,
   enqueuedBatches: [] as Array<Array<Record<string, unknown>>>,
   cancelPendingMock: vi.fn(async (_key: string) => false),
+  hasActiveOrSentMock: vi.fn(async (_key: string) => false),
 }));
 
 vi.mock('./outbox.js', () => ({
@@ -32,6 +33,7 @@ vi.mock('./outbox.js', () => ({
     enqueuedBatches.push(inputs);
   }),
   cancelPendingWebUntisOutboxByKey: cancelPendingMock,
+  hasActiveOrSentWebUntisOutboxByKey: hasActiveOrSentMock,
 }));
 
 describe('WebUntis client configuration', () => {
@@ -308,25 +310,49 @@ describe('WebUntis class-register mirror', () => {
 
   it('reconciles a deleted Time-Out by queuing [Korrektur] when upsert was already sent', async () => {
     cancelPendingMock.mockResolvedValueOnce(false);
+    hasActiveOrSentMock.mockResolvedValueOnce(true);
     await reconcileWebUntisClassregDeletion({
       pupilId: 101,
       classId: 430,
       type: 'timeout',
       note: 'Arbeitsblatt',
+      pupilName: 'Anna Muster',
+      teacherShort: 'HUB',
       teacherUserId: 'user-1',
       sourceId: 'timeout-2',
     });
     await Promise.resolve();
 
     expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-2');
+    expect(hasActiveOrSentMock).toHaveBeenCalledWith('classreg:upsert:timeout-2');
     expect(enqueued).toHaveLength(1);
     expect(enqueued[0]).toMatchObject({
       kind: 'classreg_correction',
       idempotencyKey: 'classreg:correction:timeout-2',
       payload: {
-        text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
+        text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: Anna Muster: „Time-Out: Arbeitsblatt“ (HUB)',
       },
     });
+  });
+
+  it('defaults onlyIfUpsertExists to true and skips [Korrektur] when no upsert exists', async () => {
+    cancelPendingMock.mockResolvedValueOnce(false);
+    hasActiveOrSentMock.mockResolvedValueOnce(false);
+    await reconcileWebUntisClassregDeletion({
+      pupilId: 101,
+      classId: 430,
+      type: 'timeout',
+      note: 'Arbeitsblatt',
+      pupilName: 'Anna Muster',
+      teacherShort: 'HUB',
+      teacherUserId: 'user-1',
+      sourceId: 'timeout-opted-out',
+    });
+    await Promise.resolve();
+
+    expect(cancelPendingMock).toHaveBeenCalledWith('classreg:upsert:timeout-opted-out');
+    expect(hasActiveOrSentMock).toHaveBeenCalledWith('classreg:upsert:timeout-opted-out');
+    expect(enqueued).toHaveLength(0);
   });
 });
 

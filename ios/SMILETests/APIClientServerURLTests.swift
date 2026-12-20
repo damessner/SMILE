@@ -97,4 +97,34 @@ final class APIClientServerURLTests: XCTestCase {
         XCTAssertEqual(validLoopback.url, "http://127.0.0.1:3000")
         XCTAssertNil(validLoopback.rejectedURL)
     }
+
+    func testUserDecodesWebUntisAutoSyncCardsAndBuildsPutRequest() throws {
+        let jsonNull = """
+        {"id":"u1","username":"hub","role":"teacher","webuntisAutoSyncCards":null}
+        """.data(using: .utf8)!
+        let userNull = try JSONDecoder().decode(User.self, from: jsonNull)
+        XCTAssertNil(userNull.webuntisAutoSyncCards)
+
+        let jsonTrue = """
+        {"id":"u1","username":"hub","role":"teacher","webuntisAutoSyncCards":true}
+        """.data(using: .utf8)!
+        let userTrue = try JSONDecoder().decode(User.self, from: jsonTrue)
+        XCTAssertEqual(userTrue.webuntisAutoSyncCards, true)
+
+        let responseJson = """
+        {"success":true,"webuntisAutoSyncCards":false}
+        """.data(using: .utf8)!
+        let response = try JSONDecoder().decode(WebUntisAutoSyncResponse.self, from: responseJson)
+        XCTAssertTrue(response.success)
+        XCTAssertFalse(response.webuntisAutoSyncCards)
+
+        let req = try APIClient.buildURLRequest(
+            baseURL: "https://smile.schule.at",
+            path: "/webuntis/auto-sync-cards",
+            method: "PUT",
+            body: ["enabled": true]
+        )
+        XCTAssertEqual(req.httpMethod, "PUT")
+        XCTAssertEqual(req.url?.absoluteString, "https://smile.schule.at/api/webuntis/auto-sync-cards")
+    }
 }

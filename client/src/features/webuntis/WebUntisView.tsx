@@ -51,6 +51,7 @@ interface WebUntisViewProps {
   onSelectClass?: (classId: number) => void;
   currentUser?: User;
   pupils: PupilWithData[];
+  onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
 }
 
 type SubTab = 'timetable' | 'absences' | 'events';
@@ -197,7 +198,9 @@ export function WebUntisView({
   selectedClassId: externalSelectedClassId,
   classSelectVersion = 0,
   onSelectClass,
+  currentUser,
   pupils,
+  onWebUntisAutoSyncChanged,
 }: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
@@ -2046,6 +2049,8 @@ export function WebUntisView({
             loadAccount();
             refreshData();
           }}
+          autoSyncCards={currentUser?.webuntisAutoSyncCards ?? null}
+          onAutoSyncCardsChanged={onWebUntisAutoSyncChanged}
         />
       )}
 

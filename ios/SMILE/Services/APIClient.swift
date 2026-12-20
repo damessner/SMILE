@@ -610,6 +610,20 @@ final class APIClient: ObservableObject {
         return try await request("/webuntis/absences\(query)")
     }
 
+    func setWebUntisAutoSyncCards(_ enabled: Bool) async throws -> Bool {
+        if isDemoMode {
+            currentUser?.webuntisAutoSyncCards = enabled
+            return enabled
+        }
+        let response: WebUntisAutoSyncResponse = try await request(
+            "/webuntis/auto-sync-cards",
+            method: "PUT",
+            body: ["enabled": enabled]
+        )
+        currentUser?.webuntisAutoSyncCards = response.webuntisAutoSyncCards
+        return response.webuntisAutoSyncCards
+    }
+
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
 
     func getBehaviorTags(targetType: String? = nil) async throws -> [BehaviorTag] {

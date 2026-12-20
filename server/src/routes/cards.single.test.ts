@@ -61,6 +61,13 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
     ...actual,
     getClassAccess: vi.fn(async () => state.access),
     findPupilInClass: vi.fn(async () => state.pupil),
+    findPupilsInClasses: vi.fn(async () => {
+      const result = new Map();
+      if (state.pupil && typeof state.pupil.id === 'number') {
+        result.set(state.pupil.id, state.pupil);
+      }
+      return result;
+    }),
   };
 });
 
@@ -503,7 +510,12 @@ describe('POST /api/cards/:id/revoke (single-card revocation regressions)', () =
     expect(res.statusCode).toBe(200);
     expect(state.callOrder).toEqual(['broadcast', 'webuntis-correction']);
     expect(reconcileWebUntisDeletionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'green', sourceId: CARD_ID }),
+      expect.objectContaining({
+        type: 'green',
+        sourceId: CARD_ID,
+        pupilName: 'Bert Beispiel',
+        teacherShort: 'MUE',
+      }),
       { onlyIfUpsertExists: true },
     );
     expect(queueTeamsRankMock).not.toHaveBeenCalled();

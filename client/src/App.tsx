@@ -709,6 +709,7 @@ export function App() {
           onSubmitPupil={handleSubmitPupil}
           onReopenPupil={handleReopenEvaluation}
           onBatchUpdate={handleBatchUpdate}
+          onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
         />
       </main>
 

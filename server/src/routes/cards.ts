@@ -501,9 +501,25 @@ async function queueRevokedCardSyncs(
       ? (await loadWebUntisActorSyncConfig(user.id, user.teacherId)).teacherShort
       : null;
 
+  const pupilNamesById = new Map<number, string>();
+  if (cardSyncable.length > 0) {
+    try {
+      const pupilsById = await findPupilsInClasses(
+        cardSyncable.map((row) => ({ pupilId: row.pupilId, classId: row.classId })),
+        { allowArchived: true },
+      );
+      for (const [pupilId, pupil] of pupilsById) {
+        if (pupil.fullName) pupilNamesById.set(pupilId, pupil.fullName);
+      }
+    } catch {
+      // Best-effort enrichment for WebUntis correction text; never block card revocation.
+    }
+  }
+
   await Promise.all(
-    cardSyncable.map((row) =>
-      reconcileWebUntisClassregDeletion(
+    cardSyncable.map((row) => {
+      const pupilName = pupilNamesById.get(row.pupilId);
+      return reconcileWebUntisClassregDeletion(
         {
           pupilId: row.pupilId,
           classId: row.classId,
@@ -513,12 +529,13 @@ async function queueRevokedCardSyncs(
           teacherUserId: user.id,
           teacherId: user.teacherId ?? null,
           teacherShort,
+          ...(pupilName ? { pupilName } : {}),
           allowServiceAccountFallback: true,
           sourceId: row.id,
         },
         { onlyIfUpsertExists: true },
-      ),
-    ),
+      );
+    }),
   );
 
   if (options.bulk) {

@@ -688,6 +688,21 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         return request("/webuntis/absences$suffix")
     }
 
+    suspend fun setWebUntisAutoSyncCards(enabled: Boolean): Boolean {
+        if (isDemoMode.value) {
+            currentUser.value = currentUser.value?.copy(webuntisAutoSyncCards = enabled)
+            return enabled
+        }
+        val body = buildJsonObject { put("enabled", enabled) }.toString()
+        val response: WebUntisAutoSyncResponse = request(
+            "/webuntis/auto-sync-cards",
+            method = "PUT",
+            bodyJson = body,
+        )
+        currentUser.value = currentUser.value?.copy(webuntisAutoSyncCards = response.webuntisAutoSyncCards)
+        return response.webuntisAutoSyncCards
+    }
+
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)
 
     override suspend fun getBehaviorTags(targetType: String?): List<BehaviorTag> {

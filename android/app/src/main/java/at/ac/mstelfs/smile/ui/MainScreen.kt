@@ -572,9 +572,14 @@ private fun AccountSheetContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val isDemoMode by api.isDemoMode.collectAsState()
+    val currentUser by api.currentUser.collectAsState()
+    val effectiveUser = currentUser ?: user
     var showHistory by remember { mutableStateOf(false) }
     var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
+    var savingAutoSync by remember { mutableStateOf(false) }
+    var autoSyncError by remember { mutableStateOf<String?>(null) }
 
     if (showHistory) {
         ReleaseHistoryContent(onBack = { showHistory = false })
@@ -582,6 +587,8 @@ private fun AccountSheetContent(
     }
 
     val docsBaseUrl = if (isDemoMode) null else ServerAddress.normalizeServerURL(api.baseURL)
+    val autoSyncEnabled = effectiveUser.webuntisAutoSyncCards == true
+    val isReadOnly = effectiveUser.viewAs == true
 
     Column(
         modifier = Modifier
@@ -591,11 +598,69 @@ private fun AccountSheetContent(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("Konto", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        AccountRow("Name", user.displayName)
-        AccountRow("Kürzel / Login", user.shortBadge)
-        AccountRow("Rolle", roleLabel(user.role))
+        AccountRow("Name", effectiveUser.displayName)
+        AccountRow("Kürzel / Login", effectiveUser.shortBadge)
+        AccountRow("Rolle", roleLabel(effectiveUser.role))
         AccountRow("Server", if (isDemoMode) "Demo-Modus (Offline)" else api.baseURL)
         AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
+        if (effectiveUser.role != "pupil") {
+            Spacer(modifier = Modifier.padding(vertical = 4.dp))
+            Text(
+                "WebUntis",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Karten automatisch ins Klassenbuch",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken. Standardmäßig deaktiviert.",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = autoSyncEnabled,
+                    enabled = !isReadOnly && !savingAutoSync,
+                    onCheckedChange = { nextEnabled ->
+                        if (savingAutoSync || isReadOnly) return@Switch
+                        savingAutoSync = true
+                        autoSyncError = null
+                        scope.launch {
+                            try {
+                                api.setWebUntisAutoSyncCards(nextEnabled)
+                            } catch (e: Exception) {
+                                autoSyncError = e.message ?: "Einstellung konnte nicht gespeichert werden."
+                            } finally {
+                                savingAutoSync = false
+                            }
+                        }
+                    },
+                )
+            }
+            if (autoSyncError != null) {
+                Text(
+                    autoSyncError!!,
+                    color = Color(0xFFFFB4AB),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+        }
         Spacer(modifier = Modifier.padding(vertical = 8.dp))
         androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
             Icon(Icons.Default.Refresh, contentDescription = null)
