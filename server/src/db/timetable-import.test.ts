@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseTimetableExport, weeklyHours } from './timetable-import.js';
 
 /**
@@ -12,7 +11,7 @@ import { parseTimetableExport, weeklyHours } from './timetable-import.js';
  * real file contains, including the legacy subject codes that made the hours lookup miss.
  */
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const repoRoot = path.resolve(here, '../../..');
 const exportPath = path.join(repoRoot, 'Stundenplan.TXT');
 const hasRealExport = fs.existsSync(exportPath);

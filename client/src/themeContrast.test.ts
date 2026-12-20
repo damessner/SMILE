@@ -176,6 +176,13 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
     fg: '--color-on-surface-variant',
     bg: '--color-surface-2',
   },
+  // Muted text & placeholder tokens across all five surface levels (WCAG 1.4.3 — >= 4.5:1)
+  ...SURFACE_LEVELS.map(({ name, token }) => ({
+    label: `on-surface-muted / ${name}`,
+    fg: '--color-on-surface-muted',
+    bg: token,
+  })),
+  { label: 'field-placeholder / field-bg', fg: '--field-placeholder', bg: '--field-bg' },
   // Heatmap & card counter tokens
   { label: 'heat-hot-fg / critical', fg: '--heat-hot-fg', bg: '--color-critical' },
   { label: 'card-count-green', fg: '--card-count-green-fg', bg: '--card-count-green-bg' },
@@ -230,5 +237,62 @@ describe('SMILE theme token WCAG AA contrast', () => {
     const segmentedRule = extractBlock(INDEX_CSS, /\.segmented\s*\{/);
     expect(segmentedRule).toContain('border: 1px solid var(--field-border)');
     expect(segmentedRule).not.toContain('var(--color-hairline)');
+  });
+
+  it('sets opacity: 1 on .field::placeholder so Firefox renders --field-placeholder at full contrast', () => {
+    const placeholderRule = extractBlock(INDEX_CSS, /\.field::placeholder\s*\{/);
+    expect(placeholderRule).toContain('color: var(--field-placeholder)');
+    expect(placeholderRule).toMatch(/opacity:\s*1\s*;/);
+  });
+
+  it('defines .row-absent with opaque surface-1, dashed hairline-strong border, and >= 4.5:1 text contrast across all themes', () => {
+    const rowAbsentRule = extractBlock(INDEX_CSS, /\.row-absent\s*\{/);
+    expect(rowAbsentRule).toContain('background-color: var(--color-surface-1)');
+    expect(rowAbsentRule).toContain('border-style: dashed');
+    expect(rowAbsentRule).toContain('border-color: var(--color-hairline-strong)');
+
+    for (const theme of THEMES) {
+      const bg = resolveToken('--color-surface-1', theme.tokens);
+      for (const fgToken of [
+        '--color-on-surface',
+        '--color-on-surface-variant',
+        '--color-on-surface-muted',
+        '--chip-muted-fg',
+      ]) {
+        const fg = resolveToken(fgToken, theme.tokens);
+        const ratio = contrastRatio(fg, bg);
+        expect(
+          ratio,
+          `${theme.name} .row-absent ${fgToken} (${fg}) on ${bg} has contrast ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+      }
+    }
+  });
+
+  it('defines .card-action-muted with opaque neutral surface, hairline-strong border, and >= 4.5:1 contrast across all themes', () => {
+    const baseRule = extractBlock(INDEX_CSS, /\.card-action-muted\s*\{/);
+    const hoverRule = extractBlock(INDEX_CSS, /\.card-action-muted:hover\s*\{/);
+
+    expect(baseRule).toContain('background-color: var(--color-surface-1)');
+    expect(baseRule).toContain('var(--color-hairline-strong)');
+    expect(baseRule).toContain('color: var(--color-on-surface-variant)');
+    expect(hoverRule).toContain('background-color: var(--color-surface-2)');
+    expect(hoverRule).toContain('color: var(--color-on-surface)');
+
+    for (const theme of THEMES) {
+      const baseFg = resolveToken('--color-on-surface-variant', theme.tokens);
+      const baseBg = resolveToken('--color-surface-1', theme.tokens);
+      expect(
+        contrastRatio(baseFg, baseBg),
+        `${theme.name} .card-action-muted default contrast`,
+      ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+
+      const hoverFg = resolveToken('--color-on-surface', theme.tokens);
+      const hoverBg = resolveToken('--color-surface-2', theme.tokens);
+      expect(
+        contrastRatio(hoverFg, hoverBg),
+        `${theme.name} .card-action-muted:hover contrast`,
+      ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+    }
   });
 });

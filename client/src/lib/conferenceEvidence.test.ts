@@ -225,3 +225,13 @@ describe('Conference evidence bars carry their own subject colour', () => {
     expect(bar.fillColor).toBe('bg-surface-highest');
   });
 });
+
+describe('getRankVisuals non-color shortLabel monograms', () => {
+  it('returns distinct shortLabel values for every rank and pending state', () => {
+    expect(getRankVisuals('Meister').shortLabel).toBe('M');
+    expect(getRankVisuals('Geselle').shortLabel).toBe('G');
+    expect(getRankVisuals('Lehrling').shortLabel).toBe('L');
+    expect(getRankVisuals(null).shortLabel).toBe('–');
+    expect(getRankVisuals(undefined).shortLabel).toBe('–');
+  });
+});

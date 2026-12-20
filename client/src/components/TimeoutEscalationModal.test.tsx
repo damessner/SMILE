@@ -1,12 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TimeoutEscalationModal } from './TimeoutEscalationModal';
+import {
+  TimeoutEscalationModal,
+  datetimeLocalToIso,
+  isoToViennaDatetimeLocal,
+} from './TimeoutEscalationModal';
 import { getTimeoutEscalations, updateTimeoutEscalation } from '../services/api';
 
 vi.mock('../services/api', () => ({
   getTimeoutEscalations: vi.fn(),
-  acknowledgeTimeoutEscalation: vi.fn(),
   updateTimeoutEscalation: vi.fn(),
 }));
 
@@ -121,7 +124,7 @@ describe('TimeoutEscalationModal', () => {
           milestoneCount: 3,
           status: 'contact_pending',
           contactChannel: 'phone',
-          logContactAttempt: true,
+          logContactAttempt: false,
           notes: 'Mutter erreicht',
         }),
       ),
@@ -236,5 +239,392 @@ describe('TimeoutEscalationModal', () => {
       ),
     );
     expect(onUpdated).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves dirty card inputs and keeps modal mounted when smile:timeouts-updated fires', async () => {
+    const initialEscalation = {
+      id: 'esc-10',
+      pupilId: 10,
+      pupilName: 'Lukas Berger',
+      classId: 3,
+      className: '2A',
+      milestoneCount: 3,
+      totalTimeouts: 3,
+      status: 'open' as const,
+      contactChannel: null,
+      contactAttempts: 0,
+      scheduledFor: null,
+      notes: null,
+      updatedAt: '2026-12-11T09:00:00.000Z',
+      timeoutsHistory: [],
+    };
+
+    vi.mocked(getTimeoutEscalations)
+      .mockResolvedValueOnce({
+        pendingEscalations: [initialEscalation],
+        handledEscalations: [],
+        totalPendingCount: 1,
+      })
+      .mockResolvedValueOnce({
+        pendingEscalations: [initialEscalation],
+        handledEscalations: [],
+        totalPendingCount: 1,
+      });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    expect(await screen.findByText('Lukas Berger')).toBeInTheDocument();
+
+    const channelSelect = screen.getByLabelText('Kontaktkanal') as HTMLSelectElement;
+    const scheduleInput = screen.getByLabelText('Nachholtermin') as HTMLInputElement;
+    const notesInput = screen.getByLabelText('Notizen') as HTMLInputElement;
+
+    await userEvent.selectOptions(channelSelect, 'phone');
+    fireEvent.change(scheduleInput, { target: { value: '2026-12-15T14:00' } });
+    await userEvent.type(notesInput, 'Mutter ruft heute Nachmittag zurück');
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
+    });
+
+    await waitFor(() => expect(getTimeoutEscalations).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByText('Lade Time-Out-Eskalationen...')).toBeNull();
+    expect(channelSelect.value).toBe('phone');
+    expect(scheduleInput.value).toBe('2026-12-15T14:00');
+    expect(notesInput.value).toBe('Mutter ruft heute Nachmittag zurück');
+    expect(screen.queryByRole('button', { name: 'Übernehmen' })).toBeNull();
+  });
+
+  it('shows inline background-sync notice with Übernehmen when a dirty card changes on the server', async () => {
+    vi.mocked(getTimeoutEscalations)
+      .mockResolvedValueOnce({
+        pendingEscalations: [
+          {
+            id: 'esc-10',
+            pupilId: 10,
+            pupilName: 'Lukas Berger',
+            classId: 3,
+            className: '2A',
+            milestoneCount: 3,
+            totalTimeouts: 3,
+            status: 'contact_pending',
+            contactChannel: 'phone',
+            contactAttempts: 1,
+            parentContactedAt: '2026-12-11T09:15:00.000Z',
+            scheduledFor: '2026-12-15T13:00:00.000Z',
+            notes: 'Erster Kontakt',
+            updatedAt: '2026-12-11T09:15:00.000Z',
+            timeoutsHistory: [],
+          },
+        ],
+        handledEscalations: [],
+        totalPendingCount: 1,
+      })
+      .mockResolvedValueOnce({
+        pendingEscalations: [
+          {
+            id: 'esc-10',
+            pupilId: 10,
+            pupilName: 'Lukas Berger',
+            classId: 3,
+            className: '2A',
+            milestoneCount: 3,
+            totalTimeouts: 3,
+            status: 'scheduled',
+            contactChannel: 'email',
+            contactAttempts: 2,
+            parentContactedAt: '2026-12-11T10:00:00.000Z',
+            scheduledFor: '2026-12-16T14:00:00.000Z',
+            notes: 'Von Kollegin aktualisiert',
+            updatedAt: '2026-12-11T10:00:00.000Z',
+            timeoutsHistory: [],
+          },
+        ],
+        handledEscalations: [],
+        totalPendingCount: 1,
+      });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'In Bearbeitung (1)' })).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'In Bearbeitung (1)' }));
+
+    const notesInput = screen.getByLabelText('Notizen') as HTMLInputElement;
+    await userEvent.clear(notesInput);
+    await userEvent.type(notesInput, 'Meine ungespeicherte Notiz');
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Im Hintergrund aktualisiert – ungespeicherte Eingaben bleiben erhalten.'),
+      ).toBeInTheDocument(),
+    );
+
+    // Local dirty draft remains intact until Übernehmen is clicked.
+    expect(notesInput.value).toBe('Meine ungespeicherte Notiz');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Übernehmen' }));
+
+    expect(notesInput.value).toBe('Von Kollegin aktualisiert');
+    expect((screen.getByLabelText('Kontaktkanal') as HTMLSelectElement).value).toBe('email');
+    expect((screen.getByLabelText('Nachholtermin') as HTMLInputElement).value).toBe(
+      '2026-12-16T15:00',
+    );
+    expect(screen.queryByRole('button', { name: 'Übernehmen' })).toBeNull();
+  });
+
+  it('preserves unsaved edits on another expanded card when saving one card', async () => {
+    const lukas = {
+      id: 'esc-10',
+      pupilId: 10,
+      pupilName: 'Lukas Berger',
+      classId: 3,
+      className: '2A',
+      milestoneCount: 3,
+      totalTimeouts: 3,
+      status: 'contact_pending' as const,
+      contactChannel: 'phone' as const,
+      contactAttempts: 1,
+      parentContactedAt: '2026-12-11T09:15:00.000Z',
+      scheduledFor: null,
+      notes: 'Lukas Alt',
+      updatedAt: '2026-12-11T09:15:00.000Z',
+      timeoutsHistory: [],
+    };
+    const sofia = {
+      id: 'esc-11',
+      pupilId: 11,
+      pupilName: 'Sofia Gruber',
+      classId: 4,
+      className: '3B',
+      milestoneCount: 3,
+      totalTimeouts: 3,
+      status: 'contact_pending' as const,
+      contactChannel: 'email' as const,
+      contactAttempts: 1,
+      parentContactedAt: '2026-12-11T08:00:00.000Z',
+      scheduledFor: null,
+      notes: 'Sofia Alt',
+      updatedAt: '2026-12-11T08:00:00.000Z',
+      timeoutsHistory: [],
+    };
+
+    vi.mocked(getTimeoutEscalations)
+      .mockResolvedValueOnce({
+        pendingEscalations: [lukas, sofia],
+        handledEscalations: [],
+        totalPendingCount: 2,
+      })
+      .mockResolvedValueOnce({
+        pendingEscalations: [
+          { ...lukas, notes: 'Lukas Neu', updatedAt: '2026-12-11T10:30:00.000Z' },
+          sofia,
+        ],
+        handledEscalations: [],
+        totalPendingCount: 2,
+      });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'In Bearbeitung (2)' })).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'In Bearbeitung (2)' }));
+
+    // Expand second card (Sofia) while first card (Lukas) is already expanded.
+    await userEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }));
+
+    const lukasSection = screen.getByText('Lukas Berger').closest('section')!;
+    const sofiaSection = screen.getByText('Sofia Gruber').closest('section')!;
+
+    const lukasNotes = within(lukasSection).getByLabelText('Notizen') as HTMLInputElement;
+    const sofiaNotes = within(sofiaSection).getByLabelText('Notizen') as HTMLInputElement;
+
+    await userEvent.clear(lukasNotes);
+    await userEvent.type(lukasNotes, 'Lukas Neu');
+    await userEvent.clear(sofiaNotes);
+    await userEvent.type(sofiaNotes, 'Sofia Entwurf bleibt erhalten');
+
+    await userEvent.click(within(lukasSection).getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(getTimeoutEscalations).toHaveBeenCalledTimes(2));
+
+    expect(lukasNotes.value).toBe('Lukas Neu');
+    expect(sofiaNotes.value).toBe('Sofia Entwurf bleibt erhalten');
+  });
+
+  it('separates Speichern (logContactAttempt: false) from + Kontaktversuch (logContactAttempt: true) and disables + Kontaktversuch without a channel', async () => {
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: 'esc-20',
+          pupilId: 20,
+          pupilName: 'Jonas Kral',
+          classId: 5,
+          className: '4A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'contact_pending',
+          contactChannel: null,
+          contactAttempts: 1,
+          parentContactedAt: '2026-12-11T09:15:00.000Z',
+          scheduledFor: null,
+          notes: 'Initiale Notiz',
+          updatedAt: '2026-12-11T09:15:00.000Z',
+          timeoutsHistory: [],
+        },
+      ],
+      handledEscalations: [],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'In Bearbeitung (1)' })).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'In Bearbeitung (1)' }));
+
+    const logAttemptBtn = screen.getByRole('button', { name: '+ Kontaktversuch' });
+    const saveBtn = screen.getByRole('button', { name: 'Speichern' });
+
+    // Disabled until a Kontaktkanal is selected.
+    expect(logAttemptBtn).toBeDisabled();
+
+    await userEvent.selectOptions(screen.getByLabelText('Kontaktkanal'), 'phone');
+    expect(logAttemptBtn).toBeEnabled();
+
+    await userEvent.click(saveBtn);
+    await waitFor(() =>
+      expect(updateTimeoutEscalation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          pupilId: 20,
+          milestoneCount: 3,
+          contactChannel: 'phone',
+          logContactAttempt: false,
+        }),
+      ),
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText('Kontaktkanal'), 'phone');
+    await userEvent.click(logAttemptBtn);
+    await waitFor(() =>
+      expect(updateTimeoutEscalation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          pupilId: 20,
+          milestoneCount: 3,
+          contactChannel: 'phone',
+          logContactAttempt: true,
+        }),
+      ),
+    );
+  });
+
+  it('round-trips isoToViennaDatetimeLocal and datetimeLocalToIso across CET (winter) and CEST (summer) offsets', () => {
+    // Winter: CET (UTC+1) -> 13:00Z is 14:00 Vienna wall-clock
+    const winterIso = '2026-12-15T13:00:00.000Z';
+    const winterLocal = isoToViennaDatetimeLocal(winterIso);
+    expect(winterLocal).toBe('2026-12-15T14:00');
+    expect(datetimeLocalToIso(winterLocal)).toBe(winterIso);
+
+    // Summer: CEST (UTC+2) -> 12:00Z is 14:00 Vienna wall-clock
+    const summerIso = '2026-07-15T12:00:00.000Z';
+    const summerLocal = isoToViennaDatetimeLocal(summerIso);
+    expect(summerLocal).toBe('2026-07-15T14:00');
+    expect(datetimeLocalToIso(summerLocal)).toBe(summerIso);
+
+    // Midnight boundary in CET
+    const midnightIso = '2026-01-10T23:00:00.000Z';
+    const midnightLocal = isoToViennaDatetimeLocal(midnightIso);
+    expect(midnightLocal).toBe('2026-01-11T00:00');
+    expect(datetimeLocalToIso(midnightLocal)).toBe(midnightIso);
+
+    // Invalid / empty inputs
+    expect(datetimeLocalToIso('')).toBeNull();
+    expect(datetimeLocalToIso('2026-02-30T10:00')).toBeNull();
+    expect(datetimeLocalToIso('not-a-date')).toBeNull();
+  });
+
+  it('pairs aria-expanded and aria-controls with rendered panel IDs on active and completed escalation cards', async () => {
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [],
+        },
+      ],
+      handledEscalations: [
+        {
+          id: 'esc-1',
+          pupilId: 12,
+          pupilName: 'Mia Hofbauer',
+          classId: 4,
+          className: '3B',
+          milestoneCount: 6,
+          totalTimeouts: 6,
+          status: 'completed',
+          handledAt: '2026-12-09T14:30:00.000Z',
+          completedAt: '2026-12-09T14:30:00.000Z',
+          handledByShort: 'MED',
+          handledByName: 'Dir. Messner',
+          timeoutsHistory: [],
+        },
+      ],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    // Active card starts expanded (first item auto-expands)
+    const activeToggle = await screen.findByRole('button', { name: 'Ausblenden' });
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'true');
+    const activePanelId = activeToggle.getAttribute('aria-controls');
+    expect(activePanelId).toBe('active-escalation-details-10-3');
+    expect(document.getElementById(activePanelId!)).toBeInTheDocument();
+
+    // Collapsing active card updates aria-expanded and removes panel
+    await userEvent.click(activeToggle);
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(activePanelId!)).toBeNull();
+
+    // Switch to completed tab
+    await userEvent.click(screen.getByRole('tab', { name: 'Erledigt (1)' }));
+    const editBtn = screen.getByRole('button', { name: 'Bearbeiten' });
+    const reopenBtn = screen.getByRole('button', { name: 'Wieder öffnen' });
+
+    expect(editBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(editBtn).toHaveAttribute('aria-controls', 'completed-escalation-edit-12-6');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(reopenBtn).toHaveAttribute('aria-controls', 'completed-escalation-reopen-12-6');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeNull();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeNull();
+
+    // Open edit panel
+    await userEvent.click(editBtn);
+    expect(editBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeInTheDocument();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeNull();
+
+    // Open reopen panel (closes edit panel)
+    await userEvent.click(reopenBtn);
+    expect(editBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(reopenBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('completed-escalation-edit-12-6')).toBeNull();
+    expect(document.getElementById('completed-escalation-reopen-12-6')).toBeInTheDocument();
   });
 });

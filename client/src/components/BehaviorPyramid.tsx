@@ -116,8 +116,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       description: 'Vorbildliches Verhalten und Engagement',
       sizeClass: 'flex-1',
       activeClass: 'bg-emerald-500/20 text-positive border-emerald-500/40 font-bold shadow-sm',
-      inactiveClass:
-        'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-positive',
+      inactiveClass: 'bg-surface-1 text-on-surface-muted border-hairline/80 hover:text-positive',
       Icon: Crown,
     },
     {
@@ -127,7 +126,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       description: 'Zuverlässiges Regelverhalten',
       sizeClass: 'h-24 md:h-28',
       activeClass: 'bg-sky-500/20 text-info border-sky-500/40 font-bold shadow-sm',
-      inactiveClass: 'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-info',
+      inactiveClass: 'bg-surface-1 text-on-surface-muted border-hairline/80 hover:text-info',
       Icon: Star,
     },
     {
@@ -137,8 +136,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       description: 'Wiederholte Regelverstöße / Mitteilungsheft',
       sizeClass: 'h-24 md:h-28',
       activeClass: 'bg-amber-500/20 text-caution border-amber-500/40 font-bold shadow-sm',
-      inactiveClass:
-        'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-caution',
+      inactiveClass: 'bg-surface-1 text-on-surface-muted border-hairline/80 hover:text-caution',
       Icon: AlertTriangle,
     },
     {
@@ -148,8 +146,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
       description: 'Schwerwiegende Verstöße, Time-Outs, Direktion',
       sizeClass: 'flex-1',
       activeClass: 'bg-rose-500/25 text-critical border-rose-500/45 font-bold shadow-sm',
-      inactiveClass:
-        'bg-surface-1/40 text-on-surface-muted/80 border-hairline/80 hover:text-critical',
+      inactiveClass: 'bg-surface-1 text-on-surface-muted border-hairline/80 hover:text-critical',
       Icon: ShieldAlert,
     },
   ];
@@ -225,7 +222,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               >
                 <Icon className="w-4 h-4 mb-0.5 shrink-0" aria-hidden="true" />
                 <span className="leading-tight break-words max-w-full">{bracket.displayLabel}</span>
-                <span className="text-2xs font-normal opacity-80 leading-tight tabular mt-0.5">
+                <span className="text-2xs font-normal leading-tight tabular mt-0.5">
                   {bracket.range}
                 </span>
                 <span className="sr-only"> — {bracket.description}</span>
@@ -269,7 +266,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
+                <div className="flex items-center gap-1.5 shrink-0 text-2xs">
                   <span className="hidden sm:inline text-2xs text-positive">
                     {stage.thresholdLabel}
                   </span>
@@ -348,7 +345,7 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 text-2xs opacity-80 group-hover:opacity-100">
+                <div className="flex items-center gap-1.5 shrink-0 text-2xs">
                   <span className="hidden sm:inline text-2xs text-critical">
                     {stage.thresholdLabel}
                   </span>

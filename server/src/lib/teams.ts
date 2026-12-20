@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db, getPool } from '../db/index.js';
 import { behaviorCards, finalRanks, pupils, schoolClasses, teachers } from '../db/schema.js';
+import { runWithBoundedConcurrency } from './bounded-concurrency.js';
 import { demoteBy, isRank, type Rank } from './ranking.js';
 import { getLatestRound } from './rounds.js';
 import { formatViennaTime } from './notification-format.js';
@@ -244,12 +245,6 @@ export function buildBeforeAndAfterCards(
 
 const MAX_RANK_NOTIFICATION_CONCURRENCY = 5;
 
-interface PreloadedRankContext {
-  round?: Awaited<ReturnType<typeof getLatestRound>>;
-  hasConfirmedRank?: boolean;
-  confirmedRank?: string | null;
-}
-
 interface EvaluationRow {
   pupil_id?: number;
   class_id?: number;
@@ -299,198 +294,8 @@ function rankChangeFromEvaluationRows(
   return rankChangeFromSuggestion(suggestion, beforeDemotionSteps, afterDemotionSteps);
 }
 
-/**
- * Compute the pupil-level rank change for a card event.
- *
- * Ranks are a pupil property, not a per-subject value. When the conference has
- * already confirmed a `final_ranks` decision for this round, only cards whose
- * consequence threshold is crossed *after* `confirmedAt` change the rank (preventing
- * double-demotion for pre-conference cards while ensuring post-conference red cards
- * and 3-yellow-card thresholds downgrade and notify properly). Before conference
- * confirmation, the base is the hours-weighted suggestion from submitted votes.
- */
-export async function computePupilRankChange(
-  pupilId: number,
-  classId: number,
-  beforeDemotionSteps: number,
-  afterDemotionSteps: number,
-  preloaded?: PreloadedRankContext,
-): Promise<PupilRankChange | null> {
-  if (beforeDemotionSteps === afterDemotionSteps) return null;
-
-  const round = preloaded && 'round' in preloaded ? preloaded.round : await getLatestRound();
-  if (!round) return null;
-
-  if (preloaded?.hasConfirmedRank !== undefined) {
-    if (preloaded.hasConfirmedRank && preloaded.confirmedRank && isRank(preloaded.confirmedRank)) {
-      return rankChangeFromSuggestion(
-        preloaded.confirmedRank,
-        beforeDemotionSteps,
-        afterDemotionSteps,
-      );
-    }
-  } else {
-    const confirmed = await db
-      .select({ rank: finalRanks.rank })
-      .from(finalRanks)
-      .where(
-        and(
-          eq(finalRanks.roundId, round.id),
-          eq(finalRanks.pupilId, pupilId),
-          eq(finalRanks.classId, classId),
-        ),
-      )
-      .limit(1);
-    if (confirmed.length > 0 && isRank(confirmed[0]!.rank)) {
-      return rankChangeFromSuggestion(confirmed[0]!.rank, beforeDemotionSteps, afterDemotionSteps);
-    }
-  }
-
-  const evals = await getPool().query<EvaluationRow>(
-    `SELECT teacher_id, subject_code, proposed_status, is_submitted
-       FROM evaluations
-      WHERE pupil_id = $1 AND class_id = $2 AND round_id = $3`,
-    [pupilId, classId, round.id],
-  );
-  if (evals.rows.length === 0) return null;
-
-  const hoursRes = await getPool().query<{
-    teacher_id: number;
-    subject_code: string;
-    hours: number;
-  }>(
-    `SELECT teacher_id, UPPER(TRIM(subject_code)) AS subject_code, COUNT(*)::int AS hours
-       FROM timetable_lessons
-      WHERE class_id = $1
-      GROUP BY teacher_id, UPPER(TRIM(subject_code))`,
-    [classId],
-  );
-  const hoursMap = new Map<string, number>();
-  const totalHoursMap = new Map<number, number>();
-  for (const row of hoursRes.rows) {
-    hoursMap.set(`${row.teacher_id}_${row.subject_code}`, row.hours);
-    totalHoursMap.set(row.teacher_id, (totalHoursMap.get(row.teacher_id) ?? 0) + row.hours);
-  }
-
-  return rankChangeFromEvaluationRows(
-    evals.rows,
-    hoursMap,
-    totalHoursMap,
-    beforeDemotionSteps,
-    afterDemotionSteps,
-  );
-}
-
 function cleanTeacherNote(note: string | null | undefined): string | null {
   return note?.replace(/^\[TIME-OUT LW\]\s*(Arbeitsauftrag:\s*)?/i, '').trim() || null;
-}
-
-async function loadRedCardMessage(event: RedCardRankChangeEvent): Promise<RedCardMessage | null> {
-  const [pupil] = await db
-    .select({ fullName: pupils.fullName })
-    .from(pupils)
-    .where(eq(pupils.id, event.pupilId))
-    .limit(1);
-  if (!pupil) return null;
-
-  const [schoolClass] = await db
-    .select({ name: schoolClasses.name })
-    .from(schoolClasses)
-    .where(eq(schoolClasses.id, event.classId))
-    .limit(1);
-
-  let actorName = 'Schulleitung';
-  if (event.actorTeacherId !== null) {
-    const [teacher] = await db
-      .select({ fullName: teachers.fullName })
-      .from(teachers)
-      .where(eq(teachers.id, event.actorTeacherId))
-      .limit(1);
-    actorName = teacher?.fullName ?? 'Unbekannt';
-  }
-
-  const round = await getLatestRound();
-  if (!round) return null;
-
-  const activeCards = await db
-    .select({
-      id: behaviorCards.id,
-      cardType: behaviorCards.cardType,
-      createdAt: behaviorCards.createdAt,
-    })
-    .from(behaviorCards)
-    .where(
-      and(
-        eq(behaviorCards.pupilId, event.pupilId),
-        inArray(behaviorCards.cardType, ['red', 'yellow']),
-        isNull(behaviorCards.revokedAt),
-      ),
-    )
-    .orderBy(desc(behaviorCards.createdAt));
-
-  const confirmedRows = await db
-    .select({ rank: finalRanks.rank, confirmedAt: finalRanks.confirmedAt })
-    .from(finalRanks)
-    .where(
-      and(
-        eq(finalRanks.roundId, round.id),
-        eq(finalRanks.pupilId, event.pupilId),
-        eq(finalRanks.classId, event.classId),
-      ),
-    )
-    .limit(1);
-  const confirmedRow = confirmedRows[0];
-  const confirmedAt = confirmedRow?.confirmedAt ?? null;
-
-  const { before, after } = buildBeforeAndAfterCards(activeCards, event);
-  const beforeSteps = effectiveCardDemotionSteps(before, round, confirmedAt);
-  const afterSteps = effectiveCardDemotionSteps(after, round, confirmedAt);
-  if (beforeSteps === afterSteps) return null;
-
-  const rankChange = await computePupilRankChange(
-    event.pupilId,
-    event.classId,
-    beforeSteps,
-    afterSteps,
-    {
-      round,
-      hasConfirmedRank: confirmedRows.length > 0,
-      confirmedRank: confirmedRow?.rank ?? null,
-    },
-  );
-  if (!rankChange) return null;
-
-  return {
-    direction: event.direction,
-    pupilName: pupil.fullName,
-    className: schoolClass?.name ?? '—',
-    actorName,
-    source: event.source,
-    rankChange,
-    note: cleanTeacherNote(event.note),
-    retroactive: event.retroactive === true,
-    occurredAt: event.occurredAt ?? new Date(),
-  };
-}
-
-async function runWithBoundedConcurrency<T>(
-  items: ReadonlyArray<T>,
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  if (items.length === 0) return;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-  let nextIndex = 0;
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
-        const item = items[nextIndex];
-        nextIndex += 1;
-        if (item === undefined) continue;
-        await worker(item);
-      }
-    }),
-  );
 }
 
 async function loadRedCardMessages(
@@ -751,19 +556,7 @@ async function loadRedCardMessages(
  * card causes no second demotion message).
  */
 export function queueRedCardRankChange(event: RedCardRankChangeEvent): void {
-  const teamsConfigured = config.teams.notificationsEnabled && Boolean(config.teams.webhookUrl);
-  if (!teamsConfigured && !isEmailConfigured()) return;
-
-  void (async () => {
-    const message = await loadRedCardMessage(event);
-    if (!message) return;
-    await Promise.all([postTeamsCard(buildRedCardCard(message)), sendRedCardEmail(message)]);
-  })().catch((error) => {
-    // Do not log the webhook URL, SMTP password or pupil data. A failed
-    // notification is visible in the journal only by its error class.
-    const name = error instanceof Error ? error.name : 'UnknownError';
-    console.warn(`[notifications] rank-change notification skipped (${name})`);
-  });
+  queueRedCardRankChanges([event]);
 }
 
 /**

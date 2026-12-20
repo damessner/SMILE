@@ -1265,4 +1265,848 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     });
     expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
   });
+
+  it('announces share-link copy, pupil table search counts/empty state, and drill-down drawer status without moving focus', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    let resolveIncidents: ((payload: unknown) => void) | undefined;
+    (api.getStatisticsIncidents as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveIncidents = resolve;
+        }),
+    );
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText('Schulstatistik');
+
+    // 1. Share-link copy confirmation in persistent sr-only LiveRegion without moving focus
+    const copyButton = screen.getByRole('button', { name: /Link kopieren/i });
+    const statusRegionsBefore = screen.getAllByRole('status');
+    expect(statusRegionsBefore.length).toBeGreaterThanOrEqual(2);
+    for (const region of statusRegionsBefore) {
+      expect(region).toHaveAttribute('aria-atomic', 'true');
+      expect(region).toHaveClass('sr-only');
+    }
+
+    copyButton.focus();
+    await userEvent.click(copyButton);
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('status')
+          .some((el) => el.textContent?.includes('Link in die Zwischenablage kopiert.')),
+      ).toBe(true);
+    });
+    expect(document.activeElement).toBe(copyButton);
+
+    // 2. Pupil table search announces debounced match count and empty state without moving focus
+    const searchInput = screen.getByLabelText('Schüler nach Name suchen');
+    searchInput.focus();
+    await userEvent.type(searchInput, 'Anna');
+    await waitFor(
+      () => {
+        expect(
+          screen
+            .getAllByRole('status')
+            .some((el) => el.textContent?.includes('1 Schüler gefunden.')),
+        ).toBe(true);
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    await userEvent.clear(searchInput);
+    await userEvent.type(searchInput, 'Niemand');
+    await waitFor(
+      () => {
+        expect(
+          screen
+            .getAllByRole('status')
+            .some((el) => el.textContent?.includes('Keine Schüler gefunden.')),
+        ).toBe(true);
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    // 3. Drill-down drawer announces loading, match count, and empty state without moving focus
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
+    await userEvent.click(cellBtn);
+
+    const drawer = await screen.findByRole('complementary', { name: 'Vorfallsdetails' });
+    const drawerStatus = within(drawer).getByRole('status');
+    expect(drawerStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(drawerStatus).toHaveClass('sr-only');
+    expect(drawerStatus).toHaveTextContent('Vorfälle werden geladen');
+
+    resolveIncidents?.({
+      items: [
+        {
+          id: 'inc-1',
+          source: 'card',
+          type: 'yellow',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MK',
+          tagId: 'tag-1',
+          tagLabel: 'Störung',
+          note: 'Zwischenrufen',
+          timestamp: new Date(2026, 10, 3, 10, 0, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+        {
+          id: 'inc-2',
+          source: 'card',
+          type: 'red',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'SL',
+          tagId: 'tag-1',
+          tagLabel: 'Störung',
+          note: 'Wiederholte Störung',
+          timestamp: new Date(2026, 10, 3, 10, 15, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    await waitFor(
+      () => {
+        expect(drawerStatus).toHaveTextContent('2 Vorfälle gefunden.');
+      },
+      { timeout: 1000 },
+    );
+
+    // Search inside drawer for zero matches
+    (api.getStatisticsIncidents as any).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    const drawerSearch = within(drawer).getByLabelText('Vorfälle durchsuchen');
+    drawerSearch.focus();
+    await userEvent.type(drawerSearch, 'unbekannt');
+
+    await waitFor(
+      () => {
+        expect(drawerStatus).toHaveTextContent(
+          'Keine passenden Vorfälle für diesen Filter gefunden.',
+        );
+      },
+      { timeout: 1500 },
+    );
+    expect(document.activeElement).toBe(drawerSearch);
+    expect(within(drawer).getByRole('status')).toBe(drawerStatus);
+  });
+
+  it('opens and toggles the drill-down drawer from card-type KPI tiles and legend chips while keeping Positiv-Anteil static', async () => {
+    const user = userEvent.setup();
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [
+        {
+          id: 'inc-yellow-1',
+          source: 'card',
+          type: 'yellow',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MED',
+          tagId: 'tag-stoerung',
+          tagLabel: 'Unterrichtsstörung',
+          note: 'Zwischenrufen',
+          timestamp: new Date(2026, 10, 3, 10, 15, 0).toISOString(),
+          weekday: 2,
+          period: 3,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText('Schulstatistik');
+
+    // Positiv-Anteil remains a static non-interactive container (not a button)
+    const positiveShareHeading = screen.getByText(/Positiv-Anteil/i);
+    expect(positiveShareHeading.closest('button')).toBeNull();
+    await user.click(positiveShareHeading);
+    expect(
+      screen.queryByRole('complementary', { name: 'Vorfallsdetails' }),
+    ).not.toBeInTheDocument();
+
+    // Clicking the Gelb KPI tile opens the drawer filtered by cardType=yellow
+    const yellowKpiBtn = screen.getByRole('button', { name: /Gelb: 2 Gelbe Karten/i });
+    const yellowLegendBtn = screen.getByRole('button', { name: 'Gelb: 2' });
+    expect(yellowKpiBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(yellowLegendBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(yellowKpiBtn);
+
+    expect(yellowKpiBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(yellowLegendBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Vorfälle: Gelbe Karte')).toBeInTheDocument();
+    expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        classId: '10',
+        cardType: 'yellow',
+      }),
+    );
+    expect(window.location.search).toContain('cardType=yellow');
+
+    // Clicking the active Gelb legend chip toggles the drawer closed
+    await user.click(yellowLegendBtn);
+    expect(
+      screen.queryByRole('complementary', { name: 'Vorfallsdetails' }),
+    ).not.toBeInTheDocument();
+    expect(yellowKpiBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(yellowLegendBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(window.location.search).not.toContain('cardType=');
+
+    // Clicking the Time-Out legend chip opens the drawer for timeout
+    const timeoutLegendBtn = screen.getByRole('button', { name: 'Time-Out: 1' });
+    const timeoutKpiBtn = screen.getByRole('button', { name: /Time-Out: 1 Time-Out Vorfälle/i });
+    await user.click(timeoutLegendBtn);
+    expect(timeoutLegendBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(timeoutKpiBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Vorfälle: Time-Out')).toBeInTheDocument();
+    expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        classId: '10',
+        cardType: 'timeout',
+      }),
+    );
+  });
+
+  it('exports multi-page filtered incidents as UTF-8 BOM CSV with formula escaping and disables export when empty', async () => {
+    const user = userEvent.setup();
+    const makeIncident = (
+      id: string,
+      overrides: Partial<api.StatisticsIncidentItem> = {},
+    ): api.StatisticsIncidentItem => ({
+      id,
+      source: 'card',
+      type: 'yellow',
+      pupilId: 2,
+      pupilName: 'Ben Problem',
+      classId: 10,
+      className: '3a',
+      teacherShort: 'MED',
+      tagId: 'tag-1',
+      tagLabel: 'Unterrichtsstörung',
+      note: 'Hinweis',
+      timestamp: new Date(2026, 4, 12, 9, 5, 0).toISOString(),
+      weekday: 2,
+      period: 2,
+      ...overrides,
+    });
+
+    (api.getStatisticsIncidents as any).mockImplementation(
+      async (params: api.StatisticsIncidentsParams) => {
+        if (params.cardType === 'cooldown') {
+          return { items: [], total: 0, limit: params.limit ?? 50, offset: 0, hasMore: false };
+        }
+        if (params.limit === 200 && (params.offset ?? 0) === 0) {
+          return {
+            items: [
+              makeIncident('p1', {
+                pupilName: '=SUM(A1:A2)',
+                note: '+cmd|calc',
+                tagLabel: '-danger',
+                teacherShort: '@MED',
+              }),
+              makeIncident('p2', { pupilName: 'Lena Weber', note: 'Seite 1 Eintrag 2' }),
+            ],
+            total: 3,
+            limit: 200,
+            offset: 0,
+            hasMore: true,
+          };
+        }
+        if (params.limit === 200 && params.offset === 2) {
+          return {
+            items: [
+              makeIncident('p3', {
+                pupilName: 'Jonas Gruber',
+                className: '2c',
+                note: 'Seite 2 Eintrag',
+                weekday: 4,
+                period: 5,
+              }),
+            ],
+            total: 3,
+            limit: 200,
+            offset: 2,
+            hasMore: false,
+          };
+        }
+        return {
+          items: [makeIncident('p1')],
+          total: 3,
+          limit: 50,
+          offset: 0,
+          hasMore: true,
+        };
+      },
+    );
+
+    let capturedBlob: Blob | null = null;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      capturedBlob = blob as Blob;
+      return 'blob:mock-incidents-csv';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const originalCreateElement = document.createElement.bind(document);
+    const anchors: HTMLAnchorElement[] = [];
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions,
+    ) => {
+      const el = originalCreateElement(tagName, options);
+      if (tagName.toLowerCase() === 'a') anchors.push(el as HTMLAnchorElement);
+      return el;
+    }) as typeof document.createElement);
+
+    try {
+      render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+      await screen.findByText('Schulstatistik');
+
+      // Open empty cooldown drawer -> CSV exportieren is disabled
+      await user.click(screen.getByRole('button', { name: 'Cool-Down: 1' }));
+      await screen.findByText('Vorfälle: Cool-Down');
+      const drawer = screen.getByRole('complementary', { name: 'Vorfallsdetails' });
+      const emptyExportBtn = within(drawer).getByRole('button', { name: /CSV exportieren/i });
+      expect(emptyExportBtn).toBeDisabled();
+
+      // Switch to yellow drawer with 3 items across 2 export pages
+      await user.click(screen.getByRole('button', { name: /Gelb: 2 Gelbe Karten/i }));
+      await screen.findByText('Vorfälle: Gelbe Karte');
+      const exportBtn = within(drawer).getByRole('button', { name: /CSV exportieren/i });
+      await waitFor(() => expect(exportBtn).toBeEnabled());
+
+      await user.click(exportBtn);
+
+      await waitFor(() => {
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({ cardType: 'yellow', limit: 200, offset: 0 }),
+      );
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({ cardType: 'yellow', limit: 200, offset: 2 }),
+      );
+      expect(anchors.at(-1)?.download).toBe('schulstatistik_vorfaelle_10_yellow.csv');
+      expect(capturedBlob).not.toBeNull();
+
+      const csvBytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(capturedBlob!);
+      });
+      // UTF-8 BOM: 0xEF, 0xBB, 0xBF
+      expect(Array.from(csvBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const csvText = new TextDecoder('utf-8').decode(csvBytes.slice(3));
+
+      expect(csvText).toContain(
+        '"Datum";"Typ";"Schüler";"Klasse";"Lehrkraft";"Tag";"Notiz";"Wochentag";"Stunde"',
+      );
+      expect(csvText).toContain('"\'=SUM(A1:A2)"');
+      expect(csvText).toContain('"\'+cmd|calc"');
+      expect(csvText).toContain('"\'-danger"');
+      expect(csvText).toContain('"\'@MED"');
+      expect(csvText).toContain('"Jonas Gruber";"2c"');
+      expect(csvText).toContain('"Do";"5. Stunde"');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      clickSpy.mockRestore();
+      createElementSpy.mockRestore();
+    }
+  });
+
+  it('caps incident CSV export at 2,000 rows with a notice and cancels stale export on filter change', async () => {
+    const user = userEvent.setup();
+    const makeBatch = (offset: number, count: number): api.StatisticsIncidentItem[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `row-${offset + idx}`,
+        source: 'card',
+        type: 'red',
+        pupilId: 2,
+        pupilName: `Schüler ${offset + idx}`,
+        classId: 10,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: null,
+        tagLabel: null,
+        note: null,
+        timestamp: new Date(2026, 4, 12, 9, 5, 0).toISOString(),
+        weekday: 2,
+        period: 2,
+      }));
+
+    let resolvePendingExport: ((value: api.StatisticsIncidentsResponse) => void) | null = null;
+    (api.getStatisticsIncidents as any).mockImplementation(
+      (params: api.StatisticsIncidentsParams) => {
+        if (params.cardType === 'green' && params.limit === 200) {
+          return new Promise<api.StatisticsIncidentsResponse>((resolve) => {
+            resolvePendingExport = resolve;
+          });
+        }
+        if (params.cardType === 'green') {
+          return Promise.resolve({
+            items: makeBatch(0, 1),
+            total: 1,
+            limit: 50,
+            offset: 0,
+            hasMore: false,
+          });
+        }
+        if (params.limit === 200) {
+          const offset = params.offset ?? 0;
+          return Promise.resolve({
+            items: makeBatch(offset, 200),
+            total: 2500,
+            limit: 200,
+            offset,
+            hasMore: offset + 200 < 2500,
+          });
+        }
+        return Promise.resolve({
+          items: makeBatch(0, 1),
+          total: 2500,
+          limit: 50,
+          offset: 0,
+          hasMore: true,
+        });
+      },
+    );
+
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-cap-csv');
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+      await screen.findByText('Schulstatistik');
+
+      // Open Red drawer with 2,500 total incidents -> export stops at 2,000 (10 pages × 200) and shows notice
+      await user.click(screen.getByRole('button', { name: 'Rot: 1' }));
+      await screen.findByText('Vorfälle: Rote Karte');
+      const drawer = screen.getByRole('complementary', { name: 'Vorfallsdetails' });
+      const exportBtn = within(drawer).getByRole('button', { name: /CSV exportieren/i });
+      await waitFor(() => expect(exportBtn).toBeEnabled());
+
+      await user.click(exportBtn);
+
+      await waitFor(() => {
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        within(drawer).getByText(/Export auf 2[.\s]000 von 2[.\s]500 Vorfällen begrenzt/i),
+      ).toBeInTheDocument();
+
+      // Switch to Green drawer, start export, then change filter before export resolves -> stale export canceled
+      await user.click(screen.getByRole('button', { name: 'Grün: 5' }));
+      await screen.findByText('Vorfälle: Grüne Karte');
+      const greenExportBtn = within(drawer).getByRole('button', { name: /CSV exportieren/i });
+      await waitFor(() => expect(greenExportBtn).toBeEnabled());
+
+      await user.click(greenExportBtn);
+      await waitFor(() => expect(resolvePendingExport).not.toBeNull());
+
+      // Change filter while green export is in-flight
+      await user.click(screen.getByRole('button', { name: 'Rot: 1' }));
+      await screen.findByText('Vorfälle: Rote Karte');
+
+      // Now resolve the stale green export request -> must NOT trigger a second download
+      resolvePendingExport!({
+        items: makeBatch(0, 1),
+        total: 1,
+        limit: 200,
+        offset: 0,
+        hasMore: false,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('reveals 14-day trend and lastAction details via keyboard-accessible InfoPopover triggers', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics currentUser={mockUser} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    const trendBtn = await screen.findByRole('button', { name: /\+2 – 14-Tage-Trend Details/ });
+    expect(trendBtn).not.toHaveAttribute('title');
+    trendBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Letzte 14 Tage: 2 Einträge · davor: 0')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Letzte 14 Tage: 2 Einträge · davor: 0')).toBeNull();
+    expect(document.activeElement).toBe(trendBtn);
+
+    const lastActionBtn = screen.getByRole('button', {
+      name: /Gespräch in der Direktion – Details zur letzten Maßnahme/,
+    });
+    expect(lastActionBtn).not.toHaveAttribute('title');
+    await user.click(lastActionBtn);
+    expect(
+      screen.getByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+    ).toBeNull();
+    expect(document.activeElement).toBe(lastActionBtn);
+  });
+
+  it('debounces rapid drawer search typing into one API call, aborts superseded requests, and resets search immediately on filter switch', async () => {
+    const signals: AbortSignal[] = [];
+    const pendingResolvers: Array<(val: api.StatisticsIncidentsResponse) => void> = [];
+    (api.getStatisticsIncidents as any).mockImplementation(
+      (params: api.StatisticsIncidentsParams) => {
+        if (params.signal) signals.push(params.signal);
+        if (params.q === 'Mathematik') {
+          return new Promise<api.StatisticsIncidentsResponse>((resolve) => {
+            pendingResolvers.push(resolve);
+          });
+        }
+        return Promise.resolve({
+          items: [],
+          total: 0,
+          limit: 50,
+          offset: 0,
+          hasMore: false,
+        });
+      },
+    );
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Heatmap: Wochentag/i);
+
+    // Open drawer on Di, 3. Stunde
+    const cellBtn = screen.getByTitle(/Di, 3\. Stunde: 2 Vorfalle/i);
+    fireEvent.click(cellBtn);
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(1);
+    });
+
+    const searchInput = await screen.findByLabelText('Vorfälle durchsuchen');
+
+    // Simulate rapid typing of a 10-character query ("Mathematik")
+    const queryText = 'Mathematik';
+    for (let i = 1; i <= queryText.length; i++) {
+      fireEvent.change(searchInput, { target: { value: queryText.slice(0, i) } });
+    }
+    expect((searchInput as HTMLInputElement).value).toBe('Mathematik');
+
+    // Before 200ms debounce elapses, no additional API call has fired
+    expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(1);
+
+    // After debounce elapses, exactly ONE search API call fires
+    await waitFor(
+      () => {
+        expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 1000 },
+    );
+    expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        q: 'Mathematik',
+        signal: expect.any(AbortSignal),
+      }),
+    );
+
+    const inFlightSignal = signals.at(-1)!;
+    expect(inFlightSignal.aborted).toBe(false);
+
+    // Switching filter while the search request is in flight aborts it and immediately resets search
+    const moBar = screen.getByTitle(/^Mo:/i);
+    fireEvent.click(moBar);
+
+    expect((searchInput as HTMLInputElement).value).toBe('');
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledTimes(3);
+    });
+    expect(inFlightSignal.aborted).toBe(true);
+    expect(api.getStatisticsIncidents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        weekday: 1,
+        period: null,
+        q: null,
+      }),
+    );
+
+    // Resolving the aborted request does not overwrite or error
+    for (const resolve of pendingResolvers) {
+      resolve({ items: [], total: 99, limit: 50, offset: 0, hasMore: true });
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
+    const onNavigateToClass = vi.fn();
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: {
+        id: 2,
+        fullName: 'Ben Problem',
+        classId: 10,
+        className: '3a',
+        currentRank: 'Lehrling',
+      },
+      calculation: {
+        currentStage: -5,
+        behaviorGrade: 'Wenig zufriedenstellend',
+        positiveCount: 0,
+        negativeCount: 4,
+      },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics
+            initialClassId={null}
+            currentUser={mockUser}
+            onNavigateToClass={onNavigateToClass}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText(/Hotspots/i);
+
+    // Click hotspot class button to filter dashboard to class 10
+    const hotspotClassBtn = screen.getByRole('button', { name: /3a.*Ø 2\.0\/Schüler/i });
+    await userEvent.click(hotspotClassBtn);
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenLastCalledWith('10');
+    });
+
+    // Click direct Schulalltag jump link
+    await userEvent.click(screen.getByRole('button', { name: /Klasse 3a im Schulalltag öffnen/i }));
+    expect(onNavigateToClass).toHaveBeenCalledWith(10);
+
+    // Click top pupil row -> opens PupilProfileModal directly on history tab
+    const topPupilBtn = screen.getByRole('button', { name: /1\.\s*Ben Problem/i });
+    await userEvent.click(topPupilBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Vergebene Verhaltenskarten')).toBeInTheDocument();
+  });
+
+  it('restores class, date range, and drill-down drawer from URL query parameters on mount', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?tab=statistics&class=10&startDate=2026-10-01&endDate=2026-10-31&day=2&period=3',
+    );
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics currentUser={mockUser} />);
+
+    await waitFor(() => {
+      expect(api.getStatistics).toHaveBeenCalledWith('10', {
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+      });
+    });
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          classId: '10',
+          startDate: '2026-10-01',
+          endDate: '2026-10-31',
+          weekday: 2,
+          period: 3,
+        }),
+      );
+    });
+    expect(await screen.findByText('Vorfälle: Di · 3. Stunde')).toBeInTheDocument();
+  });
+
+  it('toggles cardType drill-down and syncs URL when clicking card-type KPI tiles while keeping Positiv-Anteil static', async () => {
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText(/Positiv-Anteil/i);
+
+    // Positiv-Anteil must NOT be a button
+    expect(screen.queryByRole('button', { name: /Positiv-Anteil/i })).not.toBeInTheDocument();
+
+    // All 5 card-type KPI tiles are interactive buttons with aria-pressed="false"
+    const yellowTile = screen.getByRole('button', { name: /Gelb.*Gelbe Karten/i });
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(yellowTile);
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Vorfälle: Gelbe Karte')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.getStatisticsIncidents).toHaveBeenCalledWith(
+        expect.objectContaining({ cardType: 'yellow' }),
+      );
+    });
+    expect(window.location.search).toContain('cardType=yellow');
+
+    // Clicking the active tile again closes the drawer and clears cardType from URL
+    await userEvent.click(yellowTile);
+    expect(yellowTile).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('Vorfälle: Gelbe Karte')).not.toBeInTheDocument();
+    expect(window.location.search).not.toContain('cardType=');
+  });
+
+  it('renders stage_action items with Maßnahme badge and opens PupilProfileModal on the actions tab', async () => {
+    const actionTagData = {
+      ...mockData,
+      tagBreakdown: [
+        {
+          tagId: 'tag-eltern',
+          targetType: 'stage_action' as const,
+          label: 'Elterngespräch',
+          isActive: true,
+          count: 1,
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(actionTagData);
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [
+        {
+          id: 'act-1',
+          source: 'action',
+          type: 'stage_action',
+          pupilId: 2,
+          pupilName: 'Ben Problem',
+          classId: 10,
+          className: '3a',
+          teacherShort: 'MÜL',
+          tagId: 'tag-eltern',
+          tagLabel: 'Elterngespräch',
+          stageTitle: 'Mahnstufe 1',
+          status: 'completed',
+          note: 'Gespräch mit Eltern zur Lernvereinbarung',
+          timestamp: new Date(2026, 11, 11, 10, 15, 0).toISOString(),
+          weekday: 5,
+          period: 3,
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    (api.getPupilBehaviorProfile as any).mockResolvedValue({
+      pupil: {
+        id: 2,
+        fullName: 'Ben Problem',
+        classId: 10,
+        className: '3a',
+        currentRank: 'Lehrling',
+      },
+      calculation: {
+        currentStage: -5,
+        behaviorGrade: 'Wenig zufriedenstellend',
+        positiveCount: 0,
+        negativeCount: 4,
+      },
+      stages: [],
+      cards: [],
+      timeouts: [],
+      actions: [],
+    });
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <SchoolStatistics initialClassId={10} currentUser={mockUser} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+    await screen.findByText('Häufigste Verhaltenstags');
+
+    await userEvent.click(screen.getByRole('button', { name: /Elterngespräch/i }));
+    expect(await screen.findByText('Vorfälle: Elterngespräch')).toBeInTheDocument();
+    expect(await screen.findByText('Erledigt')).toBeInTheDocument();
+    expect(screen.getByText('Mahnstufe 1')).toBeInTheDocument();
+    expect(screen.getByText('Gespräch mit Eltern zur Lernvereinbarung')).toBeInTheDocument();
+
+    const openActionsBtn = screen.getByRole('button', { name: /Maßnahmen öffnen/i });
+    await userEvent.click(openActionsBtn);
+    await waitFor(() => {
+      expect(api.getPupilBehaviorProfile).toHaveBeenCalledWith(2);
+    });
+    expect(await screen.findByText('Noch keine Maßnahmen dokumentiert')).toBeInTheDocument();
+  });
+
+  it('documents negative-incident scope (Gelb, Rot, Time-Out) in Trend 14T tooltips', async () => {
+    const trendData = {
+      ...mockData,
+      pupilCardStats: [
+        {
+          ...mockData.pupilCardStats[0],
+          trend14d: { prev: 2, curr: 1, delta: -1 },
+        },
+      ],
+    };
+    (api.getStatistics as any).mockResolvedValue(trendData);
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    expect(
+      await screen.findByRole('button', {
+        name: /Negative Vorfälle \(Gelb, Rot, Time-Out\) — Letzte 14 Tage: 1 · davor: 2/i,
+      }),
+    ).toBeInTheDocument();
+  });
 });

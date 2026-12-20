@@ -245,17 +245,32 @@ describe('queue notification delivery with timeout history', () => {
   it('attaches timeout history for SLC/MED subscribers but omits it for regular teachers', async () => {
     selectResults.queue = [
       [
-        { email: 'slc@ms-telfs.at', userRole: 'head_teacher', teacherShortName: 'SLC' },
-        { email: 'lehrer@ms-telfs.at', userRole: 'teacher', teacherShortName: 'LBE' },
+        {
+          classId: 3,
+          email: 'slc@ms-telfs.at',
+          userRole: 'head_teacher',
+          teacherShortName: 'SLC',
+          teacherActive: true,
+          timeout: true,
+        },
+        {
+          classId: 3,
+          email: 'lehrer@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'LBE',
+          teacherActive: true,
+          timeout: true,
+        },
       ], // 1. subscription query
-      [{ name: '3a' }], // 2. resolveNames: schoolClasses
+      [{ id: 3, name: '3a' }], // 2. school_classes
+      [{ id: 42, fullName: 'Max Mustermann' }], // 3. teachers
       sampleHistory.map((h) => ({
+        pupilId: 99,
         sentAt: h.sentAt,
         teacherFullName: h.teacherName,
         taskAssignment: h.taskAssignment,
         retroactive: h.retroactive,
-      })), // 3. loadTimeoutHistory (starts synchronously inside Promise.all)
-      [{ fullName: 'Max Mustermann' }], // 4. resolveNames: teachers
+      })), // 4. timeout_incidents
     ];
 
     queueClassEventNotification({
@@ -282,14 +297,16 @@ describe('queue notification delivery with timeout history', () => {
     selectResults.queue = [
       [
         {
+          classId: 3,
           email: 'active-teacher@example.test',
           userRole: 'teacher',
           teacherShortName: 'LBE',
           teacherActive: true,
+          timeout: true,
         },
       ],
-      [{ name: '3a' }],
-      [{ fullName: 'Max Mustermann' }],
+      [{ id: 3, name: '3a' }],
+      [{ id: 42, fullName: 'Max Mustermann' }],
     ];
 
     queueClassEventNotification({
@@ -318,44 +335,56 @@ describe('queue notification delivery with timeout history', () => {
     selectResults.queue = [
       [
         {
+          classId: 3,
           email: 'active-teacher@example.test',
           userRole: 'teacher',
           teacherShortName: 'LBE',
           teacherActive: true,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'deactivated-teacher@example.test',
           userRole: 'teacher',
           teacherShortName: 'OLD',
           teacherActive: false,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'deactivated-slc@example.test',
           userRole: 'head_teacher',
           teacherShortName: 'SLC',
           teacherActive: false,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'deactivated-med@example.test',
           userRole: 'head_teacher',
           teacherShortName: 'MED',
           teacherActive: false,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'unlinked-staff@example.test',
           userRole: 'teacher',
           teacherShortName: null,
           teacherActive: null,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'pupil@example.test',
           userRole: 'pupil',
           teacherShortName: null,
           teacherActive: null,
+          timeout: true,
         },
       ], // 1. subscription query
-      [{ name: '3a' }], // 2. resolveNames: schoolClasses
-      [{ fullName: 'Max Mustermann' }], // 3. resolveNames: teachers (no loadTimeoutHistory query)
+      [{ id: 3, name: '3a' }], // 2. school_classes
+      [{ id: 42, fullName: 'Max Mustermann' }], // 3. teachers (no timeout_incidents query)
     ];
 
     queueClassEventNotification({
@@ -378,26 +407,31 @@ describe('queue notification delivery with timeout history', () => {
     selectResults.queue = [
       [
         {
+          classId: 3,
           email: 'admin@example.test',
           userRole: 'admin',
           teacherShortName: 'ADM-9000000',
           teacherActive: false,
+          timeout: true,
         },
         {
+          classId: 3,
           email: 'deactivated-slc@example.test',
           userRole: 'head_teacher',
           teacherShortName: 'SLC',
           teacherActive: false,
+          timeout: true,
         },
       ], // 1. subscription query
-      [{ name: '3a' }], // 2. resolveNames: schoolClasses
+      [{ id: 3, name: '3a' }], // 2. school_classes
+      [{ id: 42, fullName: 'Max Mustermann' }], // 3. teachers
       sampleHistory.map((h) => ({
+        pupilId: 99,
         sentAt: h.sentAt,
         teacherFullName: h.teacherName,
         taskAssignment: h.taskAssignment,
         retroactive: h.retroactive,
-      })), // 3. loadTimeoutHistory
-      [{ fullName: 'Max Mustermann' }], // 4. resolveNames: teachers
+      })), // 4. timeout_incidents
     ];
 
     queueClassEventNotification({
@@ -510,6 +544,59 @@ describe('queueClassEventNotifications batching and bounded concurrency', () => 
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(sendMailMock).not.toHaveBeenCalled();
+  });
+
+  it('isolates per-mail send failures so remaining recipients still receive notifications', async () => {
+    selectResults.queue = [
+      [
+        {
+          classId: 3,
+          email: 'first@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'T1',
+          teacherActive: true,
+          yellow: true,
+        },
+        {
+          classId: 3,
+          email: 'second@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'T2',
+          teacherActive: true,
+          yellow: true,
+        },
+        {
+          classId: 3,
+          email: 'third@ms-telfs.at',
+          userRole: 'teacher',
+          teacherShortName: 'T3',
+          teacherActive: true,
+          yellow: true,
+        },
+      ],
+      [{ id: 3, name: '3a' }],
+      [{ id: 42, fullName: 'Max Mustermann' }],
+    ];
+
+    sendMailMock.mockImplementation(async (mail) => {
+      if (mail.to[0] === 'first@ms-telfs.at') {
+        throw new Error('SMTP transient failure');
+      }
+      return true;
+    });
+
+    queueClassEventNotification({
+      type: 'yellow',
+      classId: 3,
+      pupilName: 'Anna Muster',
+      teacherId: 42,
+      note: 'Störung',
+      occurredAt: new Date('2026-11-03T10:00:00Z'),
+    });
+
+    await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledTimes(3));
+    const recipients = sendMailMock.mock.calls.map(([arg]) => arg.to[0]).sort();
+    expect(recipients).toEqual(['first@ms-telfs.at', 'second@ms-telfs.at', 'third@ms-telfs.at']);
   });
 });
 

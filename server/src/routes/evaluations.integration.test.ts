@@ -1437,7 +1437,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
 
       const oldSession = await app!.inject({
         method: 'GET',
-        url: '/api/auth/session',
+        url: '/api/auth/me',
         headers: { cookie: oldTeacherCookie },
       });
       expect(oldSession.statusCode).toBe(401);
@@ -1448,7 +1448,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
       expect(freshToken).toBeTruthy();
       const freshSession = await app!.inject({
         method: 'GET',
-        url: '/api/auth/session',
+        url: '/api/auth/me',
         headers: { cookie: `smile_session=${freshToken}` },
       });
       expect(freshSession.statusCode).toBe(200);

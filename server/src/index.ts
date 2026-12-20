@@ -7,7 +7,7 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import {
   assertServerConfig,
@@ -43,6 +43,7 @@ import { evaluationRoutes } from './routes/evaluations.js';
 import { conferenceRoutes } from './routes/conferences.js';
 import { backupRoutes } from './routes/backup.js';
 import { webuntisRoutes } from './routes/webuntis.js';
+import { docsRoutes } from './routes/docs.js';
 import { statisticsRoutes } from './routes/statistics.js';
 import { timetableRoutes } from './routes/timetable.js';
 import { timeoutRoutes } from './routes/timeouts.js';
@@ -60,9 +61,6 @@ import {
 import { isRestoreInProgress } from './lib/restore-lock.js';
 
 const timeoutSweepers = new WeakMap<object, TimeoutSweeper>();
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export { safeErrorLogFields } from './lib/log-safety.js';
 
@@ -303,9 +301,12 @@ export async function buildServer(
   await fastify.register(backupRoutes, { prefix: '/api/backup' });
   await fastify.register(webuntisRoutes, { prefix: '/api/webuntis' });
 
+  // --- Public user documentation ------------------------------------------
+  await fastify.register(docsRoutes, { prefix: '/docs' });
+
   // --- Static client ------------------------------------------------------
   const clientDistPath = path.resolve(
-    options?.clientDistPath ?? path.resolve(__dirname, '../../client/dist'),
+    options?.clientDistPath ?? path.resolve(import.meta.dirname, '../../client/dist'),
   );
   const clientAssetsPath = path.join(clientDistPath, 'assets');
   const clientIndexHtmlPath = path.join(clientDistPath, 'index.html');
@@ -344,7 +345,9 @@ export async function buildServer(
 
     fastify.setNotFoundHandler((request, reply) => {
       const url = request.raw.url ?? '';
-      if (!url.startsWith('/api') && !url.startsWith('/ws')) {
+      const pathname = url.split('?', 1)[0] ?? '';
+      const isDocsPath = pathname === '/docs' || pathname.startsWith('/docs/');
+      if (!url.startsWith('/api') && !url.startsWith('/ws') && !isDocsPath) {
         reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
         return reply.sendFile('index.html');
       }
@@ -391,7 +394,7 @@ export async function start() {
       fastify.log.info('Database migrations up to date');
 
       // Auto-populate pupil subject teachers if table is empty and mapping file exists
-      const mappingFile = path.resolve(__dirname, '../../pupil_group_mappings.json');
+      const mappingFile = path.resolve(import.meta.dirname, '../../pupil_group_mappings.json');
       if (fs.existsSync(mappingFile)) {
         try {
           const { getPool } = await import('./db/index.js');

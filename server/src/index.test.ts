@@ -63,7 +63,6 @@ afterAll(async () => {
  */
 const PROTECTED_ENDPOINTS: Array<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; url: string }> = [
   { method: 'GET', url: '/api/auth/me' },
-  { method: 'GET', url: '/api/auth/session' },
   { method: 'POST', url: '/api/auth/password' },
   { method: 'POST', url: '/api/auth/request-reset' },
   { method: 'GET', url: '/api/classes' },
@@ -88,9 +87,7 @@ const PROTECTED_ENDPOINTS: Array<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; ur
   { method: 'POST', url: '/api/conferences/1/vote-all' },
   { method: 'GET', url: '/api/conferences/1/summary' },
   { method: 'GET', url: '/api/statistics/overview' },
-  { method: 'GET', url: '/api/statistics/rubric' },
   { method: 'GET', url: '/api/timetable/current' },
-  { method: 'GET', url: '/api/timetable/teacher/1' },
   { method: 'POST', url: '/api/timeouts' },
   { method: 'GET', url: '/api/timeouts/active' },
   { method: 'GET', url: '/api/timeouts/history' },
@@ -142,7 +139,7 @@ describe('durable session guard ordering', () => {
 
     const res = await app!.inject({
       method: 'GET',
-      url: '/api/auth/session',
+      url: '/api/timetable/current',
       headers: { cookie: `smile_session=${token}` },
     });
 

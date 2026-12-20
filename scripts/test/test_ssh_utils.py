@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -12,6 +13,7 @@ SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, SCRIPTS_DIR)
 
 import deploy
+import setup_independent_keys
 import ssh_utils
 
 
@@ -338,6 +340,17 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         self.assertEqual(second_call_config.password, 'interactive-pw')
         self.assertFalse(mock_connect.call_args_list[1].kwargs['interactive_fallback'])
 
+    def test_remote_connect_raises_when_paramiko_missing(self):
+        remote = deploy.Remote()
+        remote.password = 'pw'
+        with (
+            patch.object(ssh_utils, 'paramiko', None),
+            self.assertRaises(ModuleNotFoundError) as ctx,
+        ):
+            remote.connect()
+        self.assertIn('paramiko', str(ctx.exception))
+        self.assertEqual(ctx.exception.name, 'paramiko')
+
     def test_create_ssh_client_raises_when_paramiko_missing(self):
         with (
             patch.object(ssh_utils, 'paramiko', None),
@@ -345,6 +358,7 @@ class TestDeployRemoteDelegation(unittest.TestCase):
         ):
             ssh_utils.create_ssh_client()
         self.assertIn('paramiko', str(ctx.exception))
+        self.assertEqual(ctx.exception.name, 'paramiko')
 
 
 class TestContainerIdValidation(unittest.TestCase):
@@ -512,6 +526,94 @@ class TestLazyParamikoImport(unittest.TestCase):
                 sys.modules['ssh_utils'] = saved_ssh_utils
             else:
                 sys.modules.pop('ssh_utils', None)
+
+
+class TestSetupIndependentKeysStep4(unittest.TestCase):
+    class _StubSshClient:
+        def __init__(self, enc_stdout: bytes):
+            self.enc_stdout = enc_stdout
+            self.host_commands: list[str] = []
+            self.lxc_scripts: list[str] = []
+            self.closed = False
+
+        def exec_command(self, cmd: str, timeout=None):
+            match = re.match(
+                r'^pct exec \d+ -- bash -c "echo ([A-Za-z0-9+/=]+) \| base64 -d \| bash"$',
+                cmd,
+            )
+            if match:
+                script = base64.b64decode(match.group(1)).decode('utf-8')
+                self.lxc_scripts.append(script)
+                if 'openssl cms -encrypt' in script:
+                    return _make_exec_streams(self.enc_stdout, b'', 0)
+                return _make_exec_streams(b'', b'', 0)
+
+            self.host_commands.append(cmd)
+            if 'test -f /etc/smile-security/independent_backup_private.key' in cmd:
+                return _make_exec_streams(b'exists\n', b'', 0)
+            if 'cat /etc/smile-security/independent_backup.cert.pem' in cmd:
+                return _make_exec_streams(b'-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----\n', b'', 0)
+            if 'openssl cms -decrypt' in cmd:
+                return _make_exec_streams(b'Boundary security check payload\n', b'', 0)
+            return _make_exec_streams(b'', b'', 0)
+
+        def close(self):
+            self.closed = True
+
+    def test_step4_streams_cms_encryption_via_stdout_base64_without_tmp_file(self):
+        expected_b64 = base64.b64encode(b'\x30\x82\x01\x02binary-cms-der-payload\xff\xfe').decode('ascii')
+        stub_client = self._StubSshClient(enc_stdout=(expected_b64 + '\n').encode('ascii'))
+        cfg = ssh_utils.ProxmoxConfig(
+            host='172.16.1.54',
+            user='root',
+            password='pw',
+            container_id='115',
+            key_file='/nonexistent/id_ed25519',
+        )
+
+        with (
+            patch.object(setup_independent_keys, 'load_proxmox_config', return_value=cfg),
+            patch.object(setup_independent_keys, 'connect_proxmox_ssh', return_value=stub_client),
+        ):
+            setup_independent_keys.main()
+
+        self.assertTrue(stub_client.closed)
+        enc_scripts = [s for s in stub_client.lxc_scripts if 'openssl cms -encrypt' in s]
+        self.assertEqual(len(enc_scripts), 1)
+        step4_script = enc_scripts[0]
+
+        self.assertIn('set -euo pipefail', step4_script)
+        self.assertIsNone(re.search(r'/tmp/[A-Za-z0-9._-]+', step4_script))
+        self.assertNotIn('-out ', step4_script)
+        self.assertIn('base64', step4_script)
+
+        decrypt_cmds = [c for c in stub_client.host_commands if 'openssl cms -decrypt' in c]
+        self.assertEqual(len(decrypt_cmds), 1)
+        self.assertIn('set -euo pipefail', decrypt_cmds[0])
+        self.assertIn(f'echo "{expected_b64}" | base64 -d | openssl cms -decrypt', decrypt_cmds[0])
+
+    def test_step4_rejects_invalid_base64_before_host_decryption(self):
+        cfg = ssh_utils.ProxmoxConfig(
+            host='172.16.1.54',
+            user='root',
+            password='pw',
+            container_id='115',
+            key_file='/nonexistent/id_ed25519',
+        )
+
+        for bad_output in (b'', b'not-valid-base64! $(id)\n', b'QUJD"; id #\n', b'====\n'):
+            with self.subTest(bad_output=bad_output):
+                stub_client = self._StubSshClient(enc_stdout=bad_output)
+                with (
+                    patch.object(setup_independent_keys, 'load_proxmox_config', return_value=cfg),
+                    patch.object(setup_independent_keys, 'connect_proxmox_ssh', return_value=stub_client),
+                    self.assertRaises(ValueError),
+                ):
+                    setup_independent_keys.main()
+
+                self.assertTrue(stub_client.closed)
+                decrypt_cmds = [c for c in stub_client.host_commands if 'openssl cms -decrypt' in c]
+                self.assertEqual(decrypt_cmds, [])
 
 
 if __name__ == '__main__':

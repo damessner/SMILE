@@ -14,10 +14,9 @@
  * only; the production equivalent is the rotation procedure in docs/SECURITY.md.
  */
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(import.meta.dirname, '..');
 
 const BACKUP_PATTERNS = [/^backup.*\.zip$/i, /\.dump$/i, /\.sql\.gz$/i];
 

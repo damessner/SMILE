@@ -13,7 +13,7 @@ interface LessonSlotFieldsProps {
 }
 
 /**
- * Shared lesson-slot / retroactive selector used across card modals and CardDrawer.
+ * Shared lesson-slot / retroactive selector used across card modals.
  * Auto-expands outside active bell hours (breaks, after school, weekends) so
  * cards and WebUntis entries can still be bound to the intended lesson.
  */
@@ -43,7 +43,7 @@ export const LessonSlotFields: React.FC<LessonSlotFieldsProps> = ({
         </p>
       )}
       {enabled && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <FormField
             label="Datum"
             labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"

@@ -27,6 +27,22 @@ interface PupilDigest extends DigestCounts {
 
 const ZERO: DigestCounts = { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0 };
 
+/** Keep SMTP and DB insert concurrency low to respect M365 limits and the 20-conn pool. */
+const DIGEST_DISPATCH_CONCURRENCY = 4;
+
+interface DigestSubscription {
+  user_id: string;
+  class_id: number;
+  email: string;
+  class_name: string;
+}
+
+interface ClassDigestGroup {
+  classId: number;
+  className: string;
+  subscriptions: DigestSubscription[];
+}
+
 function startOfLocalDay(date: Date): Date {
   const copy = new Date(date);
   copy.setHours(0, 0, 0, 0);
@@ -61,43 +77,45 @@ function formatDay(date: Date): string {
 }
 
 async function loadDigest(classId: number, from: Date, to: Date) {
-  const cardRows = await getPool().query<{
-    pupil_name: string;
-    type: string;
-    count: number;
-  }>(
-    `SELECT p.full_name AS pupil_name, bc.card_type AS type, COUNT(*)::int AS count
-       FROM behavior_cards bc
-       JOIN pupils p ON p.id = bc.pupil_id
-      WHERE bc.class_id = $1
-        AND bc.created_at >= $2
-        AND bc.created_at < $3
-        AND bc.revoked_at IS NULL
-        AND NOT (
-          bc.card_type = 'red'
-          AND EXISTS (
-            SELECT 1 FROM timeout_incidents ti WHERE ti.red_card_id = bc.id
+  const pool = getPool();
+  const [cardRows, timeoutRows] = await Promise.all([
+    pool.query<{
+      pupil_name: string;
+      type: string;
+      count: number;
+    }>(
+      `SELECT p.full_name AS pupil_name, bc.card_type AS type, COUNT(*)::int AS count
+         FROM behavior_cards bc
+         JOIN pupils p ON p.id = bc.pupil_id
+        WHERE bc.class_id = $1
+          AND bc.created_at >= $2
+          AND bc.created_at < $3
+          AND bc.revoked_at IS NULL
+          AND NOT (
+            bc.card_type = 'red'
+            AND EXISTS (
+              SELECT 1 FROM timeout_incidents ti WHERE ti.red_card_id = bc.id
+            )
           )
-        )
-      GROUP BY p.full_name, bc.card_type`,
-    [classId, from, to],
-  );
-
-  const timeoutRows = await getPool().query<{
-    pupil_name: string;
-    kind: string;
-    count: number;
-  }>(
-    `SELECT p.full_name AS pupil_name, ti.kind, COUNT(*)::int AS count
-       FROM timeout_incidents ti
-       JOIN pupils p ON p.id = ti.pupil_id
-      WHERE ti.class_id = $1
-        AND ti.sent_at >= $2
-        AND ti.sent_at < $3
-        AND ti.kind IN ('timeout', 'cooldown')
-      GROUP BY p.full_name, ti.kind`,
-    [classId, from, to],
-  );
+        GROUP BY p.full_name, bc.card_type`,
+      [classId, from, to],
+    ),
+    pool.query<{
+      pupil_name: string;
+      kind: string;
+      count: number;
+    }>(
+      `SELECT p.full_name AS pupil_name, ti.kind, COUNT(*)::int AS count
+         FROM timeout_incidents ti
+         JOIN pupils p ON p.id = ti.pupil_id
+        WHERE ti.class_id = $1
+          AND ti.sent_at >= $2
+          AND ti.sent_at < $3
+          AND ti.kind IN ('timeout', 'cooldown')
+        GROUP BY p.full_name, ti.kind`,
+      [classId, from, to],
+    ),
+  ]);
 
   const perPupil = new Map<string, PupilDigest>();
   const total: DigestCounts = { ...ZERO };
@@ -208,7 +226,7 @@ function digestEmail(
 }
 
 export async function sendDueWeeklyDigests(now = new Date()): Promise<number> {
-  if (!isSmtpConfigured()) return 0;
+  if (!isSmtpConfigured() || isRestoreInProgress()) return 0;
 
   const thisMonday = startOfLocalWeek(now);
   const sendAfter = new Date(thisMonday);
@@ -219,12 +237,7 @@ export async function sendDueWeeklyDigests(now = new Date()): Promise<number> {
   previousMonday.setDate(thisMonday.getDate() - 7);
   const weekStartKey = localDateKey(previousMonday);
 
-  const subscriptions = await getPool().query<{
-    user_id: string;
-    class_id: number;
-    email: string;
-    class_name: string;
-  }>(
+  const subscriptions = await getPool().query<DigestSubscription>(
     `SELECT ns.user_id, ns.class_id, np.email, sc.name AS class_name
        FROM notification_subscriptions ns
        JOIN notification_preferences np ON np.user_id = ns.user_id
@@ -244,32 +257,73 @@ export async function sendDueWeeklyDigests(now = new Date()): Promise<number> {
     [weekStartKey, thisMonday],
   );
 
-  let sent = 0;
-  for (const subscription of subscriptions.rows) {
-    const digest = await loadDigest(subscription.class_id, previousMonday, thisMonday);
-    const content = digestEmail(
-      subscription.class_name,
-      previousMonday,
-      new Date(thisMonday.getTime() - 1),
-      digest,
-    );
-    const ok = await sendMail({
-      to: [subscription.email],
-      ...content,
-    });
-    if (!ok) continue;
+  if (subscriptions.rows.length === 0 || isRestoreInProgress()) return 0;
 
-    await db
-      .insert(notificationDigestLog)
-      .values({
-        userId: subscription.user_id,
+  const byClass = new Map<number, ClassDigestGroup>();
+  for (const subscription of subscriptions.rows) {
+    let group = byClass.get(subscription.class_id);
+    if (!group) {
+      group = {
         classId: subscription.class_id,
-        weekStart: weekStartKey,
-      })
-      .onConflictDoNothing();
-    sent += 1;
+        className: subscription.class_name,
+        subscriptions: [],
+      };
+      byClass.set(subscription.class_id, group);
+    }
+    group.subscriptions.push(subscription);
   }
 
+  const weekEnd = new Date(thisMonday.getTime() - 1);
+  const dispatchQueue: Array<{
+    subscription: DigestSubscription;
+    content: ReturnType<typeof digestEmail>;
+  }> = [];
+
+  for (const group of byClass.values()) {
+    if (isRestoreInProgress()) return 0;
+    const digest = await loadDigest(group.classId, previousMonday, thisMonday);
+    const content = digestEmail(group.className, previousMonday, weekEnd, digest);
+    for (const subscription of group.subscriptions) {
+      dispatchQueue.push({ subscription, content });
+    }
+  }
+
+  let nextIndex = 0;
+  let sent = 0;
+  const workerCount = Math.min(DIGEST_DISPATCH_CONCURRENCY, dispatchQueue.length);
+
+  const runWorker = async () => {
+    while (nextIndex < dispatchQueue.length) {
+      if (isRestoreInProgress()) return;
+      const item = dispatchQueue[nextIndex++];
+      if (!item) return;
+
+      try {
+        const ok = await sendMail({
+          to: [item.subscription.email],
+          ...item.content,
+        });
+        if (!ok) continue;
+
+        if (isRestoreInProgress()) return;
+
+        await db
+          .insert(notificationDigestLog)
+          .values({
+            userId: item.subscription.user_id,
+            classId: item.subscription.class_id,
+            weekStart: weekStartKey,
+          })
+          .onConflictDoNothing();
+        sent += 1;
+      } catch {
+        // Isolate per-subscription delivery/log failures so remaining subscribers
+        // still receive their digests; failed rows stay unlogged for the next retry.
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
   return sent;
 }
 

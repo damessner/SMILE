@@ -9,6 +9,7 @@ import {
   resetStartPassword,
   requestPasswordReset,
   startViewAs,
+  updateAdminUserEmail,
 } from '../services/api';
 
 vi.mock('../services/api', () => ({
@@ -16,12 +17,16 @@ vi.mock('../services/api', () => ({
   resetStartPassword: vi.fn(),
   requestPasswordReset: vi.fn(),
   startViewAs: vi.fn(),
+  updateAdminUserEmail: vi.fn(),
 }));
 
 const ACCOUNTS = [
   {
     id: 'u1',
     username: 'admin',
+    email: null,
+    hasNotificationEmailFallback: false,
+    recoveryReady: false,
     role: 'admin' as const,
     teacherId: 1,
     teacherShort: 'ADM',
@@ -31,6 +36,9 @@ const ACCOUNTS = [
   {
     id: 'u2',
     username: 'maria',
+    email: null,
+    hasNotificationEmailFallback: false,
+    recoveryReady: false,
     role: 'teacher' as const,
     teacherId: 42,
     teacherShort: 'MED',
@@ -39,11 +47,11 @@ const ACCOUNTS = [
   },
 ];
 
-function renderModal() {
+function renderModal(currentUserRole?: 'admin' | 'head_teacher' | 'teacher' | 'pupil') {
   return render(
     <ToastProvider>
       <ConfirmProvider>
-        <AdminAccountsModal onClose={() => {}} />
+        <AdminAccountsModal currentUserRole={currentUserRole} onClose={() => {}} />
       </ConfirmProvider>
     </ToastProvider>,
   );
@@ -62,6 +70,15 @@ describe('AdminAccountsModal', () => {
     });
     vi.mocked(requestPasswordReset).mockResolvedValue({ success: true } as any);
     vi.mocked(startViewAs).mockResolvedValue({ success: true } as any);
+    vi.mocked(updateAdminUserEmail).mockResolvedValue({
+      success: true,
+      id: 'u2',
+      username: 'maria',
+      email: 'maria.meier@schule.at',
+      hasRecoveryEmail: true,
+      hasNotificationEmailFallback: false,
+      recoveryReady: true,
+    });
   });
 
   it('lists accounts and marks which ones still owe a password choice', async () => {
@@ -173,5 +190,46 @@ describe('AdminAccountsModal', () => {
     const confirmDialog = screen.getByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: /ansicht öffnen/i }));
     await waitFor(() => expect(startViewAs).toHaveBeenCalledWith('maria'));
+  });
+
+  it('displays readiness counters, flags missing emails, and saves inline recovery email edits', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getAdminUsers)
+      .mockResolvedValueOnce({ users: ACCOUNTS })
+      .mockResolvedValueOnce({
+        users: [
+          ACCOUNTS[0],
+          { ...ACCOUNTS[1], email: 'maria.meier@schule.at', recoveryReady: true },
+        ],
+      });
+
+    renderModal('admin');
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
+
+    expect(screen.getByText('Reset bereit: 0 / 1')).toBeInTheDocument();
+    expect(screen.getByText('1 ohne Wiederherstellungs-E-Mail')).toBeInTheDocument();
+    expect(screen.getByText('Keine E-Mail')).toBeInTheDocument();
+
+    const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    await user.click(editButtons[1]);
+
+    const emailInput = screen.getByLabelText('Wiederherstellungs-E-Mail für maria');
+    await user.type(emailInput, 'maria.meier@schule.at');
+    await user.click(screen.getByRole('button', { name: /^speichern$/i }));
+
+    await waitFor(() =>
+      expect(updateAdminUserEmail).toHaveBeenCalledWith('u2', 'maria.meier@schule.at'),
+    );
+    await waitFor(() => expect(screen.getByText('maria.meier@schule.at')).toBeInTheDocument());
+    expect(screen.getByText('Reset bereit: 1 / 1')).toBeInTheDocument();
+  });
+
+  it('hides the admin email editor for non-admin leadership accounts', async () => {
+    renderModal('head_teacher');
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
+
+    // Only the non-admin teacher row exposes the email edit trigger
+    const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    expect(editButtons).toHaveLength(1);
   });
 });

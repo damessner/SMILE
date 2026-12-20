@@ -15,37 +15,47 @@ import { activeRubricItemCount, activeRankThresholds } from './rubricConfig';
  * marks the undecided state, where nothing has been rated yet — a pending
  * subject must never borrow the lowest rank's red.
  */
+export type RankShortLabel = 'M' | 'G' | 'L' | '–';
+
 export interface RankVisuals {
   badgeBg: string;
   barColor: string;
   textColor: string;
   label: AssessmentRank | 'Offen';
+  shortLabel: RankShortLabel;
   neutral: boolean;
 }
 
-const RANK_VISUALS: Record<AssessmentRank, { badgeBg: string; barColor: string }> = {
+const RANK_VISUALS: Record<
+  AssessmentRank,
+  { badgeBg: string; barColor: string; shortLabel: Exclude<RankShortLabel, '–'> }
+> = {
   Meister: {
     badgeBg: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
     barColor: 'bg-amber-400',
+    shortLabel: 'M',
   },
   Geselle: {
     badgeBg: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
     barColor: 'bg-blue-500',
+    shortLabel: 'G',
   },
   Lehrling: {
     badgeBg: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
     barColor: 'bg-rose-500',
+    shortLabel: 'L',
   },
 };
 
 export function getRankVisuals(rank: AssessmentRank | null | undefined): RankVisuals {
   if (rank && rank in RANK_VISUALS) {
-    const { badgeBg, barColor } = RANK_VISUALS[rank];
+    const { badgeBg, barColor, shortLabel } = RANK_VISUALS[rank];
     return {
       badgeBg,
       barColor,
       textColor: badgeBg.match(/text-\S+/)?.[0] ?? 'text-on-surface-muted',
       label: rank,
+      shortLabel,
       neutral: false,
     };
   }
@@ -54,6 +64,7 @@ export function getRankVisuals(rank: AssessmentRank | null | undefined): RankVis
     barColor: 'bg-surface-highest',
     textColor: 'text-on-surface-muted',
     label: 'Offen',
+    shortLabel: '–',
     neutral: true,
   };
 }

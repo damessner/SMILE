@@ -7,6 +7,7 @@ import {
   LiveRegion,
   SegmentedTabs,
   StatusBanner,
+  StatusIndicator,
 } from '../../components/ui';
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import {
@@ -272,6 +273,8 @@ export function WebUntisView({
   // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
   const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
   const [retryingOutbox, setRetryingOutbox] = useState<boolean>(false);
+  const [outboxRetryNotice, setOutboxRetryNotice] = useState<string | null>(null);
+  const retryPollTimerRef = useRef<number | null>(null);
 
   // Request generation counters discard stale responses across rapid filter/date switches.
   const lessonsReqRef = useRef(0);
@@ -381,22 +384,67 @@ export function WebUntisView({
   };
 
   // Load Outbox
-  const loadOutbox = async () => {
+  const loadOutbox = async (): Promise<WebUntisOutboxResponse | null> => {
     try {
       const res = await getWebUntisOutbox();
       setOutbox(res);
+      return res;
     } catch {
       // Non-fatal: outbox visibility shouldn't block timetable/event views.
+      return null;
     }
   };
 
+  useEffect(
+    () => () => {
+      if (retryPollTimerRef.current !== null) {
+        window.clearTimeout(retryPollTimerRef.current);
+        retryPollTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
   // Retry failed outbox items
   const handleRetryOutbox = async () => {
+    if (retryPollTimerRef.current !== null) {
+      window.clearTimeout(retryPollTimerRef.current);
+      retryPollTimerRef.current = null;
+    }
     try {
       setRetryingOutbox(true);
       setSaveError(null);
-      await retryWebUntisOutbox();
-      await Promise.all([loadOutbox(), loadEvents()]);
+      setOutboxRetryNotice(null);
+      const res = await retryWebUntisOutbox();
+      const latestOutbox = await loadOutbox();
+      const requeued = res?.requeued ?? 0;
+      const queued = Boolean(res?.queued ?? requeued > 0);
+
+      if (queued && (latestOutbox?.pendingCount ?? 0) > 0) {
+        setOutboxRetryNotice(
+          requeued === 1
+            ? '1 Eintrag wurde zum erneuten Senden eingereiht.'
+            : `${requeued} Einträge wurden zum erneuten Senden eingereiht.`,
+        );
+        let attempts = 0;
+        const scheduleFollowUp = () => {
+          retryPollTimerRef.current = window.setTimeout(() => {
+            retryPollTimerRef.current = null;
+            attempts += 1;
+            void loadOutbox().then((next) => {
+              if (next && next.pendingCount > 0 && attempts < 10) {
+                scheduleFollowUp();
+              } else {
+                setOutboxRetryNotice(null);
+                void loadEvents();
+              }
+            });
+          }, 1_500);
+        };
+        scheduleFollowUp();
+      } else {
+        await loadEvents();
+      }
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -543,13 +591,13 @@ export function WebUntisView({
     loadOutbox();
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Initial WebUntis status and account load runs once on mount.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Load WebUntis status and account once on mount.
   useEffect(() => {
     loadStatus();
     loadAccount();
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reloads WebUntis data whenever mode, date, or class filter changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh data only when timetable mode, dates, or selected class change.
   useEffect(() => {
     refreshData();
   }, [timetableMode, refDate, selectedDate, selectedClassId]);
@@ -942,13 +990,14 @@ export function WebUntisView({
               </IconButton>
 
               {!isToday && (
-                <button
-                  type="button"
+                <Button
+                  size="xs"
+                  variant="ghost"
                   onClick={() => setSelectedDate(formatLocalDateIso(new Date()))}
-                  className="ml-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-info text-2xs font-bold hover:bg-sky-500/30 transition"
+                  className="ml-1 bg-sky-500/20! hover:bg-sky-500/30! text-info"
                 >
                   Heute
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -1075,8 +1124,9 @@ export function WebUntisView({
                 {outbox.pendingCount > 0 ? `${outbox.pendingCount} ausstehend` : ''}
               </span>
             </p>
+            {outboxRetryNotice && <p className="text-2xs">{outboxRetryNotice}</p>}
             {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError && (
-              <p className="text-2xs opacity-80">
+              <p className="text-2xs">
                 Letzter Fehler:{' '}
                 {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError}
               </p>
@@ -1343,15 +1393,25 @@ export function WebUntisView({
                             {dayLessons.length}
                           </span>
                           {dayMissingLehrstoff > 0 && (
-                            <span
-                              className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+                            <StatusIndicator
+                              tone="caution"
+                              icon={<AlertCircle className="w-3 h-3" />}
+                              count={dayMissingLehrstoff}
+                              label={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
+                              labelVisibility="sr-only"
                               title={`${dayMissingLehrstoff}x Lehrstoff fehlt`}
+                              className="gap-0.5"
                             />
                           )}
                           {dayMissingAttendance > 0 && (
-                            <span
-                              className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"
+                            <StatusIndicator
+                              tone="error"
+                              icon={<UserX className="w-3 h-3" />}
+                              count={dayMissingAttendance}
+                              label={`${dayMissingAttendance}x Anwesenheit fehlt`}
+                              labelVisibility="sr-only"
                               title={`${dayMissingAttendance}x Anwesenheit fehlt`}
+                              className="gap-0.5"
                             />
                           )}
                         </div>
@@ -1450,15 +1510,19 @@ export function WebUntisView({
                                     ) : null}
 
                                     {lesson.missingAttendance ? (
-                                      <button
-                                        type="button"
+                                      <Button
+                                        size="xs"
+                                        variant="ghost"
                                         onClick={() => handleInspectAbsences(day.dateStr)}
-                                        className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                                        className="rounded-full! gap-1 bg-rose-500/20! hover:bg-rose-500/30! text-critical border-rose-500/30! cursor-pointer"
                                         title="Anwesenheitsliste für diese Stunde prüfen"
                                       >
-                                        <UserX className="w-3 h-3 text-critical shrink-0" />
+                                        <UserX
+                                          className="w-3 h-3 text-critical shrink-0"
+                                          aria-hidden="true"
+                                        />
                                         Anwesenheit fehlt
-                                      </button>
+                                      </Button>
                                     ) : lesson.attendanceChecked ? (
                                       <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
                                         <UserCheck className="w-3 h-3 text-positive shrink-0" />
@@ -1611,15 +1675,16 @@ export function WebUntisView({
                           ) : null}
 
                           {lesson.missingAttendance ? (
-                            <button
-                              type="button"
+                            <Button
+                              size="xs"
+                              variant="ghost"
                               onClick={() => setActiveSubTab('absences')}
-                              className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-critical border border-rose-500/30 flex items-center gap-1 transition cursor-pointer"
+                              className="rounded-full! gap-1 bg-rose-500/20! hover:bg-rose-500/30! text-critical border-rose-500/30! cursor-pointer"
                               title="Anwesenheitsliste für diese Stunde prüfen"
                             >
-                              <UserX className="w-3 h-3 text-critical" />
+                              <UserX className="w-3 h-3 text-critical" aria-hidden="true" />
                               Anwesenheit fehlt
-                            </button>
+                            </Button>
                           ) : lesson.attendanceChecked ? (
                             <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-positive border border-emerald-500/25 flex items-center gap-1">
                               <UserCheck className="w-3 h-3 text-positive" />

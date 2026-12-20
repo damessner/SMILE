@@ -17,17 +17,19 @@
  * Run: npm run lint:design --workspace=client
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, resolve } from 'node:path';
 
-const SRC = fileURLToPath(new URL('../src', import.meta.url));
-const INDEX_CSS = fileURLToPath(new URL('../src/index.css', import.meta.url));
+const SRC = resolve(import.meta.dirname, '../src');
+const INDEX_CSS = resolve(import.meta.dirname, '../src/index.css');
 const HEX_ALLOWLIST = new Set(['lib/exportPalette.ts']);
 const SLATE_UTILITY_RE =
   /\b(?:bg|text|border(?:-[trblxy])?|placeholder|divide(?:-[xy])?|ring(?:-offset)?|from|via|to|outline|accent|caret|fill|stroke|decoration|shadow)-slate-\d+(?:\/\d+)?\b/g;
 const RAW_PALETTE_TEXT_RE =
   /\btext-(?:red|blue|purple|indigo|amber|emerald|sky|rose|orange)-[1-4]00(?:\/\d+)?\b/g;
 const RAW_PALETTE_BG_RE = /\b(?:bg-(?:amber|emerald|sky)-500|bg-rose-600)(?!\/)\b/g;
+const ALPHA_TEXT_ON_SURFACE_RE =
+  /(?<!placeholder:)\b(?:(?!placeholder:)[a-z0-9-]+:)*text-on-surface(?:-[a-z0-9-]+)?\/(\d+)\b/g;
+const ALPHA_PLACEHOLDER_TEXT_RE = /\b(?:[a-z0-9-]+:)*placeholder:text-[a-z0-9-]+\/(\d+)\b/g;
 const DEPRECATED_TW3_UTILITY_RULES = [
   {
     re: /(?<![\w-])bg-gradient-to-(t|tr|r|br|b|bl|l|tl)(?![\w-])/g,
@@ -293,6 +295,20 @@ for (const file of walk(SRC)) {
         violations.push(
           `${at}  raw solid palette fill "${m[0]}" — use <Button variant="primary|success|info|danger"> or semantic surface/accent tokens`,
         );
+      }
+      for (const m of line.matchAll(ALPHA_TEXT_ON_SURFACE_RE)) {
+        if (Number(m[1]) < 100) {
+          violations.push(
+            `${at}  alpha-modified text utility "${m[0]}" — use opaque semantic text tokens (WCAG 1.4.3)`,
+          );
+        }
+      }
+      for (const m of line.matchAll(ALPHA_PLACEHOLDER_TEXT_RE)) {
+        if (Number(m[1]) < 100) {
+          violations.push(
+            `${at}  alpha-modified placeholder utility "${m[0]}" — let .field (--field-placeholder) control placeholder contrast (WCAG 1.4.3)`,
+          );
+        }
       }
     }
     for (const { re, replace } of DEPRECATED_TW3_UTILITY_RULES) {
@@ -602,6 +618,12 @@ function auditCssTokenContrast() {
     // Muted text & placeholders (WCAG 1.4.3 — 4.5:1)
     {
       fg: '--color-on-surface-muted',
+      bg: '--color-surface-lowest',
+      min: 4.5,
+      label: 'on-surface-muted on surface-lowest',
+    },
+    {
+      fg: '--color-on-surface-muted',
       bg: '--color-surface-0',
       min: 4.5,
       label: 'on-surface-muted on surface-0',
@@ -781,6 +803,92 @@ function auditCssTokenContrast() {
   ]);
 
   let checkedCount = 0;
+
+  // Verify .field::placeholder enforces opacity: 1 so browsers do not dim placeholders
+  const fieldPlaceholderRule = blocks.find((b) =>
+    b.selector.split(',').some((s) => s.trim() === '.field::placeholder'),
+  );
+  if (!fieldPlaceholderRule) {
+    violations.push('index.css  missing .field::placeholder rule');
+  } else {
+    const decls = parseDeclarations(fieldPlaceholderRule.body);
+    if (decls.opacity !== '1') {
+      violations.push(
+        `index.css  .field::placeholder must declare "opacity: 1" (found ${decls.opacity ?? 'missing'}) so Firefox renders --field-placeholder at full contrast`,
+      );
+    }
+  }
+
+  // Verify .row-absent uses opaque surface + dashed hairline-strong border and meets AA contrast
+  const rowAbsentRule = blocks.find((b) =>
+    b.selector.split(',').some((s) => s.trim() === '.row-absent'),
+  );
+  if (!rowAbsentRule) {
+    violations.push('index.css  missing .row-absent rule');
+  } else {
+    const decls = parseDeclarations(rowAbsentRule.body);
+    const hasDashedBorder =
+      decls['border-style'] === 'dashed' || /\bdashed\b/.test(decls.border ?? '');
+    if (!hasDashedBorder) {
+      violations.push('index.css  .row-absent must use a dashed border');
+    }
+    const fgTokens = [
+      '--color-on-surface',
+      '--color-on-surface-variant',
+      '--color-on-surface-muted',
+      '--chip-muted-fg',
+    ];
+    for (const [themeName, tokens] of Object.entries(themes)) {
+      const bgRgb = resolveColor(decls['background-color'], tokens);
+      if (!bgRgb) {
+        violations.push(
+          `index.css [${themeName}]  .row-absent: unable to resolve opaque background-color (${decls['background-color'] ?? 'missing'})`,
+        );
+        continue;
+      }
+      for (const fgToken of fgTokens) {
+        checkedCount++;
+        const fgRgb = resolveColor(`var(${fgToken})`, tokens);
+        if (!fgRgb) {
+          violations.push(`index.css [${themeName}]  .row-absent: unable to resolve ${fgToken}`);
+          continue;
+        }
+        const ratio = contrastRatio(fgRgb, bgRgb);
+        if (ratio < 4.5) {
+          violations.push(
+            `index.css [${themeName}]  .row-absent ${fgToken}: ${rgbToHex(fgRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 4.50:1)`,
+          );
+        }
+      }
+    }
+  }
+
+  // Verify .card-action-muted (default & :hover) uses opaque surface, hairline-strong border, and >= 4.5:1 contrast
+  for (const selector of ['.card-action-muted', '.card-action-muted:hover']) {
+    const rule = blocks.find((b) => b.selector.split(',').some((s) => s.trim() === selector));
+    if (!rule) {
+      violations.push(`index.css  missing ${selector} rule`);
+      continue;
+    }
+    const decls = parseDeclarations(rule.body);
+    for (const [themeName, tokens] of Object.entries(themes)) {
+      checkedCount++;
+      const fgRgb = resolveColor(decls.color, tokens);
+      const bgRgb = resolveColor(decls['background-color'], tokens);
+      if (!fgRgb || !bgRgb) {
+        violations.push(
+          `index.css [${themeName}]  ${selector}: unable to resolve color (${decls.color ?? 'missing'}) on background-color (${decls['background-color'] ?? 'missing'})`,
+        );
+        continue;
+      }
+      const ratio = contrastRatio(fgRgb, bgRgb);
+      if (ratio < 4.5) {
+        violations.push(
+          `index.css [${themeName}]  ${selector}: ${rgbToHex(fgRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 4.50:1)`,
+        );
+      }
+    }
+  }
 
   // Verify .heat-cell[data-hot] rule resolves to AA contrast in all themes
   const heatHotRules = blocks.filter((b) =>

@@ -1,11 +1,18 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { X, Printer, RefreshCw, Layers, Download } from 'lucide-react';
-import { type ConferencePupilSummary, SchoolClass, User } from '../types';
+import {
+  type ConferenceObservationRound,
+  type ConferencePupilSummary,
+  SchoolClass,
+  User,
+} from '../types';
 import { getConferenceSummary, getAllClasses } from '../services/api';
 import {
   buildConferenceExportClasses,
   buildConferenceExportHtml,
+  type ConferenceExportFilter,
 } from '../lib/conferenceExportHtml';
+import { formatDeAtDate } from '../lib/dateFormat';
 import { Button, Dialog, IconButton, Meter, StatusBanner } from './ui';
 
 interface ClassConferenceData {
@@ -20,20 +27,36 @@ interface ClassConferenceData {
 interface AllClassesConferenceExportModalProps {
   classes: SchoolClass[];
   currentUser?: User;
+  roundName?: string | null;
+  submissionDeadline?: string | null;
+  officialConferenceDate?: string | null;
   onClose: () => void;
 }
 
 export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExportModalProps> = ({
   classes,
+  roundName = null,
+  submissionDeadline = null,
+  officialConferenceDate = null,
   onClose,
 }) => {
   const [dataMap, setDataMap] = useState<Map<number, ClassConferenceData>>(new Map());
   const [loadingAll, setLoadingAll] = useState(true);
-  const [exportFilter, setExportFilter] = useState<'all' | 'before' | 'after'>('all');
+  const [retryingFailed, setRetryingFailed] = useState(false);
+  const [exportFilter, setExportFilter] = useState<ConferenceExportFilter>('all');
+  const [fallbackRound, setFallbackRound] = useState<ConferenceObservationRound | null>(null);
   const [allClassesList, setAllClassesList] = useState<SchoolClass[]>(() =>
     classes.filter((c) => c.name !== 'LW' && (c.grade === undefined || c.grade > 0)),
   );
   const [classesResolved, setClassesResolved] = useState(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -77,17 +100,37 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             summary: classEntry?.summary || [],
           };
         }),
+        exportFilter,
       ),
-    [targetClasses, dataMap],
+    [targetClasses, dataMap, exportFilter],
   );
 
-  const loadErrors = targetClasses
-    .map((cls) => ({ name: cls.name, error: dataMap.get(cls.id)?.error }))
-    .filter((entry): entry is { name: string; error: string } => Boolean(entry.error));
+  const failedClasses = useMemo(
+    () => targetClasses.filter((cls) => Boolean(dataMap.get(cls.id)?.error)),
+    [targetClasses, dataMap],
+  );
+  const loadErrors = useMemo(
+    () =>
+      failedClasses.map((cls) => ({
+        id: cls.id,
+        name: cls.name,
+        error: dataMap.get(cls.id)?.error as string,
+      })),
+    [failedClasses, dataMap],
+  );
   const hasLoadErrors = !loadingAll && loadErrors.length > 0;
+  const exportDisabled = loadingAll || retryingFailed || hasLoadErrors;
+
+  const displayRoundName = roundName?.trim() || fallbackRound?.name?.trim() || 'Aktuelle Runde';
+  const effectiveSubmissionDeadline = submissionDeadline ?? fallbackRound?.endsOn ?? null;
+  const displaySubmissionDeadline = formatDeAtDate(effectiveSubmissionDeadline);
+  const displayConferenceDate = formatDeAtDate(officialConferenceDate);
 
   const loadAllClassData = async (targetCls: SchoolClass[], isCancelled: () => boolean) => {
-    if (targetCls.length === 0) return;
+    if (targetCls.length === 0) {
+      if (!isCancelled()) setLoadingAll(false);
+      return;
+    }
     setLoadingAll(true);
     const initialMap = new Map<number, ClassConferenceData>();
     targetCls.forEach((cls) => {
@@ -108,6 +151,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         try {
           const res = await getConferenceSummary(cls.id);
           if (isCancelled()) return;
+          if (res.round) {
+            setFallbackRound((prev) => prev ?? res.round);
+          }
           setDataMap((prev) => {
             const next = new Map(prev);
             next.set(cls.id, {
@@ -143,7 +189,65 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reloads class data when resolved class lists change.
+  const retryFailedClasses = useCallback(async () => {
+    if (loadingAll || retryingFailed || failedClasses.length === 0) return;
+    setRetryingFailed(true);
+
+    setDataMap((prev) => {
+      const next = new Map(prev);
+      failedClasses.forEach((cls) => {
+        const existing = next.get(cls.id);
+        if (existing) {
+          next.set(cls.id, { ...existing, loading: true });
+        }
+      });
+      return next;
+    });
+
+    await Promise.all(
+      failedClasses.map(async (cls) => {
+        try {
+          const res = await getConferenceSummary(cls.id);
+          if (!isMountedRef.current) return;
+          if (res.round) {
+            setFallbackRound((prev) => prev ?? res.round);
+          }
+          setDataMap((prev) => {
+            const next = new Map(prev);
+            next.set(cls.id, {
+              classInfo: cls,
+              totalClassTeachers: res.totalClassTeachers || 0,
+              isAuthorized: !!res.isAuthorized,
+              summary: res.summary || [],
+              loading: false,
+              error: null,
+            });
+            return next;
+          });
+        } catch (err: any) {
+          if (!isMountedRef.current) return;
+          setDataMap((prev) => {
+            const next = new Map(prev);
+            next.set(cls.id, {
+              classInfo: cls,
+              totalClassTeachers: 0,
+              isAuthorized: false,
+              summary: [],
+              loading: false,
+              error: err.message || 'Konnte nicht geladen werden',
+            });
+            return next;
+          });
+        }
+      }),
+    );
+
+    if (isMountedRef.current) {
+      setRetryingFailed(false);
+    }
+  }, [loadingAll, retryingFailed, failedClasses]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Re-load all class summaries when resolved class lists change.
   useEffect(() => {
     if (!classesResolved) return;
     let cancelled = false;
@@ -154,7 +258,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
   }, [classesResolved, allClassesList, classes]);
 
   const handlePrint = () => {
-    if (hasLoadErrors) return;
+    if (exportDisabled) return;
     window.print();
   };
 
@@ -166,12 +270,16 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
         : 'Konferenzprotokoll & Votenübersicht';
 
   const handleDownloadHtml = () => {
-    if (hasLoadErrors) return;
+    if (exportDisabled) return;
 
     const html = buildConferenceExportHtml({
       classes: exportClasses,
       filterLabel,
       generatedAt: `${currentDateStr}, ${currentTimeStr} Uhr`,
+      exportFilter,
+      roundName: displayRoundName,
+      submissionDeadline: effectiveSubmissionDeadline,
+      officialConferenceDate,
     });
 
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -205,7 +313,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       panelId="all-classes-export-card"
       panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-5xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden print:m-0 print:p-0 print:border-none print:shadow-none print:bg-white print:max-h-none print:w-full print:max-w-none print:overflow-visible print:block"
     >
-      {/* Print Page Styles to enforce exactly 1 page per class */}
+      {/* Print Page Styles for automatic multi-page pagination per class */}
       <style>{`
         @media print {
           @page {
@@ -260,21 +368,29 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             break-before: auto !important;
             page-break-after: always !important;
             break-after: page !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
             box-sizing: border-box !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
+            display: block !important;
             padding: 4mm 0 !important;
             margin: 0 !important;
-            height: 275mm !important;
-            max-height: 275mm !important;
-            overflow: hidden !important;
           }
           .print-class-page:last-child {
             page-break-after: auto !important;
             break-after: auto !important;
+          }
+          .print-class-page table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+          }
+          .print-class-page thead {
+            display: table-header-group !important;
+          }
+          .print-class-page tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .print-signature-footer {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
           }
           .no-print {
             display: none !important;
@@ -299,7 +415,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               </span>
             </h2>
             <p className="text-sm text-on-surface-muted">
-              1 A4-Seite pro Klasse · Statistiken &amp; visualisierte Voten je Schüler*in
+              Druckfertiges Konferenzprotokoll · Automatischer Seitenumbruch je Klasse
             </p>
           </div>
         </div>
@@ -309,6 +425,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
           <div className="flex items-center p-1 rounded-xl bg-surface-2 border border-hairline-strong text-sm font-semibold">
             <button
               type="button"
+              aria-pressed={exportFilter === 'all'}
               onClick={() => setExportFilter('all')}
               className={`px-3 py-1.5 rounded-lg transition ${
                 exportFilter === 'all'
@@ -320,6 +437,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             </button>
             <button
               type="button"
+              aria-pressed={exportFilter === 'before'}
               onClick={() => setExportFilter('before')}
               className={`px-3 py-1.5 rounded-lg transition ${
                 exportFilter === 'before'
@@ -332,6 +450,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             </button>
             <button
               type="button"
+              aria-pressed={exportFilter === 'after'}
               onClick={() => setExportFilter('after')}
               className={`px-3 py-1.5 rounded-lg transition ${
                 exportFilter === 'after'
@@ -348,7 +467,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
             variant="primary"
             size="sm"
             onClick={handlePrint}
-            disabled={loadingAll || hasLoadErrors}
+            disabled={exportDisabled}
             className="rounded-xl px-4 py-2 gap-1.5"
           >
             <Printer className="w-4 h-4" />
@@ -357,9 +476,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
           <button
             type="button"
             onClick={handleDownloadHtml}
-            disabled={loadingAll || hasLoadErrors}
+            disabled={exportDisabled}
             className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 disabled:opacity-50 text-on-surface font-bold text-sm flex items-center gap-1.5 transition border border-hairline-strong"
-            title="Druckfertige HTML-Datei (1 Seite pro Klasse) herunterladen"
+            title="Druckfertige HTML-Datei (automatischer Seitenumbruch je Klasse) herunterladen"
           >
             <Download className="w-4 h-4" />
             <span>HTML herunterladen</span>
@@ -386,13 +505,31 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
       )}
 
       {hasLoadErrors && (
-        <StatusBanner tone="error" className="m-4 p-3 no-print">
+        <StatusBanner
+          tone="error"
+          className="m-4 p-3 no-print"
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={retryFailedClasses}
+              disabled={retryingFailed}
+              className="rounded-xl gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${retryingFailed ? 'animate-spin' : ''}`} />
+              <span>
+                {retryingFailed ? 'Wird geladen...' : 'Fehlgeschlagene Klassen erneut laden'}
+              </span>
+            </Button>
+          }
+        >
           <div className="font-bold mb-1">
             Export gesperrt: nicht alle Klassen konnten geladen werden.
           </div>
           <ul className="list-disc pl-5 space-y-0.5">
             {loadErrors.map((entry) => (
-              <li key={entry.name}>
+              <li key={entry.id}>
                 Klasse {entry.name}: {entry.error}
               </li>
             ))}
@@ -450,7 +587,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                         MS Weissenbach
                       </span>
                       <span className="text-2xs text-on-surface-muted font-medium">
-                        · Schuljahr 2026/27
+                        · {displayRoundName}
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5 mt-1">
@@ -471,7 +608,8 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                       {totalClassTeachers}
                     </div>
                     <div>
-                      <strong>Stichtag:</strong> 30.10.2026 · <strong>Konferenz:</strong> 03.11.2026
+                      <strong>Stichtag:</strong> {displaySubmissionDeadline} ·{' '}
+                      <strong>Konferenz:</strong> {displayConferenceDate}
                     </div>
                   </div>
                 </div>
@@ -480,8 +618,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 <div className="bg-surface-1 border border-hairline-strong rounded-xl p-2 mb-2.5 text-2xs">
                   <div className="flex items-center justify-between font-bold mb-1.5 text-on-surface">
                     <span>
-                      Klassenstatistik ({totalPupils} Schüler*innen · {confirmedCount} Beschlüsse
-                      bestätigt, {openDecisionCount} offen)
+                      {exportFilter === 'after'
+                        ? `Klassenstatistik (${confirmedCount} bestätigte Beschlüsse · ${openDecisionCount} offen)`
+                        : `Klassenstatistik (${totalPupils} Schüler*innen · ${confirmedCount} Beschlüsse bestätigt, ${openDecisionCount} offen)`}
                     </span>
                     <span className="text-on-surface-muted font-normal text-2xs">
                       Stand: {currentDateStr}
@@ -540,7 +679,9 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                 {/* Pupil Table with Visualized Votes */}
                 {pupils.length === 0 ? (
                   <div className="py-8 text-center text-on-surface-muted text-sm italic">
-                    Keine Schüler*innen in dieser Klasse eingetragen.
+                    {exportFilter === 'after' && totalPupils > 0
+                      ? 'Noch keine bestätigten Konferenz-Beschlüsse für diese Klasse vorhanden.'
+                      : 'Keine Schüler*innen in dieser Klasse eingetragen.'}
                   </div>
                 ) : (
                   <table className="w-full text-left text-2xs border-collapse border border-hairline-strong">
@@ -565,24 +706,30 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                         >
                           Beteiligung
                         </th>
-                        <th
-                          scope="col"
-                          className="py-1 px-2 border-r border-hairline-strong w-44 text-center font-bold"
-                        >
-                          Voten je Kategorie (Lehrkräfte)
-                        </th>
-                        <th
-                          scope="col"
-                          className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold"
-                        >
-                          Vorschlag
-                        </th>
-                        <th
-                          scope="col"
-                          className="py-1 px-1.5 border-r border-hairline-strong w-28 text-center font-bold"
-                        >
-                          Konferenz-Beschluss
-                        </th>
+                        {exportFilter !== 'after' && (
+                          <th
+                            scope="col"
+                            className="py-1 px-2 border-r border-hairline-strong w-44 text-center font-bold"
+                          >
+                            Voten je Kategorie (Lehrkräfte)
+                          </th>
+                        )}
+                        {exportFilter !== 'after' && (
+                          <th
+                            scope="col"
+                            className="py-1 px-1.5 border-r border-hairline-strong w-24 text-center font-bold"
+                          >
+                            Vorschlag
+                          </th>
+                        )}
+                        {exportFilter !== 'before' && (
+                          <th
+                            scope="col"
+                            className="py-1 px-1.5 border-r border-hairline-strong w-28 text-center font-bold"
+                          >
+                            Konferenz-Beschluss
+                          </th>
+                        )}
                         <th scope="col" className="py-1 px-1.5">
                           Karten &amp; Anmerkung
                         </th>
@@ -620,103 +767,109 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                               {pupil.participation}
                             </td>
                             {/* Visualized Votes per Category per Pupil */}
-                            <td className="py-1 px-2 border-r border-hairline">
-                              {totalVotes > 0 ? (
-                                <div className="flex flex-col gap-0.5">
-                                  {/* Mini visual distribution bar */}
-                                  <div className="w-full h-2 rounded bg-surface-2 overflow-hidden flex border border-hairline-strong">
-                                    {pupil.pctLehrling > 0 && (
-                                      <Meter
-                                        decorative
-                                        value={pupil.pctLehrling}
-                                        className="bg-rose-500 h-full"
-                                        title={`Lehrling: ${pupil.lehrlingVotes} (${pupil.pctLehrling}%)`}
-                                      />
-                                    )}
-                                    {pupil.pctGeselle > 0 && (
-                                      <Meter
-                                        decorative
-                                        value={pupil.pctGeselle}
-                                        className="bg-blue-500 h-full"
-                                        title={`Geselle: ${pupil.geselleVotes} (${pupil.pctGeselle}%)`}
-                                      />
-                                    )}
-                                    {pupil.pctMeister > 0 && (
-                                      <Meter
-                                        decorative
-                                        value={pupil.pctMeister}
-                                        className="bg-amber-400 h-full"
-                                        title={`Meister: ${pupil.meisterVotes} (${pupil.pctMeister}%)`}
-                                      />
-                                    )}
+                            {exportFilter !== 'after' && (
+                              <td className="py-1 px-2 border-r border-hairline">
+                                {totalVotes > 0 ? (
+                                  <div className="flex flex-col gap-0.5">
+                                    {/* Mini visual distribution bar */}
+                                    <div className="w-full h-2 rounded bg-surface-2 overflow-hidden flex border border-hairline-strong">
+                                      {pupil.pctLehrling > 0 && (
+                                        <Meter
+                                          decorative
+                                          value={pupil.pctLehrling}
+                                          className="bg-rose-500 h-full"
+                                          title={`Lehrling: ${pupil.lehrlingVotes} (${pupil.pctLehrling}%)`}
+                                        />
+                                      )}
+                                      {pupil.pctGeselle > 0 && (
+                                        <Meter
+                                          decorative
+                                          value={pupil.pctGeselle}
+                                          className="bg-blue-500 h-full"
+                                          title={`Geselle: ${pupil.geselleVotes} (${pupil.pctGeselle}%)`}
+                                        />
+                                      )}
+                                      {pupil.pctMeister > 0 && (
+                                        <Meter
+                                          decorative
+                                          value={pupil.pctMeister}
+                                          className="bg-amber-400 h-full"
+                                          title={`Meister: ${pupil.meisterVotes} (${pupil.pctMeister}%)`}
+                                        />
+                                      )}
+                                    </div>
+                                    {/* Vote counts & % label */}
+                                    <div className="flex items-center justify-between text-2xs font-bold text-on-surface-muted">
+                                      <span
+                                        className={
+                                          pupil.lehrlingVotes > 0
+                                            ? 'text-rose-700'
+                                            : 'text-on-surface-muted'
+                                        }
+                                      >
+                                        {pupil.lehrlingVotes} L{' '}
+                                        {pupil.pctLehrling > 0 ? `(${pupil.pctLehrling}%)` : ''}
+                                      </span>
+                                      <span
+                                        className={
+                                          pupil.geselleVotes > 0
+                                            ? 'text-blue-700'
+                                            : 'text-on-surface-muted'
+                                        }
+                                      >
+                                        {pupil.geselleVotes} G{' '}
+                                        {pupil.pctGeselle > 0 ? `(${pupil.pctGeselle}%)` : ''}
+                                      </span>
+                                      <span
+                                        className={
+                                          pupil.meisterVotes > 0
+                                            ? 'text-amber-700'
+                                            : 'text-on-surface-muted'
+                                        }
+                                      >
+                                        {pupil.meisterVotes} M{' '}
+                                        {pupil.pctMeister > 0 ? `(${pupil.pctMeister}%)` : ''}
+                                      </span>
+                                    </div>
                                   </div>
-                                  {/* Vote counts & % label */}
-                                  <div className="flex items-center justify-between text-2xs font-bold text-on-surface-muted">
-                                    <span
-                                      className={
-                                        pupil.lehrlingVotes > 0
-                                          ? 'text-rose-700'
-                                          : 'text-on-surface-muted'
-                                      }
-                                    >
-                                      {pupil.lehrlingVotes} L{' '}
-                                      {pupil.pctLehrling > 0 ? `(${pupil.pctLehrling}%)` : ''}
-                                    </span>
-                                    <span
-                                      className={
-                                        pupil.geselleVotes > 0
-                                          ? 'text-blue-700'
-                                          : 'text-on-surface-muted'
-                                      }
-                                    >
-                                      {pupil.geselleVotes} G{' '}
-                                      {pupil.pctGeselle > 0 ? `(${pupil.pctGeselle}%)` : ''}
-                                    </span>
-                                    <span
-                                      className={
-                                        pupil.meisterVotes > 0
-                                          ? 'text-amber-700'
-                                          : 'text-on-surface-muted'
-                                      }
-                                    >
-                                      {pupil.meisterVotes} M{' '}
-                                      {pupil.pctMeister > 0 ? `(${pupil.pctMeister}%)` : ''}
-                                    </span>
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-2xs text-on-surface-muted italic block text-center">
-                                  Keine Voten
-                                </span>
-                              )}
-                            </td>
-                            {/* Suggested Rank */}
-                            <td className="py-1 px-1.5 border-r border-hairline text-center">
-                              <span className="text-2xs font-semibold text-on-surface-variant">
-                                {pupil.suggestedRank}
-                              </span>
-                              {pupil.hasRedCardDemotion && (
-                                <span className="block text-2xs font-bold text-rose-600">
-                                  (Rangabzug Karten)
-                                </span>
-                              )}
-                            </td>
-                            {/* Conference Decision / Confirmed Rank */}
-                            <td className="py-1 px-1.5 border-r border-hairline text-center">
-                              {pupil.confirmedRank ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <span
-                                    className={`px-1.5 py-0.2 rounded text-2xs font-bold border uppercase ${rankBadgeClass}`}
-                                  >
-                                    ✓ {pupil.confirmedRank}
+                                ) : (
+                                  <span className="text-2xs text-on-surface-muted italic block text-center">
+                                    Keine Voten
                                   </span>
-                                </div>
-                              ) : (
-                                <span className="text-2xs font-medium text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                                  ○ Ausstehend
+                                )}
+                              </td>
+                            )}
+                            {/* Suggested Rank */}
+                            {exportFilter !== 'after' && (
+                              <td className="py-1 px-1.5 border-r border-hairline text-center">
+                                <span className="text-2xs font-semibold text-on-surface-variant">
+                                  {pupil.suggestedRank}
                                 </span>
-                              )}
-                            </td>
+                                {pupil.hasRedCardDemotion && (
+                                  <span className="block text-2xs font-bold text-rose-600">
+                                    (Rangabzug Karten)
+                                  </span>
+                                )}
+                              </td>
+                            )}
+                            {/* Conference Decision / Confirmed Rank */}
+                            {exportFilter !== 'before' && (
+                              <td className="py-1 px-1.5 border-r border-hairline text-center">
+                                {pupil.confirmedRank ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-2xs font-bold border uppercase ${rankBadgeClass}`}
+                                    >
+                                      ✓ {pupil.confirmedRank}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-2xs font-medium text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
+                                    ○ Ausstehend
+                                  </span>
+                                )}
+                              </td>
+                            )}
                             {/* Cards & Notes */}
                             <td className="py-1 px-1.5 text-2xs text-on-surface-muted">
                               <div className="flex items-center gap-1">
@@ -730,7 +883,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
                                     {pupil.yellowCards} Gelb
                                   </span>
                                 )}
-                                <span className="truncate max-w-[120px] text-on-surface-muted">
+                                <span className="truncate max-w-[120px] text-on-surface-muted print:whitespace-normal print:overflow-visible print:max-w-none">
                                   {pupil.note}
                                 </span>
                               </div>
@@ -744,7 +897,7 @@ export const AllClassesConferenceExportModal: React.FC<AllClassesConferenceExpor
               </div>
 
               {/* Class Page Signature Footer */}
-              <div className="mt-3 pt-2 border-t border-hairline-strong flex items-center justify-between text-2xs text-on-surface-muted">
+              <div className="print-signature-footer mt-3 pt-2 border-t border-hairline-strong flex items-center justify-between text-2xs text-on-surface-muted">
                 <div>
                   <span>
                     Erstellt am: {currentDateStr} um {currentTimeStr} Uhr · SMILE Konferenzprotokoll

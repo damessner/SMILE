@@ -938,8 +938,7 @@ export function buildSessionGuard(
       const pathname = (request.url ?? '').split('?', 1)[0];
       const isPasswordChangeRoute = request.method === 'POST' && pathname === '/api/auth/password';
       const isAuthStatusRoute =
-        (request.method === 'GET' &&
-          (pathname === '/api/auth/me' || pathname === '/api/auth/session')) ||
+        (request.method === 'GET' && pathname === '/api/auth/me') ||
         (request.method === 'POST' && pathname === '/api/auth/logout');
 
       if (isPasswordChangeRoute) {

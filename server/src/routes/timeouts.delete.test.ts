@@ -251,14 +251,15 @@ describe('DELETE /api/timeouts/:id — mistaken Time-Out entries', () => {
     );
   });
 
-  it('does not touch webuntis_sync_outbox when deleting a cooldown entry', async () => {
+  it('reconciles WebUntis when deleting a cooldown entry (cancels pending or ignores if never synced)', async () => {
     const cooldownIncident = { ...incident, kind: 'cooldown' };
     dbSelectMock.mockReturnValueOnce([cooldownIncident]);
     dbDeleteReturningMock.mockReturnValueOnce([cooldownIncident]);
+    cancelOutboxMock.mockResolvedValueOnce(true);
 
     const res = await del(INCIDENT_ID);
     expect(res.statusCode).toBe(200);
-    expect(cancelOutboxMock).not.toHaveBeenCalled();
+    expect(cancelOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
     expect(enqueueOutboxMock).not.toHaveBeenCalled();
   });
 

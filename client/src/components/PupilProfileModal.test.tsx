@@ -344,4 +344,319 @@ describe('PupilProfileModal Tab 3 history filters', () => {
     expect(document.activeElement).toBe(tabs[2]);
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[2]!.id);
   });
+
+  it('keeps Tab 3 polite LiveRegion silent on mount and announces updated counts and empty states when filters change', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Tolle Mitarbeit im Labor/);
+
+    const tabpanel = screen.getByRole('tabpanel');
+    const statusRegion = tabpanel.querySelector('[role="status"]');
+    expect(statusRegion).not.toBeNull();
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toHaveClass('sr-only');
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rot' }));
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          '1 Verhaltenskarte. Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+
+    const keywordInput = screen.getByLabelText('Stichwort');
+    await userEvent.type(keywordInput, 'unauffindbar');
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          'Keine Verhaltenskarten für die aktuellen Filter gefunden. Keine Time-Outs oder Cool-Downs für die aktuellen Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(keywordInput);
+    expect(tabpanel.querySelector('[role="status"]')).toBe(statusRegion);
+  });
+
+  it('focuses the Alle filter button instead of the dialog container when resetting history filters via keyboard', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(RICH_PROFILE as any);
+
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal
+            pupilId={7}
+            currentUser={CURRENT_USER}
+            initialTab="history"
+            onClose={vi.fn()}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText(/Tolle Mitarbeit im Labor/);
+
+    await user.click(screen.getByRole('button', { name: 'Rot' }));
+    const resetBtn = screen.getByRole('button', { name: 'Filter zurücksetzen' });
+    resetBtn.focus();
+    expect(document.activeElement).toBe(resetBtn);
+
+    await user.keyboard('{Enter}');
+
+    const alleBtn = screen.getByRole('button', { name: 'Alle' });
+    const dialog = screen.getByRole('dialog');
+    expect(screen.queryByRole('button', { name: 'Filter zurücksetzen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(alleBtn);
+    expect(document.activeElement).not.toBe(dialog);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe('PupilProfileModal CSV export and full-dossier print view', () => {
+  const DOSSIER_PROFILE = {
+    pupil: {
+      id: 9,
+      fullName: 'Anna Hofer',
+      classId: 3,
+      className: '3a',
+      currentRank: 'Geselle',
+    },
+    stages: [
+      {
+        level: -1,
+        title: 'Ermahnung / Verwarnung (§ 49 SchUG)',
+        type: 'red',
+        description: 'Mündliche Ermahnung bei wiederholter Störung.',
+        thresholdLabel: '3 Gelbe Karten',
+        defaultGrade: 'Zufriedenstellend',
+      },
+    ],
+    calculation: {
+      currentStage: -1,
+      positiveStage: 1,
+      consequenceStage: -1,
+      stageInfo: {
+        level: -1,
+        title: 'Ermahnung / Verwarnung (§ 49 SchUG)',
+        type: 'red',
+        description: 'Mündliche Ermahnung bei wiederholter Störung.',
+        thresholdLabel: '3 Gelbe Karten',
+        defaultGrade: 'Zufriedenstellend',
+      },
+      behaviorGrade: 'Zufriedenstellend',
+      stats: {
+        greenCount: 1,
+        yellowCount: 1,
+        redCount: 1,
+        timeoutCount: 1,
+      },
+    },
+    cards: [
+      {
+        id: 'card-yellow',
+        card_type: 'yellow',
+        note: '=CMD() Wiederholtes Dazwischenreden im Deutschunterricht',
+        tag_id: 'tag-stoerung',
+        tag_label: 'Unterrichtsstörung',
+        created_at: new Date(2026, 11, 10, 9, 30, 0).toISOString(),
+        teacher_short: 'M.K.',
+      },
+      {
+        id: 'card-green',
+        card_type: 'green',
+        note: 'Hilfsbereite Unterstützung bei der Gruppenarbeit',
+        tag_id: 'tag-lob',
+        tag_label: 'Hilfsbereitschaft',
+        created_at: new Date(2026, 9, 14, 8, 15, 0).toISOString(),
+        teacher_short: 'L.B.',
+      },
+    ],
+    timeouts: [
+      {
+        id: 'to-lw',
+        kind: 'timeout',
+        sent_at: new Date(2026, 11, 2, 10, 0, 0).toISOString(),
+        task_assignment: 'Reflexionsbogen nach Konflikt in der Pause',
+        status: 'resolved',
+        resolution_note: 'Konstruktiv reflektiert',
+        tag_id: 'tag-stoerung',
+        tag_label: 'Unterrichtsstörung',
+        sent_by_short: 'S.W.',
+        resolved_by_short: 'M.K.',
+      },
+    ],
+    actions: [
+      {
+        id: 'act-1',
+        pupil_id: 9,
+        stage_level: -1,
+        stage_title: 'Elterngespräch',
+        status: 'completed',
+        action_date: new Date(2026, 11, 4, 14, 0, 0).toISOString(),
+        teacher_id: 1,
+        teacher_short: 'M.K.',
+        notes: 'Gemeinsame Vereinbarung zur Unterrichtsruhe getroffen.',
+        created_at: new Date(2026, 11, 4, 14, 0, 0).toISOString(),
+      },
+    ],
+  };
+
+  it('downloads a UTF-8 BOM semicolon CSV with escaped formulas and respects active Tab 3 filters', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(DOSSIER_PROFILE as any);
+
+    const capturedBlobs: Blob[] = [];
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectURLMock = vi.fn((blob: Blob | MediaSource) => {
+      capturedBlobs.push(blob as Blob);
+      return 'blob:mock-csv';
+    });
+    const revokeObjectURLMock = vi.fn();
+    URL.createObjectURL = createObjectURLMock;
+    URL.revokeObjectURL = revokeObjectURLMock;
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    try {
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <PupilProfileModal
+              pupilId={9}
+              currentUser={CURRENT_USER}
+              initialTab="history"
+              initialHistoryFilter={{
+                types: ['yellow'],
+                startDate: '2026-12-01',
+                endDate: '2026-12-12',
+              }}
+              onClose={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Hofer');
+
+      // Filter scope notice is visible
+      expect(screen.getByText(/Aktive Historienfilter/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 von 3/i)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'CSV exportieren' }));
+
+      expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-csv');
+
+      const blob = capturedBlobs[0]!;
+      expect(blob.type).toContain('text/csv');
+      const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(blob);
+      });
+      // Verify UTF-8 BOM (EF BB BF) for German Excel compatibility
+      expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const rawText = new TextDecoder('utf-8').decode(bytes);
+
+      expect(rawText).toContain('"\'=CMD() Wiederholtes Dazwischenreden im Deutschunterricht"');
+      expect(rawText).toContain('"Stufe -1 · Elterngespräch"');
+      expect(rawText).toContain('Gefiltert (Typ: Gelb · 01.12.2026 – 12.12.2026)');
+      // Filtered-out entries must not appear in CSV
+      expect(rawText).not.toContain('Hilfsbereite Unterstützung');
+      expect(rawText).not.toContain('Reflexionsbogen nach Konflikt');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      anchorClickSpy.mockRestore();
+    }
+  });
+
+  it('opens PupilDossierPrintModal with all three sections regardless of activeTab, hides interactive controls, and prints cleanly', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(DOSSIER_PROFILE as any);
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    try {
+      render(
+        <ToastProvider>
+          <ConfirmProvider>
+            <PupilProfileModal
+              pupilId={9}
+              currentUser={CURRENT_USER}
+              initialTab="pyramid"
+              initialHistoryFilter={{ startDate: '2026-12-01', endDate: '2026-12-12' }}
+              onClose={vi.fn()}
+            />
+          </ConfirmProvider>
+        </ToastProvider>,
+      );
+
+      await screen.findByText('Anna Hofer');
+
+      // Open print dossier while on Tab 1 (pyramid)
+      await userEvent.click(screen.getByRole('button', { name: 'Drucken / PDF' }));
+
+      const printDialog = await screen.findByRole('dialog', {
+        name: /Gesamt-Dossier Druckansicht · Anna Hofer \(Klasse 3a\)/i,
+      });
+
+      // All 4 stacked dossier sections are present
+      expect(printDialog).toHaveTextContent('SMILE · Pädagogisches Verhaltensdossier');
+      expect(printDialog).toHaveTextContent('Verhaltensnote: Zufriedenstellend');
+      expect(printDialog).toHaveTextContent('Aktive Filter: 01.12.2026 – 12.12.2026');
+      expect(printDialog).toHaveTextContent('1. Stufenpyramide & Übersicht');
+      expect(printDialog).toHaveTextContent('Stufe -1 · Ermahnung / Verwarnung (§ 49 SchUG)');
+      expect(printDialog).toHaveTextContent('2. Dokumentierte Maßnahmen (1)');
+      expect(printDialog).toHaveTextContent('Elterngespräch');
+      expect(printDialog).toHaveTextContent(
+        'Gemeinsame Vereinbarung zur Unterrichtsruhe getroffen.',
+      );
+      expect(printDialog).toHaveTextContent('3. Karten- & Vorfallshistorie (2 von 3 Einträgen)');
+      expect(printDialog).toHaveTextContent('Wiederholtes Dazwischenreden im Deutschunterricht');
+      expect(printDialog).toHaveTextContent('Reflexionsbogen nach Konflikt in der Pause');
+      // Filtered-out October green card is omitted
+      expect(printDialog).not.toHaveTextContent('Hilfsbereite Unterstützung');
+
+      // No interactive editing, delete buttons, or filter inputs inside the printable dossier content
+      const printableContent = printDialog.querySelector('#printable-pupil-dossier');
+      expect(printableContent).not.toBeNull();
+      expect(printableContent?.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+
+      // Only the print dossier modal is print-isolated while open
+      const printRoots = document.querySelectorAll('[data-print-modal-root="true"]');
+      expect(printRoots).toHaveLength(1);
+      expect(printRoots[0]?.contains(printDialog)).toBe(true);
+
+      // Trigger browser print
+      await userEvent.click(screen.getByRole('button', { name: 'Drucken / Als PDF speichern' }));
+      expect(printSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      printSpy.mockRestore();
+    }
+  });
 });

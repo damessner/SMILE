@@ -4,6 +4,7 @@ import { WebUntisError } from './errors.js';
 const mocks = vi.hoisted(() => ({
   rows: [] as Array<Record<string, any>>,
   insertedBatches: [] as Array<unknown>,
+  dbCalls: 0,
   createEntry: vi.fn(async (_params: unknown) => ({ success: true })),
   getDailyTimetable: vi.fn(async () => [] as Array<Record<string, unknown>>),
   resolve: vi.fn(),
@@ -15,6 +16,28 @@ vi.mock('./client.js', () => ({
   getWebUntisServiceClient: mocks.resolveService,
 }));
 
+function extractTargetRowIds(expr: unknown, knownIds: Set<string>): Set<string> {
+  const matched = new Set<string>();
+  const visit = (node: unknown) => {
+    if (!node) return;
+    if (typeof node === 'string') {
+      if (knownIds.has(node)) matched.add(node);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (typeof node === 'object') {
+      const obj = node as Record<string, unknown>;
+      if ('value' in obj) visit(obj.value);
+      if ('queryChunks' in obj) visit(obj.queryChunks);
+    }
+  };
+  visit(expr);
+  return matched;
+}
+
 vi.mock('../../db/index.js', () => {
   const update = () => {
     let values: Record<string, unknown> = {};
@@ -23,11 +46,44 @@ vi.mock('../../db/index.js', () => {
         values = next;
         return chain;
       },
-      where: () => {
-        const row = mocks.rows[0];
-        if (row) Object.assign(row, values);
+      where: (whereExpr: unknown) => {
+        mocks.dbCalls += 1;
+        const knownIds = new Set(mocks.rows.map((r) => String(r.id)));
+        const targetIds = extractTargetRowIds(whereExpr, knownIds);
+
+        let affected: Array<Record<string, any>> = [];
+        if (values.status === 'processing') {
+          // Batched optimistic claim with atomic attempts + 1
+          affected = mocks.rows.filter(
+            (row) =>
+              row.status === 'pending' && (targetIds.size === 0 || targetIds.has(String(row.id))),
+          );
+          for (const row of affected) {
+            row.status = 'processing';
+            row.attempts =
+              typeof values.attempts === 'number' ? values.attempts : (row.attempts ?? 0) + 1;
+            if (values.updatedAt !== undefined) row.updatedAt = values.updatedAt;
+          }
+        } else if (values.status === 'pending' && values.lastError === undefined) {
+          // Abandoned processing lease reclaim
+          affected = mocks.rows.filter((row) => row.status === 'processing');
+          for (const row of affected) {
+            row.status = 'pending';
+            if (values.updatedAt !== undefined) row.updatedAt = values.updatedAt;
+          }
+        } else {
+          // Done, retry-pending, or failed status update
+          affected =
+            targetIds.size > 0
+              ? mocks.rows.filter((row) => targetIds.has(String(row.id)))
+              : mocks.rows.slice(0, 1);
+          for (const row of affected) {
+            Object.assign(row, values);
+          }
+        }
+
         const result: any = Promise.resolve(undefined);
-        result.returning = async () => (row ? [row] : []);
+        result.returning = async () => affected;
         return result;
       },
     };
@@ -40,8 +96,10 @@ vi.mock('../../db/index.js', () => {
         from: () => ({
           where: () => ({
             orderBy: () => ({
-              limit: async (limit: number) =>
-                mocks.rows.filter((row) => row.status === 'pending').slice(0, limit),
+              limit: async (limit: number) => {
+                mocks.dbCalls += 1;
+                return mocks.rows.filter((row) => row.status === 'pending').slice(0, limit);
+              },
             }),
           }),
         }),
@@ -90,13 +148,18 @@ describe('WebUntis outbox worker', () => {
   beforeEach(() => {
     mocks.rows.length = 0;
     mocks.insertedBatches.length = 0;
+    mocks.dbCalls = 0;
     mocks.createEntry.mockReset();
     mocks.createEntry.mockResolvedValue({ success: true });
+    mocks.getDailyTimetable.mockReset();
+    mocks.getDailyTimetable.mockResolvedValue([]);
     mocks.resolve.mockReset();
     mocks.resolve.mockResolvedValue({
       client: { createKlassenbuchEntry: mocks.createEntry },
       account: 'personal',
     });
+    mocks.resolveService.mockReset();
+    mocks.resolveService.mockResolvedValue(null);
   });
 
   it('writes a pending entry with its frozen date and time, then marks it done', async () => {
@@ -270,5 +333,216 @@ describe('WebUntis outbox worker', () => {
         lessonId: 898701,
       }),
     );
+  });
+
+  it('deduplicates timetable RPCs per (client, date, classId) across personal and service rows and uses 4 DB queries on happy path', async () => {
+    const personalTimetable = vi.fn(async () => [
+      {
+        id: 898701,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 101, name: 'OFJ' }],
+      },
+    ]);
+    const serviceTimetable = vi.fn(async () => [
+      {
+        id: 898702,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 102, name: 'BER' }],
+      },
+    ]);
+    const personalClient = {
+      createKlassenbuchEntry: mocks.createEntry,
+      getDailyTimetable: personalTimetable,
+    };
+    const serviceClient = {
+      createKlassenbuchEntry: mocks.createEntry,
+      getDailyTimetable: serviceTimetable,
+    };
+
+    mocks.resolve.mockImplementation(async (userId: string) =>
+      userId === 'user-personal' ? { client: personalClient, account: 'personal' } : null,
+    );
+    mocks.resolveService.mockResolvedValue(serviceClient);
+
+    for (let i = 0; i < 25; i++) {
+      mocks.rows.push(
+        pendingRow({
+          id: `personal-${i}`,
+          userId: 'user-personal',
+          payload: {
+            pupilId: 100 + i,
+            classId: 430,
+            eventKind: 'green',
+            text: '[Grüne Karte] Mitarbeit',
+            categoryId: 2,
+            date: '2026-11-05',
+            time: '08:50',
+            teacherId: 101,
+          },
+        }),
+      );
+      mocks.rows.push(
+        pendingRow({
+          id: `service-${i}`,
+          userId: 'user-fallback',
+          payload: {
+            pupilId: 200 + i,
+            classId: 430,
+            eventKind: 'yellow',
+            text: '[Gelbe Karte] Störung',
+            categoryId: 2,
+            date: '2026-11-05',
+            time: '08:50',
+            teacherId: 102,
+            allowServiceAccountFallback: true,
+          },
+        }),
+      );
+    }
+
+    const result = await processWebUntisOutbox({
+      limit: 50,
+      now: new Date(2026, 10, 5, 9, 40),
+      concurrency: 5,
+    });
+
+    expect(result).toEqual({ processed: 50, succeeded: 50, retried: 0, failed: 0 });
+    expect(personalTimetable).toHaveBeenCalledTimes(1);
+    expect(serviceTimetable).toHaveBeenCalledTimes(1);
+    expect(mocks.createEntry).toHaveBeenCalledTimes(50);
+    // 1 reclaim + 1 select + 1 batched claim + 1 batched done update = 4 DB round-trips
+    expect(mocks.dbCalls).toBe(4);
+    expect(mocks.rows.every((r) => r.status === 'done')).toBe(true);
+  });
+
+  it('caches a failed timetable lookup as undefined only for the current batch without blocking writes', async () => {
+    const failingTimetable = vi.fn(async () => {
+      throw new Error('Timetable RPC timeout');
+    });
+    const sharedClient = {
+      createKlassenbuchEntry: mocks.createEntry,
+      getDailyTimetable: failingTimetable,
+    };
+    mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
+
+    for (let i = 0; i < 4; i++) {
+      mocks.rows.push(
+        pendingRow({
+          id: `fail-tt-${i}`,
+          payload: {
+            pupilId: 300 + i,
+            classId: 430,
+            eventKind: 'yellow',
+            text: '[Gelbe Karte] Test',
+            categoryId: 2,
+            date: '2026-11-05',
+            time: '08:50',
+          },
+        }),
+      );
+    }
+
+    const first = await processWebUntisOutbox({ limit: 10, now: new Date(2026, 10, 5, 9, 40) });
+    expect(first).toEqual({ processed: 4, succeeded: 4, retried: 0, failed: 0 });
+    expect(failingTimetable).toHaveBeenCalledTimes(1);
+    expect(mocks.createEntry).toHaveBeenCalledTimes(4);
+
+    // Next batch should retry getDailyTimetable instead of reusing the prior batch's cached failure
+    mocks.rows.push(
+      pendingRow({
+        id: 'fail-tt-next-batch',
+        payload: {
+          pupilId: 399,
+          classId: 430,
+          eventKind: 'yellow',
+          text: '[Gelbe Karte] Next',
+          categoryId: 2,
+          date: '2026-11-05',
+          time: '08:50',
+        },
+      }),
+    );
+    await processWebUntisOutbox({ limit: 10, now: new Date(2026, 10, 5, 9, 41) });
+    expect(failingTimetable).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds concurrent writes to the configured concurrency limit', async () => {
+    let active = 0;
+    let peak = 0;
+    const sharedClient = {
+      createKlassenbuchEntry: vi.fn(async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active -= 1;
+        return { success: true };
+      }),
+    };
+    mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
+
+    for (let i = 0; i < 10; i++) {
+      mocks.rows.push(
+        pendingRow({ id: `conc-${i}`, payload: { ...pendingRow().payload, pupilId: 400 + i } }),
+      );
+    }
+
+    const result = await processWebUntisOutbox({
+      limit: 10,
+      now: new Date(2026, 10, 5, 9, 40),
+      concurrency: 3,
+    });
+
+    expect(result).toEqual({ processed: 10, succeeded: 10, retried: 0, failed: 0 });
+    expect(peak).toBe(3);
+  });
+
+  it('handles partial failures in a batch by marking succeeded rows done and updating retried/failed rows independently', async () => {
+    const sharedClient = {
+      createKlassenbuchEntry: vi.fn(async (params: { studentId: number }) => {
+        if (params.studentId === 502) {
+          throw new WebUntisError('WEBUNTIS_UNAVAILABLE', 'Upstream 503', { retryable: true });
+        }
+        if (params.studentId === 503) {
+          throw new WebUntisError('WEBUNTIS_PERMISSION_DENIED', 'Forbidden');
+        }
+        return { success: true };
+      }),
+    };
+    mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
+
+    const ok1 = pendingRow({
+      id: 'partial-ok-1',
+      payload: { ...pendingRow().payload, pupilId: 501 },
+    });
+    const retryRow = pendingRow({
+      id: 'partial-retry',
+      payload: { ...pendingRow().payload, pupilId: 502 },
+    });
+    const failRow = pendingRow({
+      id: 'partial-fail',
+      payload: { ...pendingRow().payload, pupilId: 503 },
+    });
+    const ok2 = pendingRow({
+      id: 'partial-ok-2',
+      payload: { ...pendingRow().payload, pupilId: 504 },
+    });
+    mocks.rows.push(ok1, retryRow, failRow, ok2);
+
+    const now = new Date(2026, 10, 5, 9, 40);
+    const result = await processWebUntisOutbox({ limit: 10, now, concurrency: 4 });
+
+    expect(result).toEqual({ processed: 4, succeeded: 2, retried: 1, failed: 1 });
+    expect(ok1.status).toBe('done');
+    expect(ok2.status).toBe('done');
+    expect(retryRow.status).toBe('pending');
+    expect(retryRow.attempts).toBe(1);
+    expect(retryRow.lastError).toContain('Upstream 503');
+    expect((retryRow.nextAttemptAt as Date).getTime()).toBeGreaterThan(now.getTime());
+    expect(failRow.status).toBe('failed');
+    expect(failRow.lastError).toContain('Forbidden');
   });
 });

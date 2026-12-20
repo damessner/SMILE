@@ -10,10 +10,9 @@
  */
 import { chmodSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 
-const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const defaultRoot = resolve(import.meta.dirname, '..');
 
 export function shouldSkipHookInstall(
   rootDir = defaultRoot,
@@ -64,8 +63,7 @@ export function installHooks({
   return { installed: true, skipped: false, reason: null };
 }
 
-const isDirectRun =
-  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 
 if (isDirectRun) {
   try {

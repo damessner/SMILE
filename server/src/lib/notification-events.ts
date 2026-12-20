@@ -9,6 +9,7 @@ import {
   timeoutIncidents,
   users,
 } from '../db/schema.js';
+import { runWithBoundedConcurrency } from './bounded-concurrency.js';
 import { escapeHtml, isSmtpConfigured, renderEmailCard, sendMail } from './email.js';
 import { HEADMASTER_SHORTNAMES } from './guards.js';
 import { formatViennaTime } from './notification-format.js';
@@ -231,97 +232,12 @@ function buildRecipientsFromRows(
   return [...recipientsByAddress.values()];
 }
 
-async function runWithBoundedConcurrency<T>(
-  items: ReadonlyArray<T>,
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  if (items.length === 0) return;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-  let nextIndex = 0;
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
-        const item = items[nextIndex];
-        nextIndex += 1;
-        if (item === undefined) continue;
-        try {
-          await worker(item);
-        } catch {
-          // Best-effort delivery: individual failures must not abort remaining mails.
-        }
-      }
-    }),
-  );
-}
-
 /**
  * Queue an event mail for every user subscribed to this class and event type.
  * Called after the card/time-out transaction; not awaited by the route.
  */
 export function queueClassEventNotification(event: ClassEvent): void {
-  if (!isSmtpConfigured()) return;
-
-  void (async () => {
-    const rows = await db
-      .select({
-        email: notificationPreferences.email,
-        userRole: users.role,
-        teacherShortName: teachers.shortName,
-        teacherActive: teachers.active,
-      })
-      .from(notificationSubscriptions)
-      .innerJoin(
-        notificationPreferences,
-        eq(notificationPreferences.userId, notificationSubscriptions.userId),
-      )
-      .innerJoin(users, eq(users.id, notificationSubscriptions.userId))
-      .leftJoin(teachers, eq(teachers.id, users.teacherId))
-      .where(
-        and(
-          eq(notificationSubscriptions.classId, event.classId),
-          eq(EVENT_COLUMN[event.type], true),
-          ne(users.role, 'pupil'),
-          or(eq(users.role, 'admin'), eq(teachers.active, true)),
-        ),
-      );
-
-    const leadershipEmails = new Set(
-      config.email.leadershipTo.map((addr) => addr.trim().toLowerCase()).filter(Boolean),
-    );
-    const recipients = buildRecipientsFromRows(rows, leadershipEmails);
-    if (recipients.length === 0) return;
-
-    const needsTimeoutHistory =
-      event.type === 'timeout' &&
-      event.pupilId !== undefined &&
-      recipients.some((recipient) => recipient.isLeadership);
-
-    const [{ className, teacherName }, timeoutHistory] = await Promise.all([
-      resolveNames(event.classId, event.teacherId),
-      needsTimeoutHistory && event.pupilId !== undefined
-        ? loadTimeoutHistory(event.pupilId)
-        : Promise.resolve<TimeoutHistoryEntry[]>([]),
-    ]);
-
-    const standardContent = eventEmail(event, className, teacherName);
-    const leadershipContent =
-      needsTimeoutHistory && timeoutHistory.length > 0
-        ? eventEmail(event, className, teacherName, timeoutHistory)
-        : standardContent;
-
-    await Promise.allSettled(
-      recipients.map((recipient) =>
-        sendMail({
-          ...(recipient.isLeadership ? leadershipContent : standardContent),
-          to: [recipient.email],
-        }),
-      ),
-    );
-  })().catch((error) => {
-    const name = error instanceof Error ? error.name : 'UnknownError';
-    console.warn(`[notifications] class event delivery skipped (${name})`);
-  });
+  queueClassEventNotifications([event]);
 }
 
 /**
@@ -518,7 +434,11 @@ export function queueClassEventNotifications(events: ReadonlyArray<ClassEvent>):
     }
 
     await runWithBoundedConcurrency(mailTasks, MAX_NOTIFICATION_CONCURRENCY, async (mail) => {
-      await sendMail(mail);
+      try {
+        await sendMail(mail);
+      } catch {
+        // Best-effort delivery: individual failures must not abort remaining mails.
+      }
     });
   })().catch((error) => {
     const name = error instanceof Error ? error.name : 'UnknownError';

@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmptyState, LiveRegion } from './index';
+import { EmptyState, LiveRegion, formatCountStatus } from './index';
 
 describe('LiveRegion primitive', () => {
   beforeEach(() => {
@@ -75,6 +75,75 @@ describe('LiveRegion primitive', () => {
       vi.advanceTimersByTime(50);
     });
     expect(region).toHaveTextContent('2 Schüler*innen');
+  });
+
+  it('renders an empty role="status" node on mount when announceOnMount is false and announces only after children change', () => {
+    const { rerender } = render(
+      <LiveRegion announceOnMount={false}>10 Schüler gefunden.</LiveRegion>,
+    );
+
+    const region = screen.getByRole('status');
+    expect(region).toHaveAttribute('aria-atomic', 'true');
+    expect(region).toBeEmptyDOMElement();
+
+    // Re-rendering with unchanged children keeps the live region silent.
+    rerender(<LiveRegion announceOnMount={false}>10 Schüler gefunden.</LiveRegion>);
+    expect(region).toBeEmptyDOMElement();
+
+    rerender(<LiveRegion announceOnMount={false}>3 Schüler gefunden.</LiveRegion>);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent('3 Schüler gefunden.');
+  });
+
+  it('combines announceOnMount={false} with debounceMs without speaking initial content', () => {
+    const { rerender } = render(
+      <LiveRegion announceOnMount={false} debounceMs={200}>
+        5 Treffer
+      </LiveRegion>,
+    );
+
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(region).toBeEmptyDOMElement();
+
+    rerender(
+      <LiveRegion announceOnMount={false} debounceMs={200}>
+        2 Treffer
+      </LiveRegion>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(region).toBeEmptyDOMElement();
+
+    rerender(
+      <LiveRegion announceOnMount={false} debounceMs={200}>
+        Keine Treffer
+      </LiveRegion>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(region).toHaveTextContent('Keine Treffer');
+  });
+});
+
+describe('formatCountStatus helper', () => {
+  it('formats zero, singular, and plural German count messages consistently', () => {
+    const options = {
+      singular: 'Vorfall gefunden.',
+      plural: 'Vorfälle gefunden.',
+      zero: 'Keine passenden Vorfälle gefunden.',
+    };
+
+    expect(formatCountStatus(0, options)).toBe('Keine passenden Vorfälle gefunden.');
+    expect(formatCountStatus(-1, options)).toBe('Keine passenden Vorfälle gefunden.');
+    expect(formatCountStatus(1, options)).toBe('1 Vorfall gefunden.');
+    expect(formatCountStatus(4, options)).toBe('4 Vorfälle gefunden.');
   });
 });
 

@@ -25,7 +25,7 @@ const TONE: Record<ChipTone, string> = {
   purple: 'bg-(--chip-purple-bg) border-(--chip-purple-border) text-(--chip-purple-fg)',
 };
 
-export interface ChipProps {
+export interface ChipProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'> {
   tone?: ChipTone;
   icon?: React.ReactNode;
   title?: string;
@@ -40,10 +40,12 @@ export const Chip: React.FC<ChipProps> = ({
   title,
   className = '',
   children,
+  ...rest
 }) => (
   <span
     title={title}
     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-2xs font-bold leading-tight ${TONE[tone]} ${className}`}
+    {...rest}
   >
     {icon}
     <span>{children}</span>

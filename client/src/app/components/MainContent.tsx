@@ -109,7 +109,7 @@ export function MainContent({
   onReopenPupil,
   onBatchUpdate,
 }: MainContentProps) {
-  const { setActiveCardDrawer, setActiveKelPupil, setTeacherReportModalOpen } = modals;
+  const { setTeacherReportModalOpen } = modals;
 
   if (activeTab === 'statistics') {
     return (
@@ -251,6 +251,7 @@ export function MainContent({
           isLiveConnected={isLiveConnected}
           onOpenClassReport={() => setTeacherReportModalOpen(true)}
           onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
+          onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
         />
       );
     }
@@ -332,8 +333,6 @@ export function MainContent({
               onSendFocus={grid.onSendFocus}
               onSendBlur={grid.onSendBlur}
               onRate={grid.onRate}
-              onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
-              onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
               isLockedByConference={isLockedByConference}
               canRate={canRateCurrentClass}
               canAccessRaster={currentClass?.canAccessRaster}

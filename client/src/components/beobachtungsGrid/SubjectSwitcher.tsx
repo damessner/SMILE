@@ -53,7 +53,7 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
               content: (
                 <>
                   <span>{s.code}</span>
-                  <span className="text-2xs opacity-80 font-normal">({s.name})</span>
+                  <span className="text-2xs font-normal">({s.name})</span>
                   {typeof s.hours === 'number' && s.hours > 0 && (
                     <span
                       className={`text-2xs px-1.5 py-0.5 rounded font-mono font-bold ${

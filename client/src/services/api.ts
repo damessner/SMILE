@@ -201,10 +201,31 @@ export async function getMe() {
   return unwrap(res);
 }
 
-export async function changePassword(currentPassword: string, newPassword: string) {
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  recoveryEmail?: string | null,
+) {
+  const payload: { currentPassword: string; newPassword: string; recoveryEmail?: string | null } = {
+    currentPassword,
+    newPassword,
+  };
+  if (recoveryEmail !== undefined) {
+    payload.recoveryEmail = recoveryEmail;
+  }
   const res = await apiFetch('/auth/password', {
     method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify(payload),
+  });
+  return unwrap(res);
+}
+
+export async function updateMyRecoveryEmail(
+  email: string | null,
+): Promise<{ success: boolean; user: import('../types').User }> {
+  const res = await apiFetch('/auth/me/email', {
+    method: 'PUT',
+    body: JSON.stringify({ email }),
   });
   return unwrap(res);
 }
@@ -246,6 +267,9 @@ export async function confirmPasswordReset(
 export interface AdminUserAccount {
   id: string;
   username: string;
+  email: string | null;
+  hasNotificationEmailFallback: boolean;
+  recoveryReady: boolean;
   role: 'admin' | 'head_teacher' | 'teacher' | 'pupil';
   teacherId: number | null;
   teacherShort: string | null;
@@ -256,6 +280,28 @@ export interface AdminUserAccount {
 /** Account list for the administrator's credential handover. Never carries a hash. */
 export async function getAdminUsers(): Promise<{ users: AdminUserAccount[] }> {
   const res = await apiFetch('/auth/users');
+  return unwrap(res);
+}
+
+export interface UpdateAdminUserEmailResponse {
+  success: boolean;
+  id: string;
+  username: string;
+  email: string | null;
+  hasRecoveryEmail: boolean;
+  hasNotificationEmailFallback: boolean;
+  recoveryReady: boolean;
+}
+
+/** Sets or clears a user's recovery e-mail address as an account administrator. */
+export async function updateAdminUserEmail(
+  userId: string,
+  email: string | null,
+): Promise<UpdateAdminUserEmailResponse> {
+  const res = await apiFetch(`/auth/users/${encodeURIComponent(userId)}/email`, {
+    method: 'PATCH',
+    body: JSON.stringify({ email }),
+  });
   return unwrap(res);
 }
 
@@ -514,20 +560,7 @@ export async function getClassCards(classId: number) {
   return unwrap(res);
 }
 
-export async function getPupilCardHistory(pupilId: number) {
-  const res = await apiFetch(`/cards/pupil/${pupilId}`);
-  return unwrap(res);
-}
-
 // --- Conferences ------------------------------------------------------------
-
-export async function lockVoting(classId: number, isLocked: boolean) {
-  const res = await apiFetch(`/conferences/${classId}/lock`, {
-    method: 'POST',
-    body: JSON.stringify({ isLocked }),
-  });
-  return unwrap(res);
-}
 
 export async function getConferenceSummary(classId: number): Promise<ConferenceSummaryResponse> {
   const res = await apiFetch(`/conferences/${classId}/summary`);
@@ -569,21 +602,6 @@ export async function voteAllConference(
 }
 
 // --- Evaluations ------------------------------------------------------------
-
-export async function saveStatus(
-  pupilId: number,
-  classId: number,
-  subjectCode: string,
-  proposedStatus?: string,
-  nextStep?: string,
-  comment?: string,
-) {
-  const res = await apiFetch('/evaluations/status', {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, classId, subjectCode, proposedStatus, nextStep, comment }),
-  });
-  return unwrap(res);
-}
 
 /**
  * Autosave for the conference comment alone - no rank, no next step.
@@ -659,36 +677,6 @@ export async function batchUpdateItems(
   return unwrap(res);
 }
 
-/**
- * Record a formal conference override for one pupil.
- *
- * The previous version posted to `/api/conferences/:classId/override`, an endpoint that
- * never existed — the call always returned 404 and the UI surfaced it as "Konferenzbeschluss
- * konnte nicht gespeichert werden". The real endpoint is `/vote`, which takes the
- * override reason as a parameter.
- */
-export async function conferenceOverride(
-  classId: number,
-  pupilId: number,
-  rank: string,
-  overrideReason: string,
-) {
-  const res = await apiFetch(`/conferences/${classId}/vote`, {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, rank, overrideReason, action: 'confirm' }),
-  });
-  return unwrap(res);
-}
-
-/** Applies a default rating to a whole class. Now a real write, not a no-op broadcast. */
-export async function applyClassDefault(classId: number, subjectCode: string, defaultRating = '+') {
-  const res = await apiFetch('/evaluations/batch-default', {
-    method: 'POST',
-    body: JSON.stringify({ classId, subjectCode, defaultRating, forceOverwrite: true }),
-  });
-  return unwrap(res);
-}
-
 // --- Statistics & timetable -------------------------------------------------
 
 export interface StatisticsDateRangeParams {
@@ -722,12 +710,13 @@ export interface StatisticsIncidentsParams {
   q?: string | null;
   limit?: number;
   offset?: number;
+  signal?: AbortSignal;
 }
 
 export interface StatisticsIncidentItem {
   id: string;
-  source: 'card' | 'timeout';
-  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+  source: 'card' | 'timeout' | 'action';
+  type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'stage_action';
   pupilId: number;
   pupilName: string;
   classId: number;
@@ -735,6 +724,7 @@ export interface StatisticsIncidentItem {
   teacherShort: string | null;
   tagId: string | null;
   tagLabel: string | null;
+  stageTitle?: string;
   note: string | null;
   timestamp: string;
   weekday: number | null;
@@ -767,7 +757,10 @@ export async function getStatisticsIncidents(
   if (query.limit != null) params.set('limit', String(query.limit));
   if (query.offset != null) params.set('offset', String(query.offset));
   const qs = params.toString();
-  const res = await apiFetch(`/statistics/incidents${qs ? `?${qs}` : ''}`);
+  const res = await apiFetch(
+    `/statistics/incidents${qs ? `?${qs}` : ''}`,
+    query.signal ? { signal: query.signal } : undefined,
+  );
   return unwrap(res);
 }
 
@@ -919,9 +912,29 @@ export interface TimeoutHistoryParams {
   to?: string;
   limit?: number;
   offset?: number;
+  includeMeta?: boolean;
 }
 
-export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+export interface TimeoutHistoryPageResponse<T = any> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export type TimeoutHistoryExportParams = Omit<
+  TimeoutHistoryParams,
+  'limit' | 'offset' | 'includeMeta'
+>;
+
+export interface TimeoutHistoryCsvExportResult {
+  blob: Blob;
+  filename: string;
+  truncated: boolean;
+}
+
+function buildTimeoutHistorySearchParams(params?: TimeoutHistoryParams): URLSearchParams {
   const qs = new URLSearchParams();
   if (params) {
     if (params.q && params.q.trim()) qs.set('q', params.q.trim());
@@ -931,10 +944,38 @@ export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
     if (params.to) qs.set('to', params.to);
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params.includeMeta) qs.set('includeMeta', 'true');
   }
-  const suffix = qs.toString();
+  return qs;
+}
+
+export async function getTimeoutHistory(params?: TimeoutHistoryParams) {
+  const suffix = buildTimeoutHistorySearchParams(params).toString();
   const res = await apiFetch(suffix ? `/timeouts/history?${suffix}` : '/timeouts/history');
   return unwrap(res);
+}
+
+export async function exportTimeoutHistoryCsv(
+  params?: TimeoutHistoryExportParams,
+): Promise<TimeoutHistoryCsvExportResult> {
+  const suffix = buildTimeoutHistorySearchParams(params).toString();
+  const res = await apiFetch(
+    suffix ? `/timeouts/history/export?${suffix}` : '/timeouts/history/export',
+  );
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new ApiError(
+      body?.error || 'CSV-Export konnte nicht erstellt werden.',
+      res.status,
+      body?.code,
+    );
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') ?? '';
+  const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = filenameMatch?.[1] ?? '';
+  const truncated = res.headers.get('x-export-truncated') === 'true';
+  return { blob, filename, truncated };
 }
 
 export async function getClassTimeouts(classId: number): Promise<any[]> {
@@ -1012,18 +1053,6 @@ export interface TimeoutEscalationsResponse {
   totalPendingCount: number;
 }
 
-export interface AcknowledgeTimeoutEscalationResponse {
-  success: boolean;
-  escalation: {
-    id: string;
-    pupilId: number;
-    milestoneCount: number;
-    handledBy: number;
-    handledAt: string;
-    notes: string | null;
-  };
-}
-
 export interface UpdateTimeoutEscalationPayload {
   pupilId: number;
   milestoneCount: number;
@@ -1040,18 +1069,6 @@ export interface UpdateTimeoutEscalationPayload {
 export async function getTimeoutEscalations(): Promise<TimeoutEscalationsResponse> {
   const res = await apiFetch('/timeouts/escalations');
   return unwrap<TimeoutEscalationsResponse>(res);
-}
-
-export async function acknowledgeTimeoutEscalation(
-  pupilId: number,
-  milestoneCount: number,
-  notes?: string,
-): Promise<AcknowledgeTimeoutEscalationResponse> {
-  const res = await apiFetch('/timeouts/escalations/acknowledge', {
-    method: 'POST',
-    body: JSON.stringify({ pupilId, milestoneCount, notes }),
-  });
-  return unwrap<AcknowledgeTimeoutEscalationResponse>(res);
 }
 
 export async function updateTimeoutEscalation(payload: UpdateTimeoutEscalationPayload) {
@@ -1095,18 +1112,6 @@ export async function restoreBackup(backupId: string): Promise<{
 /** Administrator only. Returns the complete data bundle including the full audit log. */
 export async function exportBackup() {
   const res = await apiFetch('/backup/export-json');
-  return unwrap(res);
-}
-
-export async function verifyBackup() {
-  const res = await apiFetch('/backup/verify');
-  return unwrap(res);
-}
-
-export async function getAuditLog(limit = 100, offset = 0, action?: string) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  if (action) params.append('action', action);
-  const res = await apiFetch(`/backup/audit-log?${params.toString()}`);
   return unwrap(res);
 }
 
@@ -1371,12 +1376,18 @@ export interface WebUntisOutboxItem {
   time: string | null;
   eventKind: string | null;
   text: string | null;
+  pupilName?: string | null;
+  className?: string | null;
+  canRetry?: boolean;
+  deliveryMode?: 'personal' | 'service';
 }
 
 export interface WebUntisOutboxResponse {
   items: WebUntisOutboxItem[];
   pendingCount: number;
   failedCount: number;
+  canRetryAny?: boolean;
+  serviceAccountAvailable?: boolean;
 }
 
 export async function getWebUntisOutbox(): Promise<WebUntisOutboxResponse> {
@@ -1384,13 +1395,39 @@ export async function getWebUntisOutbox(): Promise<WebUntisOutboxResponse> {
   return unwrap(res);
 }
 
-export async function retryWebUntisOutbox(): Promise<{
+export interface WebUntisOutboxRetryResponse {
   success: boolean;
+  queued?: boolean;
   requeued: number;
-  result: { processed: number; succeeded: number; retried: number; failed: number };
-}> {
+  result?: { processed: number; succeeded: number; retried: number; failed: number };
+}
+
+export async function retryWebUntisOutbox(): Promise<WebUntisOutboxRetryResponse> {
   const res = await apiFetch('/webuntis/outbox/retry', {
     method: 'POST',
+  });
+  return unwrap(res);
+}
+
+export async function retryWebUntisOutboxItem(id: string): Promise<WebUntisOutboxRetryResponse> {
+  const res = await apiFetch(`/webuntis/outbox/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  });
+  return unwrap(res);
+}
+
+export async function discardWebUntisOutboxItem(
+  id: string,
+): Promise<{ success: boolean; deleted: number }> {
+  const res = await apiFetch(`/webuntis/outbox/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return unwrap(res);
+}
+
+export async function clearFailedWebUntisOutbox(): Promise<{ success: boolean; deleted: number }> {
+  const res = await apiFetch('/webuntis/outbox/failed', {
+    method: 'DELETE',
   });
   return unwrap(res);
 }

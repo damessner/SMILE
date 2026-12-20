@@ -19,13 +19,17 @@ interface Props {
  * PASSWORD_CHANGE_REQUIRED while `must_change_password` is set, so this is a
  * convenience layer rather than the only control.
  */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout }) => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryEmail, setRecoveryEmail] = useState(user.email ?? '');
   const [error, setError] = useState('');
   const [newPasswordError, setNewPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
+  const [recoveryEmailError, setRecoveryEmailError] = useState('');
   const [loading, setLoading] = useState(false);
   const serverErrorId = useId();
 
@@ -34,6 +38,7 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
     setError('');
     setNewPasswordError('');
     setConfirmPasswordError('');
+    setRecoveryEmailError('');
 
     if (newPassword !== confirmPassword) {
       setConfirmPasswordError('Die neuen Passwörter stimmen nicht überein.');
@@ -54,9 +59,17 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
       return;
     }
 
+    const trimmedRecoveryEmail = recoveryEmail.trim();
+    if (trimmedRecoveryEmail && !EMAIL_RE.test(trimmedRecoveryEmail)) {
+      setRecoveryEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await changePassword(currentPassword, newPassword);
+      const result = trimmedRecoveryEmail
+        ? await changePassword(currentPassword, newPassword, trimmedRecoveryEmail)
+        : await changePassword(currentPassword, newPassword);
       onChanged(result.user);
     } catch (err: any) {
       setError(
@@ -167,6 +180,31 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
             />
           </FormField>
+
+          {user.role !== 'pupil' && (
+            <FormField
+              id="recovery-email"
+              label="Wiederherstellungs-E-Mail (optional)"
+              labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
+              hint="Mit einer hinterlegten Dienst-E-Mail können Sie Ihr Passwort später selbst über „Passwort vergessen?“ zurücksetzen — unabhängig von Klassen-Benachrichtigungen."
+              hintClassName="mt-1.5 text-sm text-on-surface-muted"
+              error={recoveryEmailError || undefined}
+              errorClassName="mt-1.5 text-2xs text-critical"
+              className=""
+            >
+              <input
+                type="email"
+                autoComplete="email"
+                value={recoveryEmail}
+                placeholder="vorname.nachname@schule.at"
+                onChange={(e) => {
+                  setRecoveryEmail(e.target.value);
+                  if (recoveryEmailError) setRecoveryEmailError('');
+                }}
+                className="field w-full px-4 py-3.5 rounded-xl bg-surface-2/80 focus:border-amber-400 focus-ring transition"
+              />
+            </FormField>
+          )}
 
           <div className="flex gap-3 pt-2">
             <button

@@ -1,14 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { inArray } from 'drizzle-orm';
 import { closePool, db } from './index.js';
 import { schoolClasses, teachers, timetableLessons } from './schema.js';
 import { parseTimetableExport } from './timetable-import.js';
 import { safeErrorLogFields } from '../lib/log-safety.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 /**
  * Load the WebUntis timetable export into `timetable_lessons`.
@@ -30,7 +26,7 @@ async function main() {
   const argPath = process.argv[2];
   const csvPath = argPath
     ? path.resolve(argPath)
-    : path.resolve(__dirname, '../../../Stundenplan.TXT');
+    : path.resolve(import.meta.dirname, '../../../Stundenplan.TXT');
 
   if (!fs.existsSync(csvPath)) {
     console.error(`Timetable export not found: ${csvPath}`);

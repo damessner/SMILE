@@ -1,7 +1,7 @@
 import React from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success' | 'info';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 /*
   Variants consume the --btn-* component tokens (see index.css), so the light
@@ -21,6 +21,7 @@ const VARIANT: Record<ButtonVariant, string> = {
 };
 
 const SIZE: Record<ButtonSize, string> = {
+  xs: 'min-h-6 px-2 py-0.5 text-2xs rounded-md',
   sm: 'min-h-[36px] px-3 text-sm rounded-lg',
   md: 'min-h-[44px] px-3.5 text-sm rounded-xl',
   lg: 'min-h-[52px] px-5 text-base rounded-2xl',
@@ -28,11 +29,21 @@ const SIZE: Record<ButtonSize, string> = {
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  /**
+   * Target height tier. `size="xs"` (24px minimum height, WCAG 2.2 SC 2.5.8) is
+   * reserved for dense secondary controls; `sm` (36px) or `md` (44px) remains
+   * the default for primary touch actions on iPadOS.
+   */
   size?: ButtonSize;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
-/** The one button primitive: 44px touch target by default, pressable + focus ring. */
+/**
+ * The one button primitive: 44px touch target by default, pressable + focus ring.
+ *
+ * `size="xs"` is only for dense secondary controls; `sm` (36px) or `md` (44px)
+ * remains the default for primary touch actions on iPadOS.
+ */
 export function Button({
   variant = 'secondary',
   size = 'md',

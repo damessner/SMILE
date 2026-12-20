@@ -404,4 +404,160 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
       unmount();
     }
   });
+
+  it('skips loadClassData for unrelated-class timeout frames even when top-level classId is omitted and dispatches typed detail', async () => {
+    const teacherUser: User = { ...mockUser, teacherId: 42 };
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+    const receivedDetails: unknown[] = [];
+    const onTimeoutsUpdated = (event: Event) => {
+      receivedDetails.push((event as CustomEvent).detail);
+    };
+    window.addEventListener('smile:timeouts-updated', onTimeoutsUpdated);
+
+    const { unmount } = renderHook(
+      () =>
+        useAppLiveSync({
+          selectedClassId: 101,
+          currentUser: teacherUser,
+          loadClassData,
+          refreshYellowCardAlerts,
+          setPupils,
+        }),
+      { wrapper },
+    );
+
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+
+      const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_ISSUED',
+          incident: { id: 't-u1', classId: 202, pupilId: 10 },
+          kind: 'timeout',
+          isEscalationTriggered: false,
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_CHECKED_IN',
+          incident: { id: 't-u2', classId: 202, pupilId: 11 },
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_RESOLVED',
+          incident: { id: 't-u3', class_id: 202, pupilId: 12 },
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_NO_SHOW',
+          incident: { id: 't-u4', classId: 202, pupilId: 13 },
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_OVERDUE',
+          incident: { id: 't-u5', class_id: 202, pupilId: 14 },
+        });
+      });
+
+      expect(loadClassData).not.toHaveBeenCalled();
+      expect(receivedDetails).toEqual([
+        {
+          eventType: 'TIMEOUT_ISSUED',
+          classId: 202,
+          kind: 'timeout',
+          isEscalationTriggered: false,
+        },
+        {
+          eventType: 'TIMEOUT_CHECKED_IN',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_RESOLVED',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_NO_SHOW',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_OVERDUE',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+      ]);
+    } finally {
+      window.removeEventListener('smile:timeouts-updated', onTimeoutsUpdated);
+      unmount();
+    }
+  });
+
+  it('calls loadClassData(101, { rerunIfInFlight: true }) and shows toasts for matching-class timeout frames', async () => {
+    const teacherUser: User = { ...mockUser, teacherId: 42 };
+    const loadClassData = vi.fn().mockResolvedValue(undefined);
+    const refreshYellowCardAlerts = vi.fn().mockResolvedValue(undefined);
+    const setPupils = vi.fn();
+
+    const { unmount } = renderHook(
+      () =>
+        useAppLiveSync({
+          selectedClassId: 101,
+          currentUser: teacherUser,
+          loadClassData,
+          refreshYellowCardAlerts,
+          setPupils,
+        }),
+      { wrapper },
+    );
+
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+
+      const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+      act(() => {
+        ws.simulateMessage({
+          type: 'TIMEOUT_RESOLVED',
+          classId: 101,
+          incident: { id: 't-m1', classId: 101, pupilId: 5 },
+          pupilName: 'Jonas Frei',
+          className: '3a',
+          sentByTeacherId: 88,
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_NO_SHOW',
+          classId: 101,
+          incident: { id: 't-m2', classId: 101, pupilId: 6 },
+          pupilName: 'Eva Lang',
+          className: '3a',
+          sentByTeacherId: 88,
+        });
+        ws.simulateMessage({
+          type: 'TIMEOUT_OVERDUE',
+          classId: 101,
+          incident: { id: 't-m3', classId: 101, pupilId: 7 },
+          pupilName: 'Paul Stark',
+          className: '3a',
+          sentByTeacherId: 88,
+        });
+      });
+
+      expect(loadClassData).toHaveBeenCalledTimes(3);
+      expect(loadClassData).toHaveBeenCalledWith(101, { rerunIfInFlight: true });
+      expect(
+        screen.getAllByText(/Rückkehr aus der Lernwerkstatt: Jonas Frei/i).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Nicht erschienen: Eva Lang/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Überfällig: Paul Stark/i).length).toBeGreaterThanOrEqual(1);
+    } finally {
+      unmount();
+    }
+  });
 });

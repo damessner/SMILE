@@ -1,18 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarX,
   CheckSquare,
+  ChevronRight,
   Clock,
   Plus,
   RefreshCw,
   Search,
   ShieldAlert,
   Snowflake,
+  User,
   Users,
+  X,
 } from 'lucide-react';
 import type { BehaviorOverview, BehaviorOverviewPupil } from '../services/api';
-import { Button, Checkbox, EmptyState, LiveRegion, Skeleton } from './ui';
+import { useSchoolAbsences } from '../hooks/useClassAbsences';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  InfoPopover,
+  LiveRegion,
+  Skeleton,
+  StatusIndicator,
+} from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
+import { useOptionalToast } from './Toast';
 
 const MAX_BULK_SELECTION = 60;
 
@@ -25,6 +39,8 @@ interface AllClassesBehaviorPanelProps {
   onRefresh: () => void;
   onAction: (pupil: BehaviorOverviewPupil, action: AllClassesAction) => void;
   onBulkAction?: (pupils: BehaviorOverviewPupil[], cardType: 'green' | 'yellow') => void;
+  onOpenProfile?: (pupilId: number) => void;
+  onSelectClass?: (classId: number) => void;
   selectionResetKey?: number;
 }
 
@@ -86,22 +102,91 @@ function stageClass(level: number): string {
   return 'bg-surface-2 text-on-surface-variant border-hairline-strong';
 }
 
+type SummaryCategoryFilter = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+type SummaryTileKey = 'pupils' | SummaryCategoryFilter;
+
 interface SummaryTile {
-  key: string;
+  key: SummaryTileKey;
   label: string;
   value: number;
   hint?: string;
   tone: 'neutral' | 'green' | 'amber' | 'rose' | 'orange' | 'sky';
 }
 
-const TILE_TONE: Record<SummaryTile['tone'], { ring: string; value: string; dot: string }> = {
-  neutral: { ring: 'border-hairline-strong', value: 'text-on-surface', dot: 'bg-surface-highest' },
-  green: { ring: 'border-emerald-500/30', value: 'text-positive', dot: 'bg-emerald-400' },
-  amber: { ring: 'border-amber-500/30', value: 'text-caution', dot: 'bg-amber-400' },
-  rose: { ring: 'border-rose-500/30', value: 'text-critical', dot: 'bg-rose-400' },
-  orange: { ring: 'border-orange-500/30', value: 'text-warning', dot: 'bg-orange-400' },
-  sky: { ring: 'border-sky-500/30', value: 'text-info', dot: 'bg-sky-400' },
+const TILE_TONE: Record<
+  SummaryTile['tone'],
+  {
+    ring: string;
+    hoverRing: string;
+    activeRing: string;
+    activeBadge: string;
+    value: string;
+    dot: string;
+  }
+> = {
+  neutral: {
+    ring: 'border-hairline-strong',
+    hoverRing: 'hover:border-on-surface-muted/60',
+    activeRing: 'border-hairline-strong bg-surface-1/70',
+    activeBadge: '',
+    value: 'text-on-surface',
+    dot: 'bg-surface-highest',
+  },
+  green: {
+    ring: 'border-emerald-500/30',
+    hoverRing: 'hover:border-emerald-400/60',
+    activeRing: 'border-emerald-400 ring-1 ring-emerald-400/50 bg-emerald-500/10',
+    activeBadge: 'bg-emerald-500/20 text-positive border-emerald-400/40',
+    value: 'text-positive',
+    dot: 'bg-emerald-400',
+  },
+  amber: {
+    ring: 'border-amber-500/30',
+    hoverRing: 'hover:border-amber-400/60',
+    activeRing: 'border-amber-400 ring-1 ring-amber-400/50 bg-amber-500/10',
+    activeBadge: 'bg-amber-500/20 text-caution border-amber-400/40',
+    value: 'text-caution',
+    dot: 'bg-amber-400',
+  },
+  rose: {
+    ring: 'border-rose-500/30',
+    hoverRing: 'hover:border-rose-400/60',
+    activeRing: 'border-rose-400 ring-1 ring-rose-400/50 bg-rose-500/10',
+    activeBadge: 'bg-rose-500/20 text-critical border-rose-400/40',
+    value: 'text-critical',
+    dot: 'bg-rose-400',
+  },
+  orange: {
+    ring: 'border-orange-500/30',
+    hoverRing: 'hover:border-orange-400/60',
+    activeRing: 'border-orange-400 ring-1 ring-orange-400/50 bg-orange-500/10',
+    activeBadge: 'bg-orange-500/20 text-warning border-orange-400/40',
+    value: 'text-warning',
+    dot: 'bg-orange-400',
+  },
+  sky: {
+    ring: 'border-sky-500/30',
+    hoverRing: 'hover:border-sky-400/60',
+    activeRing: 'border-sky-400 ring-1 ring-sky-400/50 bg-sky-500/10',
+    activeBadge: 'bg-sky-500/20 text-info border-sky-400/40',
+    value: 'text-info',
+    dot: 'bg-sky-400',
+  },
 };
+
+function matchesSummaryFilter(
+  pupil: BehaviorOverviewPupil,
+  filter: SummaryCategoryFilter | null,
+): boolean {
+  if (!filter) return true;
+  if (filter === 'green') return pupil.counts.green > 0;
+  if (filter === 'yellow') return pupil.counts.yellow > 0;
+  if (filter === 'red') return pupil.counts.red > 0;
+  if (filter === 'timeout') {
+    return pupil.counts.timeout > 0 || pupil.activeIncident?.kind === 'timeout';
+  }
+  return pupil.counts.cooldown > 0 || pupil.activeIncident?.kind === 'cooldown';
+}
 
 /**
  * "Alle Klassen" — the school-wide behaviour surface.
@@ -117,12 +202,21 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   onRefresh,
   onAction,
   onBulkAction,
+  onOpenProfile,
+  onSelectClass,
   selectionResetKey = 0,
 }) => {
+  const toast = useOptionalToast();
   const [query, setQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<SummaryCategoryFilter | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [skippedAbsentIds, setSkippedAbsentIds] = useState<Set<number>>(() => new Set());
+  const [selectionWarning, setSelectionWarning] = useState<string | null>(null);
+
+  // School-wide WebUntis absences (parallel, non-blocking, fail-open).
+  const { activeAbsenceByPupilId, refresh: refreshAbsences } = useSchoolAbsences(Boolean(data));
 
   // A refresh replaces the data object; use that as the timestamp of what is on screen.
   useEffect(() => {
@@ -133,6 +227,8 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   useEffect(() => {
     if (selectionResetKey > 0) {
       setSelectedPupilIds(new Set());
+      setSkippedAbsentIds(new Set());
+      setSelectionWarning(null);
       setMultiSelectMode(false);
     }
   }, [selectionResetKey]);
@@ -193,9 +289,15 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   const grouped = useMemo(() => {
     if (!data) return [];
     const normalized = query.trim().toLowerCase();
-    const filtered = data.pupils.filter(
-      (pupil) => normalized === '' || pupil.fullName.toLowerCase().includes(normalized),
-    );
+    const filtered = data.pupils.filter((pupil) => {
+      if (!matchesSummaryFilter(pupil, activeFilter)) return false;
+      if (normalized === '') return true;
+      return (
+        pupil.fullName.toLowerCase().includes(normalized) ||
+        pupil.className.toLowerCase().includes(normalized) ||
+        `klasse ${pupil.className}`.toLowerCase().includes(normalized)
+      );
+    });
 
     const byClass = new Map<
       number,
@@ -214,7 +316,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
     return Array.from(byClass.values()).sort(
       (a, b) => a.grade - b.grade || a.name.localeCompare(b.name, 'de'),
     );
-  }, [data, query]);
+  }, [data, query, activeFilter]);
 
   const total = data?.pupils.length ?? 0;
   const visible = useMemo(
@@ -239,38 +341,144 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
     return data.pupils.filter((pupil) => pupil.canRecord && selectedPupilIds.has(pupil.id));
   }, [data, selectedPupilIds]);
 
+  const selectedAbsentCount = useMemo(
+    () => selectedPupils.filter((pupil) => activeAbsenceByPupilId.has(pupil.id)).length,
+    [selectedPupils, activeAbsenceByPupilId],
+  );
+
+  const skippedAbsentPupils = useMemo(() => {
+    if (!data || skippedAbsentIds.size === 0) return [];
+    return data.pupils.filter(
+      (pupil) =>
+        pupil.canRecord &&
+        skippedAbsentIds.has(pupil.id) &&
+        activeAbsenceByPupilId.has(pupil.id) &&
+        !selectedPupilIds.has(pupil.id),
+    );
+  }, [data, skippedAbsentIds, activeAbsenceByPupilId, selectedPupilIds]);
+
+  const notifyWarning = (message: string) => {
+    setSelectionWarning(message);
+    toast?.info(message);
+  };
+
+  const clearSelection = () => {
+    setSelectedPupilIds(new Set());
+    setSkippedAbsentIds(new Set());
+    setSelectionWarning(null);
+  };
+
   const toggleMultiSelectMode = () => {
-    setMultiSelectMode((prev) => {
-      if (prev) setSelectedPupilIds(new Set());
-      return !prev;
-    });
+    if (multiSelectMode) {
+      clearSelection();
+      setMultiSelectMode(false);
+    } else {
+      setMultiSelectMode(true);
+    }
   };
 
   const togglePupilSelection = (pupil: BehaviorOverviewPupil) => {
     if (!pupil.canRecord) return;
-    setSelectedPupilIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(pupil.id)) {
-        next.delete(pupil.id);
-      } else if (next.size < MAX_BULK_SELECTION) {
-        next.add(pupil.id);
+    if (selectedPupilIds.has(pupil.id)) {
+      const next = new Set(selectedPupilIds);
+      next.delete(pupil.id);
+      setSelectedPupilIds(next);
+      if (next.size < MAX_BULK_SELECTION) {
+        setSelectionWarning(null);
       }
-      return next;
-    });
+      return;
+    }
+
+    if (selectedPupilIds.size >= MAX_BULK_SELECTION) {
+      notifyWarning(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+      return;
+    }
+
+    const next = new Set(selectedPupilIds);
+    next.add(pupil.id);
+    setSelectedPupilIds(next);
+    if (skippedAbsentIds.has(pupil.id)) {
+      const nextSkipped = new Set(skippedAbsentIds);
+      nextSkipped.delete(pupil.id);
+      setSkippedAbsentIds(nextSkipped);
+    }
   };
 
   const selectGroupPupils = (pupilsToAdd: BehaviorOverviewPupil[]) => {
     const recordable = pupilsToAdd.filter((pupil) => pupil.canRecord);
     if (recordable.length === 0) return;
+    const presentCandidates = recordable.filter((pupil) => !activeAbsenceByPupilId.has(pupil.id));
+    const absentCandidates = recordable.filter((pupil) => activeAbsenceByPupilId.has(pupil.id));
+
     setMultiSelectMode(true);
-    setSelectedPupilIds((prev) => {
-      const next = new Set(prev);
-      for (const pupil of recordable) {
-        if (next.size >= MAX_BULK_SELECTION) break;
-        next.add(pupil.id);
+
+    const nextSkipped = new Set(skippedAbsentIds);
+    for (const absentPupil of absentCandidates) {
+      if (!selectedPupilIds.has(absentPupil.id)) {
+        nextSkipped.add(absentPupil.id);
       }
-      return next;
-    });
+    }
+    setSkippedAbsentIds(nextSkipped);
+
+    if (presentCandidates.length === 0) {
+      notifyWarning('Alle angezeigten Schüler*innen sind aktuell abwesend.');
+      return;
+    }
+
+    const next = new Set(selectedPupilIds);
+    let truncated = false;
+    for (const pupil of presentCandidates) {
+      if (next.has(pupil.id)) continue;
+      if (next.size >= MAX_BULK_SELECTION) {
+        truncated = true;
+        break;
+      }
+      next.add(pupil.id);
+    }
+
+    setSelectedPupilIds(next);
+    if (truncated) {
+      notifyWarning(
+        `Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich. Die Auswahl wurde auf ${MAX_BULK_SELECTION} begrenzt.`,
+      );
+    } else {
+      setSelectionWarning(null);
+    }
+  };
+
+  const handleIncludeAbsent = () => {
+    if (skippedAbsentPupils.length === 0) return;
+    const next = new Set(selectedPupilIds);
+    const nextSkipped = new Set(skippedAbsentIds);
+    let reachedLimit = false;
+
+    for (const absentPupil of skippedAbsentPupils) {
+      if (next.size >= MAX_BULK_SELECTION) {
+        reachedLimit = true;
+        break;
+      }
+      next.add(absentPupil.id);
+      nextSkipped.delete(absentPupil.id);
+    }
+
+    setSelectedPupilIds(next);
+    setSkippedAbsentIds(nextSkipped);
+    if (reachedLimit) {
+      notifyWarning(`Maximal ${MAX_BULK_SELECTION} Schüler*innen pro Sammelvergabe möglich.`);
+    }
+  };
+
+  const handleSummaryTileClick = (tileKey: SummaryTileKey) => {
+    if (tileKey === 'pupils') {
+      setActiveFilter(null);
+      return;
+    }
+    setActiveFilter((prev) => (prev === tileKey ? null : tileKey));
+  };
+
+  const handleRefreshAll = () => {
+    onRefresh();
+    void refreshAbsences();
   };
 
   const visibleRecordablePupils = useMemo(
@@ -307,7 +515,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
             </div>
 
             <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
-              <div className="relative w-full sm:w-56">
+              <div className="relative w-full sm:w-64">
                 <Search
                   className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
                   aria-hidden="true"
@@ -316,7 +524,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   type="text"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Schüler suchen…"
+                  placeholder="Schüler oder Klasse suchen…"
                   aria-label="Schüler suchen"
                   className="field w-full min-h-[44px] pl-9 pr-3 rounded-xl text-sm focus:border-sky-400"
                 />
@@ -342,13 +550,13 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     onClick={() => selectGroupPupils(visibleRecordablePupils)}
                     className="pressable focus-ring min-h-[44px] px-3 rounded-xl bg-surface-2/80 hover:bg-surface-3 border border-hairline-strong text-on-surface text-sm font-bold transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    Ganze Klasse
+                    Alle sichtbaren
                   </button>
                 </>
               )}
               <Button
                 variant="secondary"
-                onClick={onRefresh}
+                onClick={handleRefreshAll}
                 disabled={loading}
                 title="Status neu laden"
                 className="shrink-0"
@@ -368,18 +576,31 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
           aria-live="polite"
         >
           {loading && !data
-            ? ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6'].map((skKey) => (
-                <Skeleton key={skKey} className="h-[76px]" />
+            ? ['s0', 's1', 's2', 's3', 's4', 's5'].map((key) => (
+                <Skeleton key={key} className="h-[76px]" />
               ))
             : summary.map((tile) => {
                 const tone = TILE_TONE[tile.tone];
+                const isPressed =
+                  tile.key === 'pupils' ? activeFilter === null : activeFilter === tile.key;
+                const isActiveCategory = tile.key !== 'pupils' && activeFilter === tile.key;
                 return (
-                  <div
+                  <button
                     key={tile.key}
-                    className={`rounded-xl border bg-surface-1/50 px-3 py-2.5 ${tone.ring}`}
+                    type="button"
+                    aria-pressed={isPressed}
+                    onClick={() => handleSummaryTileClick(tile.key)}
+                    className={`pressable focus-ring text-left w-full min-h-[76px] rounded-xl border px-3 py-2.5 transition ${
+                      isActiveCategory
+                        ? tone.activeRing
+                        : `bg-surface-1/50 ${tone.ring} ${tone.hoverRing}`
+                    }`}
                   >
                     <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
-                      <span className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone.dot}`}
+                        aria-hidden="true"
+                      />
                       <span className="truncate">{tile.label}</span>
                     </div>
                     <div
@@ -387,14 +608,42 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     >
                       {tile.value}
                     </div>
-                    <div className="mt-1 h-3 text-2xs font-semibold text-on-surface-muted truncate">
-                      {tile.hint ?? ''}
+                    <div className="mt-1 min-h-[16px] flex items-center justify-between gap-1 text-2xs font-semibold text-on-surface-muted">
+                      <span className="truncate">{tile.hint ?? ''}</span>
+                      {isActiveCategory && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full border text-2xs font-bold leading-none shrink-0 ${tone.activeBadge}`}
+                        >
+                          Filter aktiv
+                        </span>
+                      )}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
         </div>
       </section>
+
+      {selectionWarning && (
+        <div
+          role="status"
+          data-testid="bulk-selection-warning"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-caution flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="font-semibold">{selectionWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectionWarning(null)}
+            aria-label="Hinweis schließen"
+            className="pressable focus-ring min-h-[44px] min-w-[44px] -my-1 -mr-1 inline-flex items-center justify-center rounded-lg hover:bg-amber-500/15 transition shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div
@@ -404,7 +653,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
           <span>{error}</span>
           <button
             type="button"
-            onClick={onRefresh}
+            onClick={handleRefreshAll}
             className="focus-ring underline underline-offset-2 font-bold shrink-0"
           >
             Erneut laden
@@ -443,7 +692,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
           announce
           icon={<Users className="h-6 w-6" aria-hidden="true" />}
           title="Keine Schüler*innen gefunden."
-          description="Suche anpassen."
+          description={activeFilter ? 'Filter oder Suche anpassen.' : 'Suche anpassen.'}
         />
       )}
 
@@ -451,25 +700,49 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
         const { recordableInGroup } = group;
         return (
           <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
-            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-surface-0/60 border-b border-hairline">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
-                <span className="text-2xs font-bold text-on-surface-muted">
-                  {group.pupils.length} Schüler*innen
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-2 px-4 py-1.5 bg-surface-0/60 border-b border-hairline">
+              {onSelectClass ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectClass(group.id)}
+                  title={`Zu Klasse ${group.name} wechseln`}
+                  className="group pressable focus-ring min-h-[44px] flex items-center gap-2 px-2.5 -ml-2.5 rounded-xl hover:bg-surface-2/80 transition-colors min-w-0"
+                >
+                  <span className="text-sm font-extrabold text-on-surface">
+                    Klasse {group.name}
+                  </span>
+                  <span className="text-2xs font-bold text-on-surface-muted">
+                    {group.pupils.length}{' '}
+                    {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
+                  </span>
+                  <ChevronRight
+                    className="w-4 h-4 text-on-surface-muted group-hover:text-on-surface group-hover:translate-x-0.5 transition-all shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0 py-1">
+                  <span className="text-sm font-extrabold text-on-surface">
+                    Klasse {group.name}
+                  </span>
+                  <span className="text-2xs font-bold text-on-surface-muted">
+                    {group.pupils.length}{' '}
+                    {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center gap-2.5 shrink-0">
                 {onBulkAction && recordableInGroup.length > 0 && (
                   <button
                     type="button"
                     onClick={() => selectGroupPupils(recordableInGroup)}
                     aria-label={`Ganze Klasse ${group.name} auswählen`}
-                    className="pressable focus-ring px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline-strong text-2xs font-bold text-on-surface transition"
+                    className="pressable focus-ring min-h-[44px] px-3 py-1 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline-strong text-2xs font-bold text-on-surface transition"
                   >
                     Ganze Klasse
                   </button>
                 )}
-                <span className="text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
+                <span className="hidden sm:inline text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
                   Status · Aktionen
                 </span>
               </div>
@@ -478,11 +751,58 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
             <div className="divide-y divide-hairline">
               {group.pupils.map((pupil) => {
                 const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+                const activeAbsence = activeAbsenceByPupilId.get(pupil.id);
+                const isAbsent = Boolean(activeAbsence);
+                const absencePillDetails = activeAbsence
+                  ? [
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
+                const absenceTooltip = activeAbsence
+                  ? [
+                      'WebUntis Abwesenheit',
+                      activeAbsence.timeRangeLabel,
+                      activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
+                      activeAbsence.reason,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : undefined;
+
+                const canInteractWithNamePill =
+                  (multiSelectMode && pupil.canRecord) ||
+                  (!multiSelectMode && Boolean(onOpenProfile));
+
+                const namePillContent = (
+                  <>
+                    <span className="text-sm sm:text-base font-extrabold truncate">
+                      {pupil.fullName}
+                    </span>
+                    <span
+                      className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
+                        pupil.rank
+                          ? 'border border-black/15 bg-black/15 text-current'
+                          : 'bg-surface-3 text-on-surface-variant'
+                      }`}
+                      title="Bestätigter Konferenzrang (falls vorhanden)"
+                    >
+                      {pupil.rank ?? 'Ausstehend'}
+                    </span>
+                    {onOpenProfile && !multiSelectMode && (
+                      <User className="w-3.5 h-3.5 opacity-75 shrink-0" aria-hidden="true" />
+                    )}
+                  </>
+                );
+
                 return (
-                  // biome-ignore lint/a11y/noStaticElementInteractions: Convenience row click toggles multi-select; keyboard users use the explicit Checkbox control inside.
-                  // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard selection is provided by the nested Checkbox input.
+                  // biome-ignore lint/a11y/noStaticElementInteractions: Row click is a pointer shortcut; keyboard users toggle selection via the Checkbox inside.
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard selection is provided by the inner Checkbox control.
                   <div
                     key={pupil.id}
+                    data-absent={isAbsent ? 'true' : undefined}
                     onClick={
                       multiSelectMode && pupil.canRecord
                         ? () => togglePupilSelection(pupil)
@@ -509,45 +829,81 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                       )}
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <div
-                            className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}
-                          >
-                            <span className="text-sm sm:text-base font-extrabold truncate">
-                              {pupil.fullName}
-                            </span>
-                            <span
-                              className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
-                                pupil.rank
-                                  ? 'border border-black/15 bg-black/15 text-current'
-                                  : 'bg-surface-3 text-on-surface-variant'
-                              }`}
-                              title="Bestätigter Konferenzrang (falls vorhanden)"
+                          {canInteractWithNamePill ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (multiSelectMode) {
+                                  togglePupilSelection(pupil);
+                                } else {
+                                  onOpenProfile?.(pupil.id);
+                                }
+                              }}
+                              title={
+                                multiSelectMode
+                                  ? `${pupil.fullName} auswählen`
+                                  : 'Schülerprofil & Verhaltenspyramide öffnen'
+                              }
+                              className={`pressable focus-ring min-h-[44px] inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs transition ${rankClass(pupil.rank)}`}
                             >
-                              {pupil.rank ?? 'Ausstehend'}
-                            </span>
-                          </div>
-                          {pupil.stage && (
-                            <span
-                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
-                              title={`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
+                              {namePillContent}
+                            </button>
+                          ) : (
+                            <div
+                              className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}
                             >
-                              Stufe{' '}
-                              {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}
+                              {namePillContent}
+                            </div>
+                          )}
+                          {activeAbsence && (
+                            <span
+                              data-testid="pupil-absent-badge"
+                              title={absenceTooltip}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
+                            >
+                              <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>
+                                Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                              </span>
                             </span>
                           )}
+                          {pupil.stage && (
+                            <InfoPopover
+                              stopPropagation
+                              label={`Stufe ${pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level} – Details anzeigen`}
+                              triggerClassName={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
+                              trigger={
+                                <>
+                                  Stufe{' '}
+                                  {pupil.stage.level > 0
+                                    ? `+${pupil.stage.level}`
+                                    : pupil.stage.level}
+                                </>
+                              }
+                            >
+                              {`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
+                            </InfoPopover>
+                          )}
                           {pupil.activeIncident && (
-                            <span
-                              className={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
+                            <InfoPopover
+                              stopPropagation
+                              label={`${pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'} – Aufgabe anzeigen`}
+                              triggerClassName={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${
                                 pupil.activeIncident.kind === 'cooldown'
                                   ? 'bg-sky-500/15 text-info border-sky-500/40'
                                   : 'bg-rose-500/15 text-critical border-rose-500/40'
                               }`}
-                              title={pupil.activeIncident.taskAssignment}
+                              trigger={
+                                <>
+                                  {pupil.activeIncident.kind === 'cooldown'
+                                    ? 'Cool-Down aktiv'
+                                    : 'Time-Out aktiv'}
+                                </>
+                              }
                             >
-                              {pupil.activeIncident.kind === 'cooldown'
-                                ? 'Cool-Down aktiv'
-                                : 'Time-Out aktiv'}
-                            </span>
+                              {pupil.activeIncident.taskAssignment || 'Keine Aufgabe hinterlegt'}
+                            </InfoPopover>
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-on-surface-muted">
@@ -572,25 +928,31 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             />
                             {pupil.counts.red} Rot
                           </span>
-                          <span className="inline-flex items-center gap-1" title="Time-Outs">
-                            <Clock className="w-2.5 h-2.5 text-warning" aria-hidden="true" />
-                            {pupil.counts.timeout}
-                          </span>
-                          <span className="inline-flex items-center gap-1" title="Cool-Downs">
-                            <Snowflake className="w-2.5 h-2.5 text-info" aria-hidden="true" />
-                            {pupil.counts.cooldown}
-                          </span>
+                          <StatusIndicator
+                            tone="muted"
+                            icon={<Clock className="w-2.5 h-2.5 text-warning" />}
+                            count={pupil.counts.timeout}
+                            label="Time-Out"
+                            labelVisibility="visible"
+                            title="Time-Outs"
+                          />
+                          <StatusIndicator
+                            tone="muted"
+                            icon={<Snowflake className="w-2.5 h-2.5 text-info" />}
+                            count={pupil.counts.cooldown}
+                            label="Cool-Down"
+                            labelVisibility="visible"
+                            title="Cool-Downs"
+                          />
                         </div>
                       </div>
                     </div>
 
-                    {/* biome-ignore lint/a11y/noStaticElementInteractions: Stops click propagation from action button group to parent multi-select row. */}
-                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: Not an interactive control; only stops click propagation from nested buttons. */}
+                    {/* biome-ignore lint/a11y/noStaticElementInteractions: Stops pointer clicks on action buttons from bubbling to the row selection handler. */}
+                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: Only stops click propagation; child buttons handle keyboard activation. */}
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`grid grid-cols-5 gap-1.5 w-full lg:w-auto shrink-0 transition-opacity ${
-                        multiSelectMode ? 'opacity-50' : ''
-                      }`}
+                      className="flex flex-wrap sm:flex-nowrap gap-1.5 w-full lg:w-auto shrink-0"
                     >
                       {ACTION_STYLES.map((style) => (
                         <button
@@ -602,7 +964,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                             pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'
                           }
                           aria-label={`${style.label} für ${pupil.fullName} – ${style.title}`}
-                          className={`pressable focus-ring min-h-[48px] min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${style.className}`}
+                          className={`pressable focus-ring min-h-[48px] flex-1 basis-[calc(33%-0.25rem)] sm:flex-none sm:min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${
+                            multiSelectMode ? 'card-action-muted' : style.className
+                          }`}
                         >
                           {style.icon}
                           <span>{style.label}</span>
@@ -620,7 +984,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       {onBulkAction && (
         <BulkCardActionBar
           selectedCount={selectedPupils.length}
-          onClearSelection={() => setSelectedPupilIds(new Set())}
+          skippedAbsentCount={skippedAbsentPupils.length}
+          selectedAbsentCount={selectedAbsentCount}
+          onIncludeAbsent={skippedAbsentPupils.length > 0 ? handleIncludeAbsent : undefined}
+          onClearSelection={clearSelection}
           onIssueGreen={() => onBulkAction(selectedPupils, 'green')}
           onIssueYellow={() => onBulkAction(selectedPupils, 'yellow')}
         />

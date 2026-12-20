@@ -472,6 +472,8 @@ export const timeoutIncidents = pgTable(
     index('timeout_incidents_recorded_sent_idx').on(t.recordedAt.desc(), t.sentAt.desc()),
     index('timeout_incidents_sent_at_idx').on(t.sentAt),
     index('timeout_incidents_tag_idx').on(t.tagId),
+    // Accelerates the weekly digest EXISTS lookup excluding timeout-linked red cards.
+    index('timeout_incidents_red_card_id_idx').on(t.redCardId).where(sql`red_card_id IS NOT NULL`),
     index('timeout_incidents_expires_at_active_idx').on(t.expiresAt).where(sql`status = 'active'`),
     uniqueIndex('timeout_incidents_retroactive_slot_uidx')
       .on(t.pupilId, t.classId, t.kind, t.sentAt)
@@ -680,6 +682,7 @@ export const idempotencyKeys = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     method: text('method').notNull(),
     path: text('path').notNull(),
+    requestHash: text('request_hash'),
     statusCode: integer('status_code').notNull(),
     responseBody: jsonb('response_body').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),

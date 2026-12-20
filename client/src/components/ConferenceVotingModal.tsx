@@ -30,11 +30,14 @@ import { useConfirm } from './ConfirmDialog';
 import {
   Button,
   IconButton,
+  InfoPopover,
   LiveRegion,
   Meter,
   StatusBanner,
+  StatusIndicator,
   ToggleGroup,
   useDialogA11y,
+  useStickyScrollPadding,
 } from './ui';
 import { formatConfirmationTimestamp } from '../lib/confirmationTime';
 import { getRankVisuals } from '../lib/conferenceEvidence';
@@ -188,6 +191,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   const currentPupilIdRef = useRef<number | null>(null);
   // The class the modal is showing *now*; a response for any other class is stale.
   const selectedClassIdRef = useRef(selectedClassId);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableStickyHeaderRef = useRef<HTMLDivElement>(null);
+
+  useStickyScrollPadding(tableScrollRef, tableStickyHeaderRef, {
+    enabled: !loading && pupils.length > 0 && viewMode === 'table',
+  });
 
   const formatTimestamp = formatConfirmationTimestamp;
 
@@ -251,7 +260,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reloads class conference data only when selectedClassId changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload conference data only when selectedClassId changes.
   useEffect(() => {
     if (selectedClassId) {
       selectedClassIdRef.current = selectedClassId;
@@ -266,7 +275,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
   }, [pupils, currentPupilIndex]);
 
   // Keyboard navigation for pupil walk-through
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Rebinds keyboard handler when walkthrough mode or pupil bounds change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Arrow navigation helpers close over currentPupilIndex and pupils.length.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (viewMode !== 'walkthrough') return;
@@ -425,10 +434,10 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
       aria-labelledby="conference-mode-title"
       tabIndex={-1}
       onKeyDown={handleDialogKeyDown}
-      className="fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
+      className="fullscreen-modal-shell fixed inset-0 z-50 bg-surface-0 flex flex-col w-screen h-screen overflow-hidden text-on-surface"
     >
       {/* Top Vollbild Header Bar */}
-      <div className="p-3.5 px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
+      <div className="p-3.5 px-3 sm:px-6 border-b border-hairline bg-surface-1/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
@@ -499,7 +508,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
         </div>
 
         {/* Right Action Controls & View Switcher */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="hidden lg:flex items-center gap-3 text-sm text-on-surface-muted tabular">
             <span className="flex items-center gap-1.5 text-caution font-bold bg-amber-400/10 px-2.5 py-1 rounded-xl border border-amber-400/20">
               <Calendar className="w-3.5 h-3.5" />
@@ -632,7 +641,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           /* ========================================================================= */
           <div
             data-mode="beamer"
-            className="flex-1 flex flex-col justify-between overflow-y-auto p-4 md:p-6 max-w-6xl w-full mx-auto"
+            className="fullscreen-modal-pane flex-1 flex flex-col justify-between overflow-y-auto p-4 md:p-6 max-w-6xl w-full mx-auto"
           >
             {(() => {
               const p = currentPupil;
@@ -723,10 +732,22 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                                 {p.suggestedRank ?? 'keine Mehrheit'}
                               </strong>
                               {p.hasRedCardDemotion && (
-                                <span
-                                  className="text-sm text-critical font-semibold"
-                                  title={`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}
-                                ></span>
+                                <InfoPopover
+                                  align="end"
+                                  label="Rückstufung – Begründung anzeigen"
+                                  triggerClassName="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-critical font-semibold hover:bg-rose-500/25"
+                                  trigger={
+                                    <>
+                                      <ShieldAlert
+                                        className="w-3.5 h-3.5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Rückstufung</span>
+                                    </>
+                                  }
+                                >
+                                  {`Ohne Karten wäre die Einordnung ${p.suggestedRank ?? 'offen'}`}
+                                </InfoPopover>
                               )}
                             </span>
                           </div>
@@ -822,7 +843,7 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
                     {p.teacherVotes && p.teacherVotes.length > 0 ? (
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {p.teacherVotes.map((tv) => {
+                        {p.teacherVotes.map((tv, i) => {
                           const proposedRank = tv.isSubmitted
                             ? (tv.proposedStatus as AssessmentRank | null | undefined)
                             : null;
@@ -832,7 +853,8 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
 
                           return (
                             <article
-                              key={`${tv.teacherId}-${tv.subjectCode}`}
+                              // biome-ignore lint/suspicious/noArrayIndexKey: Index disambiguates duplicate teacher+subject entries in the rendered vote list.
+                              key={`${tv.teacherId}-${tv.subjectCode}-${i}`}
                               aria-label={`${tv.subjectCode} · ${tv.teacherShort}`}
                               className="bg-surface-0/70 border border-hairline/80 rounded-2xl p-4 flex flex-col justify-between"
                             >
@@ -1248,8 +1270,14 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           /* ========================================================================= */
           /* TABLE OVERVIEW MODE                                                       */
           /* ========================================================================= */
-          <div className="flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80">
-            <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur">
+          <div
+            ref={tableScrollRef}
+            className="fullscreen-modal-pane flex-1 overflow-y-auto p-6 max-w-7xl w-full mx-auto divide-y divide-hairline/80"
+          >
+            <div
+              ref={tableStickyHeaderRef}
+              className="fullscreen-modal-sticky sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b border-hairline bg-surface-0/95 px-6 py-4 backdrop-blur"
+            >
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
                   <h4 className="text-sm font-extrabold text-on-surface">
@@ -1317,14 +1345,22 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                         {pupil.fullName}
                       </button>
                       {pupil.isConfirmed && (
-                        <span title="Beschluss gefasst">
-                          <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
-                        </span>
+                        <StatusIndicator
+                          tone="success"
+                          icon={<CheckCircle2 className="w-4 h-4" />}
+                          label="Beschluss gefasst"
+                          labelVisibility="sr-only"
+                          title="Beschluss gefasst"
+                        />
                       )}
                       {pupil.hasRedCardDemotion && (
-                        <span title="Degradiert durch Karten">
-                          <ShieldAlert className="w-4 h-4 text-critical shrink-0" />
-                        </span>
+                        <StatusIndicator
+                          tone="error"
+                          icon={<ShieldAlert className="w-4 h-4" />}
+                          label="Degradiert durch Karten"
+                          labelVisibility="sr-only"
+                          title="Degradiert durch Karten"
+                        />
                       )}
                     </div>
 
@@ -1505,12 +1541,12 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-xl py-1">
             {pupils.map((p, idx) => {
               const cur = pupilVotes[p.id] || { rank: p.finalRank ?? p.suggestedRank ?? null };
-              const { barColor: dotColor, label: rankLabel } = getRankVisuals(cur.rank);
+              const { badgeBg, label: rankLabel, shortLabel } = getRankVisuals(cur.rank);
 
               return (
                 <button
-                  key={p.id}
                   type="button"
+                  key={p.id}
                   onClick={() => {
                     setCurrentPupilIndex(idx);
                     setViewMode('walkthrough');
@@ -1522,9 +1558,21 @@ export const ConferenceVotingModal: React.FC<ConferenceVotingModalProps> = ({
                   }`}
                   title={`${idx + 1}. ${p.fullName} (${rankLabel})`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                  <StatusIndicator
+                    symbol={shortLabel}
+                    label={rankLabel}
+                    labelVisibility="sr-only"
+                    className={`w-5 h-5 justify-center rounded-full border text-2xs font-extrabold ${badgeBg}`}
+                  />
                   <span className="truncate max-w-[80px]">{p.fullName.split(' ')[0]}</span>
-                  {p.isConfirmed && <Check className="w-3 h-3 text-positive" />}
+                  {p.isConfirmed && (
+                    <StatusIndicator
+                      tone="success"
+                      icon={<Check className="w-3 h-3" />}
+                      label="Beschluss gefasst"
+                      labelVisibility="sr-only"
+                    />
+                  )}
                 </button>
               );
             })}

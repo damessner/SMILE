@@ -42,7 +42,6 @@ vi.mock('./services/api', () => ({
   sendToCooldown: vi.fn(),
   resolveTimeout: vi.fn(),
   deleteTimeout: vi.fn(),
-  saveStatus: vi.fn(),
   submitEvaluation: vi.fn(),
   reopenEvaluation: vi.fn(),
   batchUpdateItems: vi.fn(),
@@ -594,6 +593,84 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
       expect(api.getClassPupils).toHaveBeenCalledTimes(3);
       expect(api.getClassCards).toHaveBeenCalledTimes(3);
     });
+  });
+
+  it('scopes unrelated-class timeout events to a single getActiveTimeouts request on room 999 teacher and leadership clients', async () => {
+    // 1. Room 999 teacher client viewing class 1 receives an unrelated timeout event for class 2.
+    const teacherRender = renderApp();
+    await screen.findByText('Anna Muster');
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassTimeouts).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutEscalations).mockClear();
+
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'TIMEOUT_RESOLVED',
+        classId: 2,
+        incident: { id: 'to-other-1', pupilId: 99, classId: 2, sentByTeacherId: 88 },
+        pupilName: 'Fremdes Kind',
+        className: '2B',
+        sentByTeacherId: 88,
+      });
+    });
+
+    await waitFor(() => {
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+    expect(api.getClassPupils).not.toHaveBeenCalled();
+    expect(api.getClassTimeouts).not.toHaveBeenCalled();
+    expect(api.getClassCards).not.toHaveBeenCalled();
+    expect(api.getTimeoutEscalations).not.toHaveBeenCalled();
+
+    teacherRender.unmount();
+
+    // 2. School leadership client viewing class 1 receives an unrelated non-milestone timeout event for class 2.
+    vi.mocked(api.getMe).mockResolvedValue({
+      ...teacherUser,
+      id: 'leader-1',
+      username: 'director',
+      role: 'admin',
+    });
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [],
+      handledEscalations: [],
+      totalPendingCount: 0,
+    });
+
+    const leaderRender = renderApp();
+    await screen.findByText('Anna Muster');
+    await waitFor(() => {
+      expect(api.getTimeoutEscalations).toHaveBeenCalledTimes(1);
+    });
+
+    vi.mocked(api.getClassPupils).mockClear();
+    vi.mocked(api.getClassTimeouts).mockClear();
+    vi.mocked(api.getClassCards).mockClear();
+    vi.mocked(api.getActiveTimeouts).mockClear();
+    vi.mocked(api.getTimeoutEscalations).mockClear();
+
+    act(() => {
+      latestOnRatingUpdated?.({
+        type: 'TIMEOUT_ISSUED',
+        classId: 2,
+        incident: { id: 'to-other-2', pupilId: 99, classId: 2, sentByTeacherId: 88 },
+        kind: 'timeout',
+        isEscalationTriggered: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(api.getActiveTimeouts).toHaveBeenCalledTimes(1);
+    });
+    expect(api.getClassPupils).not.toHaveBeenCalled();
+    expect(api.getClassTimeouts).not.toHaveBeenCalled();
+    expect(api.getClassCards).not.toHaveBeenCalled();
+    expect(api.getTimeoutEscalations).not.toHaveBeenCalled();
+
+    leaderRender.unmount();
   });
 
   it('skips background timeout polling while connected, fetches history on demand in Lernwerkstatt view, and falls back to 15s polling when disconnected', async () => {

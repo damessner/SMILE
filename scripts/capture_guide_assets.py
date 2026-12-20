@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import base64
 import json
 import os
@@ -147,7 +148,7 @@ def get_real_token(username='ofj'):
         script = build_remote_token_script(username)
         b64 = base64.b64encode(script.encode('utf-8')).decode('ascii')
         cmd = f'pct exec 115 -- bash -c "echo {b64} | base64 -d | bash"'
-        _, stdout, stderr = ssh.exec_command(cmd)
+        _stdin, stdout, stderr = ssh.exec_command(cmd)
         token = stdout.read().decode('utf-8').strip()
         stderr_text = stderr.read().decode('utf-8', errors='replace').strip()
         channel = getattr(stdout, 'channel', None)

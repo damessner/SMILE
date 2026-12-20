@@ -8,6 +8,7 @@ import * as api from '../../services/api';
 vi.mock('../../services/api', () => ({
   connectWebUntisAccount: vi.fn(),
   disconnectWebUntisAccount: vi.fn(),
+  setWebUntisAutoSyncCards: vi.fn(),
 }));
 
 describe('WebUntisConnectModal', () => {
@@ -338,6 +339,76 @@ describe('WebUntisConnectModal', () => {
     });
     expect(usernameInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
     expect(secretInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
+  });
+
+  it('renders auto-sync preference in a labelled ToggleGroup with aria-pressed, guards active clicks, and disables during save', async () => {
+    let resolveSave!: () => void;
+    vi.mocked(api.setWebUntisAutoSyncCards).mockImplementation(
+      () =>
+        new Promise<{ success: boolean; webuntisAutoSyncCards: boolean }>((resolve) => {
+          resolveSave = () => resolve({ success: true, webuntisAutoSyncCards: false });
+        }),
+    );
+
+    const onAutoSyncCardsChanged = vi.fn();
+    const { rerender } = render(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={vi.fn()}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+        autoSyncCards={true}
+        onAutoSyncCardsChanged={onAutoSyncCardsChanged}
+      />,
+    );
+
+    const group = screen.getByRole('group', {
+      name: 'Karten automatisch als Klassenbucheintrag',
+    });
+    expect(group).toHaveAttribute('aria-labelledby');
+
+    const yesBtn = screen.getByRole('button', { name: 'Ja (Standard)' });
+    const noBtn = screen.getByRole('button', { name: 'Nein' });
+    expect(yesBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(noBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Clicking the already active option must not trigger an API call
+    fireEvent.click(yesBtn);
+    expect(api.setWebUntisAutoSyncCards).not.toHaveBeenCalled();
+
+    // Clicking the inactive option disables both buttons while saving
+    fireEvent.click(noBtn);
+    expect(api.setWebUntisAutoSyncCards).toHaveBeenCalledTimes(1);
+    expect(api.setWebUntisAutoSyncCards).toHaveBeenCalledWith(false);
+    expect(yesBtn).toBeDisabled();
+    expect(noBtn).toBeDisabled();
+
+    resolveSave();
+
+    await waitFor(() => {
+      expect(onAutoSyncCardsChanged).toHaveBeenCalledWith(false);
+      expect(yesBtn).not.toBeDisabled();
+      expect(noBtn).not.toBeDisabled();
+    });
+
+    rerender(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={vi.fn()}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+        autoSyncCards={false}
+        onAutoSyncCardsChanged={onAutoSyncCardsChanged}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Ja (Standard)' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Nein' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

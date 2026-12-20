@@ -28,6 +28,56 @@ export interface UseAppLiveSyncOptions {
   isBehaviorViewActive?: boolean;
 }
 
+export type TimeoutLiveSyncEventType =
+  | 'TIMEOUT_ISSUED'
+  | 'TIMEOUT_CHECKED_IN'
+  | 'TIMEOUT_RESOLVED'
+  | 'TIMEOUT_NO_SHOW'
+  | 'TIMEOUT_OVERDUE'
+  | 'TIMEOUT_DELETED'
+  | 'TIMEOUT_ESCALATION_UPDATED';
+
+export interface TimeoutsUpdatedEventDetail {
+  eventType: TimeoutLiveSyncEventType;
+  classId: number | null;
+  kind?: 'timeout' | 'cooldown' | null;
+  isEscalationTriggered?: boolean | null;
+}
+
+function resolveEventClassId(data: LiveSyncEvent): number | null {
+  const raw = data as Record<string, unknown>;
+  if (typeof raw.classId === 'number') return raw.classId;
+  const incident =
+    typeof raw.incident === 'object' && raw.incident !== null
+      ? (raw.incident as Record<string, unknown>)
+      : null;
+  if (typeof incident?.classId === 'number') return incident.classId;
+  if (typeof incident?.class_id === 'number') return incident.class_id;
+  return null;
+}
+
+function readTimeoutUpdatedDetail(
+  data: LiveSyncEvent & { type: TimeoutLiveSyncEventType },
+  resolvedClassId: number | null,
+): TimeoutsUpdatedEventDetail {
+  const raw = data as Record<string, unknown>;
+  const incident =
+    typeof raw.incident === 'object' && raw.incident !== null
+      ? (raw.incident as Record<string, unknown>)
+      : null;
+  const rawKind = raw.kind ?? incident?.kind;
+  const kind = rawKind === 'timeout' || rawKind === 'cooldown' ? rawKind : undefined;
+  const isEscalationTriggered =
+    typeof raw.isEscalationTriggered === 'boolean' ? raw.isEscalationTriggered : undefined;
+
+  return {
+    eventType: data.type,
+    classId: resolvedClassId,
+    kind,
+    isEscalationTriggered,
+  };
+}
+
 function readTimeoutAlertPayload(data: LiveSyncEvent): {
   classId: number | null;
   sentByTeacherId: number | null;
@@ -41,14 +91,7 @@ function readTimeoutAlertPayload(data: LiveSyncEvent): {
       ? (raw.incident as Record<string, unknown>)
       : null;
 
-  const classId =
-    typeof raw.classId === 'number'
-      ? raw.classId
-      : typeof incident?.classId === 'number'
-        ? incident.classId
-        : typeof incident?.class_id === 'number'
-          ? incident.class_id
-          : null;
+  const classId = resolveEventClassId(data);
 
   const sentByTeacherId =
     typeof raw.sentByTeacherId === 'number'
@@ -203,16 +246,17 @@ export function useAppLiveSync({
           }
         }
 
+        const resolvedClassId = resolveEventClassId(data);
+
         // Only reload the visible class for its own events. Frames without a
-        // classId keep the previous always-reload behaviour (timeout payloads
-        // carry the class inside `incident`, not at the top level).
+        // resolved classId keep the conservative always-reload behaviour.
         // For remote green-card events while the behavior view is active, skip
         // `loadClassData` and let `smile:cards-updated` refresh class cards and
         // sync `greenCardCount` on `pupils`.
         if (
           !isGreenCardBehaviorOnlyEvent &&
           selectedClassId &&
-          (data.classId == null || data.classId === selectedClassId)
+          (resolvedClassId == null || resolvedClassId === selectedClassId)
         ) {
           void loadClassData(selectedClassId, { rerunIfInFlight: true });
         }
@@ -243,7 +287,11 @@ export function useAppLiveSync({
           data.type === 'TIMEOUT_DELETED' ||
           data.type === 'TIMEOUT_ESCALATION_UPDATED'
         ) {
-          window.dispatchEvent(new CustomEvent('smile:timeouts-updated'));
+          window.dispatchEvent(
+            new CustomEvent<TimeoutsUpdatedEventDetail>('smile:timeouts-updated', {
+              detail: readTimeoutUpdatedDetail(data, resolvedClassId),
+            }),
+          );
         }
         return;
       }

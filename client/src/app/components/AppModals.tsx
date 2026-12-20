@@ -14,12 +14,6 @@ const AdminAccountsModal = lazyWithRetry(() =>
 const AdminRestoreModal = lazyWithRetry(() =>
   import('../../components/AdminRestoreModal').then((m) => ({ default: m.AdminRestoreModal })),
 );
-const CardDrawer = lazyWithRetry(() =>
-  import('../../components/CardDrawer').then((m) => ({ default: m.CardDrawer })),
-);
-const KelPdfModal = lazyWithRetry(() =>
-  import('../../components/KelPdfModal').then((m) => ({ default: m.KelPdfModal })),
-);
 const PupilManagerModal = lazyWithRetry(() =>
   import('../../components/PupilManagerModal').then((m) => ({ default: m.PupilManagerModal })),
 );
@@ -93,6 +87,7 @@ export interface AppModalsProps {
   onWebUntisConnected?: () => void;
   onWebUntisDisconnected?: () => void;
   onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
+  onRecoveryEmailChanged?: (email: string | null) => void;
 }
 
 /** Every modal, drawer and the onboarding tour, each mounted only while open. */
@@ -121,16 +116,13 @@ export function AppModals({
   onWebUntisConnected,
   onWebUntisDisconnected,
   onWebUntisAutoSyncChanged,
+  onRecoveryEmailChanged,
 }: AppModalsProps) {
   const [savingAutoSyncPrompt, setSavingAutoSyncPrompt] = useState(false);
   const [autoSyncPromptDismissed, setAutoSyncPromptDismissed] = useState(false);
   const [autoSyncPromptError, setAutoSyncPromptError] = useState<string | null>(null);
   const autoSyncYesRef = useRef<HTMLButtonElement>(null);
   const {
-    activeCardDrawer,
-    setActiveCardDrawer,
-    activeKelPupil,
-    setActiveKelPupil,
     pupilManagerOpen,
     setPupilManagerOpen,
     conferenceModalOpen,
@@ -165,8 +157,6 @@ export function AppModals({
     Boolean(teacherReportModalOpen && currentClass && currentUser),
     Boolean(adminAccountsOpen && isAccountAdministrator),
     Boolean(adminRestoreOpen && isSystemAdministrator),
-    activeCardDrawer?.pupilId ?? null,
-    activeKelPupil?.id ?? null,
     Boolean(pupilManagerOpen && currentClass),
     timeoutEscalationOpen,
     notificationSettingsOpen,
@@ -193,6 +183,9 @@ export function AppModals({
         {allClassesExportOpen && currentUser && (
           <AllClassesConferenceExportModal
             classes={classes}
+            roundName={roundName}
+            submissionDeadline={submissionDeadline}
+            officialConferenceDate={officialConferenceDate}
             onClose={() => setAllClassesExportOpen(false)}
           />
         )}
@@ -211,38 +204,14 @@ export function AppModals({
         )}
 
         {adminAccountsOpen && isAccountAdministrator && (
-          <AdminAccountsModal onClose={() => setAdminAccountsOpen(false)} />
+          <AdminAccountsModal
+            currentUserRole={currentUser.role}
+            onClose={() => setAdminAccountsOpen(false)}
+          />
         )}
 
         {adminRestoreOpen && isSystemAdministrator && (
           <AdminRestoreModal onClose={() => setAdminRestoreOpen(false)} />
-        )}
-
-        {activeCardDrawer && selectedClassId && (
-          <CardDrawer
-            pupilId={activeCardDrawer.pupilId}
-            pupilName={activeCardDrawer.name}
-            classId={selectedClassId}
-            canManageTags={
-              isAccountAdministrator ||
-              currentUser.role === 'admin' ||
-              currentUser.role === 'head_teacher'
-            }
-            onManageTags={() => setBehaviorTagManagerOpen(true)}
-            onCardUpdated={() => loadClassData(selectedClassId)}
-            onClose={() => setActiveCardDrawer(null)}
-          />
-        )}
-
-        {activeKelPupil && currentClass && (
-          <KelPdfModal
-            pupil={activeKelPupil}
-            className={currentClass.name}
-            criteria={criteria}
-            subjects={currentClass.mySubjects}
-            roundName={roundName}
-            onClose={() => setActiveKelPupil(null)}
-          />
         )}
 
         {pupilManagerOpen && currentClass && (
@@ -266,7 +235,11 @@ export function AppModals({
         )}
 
         {notificationSettingsOpen && (
-          <NotificationSettingsModal onClose={() => setNotificationSettingsOpen(false)} />
+          <NotificationSettingsModal
+            currentUser={currentUser}
+            onRecoveryEmailChanged={onRecoveryEmailChanged}
+            onClose={() => setNotificationSettingsOpen(false)}
+          />
         )}
 
         {behaviorTagManagerOpen && (
@@ -303,7 +276,7 @@ export function AppModals({
               }}
               labelledBy="webuntis-autosync-optin-title"
               initialFocusRef={autoSyncYesRef}
-              panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-md p-6 shadow-xl space-y-4"
+              panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-md p-4 sm:p-6 shadow-xl space-y-4"
             >
               <div className="space-y-2">
                 <h2
@@ -316,9 +289,9 @@ export function AppModals({
                   Möchten Sie, dass Karten automatisch auch als Klassenbucheintrag vermerkt werden?
                 </p>
                 <p className="text-xs text-on-surface-muted leading-relaxed">
-                  Grüne, gelbe und rote Karten werden für den jeweiligen Schüler direkt in der
-                  passenden Unterrichtsstunde unter „Verhalten“ eingetragen. Sie können dies
-                  jederzeit im WebUntis-Menü wieder ändern.
+                  Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs werden für den
+                  jeweiligen Schüler direkt in der passenden Unterrichtsstunde unter „Verhalten“
+                  eingetragen. Sie können dies jederzeit im WebUntis-Menü wieder ändern.
                 </p>
               </div>
 
@@ -326,7 +299,7 @@ export function AppModals({
                 <p className="text-xs font-semibold text-critical">{autoSyncPromptError}</p>
               )}
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
                 <Button
                   type="button"
                   variant="secondary"
