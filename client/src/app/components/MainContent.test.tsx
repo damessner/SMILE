@@ -1,12 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MainContent, type MainContentProps } from './MainContent';
+import { MainContent, preloadSchulalltag, type MainContentProps } from './MainContent';
 import type { AppModals } from '../hooks/useAppModals';
 import type { SchoolClass, User } from '../../types';
 
 const gridFactorySpy = vi.fn();
 const gridRenderSpy = vi.fn();
 let shouldFailStatistics = false;
+let shouldFailSchulalltag = false;
 
 vi.mock('../../components/BeobachtungsGrid', () => {
   gridFactorySpy();
@@ -28,7 +29,12 @@ vi.mock('../../components/SchoolStatistics', () => ({
 }));
 
 vi.mock('../../components/Schulalltag', () => ({
-  Schulalltag: () => <div data-testid="schulalltag-view">Schulalltag Loaded</div>,
+  Schulalltag: () => {
+    if (shouldFailSchulalltag) {
+      throw new Error('Failed to fetch dynamically imported module: Schulalltag.js');
+    }
+    return <div data-testid="schulalltag-view">Schulalltag Loaded</div>;
+  },
 }));
 
 function createModals(): AppModals {
@@ -121,12 +127,13 @@ describe('MainContent lazy BeobachtungsGrid boundary', () => {
     gridFactorySpy.mockClear();
     gridRenderSpy.mockClear();
     shouldFailStatistics = false;
+    shouldFailSchulalltag = false;
   });
 
   it('renders Schulalltag without loading BeobachtungsGrid, then lazily loads BeobachtungsGrid on bewertung', async () => {
     const { rerender } = render(<MainContent {...baseProps({ activeTab: 'schulalltag' })} />);
 
-    expect(screen.getByTestId('schulalltag-view')).toBeInTheDocument();
+    expect(await screen.findByTestId('schulalltag-view')).toBeInTheDocument();
     await Promise.resolve();
     expect(gridFactorySpy).not.toHaveBeenCalled();
     expect(gridRenderSpy).not.toHaveBeenCalled();
@@ -158,7 +165,34 @@ describe('MainContent lazy BeobachtungsGrid boundary', () => {
 
     // Switching tabs also keeps navigation working cleanly.
     rerender(<MainContent {...baseProps({ activeTab: 'schulalltag', selectedClassId: 2 })} />);
-    expect(screen.getByTestId('schulalltag-view')).toBeInTheDocument();
+    expect(await screen.findByTestId('schulalltag-view')).toBeInTheDocument();
     consoleSpy.mockRestore();
+  });
+
+  it('isolates a Schulalltag chunk failure inside ChunkErrorBoundary and recovers when switching class', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    shouldFailSchulalltag = true;
+
+    const { rerender } = render(<MainContent {...baseProps({ activeTab: 'schulalltag' })} />);
+
+    expect(await screen.findByText('Ansicht konnte nicht geladen werden')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Ansicht konnte nicht geladen werden',
+    );
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Seite neu laden' })).toBeInTheDocument();
+
+    shouldFailSchulalltag = false;
+    rerender(<MainContent {...baseProps({ activeTab: 'schulalltag', selectedClassId: 2 })} />);
+    expect(await screen.findByTestId('schulalltag-view')).toBeInTheDocument();
+    consoleSpy.mockRestore();
+  });
+
+  it('returns the same promise on repeated preloadSchulalltag calls', async () => {
+    const first = preloadSchulalltag();
+    const second = preloadSchulalltag();
+    expect(second).toBe(first);
+    const mod = await first;
+    expect(mod.default).toBeDefined();
   });
 });

@@ -10,6 +10,8 @@ import { resetActiveRubricConfig } from './lib/rubricConfig';
 import { scoreSubject } from './lib/pupilItems';
 import { setTabVisibilityOverrideForTests } from './app/types';
 import { offlineOutbox } from './services/offlineOutbox';
+import * as mainContentModule from './app/components/MainContent';
+import * as webUntisDrawerModule from './app/components/WebUntisOutboxDrawer';
 
 vi.mock('./services/api', () => ({
   SESSION_EXPIRED_EVENT: 'smile-session-expired',
@@ -846,5 +848,133 @@ describe('App scroll-padding chrome state and skip link', () => {
     await waitFor(() => {
       expect(document.documentElement.dataset.hasClassNav).toBe('true');
     });
+  });
+});
+
+describe('App lazy Schulalltag preload gating and WebUntisOutboxDrawer resilience', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+    vi.mocked(api.getClasses).mockResolvedValue([] as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({} as any);
+    vi.mocked(api.getYellowCardAlerts).mockResolvedValue([] as any);
+    vi.mocked(api.getTimeoutEscalations).mockResolvedValue({ totalPendingCount: 0 } as any);
+    vi.mocked(api.getWebUntisAccount).mockResolvedValue({ connected: false, account: null } as any);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({
+      items: [],
+      pendingCount: 0,
+      failedCount: 0,
+      canRetryAny: false,
+    } as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+    setTabVisibilityOverrideForTests(null);
+  });
+
+  it('does not preload Schulalltag while loading auth, when unauthenticated, when password change is required, or on non-schulalltag tabs', async () => {
+    const preloadSpy = vi.spyOn(mainContentModule, 'preloadSchulalltag');
+
+    // 1. Auth loading
+    vi.mocked(api.getMe).mockImplementationOnce(() => new Promise(() => {}));
+    const loadingRender = renderApp();
+    expect(preloadSpy).not.toHaveBeenCalled();
+    loadingRender.unmount();
+
+    // 2. Unauthenticated (currentUser === null)
+    vi.mocked(api.getMe).mockRejectedValueOnce(new Error('Unauthorized'));
+    const loginRender = renderApp();
+    await screen.findByRole('dialog');
+    expect(preloadSpy).not.toHaveBeenCalled();
+    loginRender.unmount();
+
+    // 3. Password change required
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      ...user,
+      mustChangePassword: true,
+    } as any);
+    const pwRender = renderApp();
+    await waitFor(() => expect(api.getMe).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(preloadSpy).not.toHaveBeenCalled();
+    pwRender.unmount();
+
+    // 4. Authenticated on a non-schulalltag tab (statistics)
+    window.history.replaceState(null, '', '/?tab=statistics');
+    vi.mocked(api.getMe).mockResolvedValueOnce(user as any);
+    vi.mocked(api.getStatistics).mockResolvedValue({ classes: [], summary: {} } as any);
+    const statsRender = renderApp();
+    await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+    expect(preloadSpy).not.toHaveBeenCalled();
+    statsRender.unmount();
+
+    // 5. Authenticated on default schulalltag tab -> preloads Schulalltag
+    window.history.replaceState(null, '', '/');
+    vi.mocked(api.getMe).mockResolvedValueOnce(user as any);
+    const schulalltagRender = renderApp();
+    await waitFor(() => expect(preloadSpy).toHaveBeenCalledTimes(1));
+    schulalltagRender.unmount();
+  });
+
+  it('isolates a WebUntisOutboxDrawer chunk failure inside ChunkErrorBoundary without crashing the app shell', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.getMe).mockResolvedValue(user as any);
+    vi.mocked(api.getWebUntisOutbox).mockResolvedValue({
+      items: [
+        {
+          id: 'wu-1',
+          kind: 'classreg_upsert',
+          status: 'failed',
+          attempts: 3,
+          maxAttempts: 8,
+          lastError: 'WebUntis-Sitzung abgelaufen.',
+          nextAttemptAt: null,
+          createdAt: '2026-12-11T09:40:00Z',
+          date: '2026-12-11',
+          time: '09:40',
+          eventKind: 'yellow',
+          text: 'Störung',
+          pupilName: 'Anna Muster',
+          className: '1A',
+          canRetry: true,
+          deliveryMode: 'personal',
+        },
+      ],
+      pendingCount: 0,
+      failedCount: 1,
+      canRetryAny: true,
+    } as any);
+
+    const drawerSpy = vi
+      .spyOn(webUntisDrawerModule, 'WebUntisOutboxDrawer')
+      .mockImplementation(() => {
+        throw new Error('Failed to fetch dynamically imported module: WebUntisOutboxDrawer.js');
+      });
+
+    renderApp();
+
+    // Drawer is not mounted while closed, so the app shell renders normally.
+    const detailsBtn = await screen.findByRole('button', { name: 'Details anzeigen' });
+    expect(drawerSpy).not.toHaveBeenCalled();
+
+    // Opening the drawer triggers the lazy render; ChunkErrorBoundary catches the error.
+    fireEvent.click(detailsBtn);
+
+    expect(
+      await screen.findByText('Dialog konnte nicht geladen werden'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
+    const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    expect(closeBtn).toBeInTheDocument();
+
+    // Closing the modal error boundary restores the app shell cleanly.
+    fireEvent.click(closeBtn);
+    expect(await screen.findByRole('button', { name: 'Konto und Werkzeuge' })).toBeInTheDocument();
+
+    consoleSpy.mockRestore();
   });
 });

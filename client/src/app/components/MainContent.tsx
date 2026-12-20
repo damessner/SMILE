@@ -7,12 +7,34 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
-import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
 import type { UseBehaviorDataResult } from '../hooks/useBehaviorData';
 import type { TimetableSnapshot } from '../helpers';
 import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
+
+type SchulalltagModule = { default: typeof import('../../components/Schulalltag').Schulalltag };
+
+let schulalltagModulePromise: Promise<SchulalltagModule> | null = null;
+
+function loadSchulalltagModule(): Promise<SchulalltagModule> {
+  if (!schulalltagModulePromise) {
+    schulalltagModulePromise = import('../../components/Schulalltag')
+      .then((m) => ({ default: m.Schulalltag }))
+      .catch((error) => {
+        schulalltagModulePromise = null;
+        throw error;
+      });
+  }
+  return schulalltagModulePromise;
+}
+
+/** Idempotently starts fetching the Schulalltag chunk ahead of mount. */
+export function preloadSchulalltag(): Promise<SchulalltagModule> {
+  return loadSchulalltagModule();
+}
+
+const Schulalltag = lazyWithRetry(loadSchulalltagModule);
 
 const BeobachtungsGrid = lazyWithRetry(() =>
   import('../../components/BeobachtungsGrid').then((m) => ({ default: m.BeobachtungsGrid })),
@@ -23,6 +45,39 @@ const SchoolStatistics = lazyWithRetry(() =>
 );
 const WebUntisView = lazyWithRetry(() =>
   import('../../features/webuntis/WebUntisView').then((m) => ({ default: m.WebUntisView })),
+);
+
+// Layout-matched skeleton: the grid's shape appears immediately, so the table
+// does not jump when the roster or Schulalltag chunk lands.
+const CLASS_LOADING_SKELETON = (
+  <div className="space-y-3" aria-busy="true" aria-label="Klassendaten werden geladen">
+    <div className="surface-1 rounded-2xl p-4 flex items-center gap-3">
+      <Skeleton className="h-10 w-10 rounded-2xl" />
+      <div className="flex-1 space-y-2">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-3 w-64 max-w-full" />
+      </div>
+    </div>
+    <div className="surface-1 rounded-2xl overflow-hidden">
+      {Array.from({ length: 6 }).map((_, row) => (
+        <div
+          key={row}
+          className="flex items-center gap-3 px-4 py-3 border-b border-hairline last:border-b-0"
+        >
+          <Skeleton className="h-9 w-9 rounded-xl" />
+          <div className="flex-1 space-y-1.5">
+            <Skeleton className="h-3.5 w-1/3" />
+            <Skeleton className="h-3 w-24" />
+          </div>
+          <div className="hidden sm:flex gap-1.5">
+            <Skeleton className="h-9 w-9 rounded-xl" />
+            <Skeleton className="h-9 w-9 rounded-xl" />
+            <Skeleton className="h-9 w-9 rounded-xl" />
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
 );
 
 /** Live-sync values and senders the observation grid consumes. */
@@ -168,38 +223,7 @@ export function MainContent({
     );
   }
   if ((loadingClass && pupils.length === 0) || (loadingClasses && !currentClass && !classListError)) {
-    // Layout-matched skeleton: the grid's shape appears immediately, so the table
-    // does not jump when the roster lands.
-    return (
-      <div className="space-y-3" aria-busy="true" aria-label="Klassendaten werden geladen">
-        <div className="surface-1 rounded-2xl p-4 flex items-center gap-3">
-          <Skeleton className="h-10 w-10 rounded-2xl" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-64 max-w-full" />
-          </div>
-        </div>
-        <div className="surface-1 rounded-2xl overflow-hidden">
-          {Array.from({ length: 6 }).map((_, row) => (
-            <div
-              key={row}
-              className="flex items-center gap-3 px-4 py-3 border-b border-hairline last:border-b-0"
-            >
-              <Skeleton className="h-9 w-9 rounded-xl" />
-              <div className="flex-1 space-y-1.5">
-                <Skeleton className="h-3.5 w-1/3" />
-                <Skeleton className="h-3 w-24" />
-              </div>
-              <div className="hidden sm:flex gap-1.5">
-                <Skeleton className="h-9 w-9 rounded-xl" />
-                <Skeleton className="h-9 w-9 rounded-xl" />
-                <Skeleton className="h-9 w-9 rounded-xl" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+    return CLASS_LOADING_SKELETON;
   }
   if (classLoadError && pupils.length === 0) {
     return (
@@ -226,25 +250,33 @@ export function MainContent({
   if (activeTab === 'schulalltag') {
     if (currentClass) {
       return (
-        <Schulalltag
-          currentClass={currentClass}
-          classes={classes}
-          pupils={pupils}
-          currentUser={currentUser}
-          onSelectClass={(cid) => onSelectClass(cid)}
-          onRefreshClassData={onReloadClass}
-          criteria={criteria}
-          timetableSnapshot={timetableSnapshot}
-          behaviorData={behaviorData}
-          refreshCoordinator={refreshCoordinator}
-          viewMode={schulalltagView}
-          onViewModeChange={onSchulalltagViewChange}
-          onActiveTimeoutCountChange={onLwActiveCountChange}
-          isLiveConnected={isLiveConnected}
-          onOpenClassReport={() => setTeacherReportModalOpen(true)}
-          onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
-          onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
-        />
+        <ChunkErrorBoundary
+          variant="panel"
+          headingLevel={1}
+          resetKeys={[activeTab, selectedClassId]}
+        >
+          <Suspense fallback={CLASS_LOADING_SKELETON}>
+            <Schulalltag
+              currentClass={currentClass}
+              classes={classes}
+              pupils={pupils}
+              currentUser={currentUser}
+              onSelectClass={(cid) => onSelectClass(cid)}
+              onRefreshClassData={onReloadClass}
+              criteria={criteria}
+              timetableSnapshot={timetableSnapshot}
+              behaviorData={behaviorData}
+              refreshCoordinator={refreshCoordinator}
+              viewMode={schulalltagView}
+              onViewModeChange={onSchulalltagViewChange}
+              onActiveTimeoutCountChange={onLwActiveCountChange}
+              isLiveConnected={isLiveConnected}
+              onOpenClassReport={() => setTeacherReportModalOpen(true)}
+              onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
+              onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       );
     }
     if (classListError) {

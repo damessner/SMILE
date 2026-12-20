@@ -1,7 +1,9 @@
 import { Component, type ErrorInfo, Fragment, type ReactNode } from 'react';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { ChunkRetryContext } from '../lib/lazyWithRetry';
-import { Button, Dialog, EmptyState } from './ui';
+import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
+import { EmptyState } from './ui/EmptyState';
 
 export interface ChunkErrorBoundaryProps {
   children: ReactNode;
