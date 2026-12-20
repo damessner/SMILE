@@ -2,6 +2,7 @@ name: SMILE iOS App Build & TestFlight
 
 on:
   push:
+    branches: [main]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-build.yml'
@@ -22,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
