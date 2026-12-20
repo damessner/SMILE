@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * Documentation that contradicts the code is a defect, not a style preference.
@@ -23,7 +22,7 @@ import { fileURLToPath } from 'node:url';
  * destructive edit and that the numbers quoted in them are the numbers the suites print.
  */
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const serverRoot = path.resolve(here, '../..');
 const repoRoot = path.resolve(here, '../../..');
 

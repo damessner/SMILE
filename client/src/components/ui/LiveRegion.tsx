@@ -10,9 +10,32 @@ export interface LiveRegionProps extends React.HTMLAttributes<HTMLElement> {
   visuallyHidden?: boolean;
   /** Optional debounce delay in milliseconds for rapid search or selection updates. */
   debounceMs?: number;
+  /** Whether to render initial children on mount (defaults to true). Set false to stay silent until children change. */
+  announceOnMount?: boolean;
   /** HTML element tag to render (defaults to 'div'). */
   as?: 'div' | 'span' | 'p';
   children?: React.ReactNode;
+}
+
+export interface FormatCountStatusOptions {
+  /** Text appended after "1 " when count is 1 (e.g. 'Schüler gefunden.'). */
+  singular: string;
+  /** Text appended after "<count> " when count is greater than 1 (e.g. 'Schüler gefunden.'). */
+  plural: string;
+  /** Complete message returned when count is 0 (e.g. 'Keine Schüler gefunden.'). */
+  zero: string;
+}
+
+/**
+ * Formats German singular, plural, and zero-match status messages consistently
+ * for screen-reader live regions.
+ */
+export function formatCountStatus(
+  count: number,
+  { singular, plural, zero }: FormatCountStatusOptions,
+): string {
+  if (count <= 0) return zero;
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 /**
@@ -25,29 +48,41 @@ export const LiveRegion: React.FC<LiveRegionProps> = ({
   politeness = 'polite',
   visuallyHidden = false,
   debounceMs,
+  announceOnMount = true,
   as = 'div',
   className,
   children,
   ...rest
 }) => {
   const shouldDebounce = typeof debounceMs === 'number' && debounceMs > 0;
-  const [debouncedChildren, setDebouncedChildren] = useState<React.ReactNode>(children);
-  const isFirstRenderRef = useRef(true);
+  const [renderedChildren, setRenderedChildren] = useState<React.ReactNode>(() =>
+    announceOnMount ? children : null,
+  );
+  const hasAnnouncedRef = useRef(announceOnMount);
+  const prevChildrenRef = useRef(children);
 
   useEffect(() => {
+    const childrenChanged = !Object.is(prevChildrenRef.current, children);
+    prevChildrenRef.current = children;
+
+    if (!hasAnnouncedRef.current) {
+      if (!childrenChanged) {
+        return;
+      }
+      hasAnnouncedRef.current = true;
+    }
+
     if (!shouldDebounce) {
-      setDebouncedChildren(children);
-      isFirstRenderRef.current = false;
+      setRenderedChildren(children);
       return;
     }
 
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false;
+    if (!childrenChanged) {
       return;
     }
 
     const timer = setTimeout(() => {
-      setDebouncedChildren(children);
+      setRenderedChildren(children);
     }, debounceMs);
 
     return () => clearTimeout(timer);
@@ -63,7 +98,7 @@ export const LiveRegion: React.FC<LiveRegionProps> = ({
       className={clsx(visuallyHidden && 'sr-only', className) || undefined}
       {...rest}
     >
-      {shouldDebounce ? debouncedChildren : children}
+      {shouldDebounce || !announceOnMount ? renderedChildren : children}
     </Tag>
   );
 };

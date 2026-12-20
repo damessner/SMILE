@@ -1,13 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { inArray } from 'drizzle-orm';
 import { closePool, db } from './index.js';
 import { pupilSubjectTeachers, pupils, schoolClasses, teachers } from './schema.js';
 import { parsePupilGroupMappings } from './pupil-group-import.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 /**
  * Loads WebUntis pupil-group-teacher assignments into `pupil_subject_teachers`.
@@ -21,7 +17,7 @@ const __dirname = path.dirname(__filename);
 export async function importPupilGroups(filePath?: string) {
   const jsonPath = filePath
     ? path.resolve(filePath)
-    : path.resolve(__dirname, '../../../pupil_group_mappings.json');
+    : path.resolve(import.meta.dirname, '../../../pupil_group_mappings.json');
 
   if (!fs.existsSync(jsonPath)) {
     throw new Error(`Pupil group mapping file not found: ${jsonPath}`);
@@ -103,7 +99,7 @@ async function main() {
 
 const invokedDirectly =
   process.argv[1] &&
-  (path.resolve(process.argv[1]) === path.resolve(__filename) ||
+  (path.resolve(process.argv[1]) === path.resolve(import.meta.filename) ||
     import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` ||
     import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`);
 if (invokedDirectly) {

@@ -1,13 +1,10 @@
 // Demo-only Vite config. Run with:  npx vite --config vite.demo.config.ts
 // Serves the real redesigned UI against a fixture API (src/demo/mockApi.ts).
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const here = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, '/');
+const here = import.meta.dirname.replace(/\\/g, '/');
 
 // Alias every `.../services/api` import (any relative depth) to the fixture API.
 const mockApiPlugin = {

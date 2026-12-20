@@ -32,4 +32,16 @@ describe('Button', () => {
 
     expect(callbackRef).toHaveBeenCalledWith(screen.getByRole('button', { name: 'Abbrechen' }));
   });
+
+  it('supports compact xs size with 24px minimum height, type="button", and focus-ring', () => {
+    render(
+      <Button size="xs" variant="ghost">
+        Heute
+      </Button>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Heute' });
+    expect(button).toHaveAttribute('type', 'button');
+    expect(button).toHaveClass('min-h-6', 'px-2', 'py-0.5', 'text-2xs', 'rounded-md', 'focus-ring');
+  });
 });

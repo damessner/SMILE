@@ -19,8 +19,6 @@ import { useAppLiveSync } from './app/hooks/useAppLiveSync';
 import { useAppModals } from './app/hooks/useAppModals';
 import { useDocumentTitle } from './app/hooks/useDocumentTitle';
 import { createRefreshCoordinator } from './app/refreshCoordinator';
-import { hasSeenLatestRelease, markLatestReleaseSeen } from './lib/appVersion';
-import { hasSeenOnboardingTour, markOnboardingTourSeen } from './lib/onboarding';
 import { useTimeoutEscalations } from './app/hooks/useTimeoutEscalations';
 import { useWebUntisOutbox } from './app/hooks/useWebUntisOutbox';
 import { canWriteSubjectInClass, isSchoolLeadershipUser } from './app/helpers';
@@ -32,9 +30,18 @@ import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
-import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
+import { WebUntisOutboxDrawer } from './app/components/WebUntisOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { ModalLoadingFallback } from './components/ModalLoadingFallback';
+import { lazyWithRetry } from './lib/lazyWithRetry';
+
+const OfflineOutboxDrawer = lazyWithRetry(() =>
+  import('./app/components/OfflineOutboxDrawer').then((m) => ({
+    default: m.OfflineOutboxDrawer,
+  })),
+);
 
 const LoginModal = lazy(() =>
   import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
@@ -66,6 +73,7 @@ export function App() {
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
+  const [webUntisDrawerOpen, setWebUntisDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -130,7 +138,7 @@ export function App() {
     setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
-  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged } =
+  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged, updateWebUntisAutoSyncCards, updateRecoveryEmail } =
     useAuthSession({
       toast,
       loadClasses,
@@ -202,6 +210,7 @@ export function App() {
     if (prevUserId !== nextUserId) {
       resetModals();
       setOutboxDrawerOpen(false);
+      setWebUntisDrawerOpen(false);
     }
 
     if (prevUserId !== null && prevUserId !== nextUserId) {
@@ -213,31 +222,6 @@ export function App() {
       void offlineOutbox.activateUser(nextUserId);
     }
   }, [currentUser?.id, resetModals]);
-
-  /*
-    Coordinate one-shot startup modals after login (and after any mandatory
-    password change):
-      1. Brand-new users automatically get the spotlight onboarding tour once
-         per username; mark the latest release seen too so WhatsNewDialog does
-         not collide with or immediately follow the tour.
-      2. Returning users who have already seen the tour get the one-time
-         "Was ist neu?" notice once per release.
-      3. Read-only "view as" sessions never auto-open either dialog or consume
-         the viewed teacher's storage flags.
-  */
-  useEffect(() => {
-    if (!currentUser || currentUser.viewAs || currentUser.mustChangePassword) return;
-    if (!hasSeenOnboardingTour(currentUser.username)) {
-      markOnboardingTourSeen(currentUser.username);
-      markLatestReleaseSeen(currentUser.username);
-      modals.setWhatsNewOpen(false);
-      modals.setOnboardingOpen(true);
-      return;
-    }
-    if (hasSeenLatestRelease(currentUser.username)) return;
-    markLatestReleaseSeen(currentUser.username);
-    modals.setWhatsNewOpen(true);
-  }, [currentUser?.username, currentUser?.viewAs, currentUser?.mustChangePassword]);
 
   const handleOutboxFlushResult = useCallback(
     (result: Awaited<ReturnType<typeof offlineOutbox.flush>>) => {
@@ -615,24 +599,56 @@ export function App() {
         retryingWebUntisOutbox={webUntis.retrying}
         onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
         onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+        onOpenWebUntisDrawer={() => setWebUntisDrawerOpen(true)}
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
       />
 
-      <OfflineOutboxDrawer
-        isOpen={outboxDrawerOpen}
-        entries={outbox.entries}
-        isOnline={isOnline}
-        isFlushing={outbox.isFlushing}
-        onClose={() => setOutboxDrawerOpen(false)}
-        onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
-        onDiscardEntry={(id) => {
-          offlineOutbox.remove(id);
-        }}
-        onSendAll={() => void handleSendAllOutbox()}
-        onClearFailed={() => {
-          offlineOutbox.clearFailed();
+      <WebUntisOutboxDrawer
+        isOpen={webUntisDrawerOpen}
+        items={webUntis.outbox?.items ?? []}
+        canRetryAny={
+          webUntis.outbox?.canRetryAny ?? Boolean(webUntis.accountStatus?.connected)
+        }
+        accountConnected={webUntis.accountStatus?.connected ?? false}
+        retryingAll={webUntis.retrying}
+        clearingFailed={webUntis.clearingFailed}
+        busyItemIds={webUntis.busyItemIds}
+        onClose={() => setWebUntisDrawerOpen(false)}
+        onRetryItem={(id) => void webUntis.retryItem(id)}
+        onDiscardItem={(id) => void webUntis.discardItem(id)}
+        onRetryAll={() => void webUntis.retryOutbox()}
+        onClearFailed={() => void webUntis.clearFailed()}
+        onOpenConnect={() => {
+          setWebUntisDrawerOpen(false);
+          modals.setWebUntisConnectOpen(true);
         }}
       />
+
+      <ChunkErrorBoundary
+        variant="modal"
+        onClose={() => setOutboxDrawerOpen(false)}
+        resetKeys={[outboxDrawerOpen]}
+      >
+        <Suspense fallback={<ModalLoadingFallback onCancel={() => setOutboxDrawerOpen(false)} />}>
+          {outboxDrawerOpen && (
+            <OfflineOutboxDrawer
+              isOpen={outboxDrawerOpen}
+              entries={outbox.entries}
+              isOnline={isOnline}
+              isFlushing={outbox.isFlushing}
+              onClose={() => setOutboxDrawerOpen(false)}
+              onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+              onDiscardEntry={(id) => {
+                offlineOutbox.remove(id);
+              }}
+              onSendAll={() => void handleSendAllOutbox()}
+              onClearFailed={() => {
+                offlineOutbox.clearFailed();
+              }}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       {/* Main Body */}
       {/* Bottom padding clears MobileBottomNav (+ safe-area) and BulkCardActionBar so final rows stay reachable. */}
@@ -734,6 +750,8 @@ export function App() {
         webUntisAccountStatus={webUntis.accountStatus}
         onWebUntisConnected={() => void webUntis.handleAccountConnected()}
         onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
+        onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
+        onRecoveryEmailChanged={updateRecoveryEmail}
       />
     </div>
   );

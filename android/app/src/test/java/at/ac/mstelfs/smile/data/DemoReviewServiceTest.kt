@@ -119,9 +119,24 @@ class DemoReviewServiceTest {
         val demo = DemoReviewService()
         val all = demo.getBehaviorTags()
         assertTrue(all.isNotEmpty())
+        assertTrue(all.all { it.isActive })
         val green = demo.getBehaviorTags("green")
         assertTrue(green.isNotEmpty())
         assertTrue(green.all { it.targetType == "green" && it.isActive })
+    }
+
+    @Test
+    fun getBehaviorTagsWithoutArgumentsExcludesInactiveTags() {
+        val demo = DemoReviewService(
+            behaviorTags = listOf(
+                BehaviorTag(id = "tag-active", targetType = "green", label = "Aktiv", isActive = true, sortOrder = 1),
+                BehaviorTag(id = "tag-inactive", targetType = "green", label = "Inaktiv", isActive = false, sortOrder = 2),
+            ),
+        )
+
+        val tags = demo.getBehaviorTags()
+        assertEquals(listOf("tag-active"), tags.map { it.id })
+        assertTrue(tags.all { it.isActive })
     }
 
     @Test
@@ -186,5 +201,33 @@ class DemoReviewServiceTest {
         // Clearing range restores full totals
         val restored = demo.getStatistics("all", startDate = null, endDate = null)
         assertEquals(fullTotal, restored.cardsSummary?.totals?.total)
+    }
+
+    @Test
+    fun timeoutEscalationsFixturesSupportFullLifecycleAndAcknowledge() {
+        val demo = DemoReviewService()
+        val initial = demo.getTimeoutEscalations()
+
+        assertEquals(2, initial.totalPendingCount)
+        assertEquals(2, initial.pendingEscalations.size)
+        assertEquals(1, initial.handledEscalations.size)
+        assertTrue(initial.pendingEscalations.all { it.timeoutsHistory.isNotEmpty() })
+
+        val openItem = initial.pendingEscalations.first { it.resolvedStatus == EscalationStatus.Open }
+        demo.acknowledgeTimeoutEscalation(
+            AcknowledgeTimeoutEscalationRequest(
+                pupilId = openItem.pupilId,
+                milestoneCount = openItem.milestoneCount,
+                notes = "Direkt bestätigt",
+                contactChannel = EscalationContactChannel.Phone,
+            )
+        )
+
+        val afterAck = demo.getTimeoutEscalations()
+        assertEquals(1, afterAck.totalPendingCount)
+        assertEquals(2, afterAck.handledEscalations.size)
+        val completed = afterAck.handledEscalations.first { it.stableKey == openItem.stableKey }
+        assertEquals(EscalationStatus.Completed, completed.resolvedStatus)
+        assertEquals("Direkt bestätigt", completed.notes)
     }
 }
