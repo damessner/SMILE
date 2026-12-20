@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Static accessibility guardrails for client/src (WCAG 1.3.1, 1.4.10, 1.4.11, 3.3.2, 4.1.2).
+ * Static accessibility guardrails for client/src (WCAG 1.3.1, 1.4.10, 1.4.11, 3.3.1, 3.3.2, 4.1.2).
  *
  * Uses the TypeScript TSX AST parser so multiline attributes, arrow functions,
  * and ternary icon expressions are analyzed accurately without regex pitfalls.
@@ -10,6 +10,9 @@
  *   - <input> (except type="hidden"), <select>, and <textarea> must have an
  *     accessible name via `id`, `aria-label`, `aria-labelledby`, a wrapping
  *     <label>, or direct <FormField> ownership
+ *   - <input>, <select>, and <textarea> setting `aria-invalid` must also wire
+ *     `aria-describedby` (unless wrapped directly in <FormField> or using spread
+ *     props) (WCAG 1.3.1, 3.3.1)
  *   - icon-only <button> elements must have `aria-label` or `aria-labelledby`
  *   - <IconButton> elements must provide a non-empty `label` prop
  *   - <StatusIndicator> elements must provide a non-empty `label` prop
@@ -196,6 +199,13 @@ function isControlLabeled(attrs, insideLabel, directChildOfFormField) {
   // Spread attributes inside a FormField render prop (e.g. {...fieldProps}) supply id.
   if (hasSpreadAttr(attrs)) return true;
   return false;
+}
+
+function hasUnlinkedAriaInvalid(tag, attrs, directChildOfFormField) {
+  if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') return false;
+  if (directChildOfFormField || hasSpreadAttr(attrs)) return false;
+  if (!isNonFalseAttr(getAttr(attrs, 'aria-invalid'))) return false;
+  return !getAttr(attrs, 'aria-describedby');
 }
 
 function getHeadingLevel(tag) {
@@ -894,6 +904,12 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
+      if (hasUnlinkedAriaInvalid(tag, attrs, ctx.directChildOfFormField)) {
+        fileViolations.push(
+          `${at}  <${tag}> sets aria-invalid without aria-describedby — wrap in FormField or link the error message with aria-describedby (WCAG 1.3.1, 3.3.1)`,
+        );
+      }
+
       if (isInteractiveBorderedControl(tag, attrs)) {
         const badBorders = findLowContrastControlBorders(attrs);
         if (badBorders.length > 0) {
@@ -1065,6 +1081,12 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
             `${at}  <${tag}> without id, aria-label, or aria-labelledby — wrap in FormField or add an accessible name`,
           );
         }
+      }
+
+      if (hasUnlinkedAriaInvalid(tag, attrs, ctx.directChildOfFormField)) {
+        fileViolations.push(
+          `${at}  <${tag}> sets aria-invalid without aria-describedby — wrap in FormField or link the error message with aria-describedby (WCAG 1.3.1, 3.3.1)`,
+        );
       }
 
       if ((tag === 'div' || tag === 'span') && hasFocusableTabIndex(attrs) && !hasSpreadAttr(attrs)) {

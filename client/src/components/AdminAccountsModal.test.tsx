@@ -234,4 +234,35 @@ describe('AdminAccountsModal', () => {
     const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
     expect(editButtons).toHaveLength(1);
   });
+
+  it('links recovery email validation errors via aria-invalid and aria-describedby and clears them on edit', async () => {
+    const user = userEvent.setup();
+    renderModal('admin');
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
+
+    const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    await user.click(editButtons[1]);
+
+    const emailInput = screen.getByLabelText('Wiederherstellungs-E-Mail für maria');
+    expect(emailInput).not.toHaveAttribute('aria-invalid');
+    expect(emailInput).not.toHaveAttribute('aria-describedby');
+
+    // Passes native type="email" syntax check while failing EMAIL_RE (missing TLD)
+    await user.type(emailInput, 'maria@invalid');
+    await user.click(screen.getByRole('button', { name: /^speichern$/i }));
+
+    expect(updateAdminUserEmail).not.toHaveBeenCalled();
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Bitte eine gültige E-Mail-Adresse angeben.');
+    expect(alert).toHaveAttribute('id', 'admin-email-u2-error');
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    expect(emailInput).toHaveAttribute('aria-describedby', alert.getAttribute('id'));
+
+    // Editing the field clears emailError, aria-invalid, and aria-describedby
+    await user.type(emailInput, '.at');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(emailInput).not.toHaveAttribute('aria-invalid');
+    expect(emailInput).not.toHaveAttribute('aria-describedby');
+  });
 });

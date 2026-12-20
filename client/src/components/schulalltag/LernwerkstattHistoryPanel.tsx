@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -178,6 +178,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const [datePreset, setDatePreset] = useState<HistoryDatePreset>('48h');
   const [customFrom, setCustomFrom] = useState<string>('');
   const [customTo, setCustomTo] = useState<string>('');
+  const dateRangeErrorId = useId();
 
   // Filtered view pagination state
   const [filteredItems, setFilteredItems] = useState<TimeoutItem[] | null>(null);
@@ -534,7 +535,8 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
         {/* Inline custom date range pickers */}
         {datePreset === 'custom' && (
-          <div className="flex flex-wrap items-center gap-2 bg-accent-dim/10 border border-accent-dim/35 rounded-xl px-2.5 py-1">
+          <fieldset className="flex flex-wrap items-center gap-2 bg-accent-dim/10 border border-accent-dim/35 rounded-xl px-2.5 py-1 m-0 min-w-0">
+            <legend className="sr-only">Benutzerdefinierter Zeitraum</legend>
             <label
               htmlFor="lw-history-from"
               className="flex items-center gap-1.5 text-2xs font-semibold text-accent"
@@ -546,6 +548,8 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                 aria-label="Von Datum"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
+                aria-invalid={Boolean(dateRangeError) || undefined}
+                aria-describedby={dateRangeError ? dateRangeErrorId : undefined}
                 className="field focus-ring h-7 px-2 rounded-lg bg-surface-lowest text-xs text-on-surface tabular"
               />
             </label>
@@ -563,15 +567,18 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                 aria-label="Bis Datum"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
+                aria-invalid={Boolean(dateRangeError) || undefined}
+                aria-describedby={dateRangeError ? dateRangeErrorId : undefined}
                 className="field focus-ring h-7 px-2 rounded-lg bg-surface-lowest text-xs text-on-surface tabular"
               />
             </label>
-          </div>
+          </fieldset>
         )}
       </div>
 
       {visibleError && (
         <div
+          id={dateRangeError ? dateRangeErrorId : undefined}
           role="alert"
           className="mx-4 sm:mx-5 mt-3 rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-critical-soft"
         >

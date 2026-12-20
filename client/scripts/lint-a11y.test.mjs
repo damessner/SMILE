@@ -717,3 +717,74 @@ describe('lint-a11y status indicator rules', () => {
     assert.deepEqual(lintSourceText(code, 'GoodStatusIndicators.tsx'), []);
   });
 });
+
+describe('lint-a11y form error linkage rules', () => {
+  it('flags input, select, and textarea controls that set aria-invalid without aria-describedby', () => {
+    const code = `
+      export function UnlinkedInvalidControls({ err }: { err: string | null }) {
+        return (
+          <form>
+            <input id="email" type="email" aria-invalid={Boolean(err) || undefined} />
+            <select id="role" aria-invalid="true">
+              <option value="a">A</option>
+            </select>
+            <textarea id="notes" aria-invalid />
+            <textarea id="comment" aria-invalid={true}></textarea>
+          </form>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'UnlinkedInvalidControls.tsx');
+    assert.equal(violations.length, 4);
+    assert.match(violations[0], /<input> sets aria-invalid without aria-describedby/);
+    assert.match(violations[1], /<select> sets aria-invalid without aria-describedby/);
+    assert.match(violations[2], /<textarea> sets aria-invalid without aria-describedby/);
+    assert.match(violations[3], /<textarea> sets aria-invalid without aria-describedby/);
+  });
+
+  it('allows aria-invalid when aria-describedby is wired, when wrapped directly in FormField, when using spread props, or when statically false', () => {
+    const code = `
+      export function ValidInvalidControls({
+        err,
+        errId,
+        controlProps,
+      }: {
+        err: string | null;
+        errId: string;
+        controlProps: Record<string, unknown>;
+      }) {
+        return (
+          <form>
+            <input
+              id="linked-input"
+              aria-invalid={Boolean(err) || undefined}
+              aria-describedby={err ? errId : undefined}
+            />
+            <select
+              id="linked-select"
+              aria-invalid={Boolean(err) || undefined}
+              aria-describedby={err ? errId : undefined}
+            >
+              <option value="a">A</option>
+            </select>
+            <textarea
+              id="linked-textarea"
+              aria-invalid={Boolean(err) || undefined}
+              aria-describedby={err ? errId : undefined}
+            />
+            <FormField label="Email" error={err}>
+              <input type="email" aria-invalid={Boolean(err) || undefined} />
+            </FormField>
+            <FormField label="Render prop" error={err}>
+              {(fieldProps) => <input {...fieldProps} aria-invalid={Boolean(err) || undefined} />}
+            </FormField>
+            <input {...controlProps} aria-invalid={Boolean(err) || undefined} />
+            <input id="explicit-false" aria-invalid={false} />
+            <input id="explicit-false-str" aria-invalid="false" />
+          </form>
+        );
+      }
+    `;
+    assert.deepEqual(lintSourceText(code, 'ValidInvalidControls.tsx'), []);
+  });
+});
