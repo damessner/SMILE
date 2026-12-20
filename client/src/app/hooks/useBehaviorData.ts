@@ -10,6 +10,7 @@ import {
   type RefreshCoordinator,
   type RunRefreshOptions,
 } from '../refreshCoordinator';
+import type { TimeoutsUpdatedEventDetail } from './useAppLiveSync';
 
 export interface BehaviorCardItem {
   id: string;
@@ -71,6 +72,8 @@ export interface UseBehaviorDataResult {
   cardsError: string | null;
   activeTimeouts: TimeoutItem[];
   timeoutHistory: TimeoutItem[];
+  timeoutHistoryTotal: number;
+  timeoutHistoryHasMore: boolean;
   loadingTimeouts: boolean;
   timeoutsError: string | null;
   loadClassCards: (cid: number, options?: RunRefreshOptions) => Promise<void>;
@@ -103,6 +106,8 @@ export function useBehaviorData({
   const [cardsError, setCardsError] = useState<string | null>(null);
   const [activeTimeouts, setActiveTimeouts] = useState<TimeoutItem[]>([]);
   const [timeoutHistory, setTimeoutHistory] = useState<TimeoutItem[]>([]);
+  const [timeoutHistoryTotal, setTimeoutHistoryTotal] = useState(0);
+  const [timeoutHistoryHasMore, setTimeoutHistoryHasMore] = useState(false);
   const [loadingTimeouts, setLoadingTimeouts] = useState(false);
   const [timeoutsError, setTimeoutsError] = useState<string | null>(null);
 
@@ -205,7 +210,9 @@ export function useBehaviorData({
             const includeHistory = isLwViewRef.current;
             const [act, hist] = await Promise.all([
               getActiveTimeouts(),
-              includeHistory ? getTimeoutHistory() : Promise.resolve(null),
+              includeHistory
+                ? getTimeoutHistory({ limit: 50, offset: 0, includeMeta: true })
+                : Promise.resolve(null),
             ]);
             const nextActive = act || [];
             setActiveTimeouts((prev) =>
@@ -213,7 +220,21 @@ export function useBehaviorData({
             );
             onActiveTimeoutCountChangeRef.current?.(nextActive.length);
             if (includeHistory) {
-              setTimeoutHistory(hist || []);
+              if (Array.isArray(hist)) {
+                setTimeoutHistory(hist);
+                setTimeoutHistoryTotal(hist.length);
+                setTimeoutHistoryHasMore(false);
+              } else if (hist && typeof hist === 'object' && Array.isArray(hist.items)) {
+                setTimeoutHistory(hist.items);
+                setTimeoutHistoryTotal(
+                  typeof hist.total === 'number' ? hist.total : hist.items.length,
+                );
+                setTimeoutHistoryHasMore(Boolean(hist.hasMore));
+              } else {
+                setTimeoutHistory([]);
+                setTimeoutHistoryTotal(0);
+                setTimeoutHistoryHasMore(false);
+              }
             }
             setTimeoutsError(null);
           } catch (e) {
@@ -249,12 +270,16 @@ export function useBehaviorData({
   useEffect(() => {
     if (!enabled || !hasSelectedClass) return;
     void loadTimeoutsData();
-    const handleTimeoutsUpdated = () => {
+    const handleTimeoutsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<TimeoutsUpdatedEventDetail | null | undefined>).detail;
       void loadTimeoutsData({ rerunIfInFlight: true });
       const classId = selectedClassIdRef.current;
-      if (classId) {
+      if (!classId) return;
+      if (detail?.classId == null || detail.classId === classId) {
         void loadClassTimeouts(classId, { rerunIfInFlight: true });
-        void loadClassCards(classId, { rerunIfInFlight: true });
+        if (!detail?.eventType || detail.eventType === 'TIMEOUT_ISSUED') {
+          void loadClassCards(classId, { rerunIfInFlight: true });
+        }
       }
     };
     const handleCardsUpdated = () => {
@@ -321,6 +346,8 @@ export function useBehaviorData({
     setCardsError(null);
     setActiveTimeouts([]);
     setTimeoutHistory([]);
+    setTimeoutHistoryTotal(0);
+    setTimeoutHistoryHasMore(false);
     setTimeoutsError(null);
     setLoadingCards(false);
     setLoadingTimeouts(false);
@@ -336,6 +363,8 @@ export function useBehaviorData({
     cardsError,
     activeTimeouts,
     timeoutHistory,
+    timeoutHistoryTotal,
+    timeoutHistoryHasMore,
     loadingTimeouts,
     timeoutsError,
     loadClassCards,

@@ -14,10 +14,10 @@ import {
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { RunRefreshOptions } from '../../app/refreshCoordinator';
 import { LiveRegion } from '../ui';
+import { useLiveClock } from './useLiveClock';
 
 export interface LernwerkstattPanelProps {
   activeTimeouts: TimeoutItem[];
-  timeoutHistory: TimeoutItem[];
   loadingTimeouts: boolean;
   timeoutsError: string | null;
   onRefresh: (options?: RunRefreshOptions) => void;
@@ -28,10 +28,9 @@ export interface LernwerkstattPanelProps {
   onDeleteTimeout: (id: string, pupilName: string) => void;
 }
 
-/** Live Lernwerkstatt supervisor view for active Time-Outs, Cool-Downs, and recent 48h history. */
+/** Live Lernwerkstatt supervisor view for active Time-Outs and Cool-Downs. */
 export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   activeTimeouts,
-  timeoutHistory,
   loadingTimeouts,
   timeoutsError,
   onRefresh,
@@ -41,6 +40,8 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   canDeleteTimeout,
   onDeleteTimeout,
 }) => {
+  const hasUnarrived = activeTimeouts.some((item) => !item.arrived_at);
+  const nowMs = useLiveClock(hasUnarrived);
   return (
     <div className="space-y-4">
       <div className="bg-surface-1 border border-hairline rounded-2xl p-4 sm:p-5 shadow-md">
@@ -127,10 +128,10 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                 })
                 .map((item) => {
                   const isArrived = Boolean(item.arrived_at);
-                  const elapsedMin = Math.max(
-                    0,
-                    Math.floor((Date.now() - new Date(item.sent_at).getTime()) / 60_000),
-                  );
+                  const sentAtMs = Date.parse(item.sent_at);
+                  const elapsedMin = Number.isFinite(sentAtMs)
+                    ? Math.max(0, Math.floor((nowMs - sentAtMs) / 60_000))
+                    : 0;
                   const isOverdue = !isArrived && elapsedMin >= 5;
                   const borderClass = isOverdue
                     ? 'border-critical/50'
@@ -286,98 +287,6 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
           )}
         </div>
       </div>
-
-      {timeoutHistory.length > 0 && (
-        <div className="bg-surface-1 border border-hairline rounded-2xl p-4 shadow-md">
-          <h2 className="font-bold text-on-surface text-sm mb-3 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-on-surface-variant" />
-            <span>Kürzlich erledigte Lernwerkstatt-Einträge (letzte 48 Stunden)</span>
-          </h2>
-
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-            {timeoutHistory.map((h) => {
-              const isNoShow = h.status === 'no_show';
-              const isResolved = h.status === 'resolved';
-              const cleanResolutionNote = h.resolution_note?.trim();
-              const statusLabel = isNoShow
-                ? 'Nicht erschienen'
-                : isResolved
-                  ? 'Erledigt'
-                  : 'Aktiv';
-              const statusColorClass = isNoShow
-                ? 'text-critical-soft'
-                : isResolved
-                  ? 'text-positive'
-                  : 'text-accent';
-
-              return (
-                <div
-                  key={h.id}
-                  className="p-3 rounded-xl bg-surface-2 border border-hairline/70 text-sm flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-on-surface">
-                      {h.pupil_name} ({h.class_name})
-                      <span
-                        className={`ml-2 rounded-full px-2 py-0.5 text-2xs font-bold ${h.kind === 'cooldown' ? 'bg-info/15 text-info' : 'bg-critical/15 text-critical-soft'}`}
-                      >
-                        {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
-                      </span>
-                      {h.retroactive && (
-                        <span className="ml-1 rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
-                          Nachtrag
-                        </span>
-                      )}
-                      <span className="ml-2 text-on-surface-variant font-normal text-2xs tabular">
-                        von {h.sent_by_short} · {new Date(h.sent_at).toLocaleDateString('de-AT')}{' '}
-                        {new Date(h.sent_at).toLocaleTimeString('de-AT', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </div>
-                    <p className="text-2xs text-on-surface-variant italic mt-0.5 truncate max-w-xl selectable">
-                      &bdquo;{h.task_assignment}&ldquo;
-                    </p>
-                    {(cleanResolutionNote || h.resolved_by_short) && (
-                      <p
-                        className={`text-2xs mt-1 selectable ${
-                          isNoShow ? 'text-critical-soft' : 'text-positive'
-                        }`}
-                      >
-                        {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
-                        {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
-                        {h.resolved_by_short
-                          ? isNoShow
-                            ? `Gemeldet von ${h.resolved_by_short}`
-                            : `Erledigt von ${h.resolved_by_short}`
-                          : null}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-right text-2xs font-bold ${statusColorClass}`}>
-                      {statusLabel}
-                    </span>
-                    {canDeleteTimeout(h) && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTimeout(h.id, h.pupil_name)}
-                        className="icon-button pressable focus-ring text-critical-soft"
-                        title="Eintrag löschen (z. B. versehentlich doppelt erfasst)"
-                        aria-label={`Time-Out von ${h.pupil_name} löschen`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

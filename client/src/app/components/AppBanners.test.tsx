@@ -120,6 +120,36 @@ describe('AppBanners WebUntis sync error banner', () => {
     // Auth error while connected shows both Erneut senden and WebUntis verknüpfen
     expect(screen.getByRole('button', { name: 'WebUntis verknüpfen' })).toBeInTheDocument();
   });
+
+  it('shows Erneut senden and Details anzeigen when disconnected but canRetryAny is true via service-account fallback', () => {
+    const onRetry = vi.fn();
+    const onOpenDrawer = vi.fn();
+    render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[]}
+        onRetryAlerts={vi.fn()}
+        isLockedByConference={false}
+        webUntisOutbox={makeOutbox({
+          failedCount: 1,
+          canRetryAny: true,
+          serviceAccountAvailable: true,
+        })}
+        webUntisAccountConnected={false}
+        onRetryWebUntisOutbox={onRetry}
+        onOpenWebUntisConnect={vi.fn()}
+        onOpenWebUntisDrawer={onOpenDrawer}
+      />,
+    );
+
+    const detailsBtn = screen.getByRole('button', { name: 'Details anzeigen' });
+    fireEvent.click(detailsBtn);
+    expect(onOpenDrawer).toHaveBeenCalledTimes(1);
+
+    const retryBtn = screen.getByRole('button', { name: 'Erneut senden' });
+    fireEvent.click(retryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });
 
 function makeHandoffAlert(overrides: Partial<HandoffAlert> = {}): HandoffAlert {

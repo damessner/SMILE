@@ -1,86 +1,180 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import { LernwerkstattPanel } from './LernwerkstattPanel';
 
-function makeTimeout(overrides: Partial<TimeoutItem> = {}): TimeoutItem {
+function makeTimeoutItem(overrides: Partial<TimeoutItem> = {}): TimeoutItem {
   return {
-    id: 'h-1',
+    id: 'to-1',
     pupil_id: 10,
     class_id: 3,
     sent_by_teacher_id: 1,
-    sent_at: '2026-12-18T08:05:00.000Z',
-    task_assignment: 'Mathe S. 42 Nr. 1–4',
+    sent_at: '2026-10-12T08:00:00.000Z',
+    task_assignment: 'Mathe Buch S. 42 Nr. 3',
     kind: 'timeout',
-    status: 'resolved',
-    pupil_name: 'Mia Gruber',
-    class_name: '3B',
-    sent_by_short: 'MÜL',
-    sent_by_name: 'Müller',
-    resolved_at: '2026-12-18T08:30:00.000Z',
-    resolved_by: 2,
-    resolved_by_short: 'KRA',
-    resolution_note: 'Arbeitsauftrag vollständig erledigt',
+    status: 'active',
+    arrived_at: null,
+    pupil_name: 'Lukas Berger',
+    class_name: '3a',
+    sent_by_short: 'MEY',
+    sent_by_name: 'Meyer',
     ...overrides,
   };
 }
 
-describe('LernwerkstattPanel 48-hour history', () => {
-  it('maps no_show, resolved, and active statuses accurately and renders resolution_note and resolved_by_short', () => {
-    const history: TimeoutItem[] = [
-      makeTimeout({
-        id: 'h-noshow',
-        pupil_name: 'Lukas Berger',
-        status: 'no_show',
-        task_assignment: 'Mathe S. 42 Nr. 1–4',
-        resolution_note: 'Nicht in der Lernwerkstatt erschienen',
-        resolved_by_short: null,
-      }),
-      makeTimeout({
-        id: 'h-resolved',
-        pupil_name: 'Mia Gruber',
-        kind: 'cooldown',
-        status: 'resolved',
-        task_assignment: 'Kurze Auszeit zur Beruhigung',
-        resolution_note: 'Arbeitsauftrag vollständig erledigt',
-        resolved_by_short: 'KRA',
-      }),
-      makeTimeout({
-        id: 'h-active',
-        pupil_name: 'Jonas Hofer',
-        status: 'active',
-        task_assignment: 'Deutsch S. 28',
-        resolution_note: undefined,
-        resolved_by_short: null,
-      }),
-    ];
+function renderPanel(activeTimeouts: TimeoutItem[]) {
+  return render(
+    <LernwerkstattPanel
+      activeTimeouts={activeTimeouts}
+      loadingTimeouts={false}
+      timeoutsError={null}
+      onRefresh={vi.fn()}
+      onResolveTimeout={vi.fn()}
+      onCheckInTimeout={vi.fn()}
+      onNoShowTimeout={vi.fn()}
+      canDeleteTimeout={() => false}
+      onDeleteTimeout={vi.fn()}
+    />,
+  );
+}
 
-    render(
+describe('LernwerkstattPanel', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-12T08:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+  });
+
+  it('ticks transit minutes live and transitions to overdue at 5 minutes', () => {
+    renderPanel([makeTimeoutItem({ sent_at: '2026-10-12T08:00:00.000Z' })]);
+
+    expect(screen.getByText(/Unterwegs · 0 Min\./)).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText(/Unterwegs · 1 Min\./)).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(3 * 60_000);
+    });
+    expect(screen.getByText(/Unterwegs · 4 Min\./)).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText(/Überfällig · 5 Min\./)).toBeInTheDocument();
+  });
+
+  it('clamps negative clock skew and invalid sent_at timestamps to 0 Min.', () => {
+    renderPanel([
+      makeTimeoutItem({ id: 'skew', pupil_name: 'Mia Huber', sent_at: '2026-10-12T08:05:00.000Z' }),
+      makeTimeoutItem({ id: 'bad', pupil_name: 'Paul Gruber', sent_at: 'invalid-timestamp' }),
+    ]);
+
+    const badges = screen.getAllByText(/Unterwegs · 0 Min\./);
+    expect(badges).toHaveLength(2);
+  });
+
+  it('tears down interval timers when idle, when all entries arrive, and on unmount', () => {
+    const { rerender, unmount } = renderPanel([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const arrivedItem = makeTimeoutItem({ arrived_at: '2026-10-12T08:01:00.000Z' });
+    rerender(
       <LernwerkstattPanel
-        activeTimeouts={[]}
-        timeoutHistory={history}
+        activeTimeouts={[arrivedItem]}
         loadingTimeouts={false}
         timeoutsError={null}
         onRefresh={vi.fn()}
         onResolveTimeout={vi.fn()}
+        onCheckInTimeout={vi.fn()}
+        onNoShowTimeout={vi.fn()}
         canDeleteTimeout={() => false}
         onDeleteTimeout={vi.fn()}
       />,
     );
+    expect(vi.getTimerCount()).toBe(0);
 
-    const noShowLabel = screen.getByText('Nicht erschienen');
-    expect(noShowLabel).toHaveClass('text-critical-soft');
-    expect(
-      screen.getByText('Rückmeldung: Nicht in der Lernwerkstatt erschienen'),
-    ).toHaveClass('text-critical-soft');
+    const unarrivedItem = makeTimeoutItem({ arrived_at: null });
+    rerender(
+      <LernwerkstattPanel
+        activeTimeouts={[unarrivedItem]}
+        loadingTimeouts={false}
+        timeoutsError={null}
+        onRefresh={vi.fn()}
+        onResolveTimeout={vi.fn()}
+        onCheckInTimeout={vi.fn()}
+        onNoShowTimeout={vi.fn()}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+    expect(vi.getTimerCount()).toBe(1);
 
-    const resolvedLabel = screen.getByText('Erledigt');
-    expect(resolvedLabel).toHaveClass('text-positive');
-    expect(
-      screen.getByText('Rückmeldung: Arbeitsauftrag vollständig erledigt · Erledigt von KRA'),
-    ).toHaveClass('text-positive');
+    rerender(
+      <LernwerkstattPanel
+        activeTimeouts={[{ ...unarrivedItem, arrived_at: '2026-10-12T08:02:00.000Z' }]}
+        loadingTimeouts={false}
+        timeoutsError={null}
+        onRefresh={vi.fn()}
+        onResolveTimeout={vi.fn()}
+        onCheckInTimeout={vi.fn()}
+        onNoShowTimeout={vi.fn()}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+    expect(vi.getTimerCount()).toBe(0);
 
-    const activeLabel = screen.getByText('Aktiv');
-    expect(activeLabel).toHaveClass('text-accent');
+    rerender(
+      <LernwerkstattPanel
+        activeTimeouts={[unarrivedItem]}
+        loadingTimeouts={false}
+        timeoutsError={null}
+        onRefresh={vi.fn()}
+        onResolveTimeout={vi.fn()}
+        onCheckInTimeout={vi.fn()}
+        onNoShowTimeout={vi.fn()}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('refreshes elapsed time immediately when document becomes visible again', () => {
+    renderPanel([makeTimeoutItem({ sent_at: '2026-10-12T08:00:00.000Z' })]);
+    expect(screen.getByText(/Unterwegs · 0 Min\./)).toBeInTheDocument();
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    vi.setSystemTime(new Date('2026-10-12T08:06:00.000Z'));
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(screen.getByText(/Überfällig · 6 Min\./)).toBeInTheDocument();
   });
 });

@@ -1,12 +1,44 @@
 import SwiftUI
 
+private enum HistoryDatePreset: String, CaseIterable, Identifiable {
+    case hours48 = "48h"
+    case days7 = "7d"
+    case days30 = "30d"
+    case schoolYear = "school_year"
+    case custom = "custom"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hours48: return "48 Stunden"
+        case .days7: return "7 Tage"
+        case .days30: return "30 Tage"
+        case .schoolYear: return "Schuljahr"
+        case .custom: return "Benutzerdefiniert"
+        }
+    }
+}
+
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
     var isReadOnly: Bool = false
+    var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
+
+    private static let historyPageSize = 50
+    @State private var lastHandledRefreshTick = 0
 
     @State private var activeItems: [TimeoutIncident] = []
     @State private var historyItems: [TimeoutIncident] = []
+    @State private var historyTotal = 0
+    @State private var historyHasMore = false
+    @State private var isLoadingHistory = false
+    @State private var isLoadingMoreHistory = false
+    @State private var historySearchQuery = ""
+    @State private var historyDatePreset: HistoryDatePreset = .hours48
+    @State private var customFromDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+    @State private var customToDate = Date()
     @State private var showHistory = false
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -15,6 +47,13 @@ struct LernwerkstattView: View {
     @State private var noShowItem: TimeoutIncident?
     @State private var resolutionNote = ""
     @State private var resolveError: String?
+
+    private var historyDateError: String? {
+        guard historyDatePreset == .custom else { return nil }
+        let fromIso = formatIsoDate(customFromDate)
+        let toIso = formatIsoDate(customToDate)
+        return fromIso > toIso ? "Das Startdatum darf nicht nach dem Enddatum liegen." : nil
+    }
 
     private var inTransitItems: [TimeoutIncident] {
         activeItems.filter { !$0.isArrived }
@@ -29,7 +68,7 @@ struct LernwerkstattView: View {
             VStack(spacing: 10) {
                 Picker("Ansicht", selection: $showHistory) {
                     Text("Aktiv (\(activeItems.count))").tag(false)
-                    Text("Verlauf (\(historyItems.count))").tag(true)
+                    Text("Verlauf (\(historyTotal > 0 ? historyTotal : historyItems.count))").tag(true)
                 }
                 .pickerStyle(.segmented)
 
@@ -51,6 +90,86 @@ struct LernwerkstattView: View {
 
                         Spacer()
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            TextField("Schüler*in suchen…", text: $historySearchQuery)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .onSubmit {
+                                    Task { await reloadHistory() }
+                                }
+                            if !historySearchQuery.isEmpty {
+                                Button {
+                                    historySearchQuery = ""
+                                    Task { await reloadHistory() }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(HistoryDatePreset.allCases) { preset in
+                                    Button {
+                                        historyDatePreset = preset
+                                        Task { await reloadHistory() }
+                                    } label: {
+                                        Text(preset.label)
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(
+                                                historyDatePreset == preset
+                                                    ? Color.orange.opacity(0.25)
+                                                    : Color.white.opacity(0.08),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(historyDatePreset == preset ? .orange : .primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        if historyDatePreset == .custom {
+                            HStack(spacing: 12) {
+                                DatePicker("Von", selection: $customFromDate, displayedComponents: .date)
+                                    .labelsHidden()
+                                    .onChange(of: customFromDate) { _, _ in
+                                        Task { await reloadHistory() }
+                                    }
+                                Text("–")
+                                    .foregroundStyle(.secondary)
+                                DatePicker("Bis", selection: $customToDate, displayedComponents: .date)
+                                    .labelsHidden()
+                                    .onChange(of: customToDate) { _, _ in
+                                        Task { await reloadHistory() }
+                                    }
+                                Spacer()
+                            }
+                        }
+
+                        if let dateError = historyDateError {
+                            Text(dateError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+
+                        if historyTotal > 0 {
+                            Text("\(historyItems.count) von \(historyTotal) Einträgen")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             .padding()
@@ -65,7 +184,7 @@ struct LernwerkstattView: View {
 
             let items = showHistory ? historyItems : (inTransitItems + inRoomItems)
 
-            if isLoading && items.isEmpty {
+            if (isLoading || (showHistory && isLoadingHistory)) && items.isEmpty {
                 Spacer()
                 ProgressView("Lernwerkstatt wird geladen…")
                 Spacer()
@@ -84,6 +203,28 @@ struct LernwerkstattView: View {
                     ForEach(items) { item in
                         incidentRow(item)
                             .listRowBackground(Color(red: 0.06, green: 0.08, blue: 0.13))
+                    }
+                    if showHistory && historyHasMore {
+                        HStack {
+                            Spacer()
+                            Button {
+                                Task { await loadMoreHistory() }
+                            } label: {
+                                if isLoadingMoreHistory {
+                                    ProgressView()
+                                } else {
+                                    let remaining = max(1, historyTotal - historyItems.count)
+                                    let nextBatch = min(Self.historyPageSize, remaining)
+                                    Text("Mehr laden (\(nextBatch) weitere)")
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.orange)
+                            .disabled(isLoadingMoreHistory || historyDateError != nil)
+                            Spacer()
+                        }
+                        .listRowBackground(Color.clear)
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -159,12 +300,10 @@ struct LernwerkstattView: View {
         .task {
             await loadData()
         }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard !Task.isCancelled else { break }
-                await loadData()
-            }
+        .task(id: refreshTick) {
+            guard refreshTick > lastHandledRefreshTick else { return }
+            lastHandledRefreshTick = refreshTick
+            await loadData()
         }
     }
 
@@ -294,28 +433,136 @@ struct LernwerkstattView: View {
         .padding(.vertical, 4)
     }
 
+    private func resolvedHistoryDateBounds() -> (from: String?, to: String?) {
+        let now = Date()
+        switch historyDatePreset {
+        case .hours48:
+            return (nil, nil)
+        case .days7:
+            let fromDate = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
+            return (formatIsoDate(fromDate), nil)
+        case .days30:
+            let fromDate = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
+            return (formatIsoDate(fromDate), nil)
+        case .schoolYear:
+            let cal = Calendar.current
+            let year = cal.component(.year, from: now)
+            let month = cal.component(.month, from: now)
+            let startYear = month >= 9 ? year : year - 1
+            return ("\(startYear)-09-01", nil)
+        case .custom:
+            return (formatIsoDate(customFromDate), formatIsoDate(customToDate))
+        }
+    }
+
     private func loadData() async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
 
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDateError = historyDateError != nil
+
         do {
             async let activeReq = api.getActiveTimeouts()
-            async let historyReq = try? api.getTimeoutHistory()
+            async let historyReq: TimeoutHistoryPage? = hasDateError
+                ? nil
+                : try? api.getTimeoutHistory(
+                    q: query.isEmpty ? nil : query,
+                    from: bounds.from,
+                    to: bounds.to,
+                    limit: Self.historyPageSize,
+                    offset: 0,
+                    includeMeta: true
+                )
 
-            let (active, history) = try await (activeReq, historyReq)
+            let (active, historyPage) = try await (activeReq, historyReq)
             self.activeItems = active
-            self.historyItems = history ?? []
+            if let page = historyPage {
+                self.historyItems = page.items
+                self.historyTotal = page.total
+                self.historyHasMore = page.hasMore
+            } else if !hasDateError {
+                self.historyItems = []
+                self.historyTotal = 0
+                self.historyHasMore = false
+            }
             onActiveCountChanged(active.count)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    private func reloadHistory() async {
+        guard historyDateError == nil else { return }
+        isLoadingHistory = true
+        errorMessage = nil
+        defer { isLoadingHistory = false }
+
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            let page = try await api.getTimeoutHistory(
+                q: query.isEmpty ? nil : query,
+                from: bounds.from,
+                to: bounds.to,
+                limit: Self.historyPageSize,
+                offset: 0,
+                includeMeta: true
+            )
+            self.historyItems = page.items
+            self.historyTotal = page.total
+            self.historyHasMore = page.hasMore
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadMoreHistory() async {
+        guard !isLoadingMoreHistory, historyHasMore, historyDateError == nil else { return }
+        isLoadingMoreHistory = true
+        errorMessage = nil
+        defer { isLoadingMoreHistory = false }
+
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            let page = try await api.getTimeoutHistory(
+                q: query.isEmpty ? nil : query,
+                from: bounds.from,
+                to: bounds.to,
+                limit: Self.historyPageSize,
+                offset: historyItems.count,
+                includeMeta: true
+            )
+            var seen = Set(historyItems.map(\.id))
+            var merged = historyItems
+            for item in page.items where seen.insert(item.id).inserted {
+                merged.append(item)
+            }
+            self.historyItems = merged
+            self.historyTotal = page.total
+            self.historyHasMore = page.hasMore
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func formatIsoDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
     private func completeCheckIn(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.checkInTimeout(id: item.id)
+            try await api.checkInTimeout(id: item.id, pupilName: item.pupilName, className: item.className)
             Haptics.notify(.success)
             await loadData()
         } catch {
@@ -327,7 +574,7 @@ struct LernwerkstattView: View {
     private func completeNoShow(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.markTimeoutNoShow(id: item.id)
+            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupilName, className: item.className)
             Haptics.notify(.success)
             noShowItem = nil
             await loadData()
@@ -340,7 +587,7 @@ struct LernwerkstattView: View {
     private func completeResolve(_ item: TimeoutIncident) async {
         resolveError = nil
         do {
-            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote)
+            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupilName, className: item.className)
             Haptics.notify(.success)
             resolvingItem = nil
             await loadData()
