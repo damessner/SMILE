@@ -674,6 +674,7 @@ export function App() {
           timetableSnapshot={classData.timetableSnapshot}
           behaviorData={behaviorData}
           refreshCoordinator={refreshCoordinator}
+          webUntis={webUntis}
           ratingPupilId={null}
           isLockedByConference={live.isLockedByConference}
           isLiveConnected={live.isConnected}

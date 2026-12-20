@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { WebUntisView } from './WebUntisView';
+import { WebUntisView, type WebUntisShellState } from './WebUntisView';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -1023,5 +1023,343 @@ describe('WebUntisView', () => {
     const permBanner = permTitle.closest('[role="status"]');
     expect(permBanner).toBeInTheDocument();
     expect(permBanner).toHaveAttribute('aria-atomic', 'true');
+  });
+
+  describe('scoped effects, lazy sub-tabs, and shared shell state', () => {
+    function createShellState(overrides: Partial<WebUntisShellState> = {}): WebUntisShellState {
+      return {
+        accountStatus: {
+          connected: true,
+          account: {
+            username: 'OFJ',
+            teacherShort: 'OFJ',
+            school: 'ms-telfs',
+            server: 'ms-telfs.webuntis.com',
+            authMethod: 'password',
+            lastVerifiedAt: '2026-12-10T08:00:00Z',
+          },
+        },
+        outbox: {
+          items: [],
+          pendingCount: 0,
+          failedCount: 0,
+        },
+        retrying: false,
+        refresh: vi.fn().mockResolvedValue({ items: [], pendingCount: 0, failedCount: 0 }),
+        retryOutbox: vi.fn().mockResolvedValue(undefined),
+        handleAccountConnected: vi.fn().mockResolvedValue(undefined),
+        handleAccountDisconnected: vi.fn().mockResolvedValue(undefined),
+        ...overrides,
+      };
+    }
+
+    it('fires only status and timetable on mount when shell webUntis state is provided', async () => {
+      const shell = createShellState();
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+      expect(screen.getByText('WebUntis: OFJ')).toBeInTheDocument();
+
+      expect(api.getWebUntisStatus).toHaveBeenCalledTimes(1);
+      expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+    });
+
+    it('fires exactly 1 API call when stepping weeks, toggling timetableMode, or clicking handleInspectAbsences', async () => {
+      const shell = createShellState();
+      vi.mocked(api.getWebUntisTimetable).mockResolvedValue({
+        lessons: [
+          {
+            id: 502,
+            date: getTestMonday().dateInt,
+            startTime: 855,
+            endTime: 945,
+            classes: [{ id: 430, name: '1B' }],
+            teachers: [{ id: 10, name: 'SCHUSO' }],
+            subjects: [{ id: 2, name: 'M' }],
+            rooms: [{ id: 1, name: 'R101' }],
+            lessonText: '',
+            hasTeachingContent: false,
+            missingTeachingContent: true,
+            missingAttendance: true,
+            attendanceChecked: false,
+            status: 'regular',
+          },
+        ],
+      });
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      expect(await screen.findByRole('button', { name: /^Anwesenheit fehlt$/ })).toBeInTheDocument();
+      vi.clearAllMocks();
+
+      // 1. Stepping to next week fires only getWebUntisTimetable once.
+      fireEvent.click(screen.getByTitle('Nächste Schulwoche'));
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+      expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      // 2. Toggling timetableMode to list fires only getWebUntisTimetable once.
+      fireEvent.click(screen.getByRole('button', { name: 'Tages-Liste' }));
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+
+      // Switch back to calendar mode and current week to test handleInspectAbsences on a calendar lesson card.
+      fireEvent.click(screen.getByRole('button', { name: 'Wochen-Kalender' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Aktuelle Woche' }));
+      const missingAttendanceBadge = await screen.findByRole('button', { name: /^Anwesenheit fehlt$/ });
+      vi.clearAllMocks();
+
+      // 3. Clicking handleInspectAbsences fires only getWebUntisAbsences once for that day.
+      fireEvent.click(missingAttendanceBadge);
+      await waitFor(() => {
+        expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisAbsences).toHaveBeenCalledWith(getTestMonday().dateStr, undefined);
+      expect(api.getWebUntisTimetable).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+    });
+
+    it('steps days in list mode with only timetable fetches, then lazy-loads absences for that date and skips refetch on unchanged revisit', async () => {
+      const shell = createShellState();
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+
+      // Switch to list mode
+      fireEvent.click(screen.getByRole('button', { name: 'Tages-Liste' }));
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(2);
+      });
+      vi.clearAllMocks();
+
+      // Step forward one day in list mode
+      fireEvent.click(screen.getByTitle('Nächster Tag'));
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      });
+      const steppedDate = vi.mocked(api.getWebUntisTimetable).mock.calls[0]?.[0];
+      expect(typeof steppedDate).toBe('string');
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      // Switch to absences -> fetches once for the stepped date
+      fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+      await waitFor(() => {
+        expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisAbsences).toHaveBeenCalledWith(steppedDate, undefined);
+      expect(api.getWebUntisTimetable).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      // Revisiting timetable without filter changes fires 0 requests
+      fireEvent.click(screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/i }));
+      expect(api.getWebUntisTimetable).not.toHaveBeenCalled();
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+    });
+
+    it('fetches only timetable on class change while on timetable, then fetches events for the new class when switching to events', async () => {
+      const class2A = { id: 440, name: '2A', grade: 2 };
+      const shell = createShellState();
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass, class2A]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      const filterSelect = await screen.findByDisplayValue('Alle meine Klassen & Stunden');
+      vi.clearAllMocks();
+
+      // Change class on timetable tab -> only timetable refetches
+      fireEvent.change(filterSelect, { target: { value: '440' } });
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      // Switch to events tab -> fetches events for class 440 once
+      fireEvent.click(screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/i }));
+      await waitFor(() => {
+        expect(api.getWebUntisEvents).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisEvents).toHaveBeenCalledWith(440);
+      expect(api.getWebUntisTimetable).not.toHaveBeenCalled();
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+    });
+
+    it('scopes manual refresh to the active sub-tab and delegates outbox refresh to shell state', async () => {
+      const shell = createShellState();
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
+      vi.clearAllMocks();
+
+      // Manual refresh on timetable reloads only timetable + shell.refresh()
+      fireEvent.click(screen.getByTitle('Daten aus WebUntis neu laden'));
+      await waitFor(() => {
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      });
+      expect(shell.refresh).toHaveBeenCalledTimes(1);
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+    });
+
+    it('delegates outbox retry to shell and marks events stale when inactive, reloading on next visit', async () => {
+      const shell = createShellState({
+        outbox: {
+          items: [
+            {
+              id: 'ob-1',
+              kind: 'classreg_event',
+              status: 'failed',
+              attempts: 5,
+              maxAttempts: 5,
+              lastError: 'WebUntis timeout',
+              nextAttemptAt: '2026-11-14T00:00:00Z',
+              createdAt: '2026-11-14T00:00:00Z',
+              date: '2026-11-14',
+              time: '08:15',
+              eventKind: 'red',
+              text: '[Rote Karte]',
+            },
+          ],
+          pendingCount: 0,
+          failedCount: 1,
+        },
+      });
+
+      render(
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+          webUntis={shell}
+        />,
+      );
+
+      // Load events once, then return to timetable so events is cached but inactive
+      fireEvent.click(screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/i }));
+      expect(await screen.findByText('[Gelbe Karte] Unterricht gestört')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/i }));
+      vi.clearAllMocks();
+
+      // Retry outbox while on timetable -> delegates to shell, does NOT fetch events yet
+      fireEvent.click(screen.getByRole('button', { name: /Erneut senden/ }));
+      await waitFor(() => {
+        expect(shell.retryOutbox).toHaveBeenCalledTimes(1);
+      });
+      expect(api.retryWebUntisOutbox).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+
+      // Next visit to events reloads because retry marked events stale
+      fireEvent.click(screen.getByRole('tab', { name: /Klassenbuch & Disziplinar/i }));
+      await waitFor(() => {
+        expect(api.getWebUntisEvents).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('invokes shell handleAccountDisconnected from WebUntisConnectModal and invalidates inactive sub-tabs', async () => {
+      const shell = createShellState();
+      vi.mocked(api.disconnectWebUntisAccount).mockResolvedValueOnce({ success: true } as any);
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+      try {
+        render(
+          <WebUntisView
+            currentClass={mockClass}
+            classes={[mockClass]}
+            pupils={[]}
+            webUntis={shell}
+          />,
+        );
+
+        // Visit absences once so it is cached, then return to timetable
+        fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+        expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/i }));
+        vi.clearAllMocks();
+
+        // Open account modal and disconnect
+        fireEvent.click(screen.getByRole('button', { name: /WebUntis: OFJ/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /Konto trennen/i }));
+
+        await waitFor(() => {
+          expect(shell.handleAccountDisconnected).toHaveBeenCalledTimes(1);
+        });
+        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+        expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+        expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+        expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+        expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+
+        // Visiting absences afterwards refetches because account change invalidated cached keys
+        fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+        await waitFor(() => {
+          expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
+        });
+      } finally {
+        confirmSpy.mockRestore();
+      }
+    });
   });
 });

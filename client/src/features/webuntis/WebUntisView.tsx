@@ -1,6 +1,6 @@
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { Button, Dialog, FormField, IconButton, LiveRegion, SegmentedTabs, StatusBanner, StatusIndicator } from '../../components/ui';
-import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SchoolClass, User, PupilWithData } from '../../types';
+import type { UseWebUntisOutboxResult } from '../../app/hooks/useWebUntisOutbox';
 import {
   getWebUntisStatus,
   getWebUntisAccount,
@@ -43,6 +44,17 @@ import {
   type WebUntisOutboxResponse,
 } from '../../services/api';
 
+export type WebUntisShellState = Pick<
+  UseWebUntisOutboxResult,
+  | 'accountStatus'
+  | 'outbox'
+  | 'retrying'
+  | 'refresh'
+  | 'retryOutbox'
+  | 'handleAccountConnected'
+  | 'handleAccountDisconnected'
+>;
+
 interface WebUntisViewProps {
   currentClass: SchoolClass | null;
   classes: SchoolClass[];
@@ -51,6 +63,7 @@ interface WebUntisViewProps {
   onSelectClass?: (classId: number) => void;
   currentUser?: User;
   pupils: PupilWithData[];
+  webUntis?: WebUntisShellState;
 }
 
 type SubTab = 'timetable' | 'absences' | 'events';
@@ -198,6 +211,7 @@ export function WebUntisView({
   classSelectVersion = 0,
   onSelectClass,
   pupils,
+  webUntis,
 }: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
@@ -221,9 +235,9 @@ export function WebUntisView({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Personal WebUntis Account
-  const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
-  const [loadingAccount, setLoadingAccount] = useState<boolean>(true);
+  // Personal WebUntis Account (reused from app shell when provided, local fallback when standalone)
+  const [localAccountStatus, setLocalAccountStatus] = useState<WebUntisAccountStatus | null>(null);
+  const [loadingAccount, setLoadingAccount] = useState<boolean>(!webUntis);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState<boolean>(false);
 
@@ -234,6 +248,7 @@ export function WebUntisView({
   const [lessonEdits, setLessonEdits] = useState<Record<number, string>>({});
   const [savingLessonId, setSavingLessonId] = useState<number | null>(null);
   const [savedLessonIds, setSavedLessonIds] = useState<Record<number, boolean>>({});
+  const savedTimersRef = useRef<Set<number>>(new Set());
 
   // Absences
   const [absences, setAbsences] = useState<WebUntisAbsenceItem[]>([]);
@@ -261,16 +276,28 @@ export function WebUntisView({
   const [textError, setTextError] = useState<string | null>(null);
   const eventErrorId = useId();
 
-  // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
-  const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
-  const [retryingOutbox, setRetryingOutbox] = useState<boolean>(false);
+  // Outbox sync queue (reused from app shell when provided, local fallback when standalone)
+  const [localOutbox, setLocalOutbox] = useState<WebUntisOutboxResponse | null>(null);
+  const [localRetryingOutbox, setLocalRetryingOutbox] = useState<boolean>(false);
   const [outboxRetryNotice, setOutboxRetryNotice] = useState<string | null>(null);
   const retryPollTimerRef = useRef<number | null>(null);
+
+  const hasShellState = Boolean(webUntis);
+  const accountStatus = webUntis ? webUntis.accountStatus : localAccountStatus;
+  const outbox = webUntis ? webUntis.outbox : localOutbox;
+  const retryingOutbox = webUntis ? webUntis.retrying : localRetryingOutbox;
 
   // Request generation counters discard stale responses across rapid filter/date switches.
   const lessonsReqRef = useRef(0);
   const absencesReqRef = useRef(0);
   const eventsReqRef = useRef(0);
+
+  // Track last fetched parameter key per sub-tab so revisiting a sub-tab only fetches when stale.
+  const lastLessonsKeyRef = useRef<string | null>(null);
+  const lastAbsencesKeyRef = useRef<string | null>(null);
+  const lastEventsKeyRef = useRef<string | null>(null);
+  const activeSubTabRef = useRef<SubTab>(activeSubTab);
+  activeSubTabRef.current = activeSubTab;
 
   // Calculate School Week (Monday through Friday)
   const schoolWeek = useMemo(() => {
@@ -346,22 +373,33 @@ export function WebUntisView({
     };
   }, [refDate]);
 
-  // Load Personal WebUntis Account
-  const loadAccount = async () => {
+  // Stable per-endpoint fetch keys keyed only on each endpoint's true inputs.
+  const timetableCalendarStart = timetableMode === 'calendar' ? schoolWeek.mondayStr : '';
+  const timetableCalendarEnd = timetableMode === 'calendar' ? schoolWeek.fridayStr : '';
+  const timetableListDate = timetableMode === 'list' ? selectedDate : '';
+  const timetableFetchKey =
+    timetableMode === 'calendar'
+      ? `calendar:${timetableCalendarStart}:${timetableCalendarEnd}:${selectedClassId}`
+      : `list:${timetableListDate}:${selectedClassId}`;
+  const absencesFetchKey = `${selectedDate}:${selectedClassId}`;
+  const eventsFetchKey = `${selectedClassId}`;
+
+  // Load Personal WebUntis Account (standalone fallback only)
+  const loadAccount = useCallback(async () => {
     try {
       setLoadingAccount(true);
       setAccountError(null);
       const acc = await getWebUntisAccount();
-      setAccountStatus(acc);
+      setLocalAccountStatus(acc);
     } catch (err) {
       setAccountError(errorMessage(err));
     } finally {
       setLoadingAccount(false);
     }
-  };
+  }, []);
 
   // Load Status
-  const loadStatus = async () => {
+  const loadStatus = useCallback(async () => {
     try {
       setLoadingStatus(true);
       setStatusError(null);
@@ -372,19 +410,19 @@ export function WebUntisView({
     } finally {
       setLoadingStatus(false);
     }
-  };
+  }, []);
 
-  // Load Outbox
-  const loadOutbox = async (): Promise<WebUntisOutboxResponse | null> => {
+  // Load Outbox (standalone fallback only)
+  const loadOutbox = useCallback(async (): Promise<WebUntisOutboxResponse | null> => {
     try {
       const res = await getWebUntisOutbox();
-      setOutbox(res);
+      setLocalOutbox(res);
       return res;
     } catch {
       // Non-fatal: outbox visibility shouldn't block timetable/event views.
       return null;
     }
-  };
+  }, []);
 
   useEffect(
     () => () => {
@@ -392,18 +430,183 @@ export function WebUntisView({
         window.clearTimeout(retryPollTimerRef.current);
         retryPollTimerRef.current = null;
       }
+      for (const timerId of savedTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      savedTimersRef.current.clear();
     },
     [],
   );
 
+  // Load Timetable
+  const loadLessons = useCallback(async () => {
+    const reqId = ++lessonsReqRef.current;
+    lastLessonsKeyRef.current = timetableFetchKey;
+    try {
+      setLoadingLessons(true);
+      setLessonsError(null);
+      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
+
+      let res: { lessons: WebUntisLessonItem[] };
+      if (timetableMode === 'calendar') {
+        res = await getWebUntisTimetable({
+          startDate: timetableCalendarStart,
+          endDate: timetableCalendarEnd,
+          classId: classIdParam,
+        });
+      } else {
+        res = await getWebUntisTimetable(timetableListDate, classIdParam);
+      }
+
+      if (reqId !== lessonsReqRef.current) return;
+      setLessons(res.lessons || []);
+
+      // Prepopulate lesson edits from existing Lehrstoff
+      const initialEdits: Record<number, string> = {};
+      for (const l of res.lessons || []) {
+        if (l.lessonText) {
+          initialEdits[l.id] = l.lessonText;
+        }
+      }
+      setLessonEdits((prev) => ({ ...initialEdits, ...prev }));
+    } catch (err) {
+      if (reqId !== lessonsReqRef.current) return;
+      lastLessonsKeyRef.current = null;
+      // An outage is not an empty timetable. Keep the previous data visible and
+      // show why it could not be refreshed.
+      setLessonsError(errorMessage(err));
+    } finally {
+      if (reqId === lessonsReqRef.current) {
+        setLoadingLessons(false);
+      }
+    }
+  }, [
+    selectedClassId,
+    timetableCalendarEnd,
+    timetableCalendarStart,
+    timetableFetchKey,
+    timetableListDate,
+    timetableMode,
+  ]);
+
+  // Save Teaching Content (Lehrstoff)
+  const handleSaveTeachingContent = async (lesson: WebUntisLessonItem) => {
+    const text = lessonEdits[lesson.id]?.trim();
+    if (!text) return;
+
+    const classId = selectedClassId === 'all' ? lesson.classes[0]?.id : selectedClassId;
+    const date = dateIntToIso(lesson.date);
+    if (!classId || !date) {
+      setSaveError('Klasse oder Datum der Stunde konnte nicht bestimmt werden.');
+      return;
+    }
+
+    try {
+      setSavingLessonId(lesson.id);
+      setSaveError(null);
+      await saveWebUntisTeachingContent(lesson.id, classId, date, text);
+      setSavedLessonIds((prev) => ({ ...prev, [lesson.id]: true }));
+      // Also update in-memory lesson state
+      setLessons((prev) =>
+        prev.map((l) => (l.id === lesson.id ? { ...l, lessonText: text, hasTeachingContent: true, missingTeachingContent: false } : l)),
+      );
+      const timerId = window.setTimeout(() => {
+        savedTimersRef.current.delete(timerId);
+        setSavedLessonIds((prev) => ({ ...prev, [lesson.id]: false }));
+      }, 3000);
+      savedTimersRef.current.add(timerId);
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSavingLessonId(null);
+    }
+  };
+
+  // Load Absences
+  const loadAbsences = useCallback(async () => {
+    const reqId = ++absencesReqRef.current;
+    lastAbsencesKeyRef.current = absencesFetchKey;
+    try {
+      setLoadingAbsences(true);
+      setAbsencesError(null);
+      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
+      const res = await getWebUntisAbsences(selectedDate, classIdParam);
+      if (reqId !== absencesReqRef.current) return;
+      setAbsences(res.absences || []);
+    } catch (err) {
+      if (reqId !== absencesReqRef.current) return;
+      lastAbsencesKeyRef.current = null;
+      setAbsencesError(errorMessage(err));
+    } finally {
+      if (reqId === absencesReqRef.current) {
+        setLoadingAbsences(false);
+      }
+    }
+  }, [absencesFetchKey, selectedClassId, selectedDate]);
+
+  // Load Events
+  const loadEvents = useCallback(async () => {
+    const reqId = ++eventsReqRef.current;
+    lastEventsKeyRef.current = eventsFetchKey;
+    try {
+      setLoadingEvents(true);
+      setEventsError(null);
+      setEventsPermissionDenied(false);
+      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
+      const res = await getWebUntisEvents(classIdParam);
+      if (reqId !== eventsReqRef.current) return;
+      setEvents(res.events || []);
+    } catch (err) {
+      if (reqId !== eventsReqRef.current) return;
+      if (isPermissionError(err)) {
+        // Standard teacher accounts may lack read permission for class-register events.
+        // Surface this only on the events tab instead of masking timetable/absences.
+        setEvents([]);
+        setEventsPermissionDenied(true);
+        setEventsError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Ihr WebUntis-Konto hat keine Leseberechtigung für Klassenbucheinträge.',
+        );
+      } else {
+        // Keep previous events visible on transient failures and show why refresh failed.
+        lastEventsKeyRef.current = null;
+        setEventsPermissionDenied(false);
+        setEventsError(errorMessage(err));
+      }
+    } finally {
+      if (reqId === eventsReqRef.current) {
+        setLoadingEvents(false);
+      }
+    }
+  }, [eventsFetchKey, selectedClassId]);
+
+  const loadEventsRef = useRef(loadEvents);
+  loadEventsRef.current = loadEvents;
+
+  const refreshOrInvalidateEvents = useCallback(() => {
+    if (activeSubTabRef.current === 'events') {
+      void loadEventsRef.current();
+    } else {
+      lastEventsKeyRef.current = null;
+    }
+  }, []);
+
   // Retry failed outbox items
   const handleRetryOutbox = async () => {
+    if (webUntis) {
+      setSaveError(null);
+      await webUntis.retryOutbox();
+      refreshOrInvalidateEvents();
+      return;
+    }
+
     if (retryPollTimerRef.current !== null) {
       window.clearTimeout(retryPollTimerRef.current);
       retryPollTimerRef.current = null;
     }
     try {
-      setRetryingOutbox(true);
+      setLocalRetryingOutbox(true);
       setSaveError(null);
       setOutboxRetryNotice(null);
       const res = await retryWebUntisOutbox();
@@ -427,165 +630,92 @@ export function WebUntisView({
                 scheduleFollowUp();
               } else {
                 setOutboxRetryNotice(null);
-                void loadEvents();
+                refreshOrInvalidateEvents();
               }
             });
           }, 1_500);
         };
         scheduleFollowUp();
       } else {
-        await loadEvents();
+        refreshOrInvalidateEvents();
       }
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
-      setRetryingOutbox(false);
+      setLocalRetryingOutbox(false);
     }
   };
 
-  // Load Timetable
-  const loadLessons = async () => {
-    const reqId = ++lessonsReqRef.current;
-    try {
-      setLoadingLessons(true);
-      setLessonsError(null);
-      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
+  // When shell outbox polling finishes draining queued retries, reload events if active or mark stale.
+  const shellPendingCount = webUntis?.outbox?.pendingCount ?? 0;
+  const prevShellPendingRef = useRef(shellPendingCount);
+  useEffect(() => {
+    if (!hasShellState) return;
+    if (prevShellPendingRef.current > 0 && shellPendingCount === 0) {
+      refreshOrInvalidateEvents();
+    }
+    prevShellPendingRef.current = shellPendingCount;
+  }, [hasShellState, shellPendingCount, refreshOrInvalidateEvents]);
 
-      let res: { lessons: WebUntisLessonItem[] };
-      if (timetableMode === 'calendar') {
-        res = await getWebUntisTimetable({
-          startDate: schoolWeek.mondayStr,
-          endDate: schoolWeek.fridayStr,
-          classId: classIdParam,
-        });
-      } else {
-        res = await getWebUntisTimetable(selectedDate, classIdParam);
-      }
-
-      if (reqId !== lessonsReqRef.current) return;
-      setLessons(res.lessons || []);
-
-      // Prepopulate lesson edits from existing Lehrstoff
-      const initialEdits: Record<number, string> = {};
-      for (const l of res.lessons || []) {
-        if (l.lessonText) {
-          initialEdits[l.id] = l.lessonText;
-        }
-      }
-      setLessonEdits((prev) => ({ ...initialEdits, ...prev }));
-    } catch (err) {
-      if (reqId !== lessonsReqRef.current) return;
-      // An outage is not an empty timetable. Keep the previous data visible and
-      // show why it could not be refreshed.
-      setLessonsError(errorMessage(err));
-    } finally {
-      if (reqId === lessonsReqRef.current) {
-        setLoadingLessons(false);
-      }
+  const reloadActiveSubTab = () => {
+    if (activeSubTab === 'timetable') {
+      void loadLessons();
+    } else if (activeSubTab === 'absences') {
+      void loadAbsences();
+    } else {
+      void loadEvents();
     }
   };
 
-  // Save Teaching Content (Lehrstoff)
-  const handleSaveTeachingContent = async (lesson: WebUntisLessonItem) => {
-    const text = lessonEdits[lesson.id]?.trim();
-    if (!text) return;
-
-    const classId = selectedClassId === 'all' ? lesson.classes[0]?.id : selectedClassId;
-    const date = dateIntToIso(lesson.date);
-    if (!classId || !date) {
-      setSaveError('Klasse oder Datum der Stunde konnte nicht bestimmt werden.');
-      return;
-    }
-
-    try {
-      setSavingLessonId(lesson.id);
-      setSaveError(null);
-      await saveWebUntisTeachingContent(lesson.id, classId, date, text);
-      setSavedLessonIds((prev) => ({ ...prev, [lesson.id]: true }));
-      // Also update in-memory lesson state
-      setLessons((prev) =>
-        prev.map((l) => (l.id === lesson.id ? { ...l, lessonText: text, hasTeachingContent: true, missingTeachingContent: false } : l)),
-      );
-      setTimeout(() => {
-        setSavedLessonIds((prev) => ({ ...prev, [lesson.id]: false }));
-      }, 3000);
-    } catch (err) {
-      setSaveError(errorMessage(err));
-    } finally {
-      setSavingLessonId(null);
+  const handleManualRefresh = () => {
+    reloadActiveSubTab();
+    if (webUntis) {
+      void webUntis.refresh();
+    } else {
+      void loadOutbox();
     }
   };
 
-  // Load Absences
-  const loadAbsences = async () => {
-    const reqId = ++absencesReqRef.current;
-    try {
-      setLoadingAbsences(true);
-      setAbsencesError(null);
-      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
-      const res = await getWebUntisAbsences(selectedDate, classIdParam);
-      if (reqId !== absencesReqRef.current) return;
-      setAbsences(res.absences || []);
-    } catch (err) {
-      if (reqId !== absencesReqRef.current) return;
-      setAbsencesError(errorMessage(err));
-    } finally {
-      if (reqId === absencesReqRef.current) {
-        setLoadingAbsences(false);
-      }
+  const handleAccountModalUpdated = (connected: boolean) => {
+    lastLessonsKeyRef.current = null;
+    lastAbsencesKeyRef.current = null;
+    lastEventsKeyRef.current = null;
+    if (webUntis) {
+      void (connected ? webUntis.handleAccountConnected() : webUntis.handleAccountDisconnected());
+    } else {
+      void loadAccount();
+      void loadOutbox();
     }
-  };
-
-  // Load Events
-  const loadEvents = async () => {
-    const reqId = ++eventsReqRef.current;
-    try {
-      setLoadingEvents(true);
-      setEventsError(null);
-      setEventsPermissionDenied(false);
-      const classIdParam = selectedClassId === 'all' ? undefined : selectedClassId;
-      const res = await getWebUntisEvents(classIdParam);
-      if (reqId !== eventsReqRef.current) return;
-      setEvents(res.events || []);
-    } catch (err) {
-      if (reqId !== eventsReqRef.current) return;
-      if (isPermissionError(err)) {
-        // Standard teacher accounts may lack read permission for class-register events.
-        // Surface this only on the events tab instead of masking timetable/absences.
-        setEvents([]);
-        setEventsPermissionDenied(true);
-        setEventsError(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Ihr WebUntis-Konto hat keine Leseberechtigung für Klassenbucheinträge.',
-        );
-      } else {
-        // Keep previous events visible on transient failures and show why refresh failed.
-        setEventsPermissionDenied(false);
-        setEventsError(errorMessage(err));
-      }
-    } finally {
-      if (reqId === eventsReqRef.current) {
-        setLoadingEvents(false);
-      }
-    }
-  };
-
-  const refreshData = () => {
-    loadLessons();
-    loadAbsences();
-    loadEvents();
-    loadOutbox();
+    reloadActiveSubTab();
   };
 
   useEffect(() => {
-    loadStatus();
-    loadAccount();
-  }, []);
+    void loadStatus();
+  }, [loadStatus]);
 
   useEffect(() => {
-    refreshData();
-  }, [timetableMode, refDate, selectedDate, selectedClassId]);
+    if (hasShellState) return;
+    void loadAccount();
+    void loadOutbox();
+  }, [hasShellState, loadAccount, loadOutbox]);
+
+  useEffect(() => {
+    if (activeSubTab !== 'timetable') return;
+    if (lastLessonsKeyRef.current === timetableFetchKey) return;
+    void loadLessons();
+  }, [activeSubTab, timetableFetchKey, loadLessons]);
+
+  useEffect(() => {
+    if (activeSubTab !== 'absences') return;
+    if (lastAbsencesKeyRef.current === absencesFetchKey) return;
+    void loadAbsences();
+  }, [activeSubTab, absencesFetchKey, loadAbsences]);
+
+  useEffect(() => {
+    if (activeSubTab !== 'events') return;
+    if (lastEventsKeyRef.current === eventsFetchKey) return;
+    void loadEvents();
+  }, [activeSubTab, eventsFetchKey, loadEvents]);
 
   // Week navigation
   const handleShiftWeek = (weeks: number) => {
@@ -654,6 +784,10 @@ export function WebUntisView({
     () => filteredLessons.filter((l) => !l.isDuty && !getDutyBadge(l) && l.missingAttendance).length,
     [filteredLessons],
   );
+
+  const isAbsencesLoading =
+    loadingAbsences ||
+    (activeSubTab === 'absences' && !absencesError && lastAbsencesKeyRef.current !== absencesFetchKey);
 
   // Filtered Absences
   const filteredAbsences = useMemo(() => {
@@ -860,7 +994,7 @@ export function WebUntisView({
               label="Daten aus WebUntis neu laden"
               tooltip
               variant="secondary"
-              onClick={refreshData}
+              onClick={handleManualRefresh}
               disabled={loadingLessons || loadingAbsences || loadingEvents}
               className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant border-hairline-strong"
             >
@@ -1723,8 +1857,10 @@ export function WebUntisView({
               <UserX className="w-4 h-4 text-critical" aria-hidden="true" />
               <span>Abwesenheiten am {selectedDate} ({filteredAbsences.length})</span>
             </h2>
-            <LiveRegion visuallyHidden debounceMs={200}>
-              {`${filteredAbsences.length} ${filteredAbsences.length === 1 ? 'Abwesenheit' : 'Abwesenheiten'} am ${selectedDate}`}
+            <LiveRegion visuallyHidden debounceMs={absenceSearch ? 200 : 0}>
+              {isAbsencesLoading
+                ? ''
+                : `${filteredAbsences.length} ${filteredAbsences.length === 1 ? 'Abwesenheit' : 'Abwesenheiten'} am ${selectedDate}`}
             </LiveRegion>
 
             {/* Search */}
@@ -2039,12 +2175,10 @@ export function WebUntisView({
           onClose={() => setIsConnectModalOpen(false)}
           accountStatus={accountStatus}
           onSuccess={() => {
-            loadAccount();
-            refreshData();
+            handleAccountModalUpdated(true);
           }}
           onDisconnected={() => {
-            loadAccount();
-            refreshData();
+            handleAccountModalUpdated(false);
           }}
         />
       )}
