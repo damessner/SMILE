@@ -1,9 +1,13 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import { WebUntisConnectModal } from './WebUntisConnectModal';
 import * as api from '../../services/api';
+
+const renderWithConfirm = (ui: React.ReactElement) =>
+  render(ui, { wrapper: ConfirmProvider });
 
 vi.mock('../../services/api', () => ({
   connectWebUntisAccount: vi.fn(),
@@ -17,7 +21,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('does not render when isOpen is false', () => {
-    const { container } = render(
+    const { container } = renderWithConfirm(
       <WebUntisConnectModal
         isOpen={false}
         onClose={vi.fn()}
@@ -30,7 +34,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('renders modal with default MS-Telfs preset and inputs when isOpen is true', () => {
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -50,7 +54,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('allows switching to playground preset', () => {
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -77,7 +81,7 @@ describe('WebUntisConnectModal', () => {
     const onSuccess = vi.fn();
     const onClose = vi.fn();
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={onClose}
@@ -117,7 +121,7 @@ describe('WebUntisConnectModal', () => {
       new Error('Ungültiger Benutzername oder Passwort'),
     );
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -139,15 +143,16 @@ describe('WebUntisConnectModal', () => {
     expect(await screen.findByText('Ungültiger Benutzername oder Passwort')).toBeInTheDocument();
   });
 
-  it('shows disconnect button and active status when already connected', async () => {
+  it('opens ConfirmDialog with Abbrechen focused on disconnect, cancels cleanly, and disconnects only on confirmation', async () => {
     const onDisconnected = vi.fn();
+    const onClose = vi.fn();
     vi.mocked(api.disconnectWebUntisAccount).mockResolvedValue({ success: true });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, 'confirm');
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onClose}
         accountStatus={{
           connected: true,
           account: {
@@ -165,17 +170,45 @@ describe('WebUntisConnectModal', () => {
     );
 
     expect(screen.getByText(/Aktuell verbunden als Lehrkraft: OFJ/)).toBeInTheDocument();
-    const disconnectBtn = screen.getByText('Konto trennen');
+    const disconnectBtn = screen.getByRole('button', { name: 'Konto trennen' });
     fireEvent.click(disconnectBtn);
 
+    const alertDialog = await screen.findByRole('alertdialog');
+    expect(within(alertDialog).getByText('WebUntis-Konto trennen?')).toBeInTheDocument();
+    expect(
+      within(alertDialog).getByText(
+        'Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?',
+      ),
+    ).toBeInTheDocument();
+    const cancelBtn = within(alertDialog).getByRole('button', { name: 'Abbrechen' });
+    expect(cancelBtn).toHaveFocus();
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    // Cancelling closes ConfirmDialog without disconnecting
+    fireEvent.click(cancelBtn);
     await waitFor(() => {
-      expect(api.disconnectWebUntisAccount).toHaveBeenCalled();
-      expect(onDisconnected).toHaveBeenCalled();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
+    expect(api.disconnectWebUntisAccount).not.toHaveBeenCalled();
+    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Confirming disconnects, notifies parent, and closes modal
+    fireEvent.click(disconnectBtn);
+    const confirmDialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Konto trennen' }));
+
+    await waitFor(() => {
+      expect(api.disconnectWebUntisAccount).toHaveBeenCalledTimes(1);
+      expect(onDisconnected).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
   it('highlights Spielwiese (Test) only for the playground school ID and not arbitrary custom schools', () => {
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -205,7 +238,7 @@ describe('WebUntisConnectModal', () => {
   it('reflects updated accountStatus and clears prior errors when reopened', async () => {
     vi.mocked(api.connectWebUntisAccount).mockRejectedValueOnce(new Error('Falsches Passwort'));
 
-    const { rerender } = render(
+    const { rerender } = renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -283,7 +316,7 @@ describe('WebUntisConnectModal', () => {
       );
     }
 
-    render(<Harness />);
+    renderWithConfirm(<Harness />);
     const trigger = screen.getByRole('button', { name: 'WebUntis verbinden' });
     await user.click(trigger);
 
@@ -310,7 +343,7 @@ describe('WebUntisConnectModal', () => {
       new Error('Ungültige WebUntis-Zugangsdaten'),
     );
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -369,7 +402,7 @@ describe('WebUntisConnectModal', () => {
     );
 
     const onAutoSyncCardsChanged = vi.fn();
-    const { rerender } = render(
+    const { rerender } = renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}

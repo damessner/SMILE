@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WebUntisView } from './WebUntisView';
+import { WEBUNTIS_ACCOUNT_CHANGED_EVENT } from '../../app/hooks/useWebUntisOutbox';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -135,12 +136,14 @@ describe('WebUntisView', () => {
     expect(await screen.findByDisplayValue('Grammatik Grundlagen')).toBeInTheDocument();
   });
 
-  it('renders connect wizard button and banner when account is not connected', async () => {
+  it('renders connect wizard button and banner when account is not connected and routes to shell connect modal', async () => {
+    const onOpenWebUntisConnect = vi.fn();
     render(
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
         pupils={[]}
+        onOpenWebUntisConnect={onOpenWebUntisConnect}
       />,
     );
 
@@ -148,11 +151,14 @@ describe('WebUntisView', () => {
     expect(screen.getByText('Eigenes WebUntis-Konto noch nicht verknüpft')).toBeInTheDocument();
     expect(screen.getByText('Jetzt verknüpfen')).toBeInTheDocument();
 
-    // Clicking button opens modal
+    // Clicking either connect trigger delegates to the shell WebUntisConnectModal instead of mounting a local dialog
     const connectBtn = screen.getByRole('button', { name: 'Eigenes WebUntis-Konto verknüpfen' });
     fireEvent.click(connectBtn);
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('Verbindung testen & verknüpfen')).toBeInTheDocument();
+    expect(onOpenWebUntisConnect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Jetzt verknüpfen/ }));
+    expect(onOpenWebUntisConnect).toHaveBeenCalledTimes(2);
   });
 
   it('renders teacher short code when personal account is connected', async () => {
@@ -476,61 +482,128 @@ describe('WebUntisView', () => {
     });
   });
 
-  it('shows failed outbox entries and retries them on button click', async () => {
-    vi.mocked(api.getWebUntisAccount).mockResolvedValue({
-      connected: true,
-      account: {
-        username: 'teacher',
-        teacherShort: 'SCH',
-        school: 'ms-telfs',
-        server: 'ms-telfs.webuntis.com',
-        authMethod: 'password',
-        lastVerifiedAt: '2026-11-14T00:00:00Z',
-      },
-    });
-    vi.mocked(api.getWebUntisOutbox)
-      .mockResolvedValueOnce({
-        items: [
-          {
-            id: 'ob-1',
-            kind: 'classreg_event',
-            status: 'failed',
-            attempts: 5,
-            maxAttempts: 5,
-            lastError: 'WebUntis timeout',
-            nextAttemptAt: '2026-11-14T00:00:00Z',
-            createdAt: '2026-11-14T00:00:00Z',
-            date: '2026-11-14',
-            time: '08:15',
-            eventKind: 'red',
-            text: '[Rote Karte]',
-          },
-        ],
-        pendingCount: 0,
-        failedCount: 1,
-      })
-      .mockResolvedValueOnce({ items: [], pendingCount: 0, failedCount: 0 });
-    vi.mocked(api.retryWebUntisOutbox).mockResolvedValueOnce({
-      success: true,
-      queued: true,
-      requeued: 1,
-    });
+  it('omits duplicate error banner when shell outbox has failures, avoids local outbox polling, and reloads events when counts decrease', async () => {
+    const onRefreshWebUntisOutbox = vi.fn();
+    const failedOutbox: api.WebUntisOutboxResponse = {
+      items: [
+        {
+          id: 'ob-1',
+          kind: 'classreg_event',
+          status: 'failed',
+          attempts: 5,
+          maxAttempts: 5,
+          lastError: 'WebUntis timeout',
+          nextAttemptAt: '2026-11-14T00:00:00Z',
+          createdAt: '2026-11-14T00:00:00Z',
+          date: '2026-11-14',
+          time: '08:15',
+          eventKind: 'red',
+          text: '[Rote Karte]',
+        },
+      ],
+      pendingCount: 0,
+      failedCount: 1,
+    };
 
-    render(
+    const { rerender } = render(
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
         pupils={[]}
+        accountStatus={{
+          connected: true,
+          account: {
+            username: 'teacher',
+            teacherShort: 'SCH',
+            school: 'ms-telfs',
+            server: 'ms-telfs.webuntis.com',
+            authMethod: 'password',
+            lastVerifiedAt: '2026-11-14T00:00:00Z',
+          },
+        }}
+        outbox={failedOutbox}
+        onRefreshWebUntisOutbox={onRefreshWebUntisOutbox}
       />,
     );
 
-    expect(await screen.findByText(/1 fehlgeschlagen/)).toBeInTheDocument();
-    expect(screen.getByText(/WebUntis timeout/)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/1 fehlgeschlagen/);
+    expect(await screen.findByText('WebUntis: SCH')).toBeInTheDocument();
+    // Shell AppBanners owns the failed outbox error banner; WebUntisView must not duplicate it
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/1 fehlgeschlagen/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Erneut senden/ })).not.toBeInTheDocument();
+    // No local outbox or account polling when shell owns them
+    expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+    expect(api.getWebUntisAccount).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Erneut senden/ }));
+    const initialEventCalls = vi.mocked(api.getWebUntisEvents).mock.calls.length;
+
+    // Decreasing failedCount (e.g. after shell retry) reloads class-register events automatically
+    rerender(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+        accountStatus={{
+          connected: true,
+          account: {
+            username: 'teacher',
+            teacherShort: 'SCH',
+            school: 'ms-telfs',
+            server: 'ms-telfs.webuntis.com',
+            authMethod: 'password',
+            lastVerifiedAt: '2026-11-14T00:00:00Z',
+          },
+        }}
+        outbox={{ items: [], pendingCount: 1, failedCount: 0 }}
+        onRefreshWebUntisOutbox={onRefreshWebUntisOutbox}
+      />,
+    );
+
     await waitFor(() => {
-      expect(api.retryWebUntisOutbox).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.getWebUntisEvents).mock.calls.length).toBeGreaterThan(initialEventCalls);
+    });
+
+    const afterRetryEventCalls = vi.mocked(api.getWebUntisEvents).mock.calls.length;
+
+    // Decreasing pendingCount reloads events again once entries finish syncing
+    rerender(
+      <WebUntisView
+        currentClass={mockClass}
+        classes={[mockClass]}
+        pupils={[]}
+        accountStatus={{
+          connected: true,
+          account: {
+            username: 'teacher',
+            teacherShort: 'SCH',
+            school: 'ms-telfs',
+            server: 'ms-telfs.webuntis.com',
+            authMethod: 'password',
+            lastVerifiedAt: '2026-11-14T00:00:00Z',
+          },
+        }}
+        outbox={{ items: [], pendingCount: 0, failedCount: 0 }}
+        onRefreshWebUntisOutbox={onRefreshWebUntisOutbox}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(api.getWebUntisEvents).mock.calls.length).toBeGreaterThan(afterRetryEventCalls);
+    });
+
+    // Manual refresh triggers shell outbox refresh
+    fireEvent.click(screen.getByTitle('Daten aus WebUntis neu laden'));
+    expect(onRefreshWebUntisOutbox).toHaveBeenCalledTimes(1);
+
+    // Shell account change event refreshes timetable/absences/events immediately
+    const beforeAccountEventCalls = vi.mocked(api.getWebUntisTimetable).mock.calls.length;
+    window.dispatchEvent(
+      new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: false } }),
+    );
+    await waitFor(() => {
+      expect(vi.mocked(api.getWebUntisTimetable).mock.calls.length).toBeGreaterThan(
+        beforeAccountEventCalls,
+      );
     });
   });
 
@@ -785,39 +858,39 @@ describe('WebUntisView', () => {
     expect(document.activeElement).toBe(absencesTab);
   });
 
-  it('uses role="status" when outbox has only pending items', async () => {
-    vi.mocked(api.getWebUntisOutbox).mockResolvedValueOnce({
-      items: [
-        {
-          id: 'ob-2',
-          kind: 'classreg_event',
-          status: 'pending',
-          attempts: 1,
-          maxAttempts: 5,
-          lastError: null,
-          nextAttemptAt: '2026-11-14T00:00:00Z',
-          createdAt: '2026-11-14T00:00:00Z',
-          date: '2026-11-14',
-          time: '08:15',
-          eventKind: 'yellow',
-          text: '[Gelbe Karte]',
-        },
-      ],
-      pendingCount: 2,
-      failedCount: 0,
-    });
-
+  it('uses role="status" when shell outbox has only pending items', async () => {
     render(
       <WebUntisView
         currentClass={mockClass}
         classes={[mockClass]}
         pupils={[]}
+        outbox={{
+          items: [
+            {
+              id: 'ob-2',
+              kind: 'classreg_event',
+              status: 'pending',
+              attempts: 1,
+              maxAttempts: 5,
+              lastError: null,
+              nextAttemptAt: '2026-11-14T00:00:00Z',
+              createdAt: '2026-11-14T00:00:00Z',
+              date: '2026-11-14',
+              time: '08:15',
+              eventKind: 'yellow',
+              text: '[Gelbe Karte]',
+            },
+          ],
+          pendingCount: 2,
+          failedCount: 0,
+        }}
       />,
     );
 
     const pendingBanner = await screen.findByText(/2 ausstehend/);
     expect(pendingBanner.closest('[role="status"]')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
   });
 
   it('renders Lehrstoff saved status outside the label element with role="status"', async () => {

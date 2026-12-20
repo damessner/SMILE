@@ -17,6 +17,7 @@ import {
   type WebUntisAccountStatus,
 } from '../../services/api';
 import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -62,6 +63,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const errorBannerId = useId();
   const autoSyncHeadingId = useId();
+  const confirm = useConfirm();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -133,7 +135,14 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   };
 
   const handleDisconnect = async () => {
-    if (!window.confirm('Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?')) {
+    const confirmed = await confirm({
+      title: 'WebUntis-Konto trennen?',
+      message: 'Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?',
+      confirmLabel: 'Konto trennen',
+      cancelLabel: 'Abbrechen',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
 
