@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
-import type { BehaviorTag, User } from '../../types';
+import type { BehaviorTag } from '../../types';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { updateCardNote } from '../../services/api';
 import {
@@ -18,18 +18,7 @@ const LazyBehaviorTagPicker = lazyWithRetry(() =>
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
 
-/** Matches the server rule on PUT /api/cards/:id/note. */
-export function canEditCardNote(
-  card: { teacher_id?: number | null },
-  user: User,
-  isKv?: boolean,
-): boolean {
-  if (user.viewAs === true) return false;
-  if (user.role === 'admin' || user.role === 'head_teacher' || isKv === true) {
-    return true;
-  }
-  return user.teacherId != null && card.teacher_id != null && card.teacher_id === user.teacherId;
-}
+export { canEditCardNote } from './cardNotePermissions';
 
 interface CardNoteEditorProps {
   cardId: string;
@@ -55,7 +44,7 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
   note,
   tagId,
   behaviorTags = [],
-  hasTag = false,
+  hasTag: _hasTag = false,
   canEdit,
   isEditing,
   onStartEdit,
@@ -136,11 +125,8 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
 
   const handleSave = async () => {
     const trimmed = draft.trim();
-    const hasEffectiveTag = draftTagId !== null || (tagId == null && hasTag);
-    if (cardType === 'red' && !trimmed && !hasEffectiveTag) {
-      toast.error(
-        'Für eine Rote Karte ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich.',
-      );
+    if (cardType !== 'cooldown' && !trimmed) {
+      toast.error('Für jede Karte ist eine Begründung / Vorfallsbeschreibung zwingend erforderlich.');
       return;
     }
 
@@ -172,9 +158,9 @@ export const CardNoteEditor: React.FC<CardNoteEditorProps> = ({
           autoFocus
           aria-label="Kartennotiz bearbeiten"
           placeholder={
-            cardType === 'red'
-              ? 'Begründung / Vorfallsbeschreibung (erforderlich)...'
-              : 'Notiz hinzufügen oder ändern...'
+            cardType === 'cooldown'
+              ? 'Notiz hinzufügen oder ändern...'
+              : 'Freitext-Begründung / Notiz (erforderlich)...'
           }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

@@ -48,7 +48,7 @@ export const CriterionRaster: React.FC<CriterionRasterProps> = ({
 
             {/* Category Quick Fill Buttons */}
             <div className="flex items-center gap-1 bg-surface-1 border border-hairline/90 p-0.5 rounded-lg">
-              <span className="text-2xs text-on-surface-muted/80 uppercase font-bold px-1 hidden sm:inline">Alle:</span>
+              <span className="text-2xs text-on-surface-muted uppercase font-bold px-1 hidden sm:inline">Alle:</span>
               <button
                 type="button"
                 disabled={writeBlocked}

@@ -4,12 +4,12 @@ SSH connection utilities with strict host key verification and shared Proxmox he
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import getpass
 import os
 import re
 import shlex
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -78,7 +78,8 @@ def load_proxmox_config(
 def _require_paramiko():
     if paramiko is None:
         raise ModuleNotFoundError(
-            "No module named 'paramiko' (required for SSH operations)"
+            'paramiko is required for SSH operations',
+            name='paramiko',
         )
     return paramiko
 
