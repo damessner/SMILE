@@ -323,10 +323,7 @@ struct OfflineOutboxSheetView: View {
         } else if !entry.label.isEmpty && entry.label != primaryTitle {
             parts.append(entry.label)
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "de_AT")
-        formatter.dateFormat = "HH:mm"
-        parts.append(formatter.string(from: entry.createdAt))
+        parts.append(DateFormatting.formatTime(entry.createdAt))
         return parts.joined(separator: " · ")
     }
 }

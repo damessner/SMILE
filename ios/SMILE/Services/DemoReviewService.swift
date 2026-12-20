@@ -101,12 +101,12 @@ final class DemoReviewService {
     }
 
     func reset() {
-        let now = isoString(Date())
-        let earlier = isoString(Date().addingTimeInterval(-3600))
-        let yesterday = isoString(Date().addingTimeInterval(-86400))
-        let twoDaysAgo = isoString(Date().addingTimeInterval(-2 * 86400))
-        let fourDaysAgo = isoString(Date().addingTimeInterval(-4 * 86400))
-        let tomorrowAfternoon = isoString(Date().addingTimeInterval(86400))
+        let now = DateFormatting.toUTCISO(Date())
+        let earlier = DateFormatting.toUTCISO(Date().addingTimeInterval(-3600))
+        let yesterday = DateFormatting.toUTCISO(Date().addingTimeInterval(-86400))
+        let twoDaysAgo = DateFormatting.toUTCISO(Date().addingTimeInterval(-2 * 86400))
+        let fourDaysAgo = DateFormatting.toUTCISO(Date().addingTimeInterval(-4 * 86400))
+        let tomorrowAfternoon = DateFormatting.toUTCISO(Date().addingTimeInterval(86400))
 
         cards = [
             ClassCardItem(
@@ -660,7 +660,7 @@ final class DemoReviewService {
                     notes: "Beispiel-Maßnahme im Demo-Modus",
                     teacher_short: "MES",
                     teacher_name: "Demo Lehrperson",
-                    created_at: isoString(Date())
+                    created_at: DateFormatting.toUTCISO(Date())
                 )
             ]
         )
@@ -683,7 +683,7 @@ final class DemoReviewService {
                 tag_id: resolvedTag?.id,
                 tag_label: resolvedTag?.label,
                 note: (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? note?.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
-                created_at: isoString(Date())
+                created_at: DateFormatting.toUTCISO(Date())
             ),
             at: 0
         )
@@ -701,7 +701,7 @@ final class DemoReviewService {
         let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let storedNote = (cleanNote?.isEmpty == false) ? cleanNote : nil
-        let now = isoString(Date())
+        let now = DateFormatting.toUTCISO(Date())
         var created: [BulkCreatedCard] = []
 
         for item in items.prefix(60) {
@@ -793,7 +793,7 @@ final class DemoReviewService {
                 pupil_id: pupilId,
                 class_id: classId,
                 sent_by_teacher_id: 1,
-                sent_at: isoString(Date()),
+                sent_at: DateFormatting.toUTCISO(Date()),
                 recorded_at: nil,
                 retroactive: false,
                 task_assignment: storedTask,
@@ -842,7 +842,7 @@ final class DemoReviewService {
             class_name: old.class_name,
             sent_by_short: old.sent_by_short,
             sent_by_name: old.sent_by_name,
-            resolved_at: isoString(Date()),
+            resolved_at: DateFormatting.toUTCISO(Date()),
             resolution_note: resolutionNote
         )
     }
@@ -861,7 +861,7 @@ final class DemoReviewService {
             task_assignment: old.task_assignment,
             kind: old.kind,
             status: old.status,
-            arrived_at: isoString(Date()),
+            arrived_at: DateFormatting.toUTCISO(Date()),
             checked_in_by: 1,
             checked_in_by_short: "MES",
             pupil_name: old.pupil_name,
@@ -894,7 +894,7 @@ final class DemoReviewService {
             class_name: old.class_name,
             sent_by_short: old.sent_by_short,
             sent_by_name: old.sent_by_name,
-            resolved_at: isoString(Date()),
+            resolved_at: DateFormatting.toUTCISO(Date()),
             resolution_note: resolutionNote ?? "Nicht in der Lernwerkstatt erschienen"
         )
     }
@@ -976,7 +976,7 @@ final class DemoReviewService {
         }
 
         let existing = escalations[idx]
-        let now = isoString(Date())
+        let now = DateFormatting.toUTCISO(Date())
         let prevStatus = existing.resolvedStatus
 
         let nextChannel: String? = payload.includeContactChannel
@@ -1083,7 +1083,7 @@ final class DemoReviewService {
                 status: .completed,
                 contactChannel: payload.contactChannel,
                 includeContactChannel: payload.contactChannel != nil,
-                parentContactedAt: payload.parentContactedAt ?? isoString(Date()),
+                parentContactedAt: payload.parentContactedAt ?? DateFormatting.toUTCISO(Date()),
                 includeParentContactedAt: true,
                 scheduledFor: payload.scheduledFor,
                 includeScheduledFor: payload.scheduledFor != nil,
@@ -1155,11 +1155,5 @@ final class DemoReviewService {
             return false
         }
         return true
-    }
-
-    private func isoString(_ date: Date) -> String {
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fmt.string(from: date)
     }
 }
