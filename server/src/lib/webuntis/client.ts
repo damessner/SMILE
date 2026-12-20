@@ -306,6 +306,7 @@ export class WebUntisClient {
   private currentEnv: WebUntisEnv;
   private session: WebUntisSession | null = null;
   private csrfToken: string | null = null;
+  private csrfPromise: Promise<string> | null = null;
   private authPromise: Promise<WebUntisSession> | null = null;
   private customOptions?: WebUntisClientOptions;
   private masterDataPromise: Promise<{
@@ -333,6 +334,7 @@ export class WebUntisClient {
   private resetSession(): void {
     this.session = null;
     this.csrfToken = null;
+    this.csrfPromise = null;
     this.authPromise = null;
   }
 
@@ -429,6 +431,7 @@ export class WebUntisClient {
     }
 
     this.csrfToken = null;
+    this.csrfPromise = null;
     const rpcUrl = `${this.getBaseUrl()}/jsonrpc.do?school=${encodeURIComponent(cfg.school)}`;
 
     const res = await fetchWithTimeout(rpcUrl, {
@@ -542,6 +545,18 @@ export class WebUntisClient {
 
   private async getCsrfToken(): Promise<string> {
     if (this.csrfToken) return this.csrfToken;
+    if (this.csrfPromise) return this.csrfPromise;
+
+    const promise = this.fetchCsrfToken().finally(() => {
+      if (this.csrfPromise === promise) {
+        this.csrfPromise = null;
+      }
+    });
+    this.csrfPromise = promise;
+    return promise;
+  }
+
+  private async fetchCsrfToken(): Promise<string> {
     await this.authenticate();
     try {
       const cfgRes = await fetchWithTimeout(`${this.getBaseUrl()}/api/app/config`, {
@@ -1054,9 +1069,12 @@ export class WebUntisClient {
             text.includes('[Gelbe Karte]') ||
             text.includes('[Rote Karte') ||
             text.includes('[Time-Out]') ||
+            text.includes('[Cool-Down]') ||
             text.includes('Grüne Karte:') ||
             text.includes('Gelbe Karte:') ||
-            text.includes('Rote Karte:'),
+            text.includes('Rote Karte:') ||
+            text.includes('Time-Out:') ||
+            text.includes('Cool-Down:'),
         };
       });
   }
@@ -1356,6 +1374,7 @@ interface CachedClient {
 }
 
 const userClientCache = new Map<string, CachedClient>();
+const userClientInFlight = new Map<string, Promise<ResolvedWebUntisClient | null>>();
 
 function pruneUserClientCache(): void {
   const now = Date.now();
@@ -1397,36 +1416,51 @@ export async function getWebUntisClientForUser(
   const cached = userClientCache.get(userId);
   if (cached) return { client: cached.client, account: 'personal' };
 
-  const [account] = await db
-    .select()
-    .from(userWebuntisAccounts)
-    .where(eq(userWebuntisAccounts.userId, userId))
-    .limit(1);
+  const existingInFlight = userClientInFlight.get(userId);
+  if (existingInFlight) return existingInFlight;
 
-  if (!account) return null;
+  let lookup: Promise<ResolvedWebUntisClient | null> | null = null;
+  lookup = (async (): Promise<ResolvedWebUntisClient | null> => {
+    const [account] = await db
+      .select()
+      .from(userWebuntisAccounts)
+      .where(eq(userWebuntisAccounts.userId, userId))
+      .limit(1);
 
-  if (account.authMethod === 'loginkey') {
-    // The connect wizard no longer offers Login-Key/2FA secrets. A row from the
-    // old flow would otherwise be sent to WebUntis as a password and fail with a
-    // misleading "wrong credentials" error.
-    throw new WebUntisError(
-      'WEBUNTIS_AUTH_FAILED',
-      'Für dieses Konto ist noch ein Login-Key gespeichert. Bitte verknüpfen Sie Ihr ' +
-        'WebUntis-Konto erneut mit Ihrem Passwort.',
-    );
-  }
+    if (!account) return null;
 
-  const password = decryptSecret(account.encryptedSecret, account.secretIv, account.secretAuthTag);
-  const client = new WebUntisClient({
-    server: account.server,
-    school: account.school,
-    user: account.untisUsername,
-    password,
-    personId: account.personId,
-    teacherShort: account.teacherShort,
+    if (account.authMethod === 'loginkey') {
+      // The connect wizard no longer offers Login-Key/2FA secrets. A row from the
+      // old flow would otherwise be sent to WebUntis as a password and fail with a
+      // misleading "wrong credentials" error.
+      throw new WebUntisError(
+        'WEBUNTIS_AUTH_FAILED',
+        'Für dieses Konto ist noch ein Login-Key gespeichert. Bitte verknüpfen Sie Ihr ' +
+          'WebUntis-Konto erneut mit Ihrem Passwort.',
+      );
+    }
+
+    const password = decryptSecret(account.encryptedSecret, account.secretIv, account.secretAuthTag);
+    const client = new WebUntisClient({
+      server: account.server,
+      school: account.school,
+      user: account.untisUsername,
+      password,
+      personId: account.personId,
+      teacherShort: account.teacherShort,
+    });
+    if (userClientInFlight.get(userId) === lookup) {
+      userClientCache.set(userId, { client, cachedAt: Date.now() });
+    }
+    return { client, account: 'personal' };
+  })().finally(() => {
+    if (userClientInFlight.get(userId) === lookup) {
+      userClientInFlight.delete(userId);
+    }
   });
-  userClientCache.set(userId, { client, cachedAt: Date.now() });
-  return { client, account: 'personal' };
+
+  userClientInFlight.set(userId, lookup);
+  return lookup;
 }
 
 /**
@@ -1439,6 +1473,7 @@ export function getWebUntisServiceClient(): WebUntisClient | null {
 }
 
 export function invalidateWebUntisUserCache(userId: string): void {
+  userClientInFlight.delete(userId);
   const entry = userClientCache.get(userId);
   userClientCache.delete(userId);
   if (entry) void entry.client.logout();

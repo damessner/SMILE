@@ -31,6 +31,7 @@ const TITLES: Record<ClassregEventKind, string> = {
   yellow: '[Gelbe Karte]',
   red: '[Rote Karte - Rangverlust]',
   timeout: '[Time-Out]',
+  cooldown: '[Cool-Down]',
 };
 
 const DEFAULT_TEXT: Record<ClassregEventKind, string> = {
@@ -38,6 +39,7 @@ const DEFAULT_TEXT: Record<ClassregEventKind, string> = {
   yellow: '[Gelbe Karte] Disziplinarischer Vorfall',
   red: '[Rote Karte - Rangverlust] Disziplinarischer Vorfall',
   timeout: '[Time-Out] Arbeitsauftrag',
+  cooldown: '[Cool-Down] Beruhigungsphase in der Lernwerkstatt',
 };
 
 const CARD_HUMAN_LABELS: Record<ClassregEventKind, string> = {
@@ -45,6 +47,7 @@ const CARD_HUMAN_LABELS: Record<ClassregEventKind, string> = {
   yellow: 'Gelbe Karte',
   red: 'Rote Karte',
   timeout: 'Time-Out',
+  cooldown: 'Cool-Down',
 };
 
 export function classregText(
@@ -56,7 +59,15 @@ export function classregText(
   const pupilName = options?.pupilName?.trim();
   if (pupilName) {
     const label = CARD_HUMAN_LABELS[kind];
-    const body = cleanNote || (kind === 'green' ? 'Lob' : 'Disziplinarischer Vorfall');
+    const fallbackBody =
+      kind === 'green'
+        ? 'Lob'
+        : kind === 'cooldown'
+          ? 'Beruhigungsphase (Lernwerkstatt)'
+          : kind === 'timeout'
+            ? 'Arbeitsauftrag'
+            : 'Disziplinarischer Vorfall';
+    const body = cleanNote || fallbackBody;
     const teacherSuffix = options?.teacherShort?.trim() ? ` (${options.teacherShort.trim()})` : '';
     return `${pupilName}: „${label}: ${body}“${teacherSuffix}`;
   }

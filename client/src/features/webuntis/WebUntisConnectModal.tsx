@@ -16,7 +16,7 @@ import {
   setWebUntisAutoSyncCards,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Button, Dialog, FormField, StatusBanner } from '../../components/ui';
+import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -61,6 +61,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const errorBannerId = useId();
+  const autoSyncHeadingId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -366,58 +367,56 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               <div className="p-3.5 rounded-xl bg-surface-2/40 border border-hairline space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-on-surface">
+                    <p id={autoSyncHeadingId} className="text-sm font-semibold text-on-surface">
                       Karten automatisch als Klassenbucheintrag
                     </p>
                     <p className="text-2xs text-on-surface-muted mt-0.5">
-                      Grüne, gelbe und rote Karten automatisch in WebUntis („Verhalten“) vermerken.
+                      Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken.
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={autoSyncCards === true ? 'primary' : 'secondary'}
-                    disabled={savingAutoSync}
-                    onClick={async () => {
-                      setSavingAutoSync(true);
-                      setError(null);
-                      try {
-                        await setWebUntisAutoSyncCards(true);
-                        onAutoSyncCardsChanged(true);
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Einstellung konnte nicht gespeichert werden.');
-                      } finally {
-                        setSavingAutoSync(false);
-                      }
-                    }}
-                    className="flex-1"
-                  >
-                    Ja (Standard)
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={autoSyncCards === false ? 'danger' : 'secondary'}
-                    disabled={savingAutoSync}
-                    onClick={async () => {
-                      setSavingAutoSync(true);
-                      setError(null);
-                      try {
-                        await setWebUntisAutoSyncCards(false);
-                        onAutoSyncCardsChanged(false);
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Einstellung konnte nicht gespeichert werden.');
-                      } finally {
-                        setSavingAutoSync(false);
-                      }
-                    }}
-                    className="flex-1"
-                  >
-                    Nein
-                  </Button>
-                </div>
+                <ToggleGroup<'yes' | 'no'>
+                  aria-labelledby={autoSyncHeadingId}
+                  variant="custom"
+                  value={autoSyncCards === true ? 'yes' : autoSyncCards === false ? 'no' : null}
+                  onChange={async (nextValue) => {
+                    const nextEnabled = nextValue === 'yes';
+                    if (savingAutoSync || autoSyncCards === nextEnabled) return;
+                    setSavingAutoSync(true);
+                    setError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(nextEnabled);
+                      onAutoSyncCardsChanged(nextEnabled);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSync(false);
+                    }
+                  }}
+                  className="flex gap-2"
+                  itemClassName="pressable inline-flex items-center justify-center gap-2 font-bold transition disabled:opacity-40 disabled:cursor-not-allowed min-h-[36px] px-3 text-sm rounded-lg flex-1"
+                  inactiveItemClassName="bg-(--btn-secondary-bg) hover:bg-(--btn-secondary-bg-hover) text-(--btn-secondary-fg) border border-(--btn-secondary-border)"
+                  items={[
+                    {
+                      value: 'yes',
+                      label: 'Ja (Standard)',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
+                    },
+                    {
+                      value: 'no',
+                      label: 'Nein',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-danger-bg) hover:bg-(--btn-danger-bg-hover) text-(--btn-danger-fg) shadow-md',
+                    },
+                  ]}
+                />
               </div>
             )}
 

@@ -103,24 +103,25 @@ describe('startup onboarding tour & "Was ist neu?" coordination', () => {
     window.localStorage.clear();
   });
 
-  it('auto-opens the onboarding tour for a fresh teacher without opening WhatsNewDialog', async () => {
+  it('does not auto-open onboarding tour or WhatsNewDialog for a fresh teacher on login', async () => {
     renderApp();
 
-    expect(await screen.findByTestId('onboarding-tour-stub')).toBeInTheDocument();
+    await screen.findByRole('banner');
+    expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
     expect(screen.queryByTestId('whats-new-stub')).toBeNull();
-    expect(window.localStorage.getItem(onboardingTourStorageKey('teacher'))).toBe('true');
-    expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBe('true');
+    expect(window.localStorage.getItem(onboardingTourStorageKey('teacher'))).toBeNull();
+    expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBeNull();
     expect(whatsNewStorageKey('teacher')).toContain(LATEST_RELEASE.version);
   });
 
-  it('opens WhatsNewDialog for a returning teacher who has already seen the tour', async () => {
+  it('does not auto-open WhatsNewDialog for a returning teacher who already saw the tour', async () => {
     window.localStorage.setItem(onboardingTourStorageKey('teacher'), 'true');
 
     renderApp();
 
-    expect(await screen.findByTestId('whats-new-stub')).toBeInTheDocument();
+    await screen.findByRole('banner');
+    expect(screen.queryByTestId('whats-new-stub')).toBeNull();
     expect(screen.queryByTestId('onboarding-tour-stub')).toBeNull();
-    expect(window.localStorage.getItem(whatsNewStorageKey('teacher'))).toBe('true');
   });
 
   it('stays closed for a teacher who has already seen both the tour and this release', async () => {
