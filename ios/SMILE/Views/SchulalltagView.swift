@@ -370,6 +370,7 @@ struct SchulalltagView: View {
                     action: action,
                     classId: cid,
                     behaviorTags: behaviorTags,
+                    periodTimes: timetable?.periodTimes,
                     onSuccess: {
                         Task { await loadClassDetails(classId: cid) }
                     }
@@ -387,6 +388,7 @@ struct SchulalltagView: View {
                     selectedPupils: Array(targets),
                     classId: cid,
                     behaviorTags: behaviorTags,
+                    periodTimes: timetable?.periodTimes,
                     onSuccess: { createdIds in
                         exitSelectionMode()
                         if !createdIds.isEmpty {
@@ -1563,16 +1565,25 @@ struct BehaviorTagChip: View {
 
 // MARK: - Action Confirmation Sheet (Card / Time-Out / Cool-Down)
 
-private func smileLessonStatus(now: Date = Date()) -> (inActiveLesson: Bool, suggestedDate: Date, suggestedPeriod: Int) {
+private func parsePeriodMinutes(_ hhmm: String) -> Int? {
+    let parts = hhmm.split(separator: ":")
+    guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return nil }
+    return h * 60 + m
+}
+
+private func smileLessonStatus(
+    now: Date = Date(),
+    periodTimes: [PeriodInfo]? = nil
+) -> (inActiveLesson: Bool, suggestedDate: Date, suggestedPeriod: Int) {
     let cal = Calendar.current
     let weekday = cal.component(.weekday, from: now) // 1=Sun, 2=Mon..6=Fri, 7=Sat
     let isWeekday = (2...6).contains(weekday)
     let comps = cal.dateComponents([.hour, .minute], from: now)
     let mins = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-    let windows: [(Int, Int, Int)] = [
+    let fallbackWindows: [(Int, Int, Int)] = [
         (1, 7 * 60 + 45, 8 * 60 + 35),
         (2, 8 * 60 + 40, 9 * 60 + 30),
-        (3, 9 * 60 + 35, 10 * 60 + 25),
+        (3, 9 * 60 + 45, 10 * 60 + 35),
         (4, 10 * 60 + 40, 11 * 60 + 30),
         (5, 11 * 60 + 35, 12 * 60 + 25),
         (6, 12 * 60 + 30, 13 * 60 + 20),
@@ -1581,6 +1592,13 @@ private func smileLessonStatus(now: Date = Date()) -> (inActiveLesson: Bool, sug
         (9, 15 * 60 + 15, 16 * 60 + 5),
         (10, 16 * 60 + 10, 17 * 60 + 0),
     ]
+    let resolvedWindows: [(Int, Int, Int)] = (periodTimes ?? []).compactMap { p in
+        guard let start = p.startMin ?? parsePeriodMinutes(p.start),
+              let end = p.endMin ?? parsePeriodMinutes(p.end)
+        else { return nil }
+        return (p.period, start, end)
+    }
+    let windows = resolvedWindows.isEmpty ? fallbackWindows : resolvedWindows
     if isWeekday {
         if let active = windows.first(where: { mins >= $0.1 && mins <= $0.2 }) {
             return (true, now, active.0)
@@ -1591,7 +1609,8 @@ private func smileLessonStatus(now: Date = Date()) -> (inActiveLesson: Bool, sug
     }
     let deltaDays: Int = weekday == 1 ? -2 : (weekday == 7 ? -1 : (weekday == 2 ? -3 : -1))
     let prevDate = cal.date(byAdding: .day, value: deltaDays, to: now) ?? now
-    return (false, prevDate, 6)
+    let defaultPeriod = windows.first(where: { $0.0 == 6 })?.0 ?? windows.first?.0 ?? 6
+    return (false, prevDate, defaultPeriod)
 }
 
 struct ActionConfirmSheet: View {
@@ -1601,6 +1620,7 @@ struct ActionConfirmSheet: View {
     let action: SchulalltagView.PendingPupilAction
     let classId: Int
     let behaviorTags: [BehaviorTag]
+    var periodTimes: [PeriodInfo]? = nil
     let onSuccess: () -> Void
 
     @State private var selectedTagId: String? = nil
@@ -1719,7 +1739,7 @@ struct ActionConfirmSheet: View {
             }
             .onAppear {
                 if isCard {
-                    let status = smileLessonStatus()
+                    let status = smileLessonStatus(periodTimes: periodTimes)
                     outsideLesson = !status.inActiveLesson
                     isRetroactive = !status.inActiveLesson
                     retroactiveDate = status.suggestedDate
@@ -1795,6 +1815,7 @@ struct BulkCardConfirmSheet: View {
     let selectedPupils: [PupilWithData]
     let classId: Int
     let behaviorTags: [BehaviorTag]
+    var periodTimes: [PeriodInfo]? = nil
     let onSuccess: ([String]) -> Void
 
     @State private var selectedTagId: String? = nil
@@ -1875,7 +1896,7 @@ struct BulkCardConfirmSheet: View {
                 }
             }
             .onAppear {
-                let status = smileLessonStatus()
+                let status = smileLessonStatus(periodTimes: periodTimes)
                 outsideLesson = !status.inActiveLesson
                 isRetroactive = !status.inActiveLesson
                 retroactiveDate = status.suggestedDate

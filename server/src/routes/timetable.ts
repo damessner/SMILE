@@ -5,15 +5,15 @@ import { timetableLessons } from '../db/schema.js';
 import { badRequest, forbid, parseIdParam, requireAuth } from '../lib/guards.js';
 // The bell schedule lives in lib/period-times.ts: the Lernwerkstatt duty lookup needs the
 // same clock, and two copies of the timetable would eventually disagree about the period.
-import { PERIOD_TIMES, currentPeriod } from '../lib/period-times.js';
+import { PERIOD_TIMES, currentPeriod, lessonStatusAt } from '../lib/period-times.js';
 
-function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
+function determinePeriodAndDay(customDay?: number, customPeriod?: number, now: Date = new Date()) {
 if (customDay && customPeriod) {
 const pInfo = PERIOD_TIMES.find((p) => p.period === customPeriod) || PERIOD_TIMES[0]!;
 return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchoolHours: true };
 }
 
-return currentPeriod(new Date());
+return currentPeriod(now);
 }
 
 /** Weekday as `timetable_lessons.day_of_week` stores it (1=Mo … 5=Fr). */
@@ -50,7 +50,9 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
       customPeriod = parsed;
     }
 
-    const { dayOfWeek, period, periodInfo, isSchoolHours } = determinePeriodAndDay(customDay, customPeriod);
+    const now = new Date();
+    const { dayOfWeek, period, periodInfo, isSchoolHours } = determinePeriodAndDay(customDay, customPeriod, now);
+    const lessonStatus = lessonStatusAt(now);
 
     if (!user.teacherId) {
       return reply.send({
@@ -58,6 +60,8 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
         dayOfWeek,
         period,
         periodInfo,
+        periodTimes: PERIOD_TIMES,
+        lessonStatus,
         isSchoolHours,
         currentLesson: null,
         nextLesson: null,
@@ -86,6 +90,8 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
       dayOfWeek,
       period,
       periodInfo,
+      periodTimes: PERIOD_TIMES,
+      lessonStatus,
       isSchoolHours,
       currentLesson,
       nextLesson,

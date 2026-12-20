@@ -99,7 +99,17 @@ data class PeriodInfo(
     val period: Int,
     val start: String,
     val end: String,
+    val startMin: Int? = null,
+    val endMin: Int? = null,
     val label: String? = null,
+)
+
+@Serializable
+data class LessonStatus(
+    val inActiveLesson: Boolean,
+    val activePeriod: Int? = null,
+    val suggestedDate: String,
+    val suggestedPeriod: Int,
 )
 
 @Serializable
@@ -122,6 +132,8 @@ data class TimetableResponse(
     val dayOfWeek: Int,
     val period: Int,
     val periodInfo: PeriodInfo? = null,
+    val periodTimes: List<PeriodInfo>? = null,
+    val lessonStatus: LessonStatus? = null,
     val isSchoolHours: Boolean,
     val currentLesson: TimetableLesson? = null,
     val nextLesson: TimetableLesson? = null,

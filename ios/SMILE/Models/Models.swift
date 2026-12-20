@@ -108,7 +108,32 @@ struct PeriodInfo: Codable, Equatable {
     let period: Int
     let start: String
     let end: String
+    let startMin: Int?
+    let endMin: Int?
     let label: String?
+
+    init(
+        period: Int,
+        start: String,
+        end: String,
+        startMin: Int? = nil,
+        endMin: Int? = nil,
+        label: String? = nil
+    ) {
+        self.period = period
+        self.start = start
+        self.end = end
+        self.startMin = startMin
+        self.endMin = endMin
+        self.label = label
+    }
+}
+
+struct LessonStatus: Codable, Equatable {
+    let inActiveLesson: Bool
+    let activePeriod: Int?
+    let suggestedDate: String
+    let suggestedPeriod: Int
 }
 
 struct TimetableLesson: Codable, Identifiable, Equatable {
@@ -129,11 +154,39 @@ struct TimetableResponse: Codable {
     let dayOfWeek: Int
     let period: Int
     let periodInfo: PeriodInfo?
+    let periodTimes: [PeriodInfo]?
+    let lessonStatus: LessonStatus?
     let isSchoolHours: Bool
     let currentLesson: TimetableLesson?
     let nextLesson: TimetableLesson?
     let todayLessons: [TimetableLesson]
     let weekLessonsCount: Int
+
+    init(
+        isTeacher: Bool,
+        dayOfWeek: Int,
+        period: Int,
+        periodInfo: PeriodInfo?,
+        periodTimes: [PeriodInfo]? = nil,
+        lessonStatus: LessonStatus? = nil,
+        isSchoolHours: Bool,
+        currentLesson: TimetableLesson?,
+        nextLesson: TimetableLesson?,
+        todayLessons: [TimetableLesson],
+        weekLessonsCount: Int
+    ) {
+        self.isTeacher = isTeacher
+        self.dayOfWeek = dayOfWeek
+        self.period = period
+        self.periodInfo = periodInfo
+        self.periodTimes = periodTimes
+        self.lessonStatus = lessonStatus
+        self.isSchoolHours = isSchoolHours
+        self.currentLesson = currentLesson
+        self.nextLesson = nextLesson
+        self.todayLessons = todayLessons
+        self.weekLessonsCount = weekLessonsCount
+    }
 }
 
 // MARK: - Pupils, Evaluations & Cards
