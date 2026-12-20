@@ -1,10 +1,8 @@
 // Demo-only Vitest config: same jsdom setup as vitest.config.ts, but with the
 // fixture API aliased in. Run with: npx vitest run --config vitest.demo.config.ts
 import { defineConfig } from 'vitest/config';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, '/');
+const here = import.meta.dirname.replace(/\\/g, '/');
 
 // Alias every `.../services/api` import (any relative depth) to the fixture API.
 const mockApiPlugin = {

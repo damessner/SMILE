@@ -76,4 +76,42 @@ describe('FormField', () => {
     const input = screen.getByLabelText('Kurznotiz');
     expect(input).toHaveAccessibleDescription('Wird als grüne Karte gespeichert');
   });
+
+  it('forwards required and aria-required="true" to direct child controls without overwriting existing attributes', () => {
+    render(
+      <>
+        <FormField label="Pflichtnotiz" required>
+          <input type="text" placeholder="Bitte ausfüllen" />
+        </FormField>
+        <FormField label="Benutzerdefiniert" required>
+          <input type="text" required={false} aria-required="false" />
+        </FormField>
+      </>,
+    );
+
+    const requiredInput = screen.getByLabelText('Pflichtnotiz');
+    expect(requiredInput).toBeRequired();
+    expect(requiredInput).toHaveAttribute('aria-required', 'true');
+    expect(requiredInput).toHaveAttribute('placeholder', 'Bitte ausfüllen');
+
+    const preservedInput = screen.getByLabelText('Benutzerdefiniert');
+    expect(preservedInput).not.toBeRequired();
+    expect(preservedInput).toHaveAttribute('aria-required', 'false');
+  });
+
+  it('forwards required and aria-required="true" to render-prop controls', () => {
+    render(
+      <FormField label="Render-Prop Pflichtfeld" required>
+        {(fieldProps) => (
+          <div>
+            <textarea {...fieldProps} />
+          </div>
+        )}
+      </FormField>,
+    );
+
+    const textarea = screen.getByLabelText('Render-Prop Pflichtfeld');
+    expect(textarea).toBeRequired();
+    expect(textarea).toHaveAttribute('aria-required', 'true');
+  });
 });

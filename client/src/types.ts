@@ -3,6 +3,8 @@ import type { SubjectEvidenceItem } from './lib/conferenceEvidence';
 export interface User {
   id: string;
   username: string;
+  email?: string | null;
+  hasRecoveryEmail?: boolean;
   role: 'admin' | 'head_teacher' | 'teacher' | 'pupil';
   teacherId?: number;
   teacher?: {
