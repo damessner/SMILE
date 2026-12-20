@@ -35,6 +35,8 @@ const classState = vi.hoisted(() => ({
   }>,
   /** Timetable rows the raw SQL path hands back; empty is the normal case. */
   hoursRows: [] as Array<Record<string, unknown>>,
+  /** Optional error thrown by the timetable pool query to test fallback isolation. */
+  hoursError: null as Error | null,
   access: null as Record<string, unknown> | null,
   useRealGuards: false,
   selectTables: [] as string[],
@@ -148,6 +150,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
   const poolMock = {
     query: async () => {
       classState.poolQueryCount += 1;
+      if (classState.hoursError) throw classState.hoursError;
       return { rows: classState.hoursRows };
     },
   };
@@ -224,6 +227,7 @@ function resetState(): void {
   classState.teachers = [];
   classState.teachingAssignments = [];
   classState.hoursRows = [];
+  classState.hoursError = null;
   classState.selectTables = [];
   classState.schoolClassWhereParams = [];
   classState.poolQueryCount = 0;
@@ -465,6 +469,12 @@ describe('GET /api/classes batched access and pagination', () => {
       // Must NOT fall back to per-class getClassAccess loops
       expect(getClassAccess).not.toHaveBeenCalled();
 
+      // Regression guard: each table is queried at most once per request
+      expect(classState.selectTables.filter((t) => t === 'school_classes')).toHaveLength(1);
+      expect(classState.selectTables.filter((t) => t === 'teaching_assignments')).toHaveLength(1);
+      expect(classState.selectTables.length).toBeLessThanOrEqual(2);
+      expect(classState.poolQueryCount).toBeLessThanOrEqual(1);
+
       counts[n] = {
         selects: classState.selectTables.length,
         poolQueries: classState.poolQueryCount,
@@ -472,13 +482,13 @@ describe('GET /api/classes batched access and pagination', () => {
       };
     }
 
-    // Constant O(1) query count across N=10 and N=20:
-    // 2 (getGlobalAccess) + 1 (realClasses) + 1 (timetable hours) + 2 (getClassAccessMap) = 6
-    expect(counts[10]).toEqual({ selects: 5, poolQueries: 1, total: 6 });
-    expect(counts[20]).toEqual({ selects: 5, poolQueries: 1, total: 6 });
+    // Constant O(1) query count across N=10 and N=20 in a single concurrent wave:
+    // 1 (realClasses) + 1 (teachingAssignments) + 1 (timetable hours) = 3
+    expect(counts[10]).toEqual({ selects: 2, poolQueries: 1, total: 3 });
+    expect(counts[20]).toEqual({ selects: 2, poolQueries: 1, total: 3 });
   });
 
-  it('filters visible classes before paginating and preserves grade, name, id order before getClassAccessMap', async () => {
+  it('filters visible classes before paginating and preserves grade, name, id order without redundant school_classes lookups', async () => {
     const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
     const teacherId = 77;
     resetState();
@@ -526,12 +536,140 @@ describe('GET /api/classes batched access and pagination', () => {
       { id: 30, name: '3A' },
       { id: 31, name: '3B' },
     ]);
+    expect(body[0]).toMatchObject({
+      id: 30,
+      isCoreTeacher: true,
+      canAccessRaster: true,
+      canRate: true,
+      isKv: false,
+    });
 
-    // The batched getClassAccessMap lookup on school_classes must receive ONLY the paginated IDs [30, 31]
+    // Zero redundant `school_classes` ID lookups — preloaded rows are reused in getClassAccessMap
     const idLookupParams = classState.schoolClassWhereParams.filter(
       (params) => params.length > 0 && params.every((p) => typeof p === 'number'),
     );
-    expect(idLookupParams).toEqual([[30, 31]]);
+    expect(idLookupParams).toEqual([]);
+    expect(classState.selectTables.filter((t) => t === 'school_classes')).toHaveLength(1);
+    expect(classState.selectTables.filter((t) => t === 'teaching_assignments')).toHaveLength(1);
+  });
+
+  it('rejects unauthorized all=true callers with 403 before running class-list queries', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    const teacherId = 88;
+    resetState();
+    invalidateTeacherCache();
+
+    classState.teachers = [
+      { id: teacherId, shortName: 'REG', fullName: 'Regular Teacher', active: true },
+    ];
+    await getTeacher(teacherId);
+    classState.selectTables = [];
+    classState.poolQueryCount = 0;
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/classes?all=true',
+      headers: { cookie: 'smile_session=' + teacherSessionCookie(teacherId) },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(classState.selectTables).toEqual([]);
+    expect(classState.poolQueryCount).toBe(0);
+  });
+
+  it('serves leaders with mySubjects and hours in one wave without duplicate queries', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    const leaderId = 10;
+    resetState();
+    invalidateTeacherCache();
+
+    classState.teachers = [
+      { id: leaderId, shortName: 'SLC', fullName: 'Schulleitung Chef', active: true },
+    ];
+    classState.schoolClasses = [
+      { id: 1, name: '1A', grade: 1, headTeacher1: null, headTeacher2: null },
+      { id: 2, name: '2A', grade: 2, headTeacher1: null, headTeacher2: null },
+    ];
+    classState.teachingAssignments = [
+      { id: 1, teacherId: leaderId, classId: 1, subjectCode: 'M', subjectName: 'Mathematik' },
+    ];
+    classState.hoursRows = [{ class_id: 1, subject_code: 'M', hours: 4 }];
+
+    await getTeacher(leaderId);
+    classState.selectTables = [];
+    classState.poolQueryCount = 0;
+
+    const leaderCookie = app!.jwt.sign(
+      {
+        id: 'leader-10',
+        username: 'slc',
+        role: 'head_teacher',
+        teacherId: leaderId,
+        mustChangePassword: false,
+        sessionVersion: 0,
+      },
+      { expiresIn: '1h' },
+    );
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/classes',
+      headers: { cookie: 'smile_session=' + leaderCookie },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toHaveLength(2);
+    expect(body[0]).toMatchObject({
+      id: 1,
+      canAccessRaster: true,
+      isCoreTeacher: true,
+      canRate: true,
+      isKv: false,
+      mySubjects: [{ code: 'M', name: 'Mathematik', isCoreSmile: true, hours: 4 }],
+    });
+    expect(body[1]).toMatchObject({
+      id: 2,
+      mySubjects: [],
+    });
+    expect(classState.selectTables.filter((t) => t === 'school_classes')).toHaveLength(1);
+    expect(classState.selectTables.filter((t) => t === 'teaching_assignments')).toHaveLength(1);
+    expect(classState.poolQueryCount).toBe(1);
+  });
+
+  it('falls back to hours: 0 when timetable_lessons query fails without failing the request', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    const teacherId = 99;
+    resetState();
+    invalidateTeacherCache();
+
+    classState.teachers = [
+      { id: teacherId, shortName: 'ERR', fullName: 'Error Fallback Teacher', active: true },
+    ];
+    classState.schoolClasses = [
+      { id: 1, name: '1A', grade: 1, headTeacher1: null, headTeacher2: null },
+    ];
+    classState.teachingAssignments = [
+      { id: 1, teacherId, classId: 1, subjectCode: 'D', subjectName: 'Deutsch' },
+    ];
+    classState.hoursError = new Error('simulated timetable failure');
+
+    await getTeacher(teacherId);
+    classState.selectTables = [];
+    classState.poolQueryCount = 0;
+
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/classes',
+      headers: { cookie: 'smile_session=' + teacherSessionCookie(teacherId) },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toHaveLength(1);
+    expect(body[0].mySubjects).toEqual([
+      { code: 'D', name: 'Deutsch', isCoreSmile: true, hours: 0 },
+    ]);
   });
 });
 

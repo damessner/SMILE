@@ -905,6 +905,137 @@ describe('getClassAccessMap authorization parity with getClassAccess', () => {
     expect(afterHoursMap.get(LW_CLASS_ID)).toEqual(await getClassAccess(dutyTeacher, LW_CLASS_ID));
     expect(afterHoursMap.get(LW_CLASS_ID)?.canRead).toBe(false);
   });
+
+  it('getGlobalAccess with preloaded promises matches uncached calls across all roles without extra queries', async () => {
+    const identities: Array<{ label: string; user: Identity }> = [
+      { label: 'admin', user: { role: 'admin' } },
+      { label: 'headmaster', user: { role: 'head_teacher', teacherId: 10 } },
+      { label: 'homeroom-only & teaching KV', user: { role: 'head_teacher', teacherId: 20 } },
+      { label: 'standard core teacher', user: { role: 'teacher', teacherId: 30 } },
+      { label: 'standard non-core teacher', user: { role: 'teacher', teacherId: 40 } },
+      { label: 'unlinked teacher', user: { role: 'teacher', teacherId: undefined } },
+      { label: 'pupil', user: { role: 'pupil' } },
+      { label: 'pupil linked to headmaster', user: { role: 'pupil', teacherId: 10 } },
+    ];
+
+    for (const { user } of identities) {
+      // Warm teacher cache so we measure only school_classes / teaching_assignments queries
+      invalidateTeacherCache();
+      const uncached = await getGlobalAccess(user);
+
+      dbState.selectTables = [];
+      const teacherAssignments = user.teacherId
+        ? dbState.teachingAssignments.filter((a) => a.teacherId === user.teacherId)
+        : [];
+      const preloaded = await getGlobalAccess(user, {
+        schoolClassesPromise: Promise.resolve(dbState.schoolClasses),
+        teachingAssignmentsPromise: Promise.resolve(teacherAssignments),
+      });
+
+      expect(preloaded).toEqual(uncached);
+      expect(dbState.selectTables).not.toContain('school_classes');
+      expect(dbState.selectTables).not.toContain('teaching_assignments');
+    }
+  });
+
+  it('getGlobalAccess supports homeroom-only teacher with zero teaching assignments using preloaded promises', async () => {
+    dbState.teachers.push({
+      id: 50,
+      shortName: 'HRO',
+      fullName: 'Hanna HomeroomOnly',
+      active: true,
+    });
+    dbState.schoolClasses.push({
+      id: 4,
+      name: '4D',
+      grade: 4,
+      headTeacher1: 'Hanna HomeroomOnly (HRO)',
+      headTeacher2: null,
+    });
+
+    const user: Identity = { role: 'teacher', teacherId: 50 };
+    invalidateTeacherCache();
+    const uncached = await getGlobalAccess(user);
+
+    dbState.selectTables = [];
+    const preloaded = await getGlobalAccess(user, {
+      schoolClassesPromise: Promise.resolve(dbState.schoolClasses),
+      teachingAssignmentsPromise: Promise.resolve([]),
+    });
+
+    expect(preloaded).toEqual(uncached);
+    expect(preloaded.classIds).toEqual([4]);
+    expect(dbState.selectTables).not.toContain('school_classes');
+    expect(dbState.selectTables).not.toContain('teaching_assignments');
+  });
+
+  it('getClassAccessMap with preloaded options matches uncached calls across all roles and LW_CLASS_ID without extra class/assignment queries', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 16, 9, 0)); // Monday 09:00 (period 2, teacher 30 on LW duty)
+
+    dbState.teachers.push({
+      id: 50,
+      shortName: 'HRO',
+      fullName: 'Hanna HomeroomOnly',
+      active: true,
+    });
+    dbState.schoolClasses.push({
+      id: 4,
+      name: '4D',
+      grade: 4,
+      headTeacher1: 'Hanna HomeroomOnly (HRO)',
+      headTeacher2: null,
+    });
+    const classIds = [1, 2, 3, 4, LW_CLASS_ID, 888] as const;
+
+    const identities: Identity[] = [
+      { role: 'admin' },
+      { role: 'head_teacher', teacherId: 10 },
+      { role: 'head_teacher', teacherId: 20 },
+      { role: 'teacher', teacherId: 30 },
+      { role: 'teacher', teacherId: 40 },
+      { role: 'teacher', teacherId: 50 },
+      { role: 'teacher', teacherId: undefined },
+      { role: 'pupil' },
+      { role: 'pupil', teacherId: 10 },
+    ];
+
+    for (const user of identities) {
+      invalidateTeacherCache();
+      const uncached = await getClassAccessMap(user, classIds);
+
+      dbState.selectTables = [];
+      const teacherAssignments = user.teacherId
+        ? dbState.teachingAssignments.filter((a) => a.teacherId === user.teacherId)
+        : [];
+      const preloaded = await getClassAccessMap(user, classIds, {
+        schoolClasses: dbState.schoolClasses,
+        teachingAssignments: teacherAssignments,
+      });
+
+      expect(preloaded).toEqual(uncached);
+      expect(dbState.selectTables).not.toContain('school_classes');
+      expect(dbState.selectTables).not.toContain('teaching_assignments');
+
+      if (user.role === 'teacher' && user.teacherId === 30) {
+        expect(dbState.selectTables).toEqual(['timetable_lessons']);
+        expect(preloaded.get(LW_CLASS_ID)?.canRead).toBe(true);
+      }
+    }
+
+    // Outside school hours: LW_CLASS_ID duty check returns false without querying timetable_lessons
+    vi.setSystemTime(new Date(2026, 10, 16, 22, 0));
+    const dutyTeacher: Identity = { role: 'teacher', teacherId: 30 };
+    const uncachedAfterHours = await getClassAccessMap(dutyTeacher, [2, LW_CLASS_ID]);
+    dbState.selectTables = [];
+    const preloadedAfterHours = await getClassAccessMap(dutyTeacher, [2, LW_CLASS_ID], {
+      schoolClasses: dbState.schoolClasses,
+      teachingAssignments: dbState.teachingAssignments.filter((a) => a.teacherId === 30),
+    });
+    expect(preloadedAfterHours).toEqual(uncachedAfterHours);
+    expect(preloadedAfterHours.get(LW_CLASS_ID)?.canRead).toBe(false);
+    expect(dbState.selectTables).toEqual([]);
+  });
 });
 
 describe('findPupilsInClasses batch lookup parity with findPupilInClass', () => {
