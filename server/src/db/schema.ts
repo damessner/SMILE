@@ -84,6 +84,8 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   /** Incremented on reset/change so all previously issued JWTs become stale. */
   sessionVersion: integer('session_version').default(0).notNull(),
+  /** null = not yet asked at login; true/false = auto-mirror issued cards to WebUntis Verhalten. */
+  webuntisAutoSyncCards: boolean('webuntis_auto_sync_cards'),
 });
 
 /**
@@ -366,6 +368,10 @@ export const timeoutIncidents = pgTable('timeout_incidents', {
   index('timeout_incidents_recorded_sent_idx').on(t.recordedAt.desc(), t.sentAt.desc()),
   index('timeout_incidents_sent_at_idx').on(t.sentAt),
   index('timeout_incidents_tag_idx').on(t.tagId),
+  // Accelerates the weekly digest EXISTS lookup excluding timeout-linked red cards.
+  index('timeout_incidents_red_card_id_idx')
+    .on(t.redCardId)
+    .where(sql`red_card_id IS NOT NULL`),
   index('timeout_incidents_expires_at_active_idx')
     .on(t.expiresAt)
     .where(sql`status = 'active'`),
@@ -533,6 +539,7 @@ export const idempotencyKeys = pgTable('idempotency_keys', {
   idempotencyKey: text('idempotency_key').notNull(),
   method: text('method').notNull(),
   path: text('path').notNull(),
+  requestHash: text('request_hash'),
   statusCode: integer('status_code').notNull(),
   responseBody: jsonb('response_body').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),

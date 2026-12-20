@@ -93,8 +93,8 @@ def encrypt_file(source_path, dest_path, passphrase):
         cmd,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase},
+        check=False,
     )
     if res.returncode != 0 or not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
         raise RuntimeError(f"OpenSSL encryption failed: {redact_secrets(res.stderr.strip(), [passphrase])}")
@@ -177,10 +177,10 @@ def get_m365_token(username, password, tenant_id="42864638-c600-42c0-8f6a-18beaa
             err_json = json.loads(err_body)
             desc = err_json.get("error_description", err_body)
             log(f"M365 OAuth authentication failed ({err_json.get('error', e.code)}): {desc}")
-        except (ValueError, AttributeError):
+        except (json.JSONDecodeError, ValueError, AttributeError):
             log(f"M365 OAuth HTTPError {e.code}: {err_body}")
         return None
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"M365 OAuth authentication failed: {e}")
         return None
 
@@ -201,7 +201,7 @@ def upload_file_to_onedrive(access_token, remote_path, local_file_path, retries=
                 with urllib.request.urlopen(req, timeout=300) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     return True, data.get("name")
-            except (urllib.error.URLError, OSError, ValueError) as e:
+            except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
                 if attempt == retries:
                     return False, str(e)
                 time.sleep(2 * attempt)
@@ -241,7 +241,7 @@ def prune_cloud_backups(access_token, keep_days=7):
     problems = []
     try:
         items = graph_list_children(access_token, "SMILE-Backups")
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"Cloud retention scan failed: {e}")
         return [f"cloud retention scan failed: {e}"]
 
@@ -420,8 +420,8 @@ def main():
         cmd_dump,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, **pg_env},
+        check=False,
     )
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
         fail(f"pg_dump failed: {redact_secrets(res_dump.stderr.strip(), pg_secrets)}")

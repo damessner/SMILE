@@ -46,10 +46,14 @@ class TestRestoreDrill(unittest.TestCase):
     def test_backup_independent_fails_if_cert_missing(self):
         # Isolate the destination directory: the CI runner cannot write to the
         # default /var/backups path, and the test must never touch it.
-        with tempfile.TemporaryDirectory() as dest_dir, patch.dict(os.environ, {
-            "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
-            "INDEPENDENT_BACKUP_DIR": dest_dir,
-        }), patch("backup_independent.load_env", return_value={}):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            patch.dict(os.environ, {
+                "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
+                "INDEPENDENT_BACKUP_DIR": dest_dir,
+            }),
+            patch("backup_independent.load_env", return_value={}),
+        ):
             with self.assertRaises(SystemExit) as cm:
                 backup_independent.main()
             self.assertEqual(cm.exception.code, 1)
@@ -224,7 +228,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
         db_url = "postgresql://" + "smile:CANARY_DB_P%40SS@127.0.0.1:5432/smile_db"
         recorded_calls = []
 
-        def fake_run(cmd, capture_output=True, text=True, check=False, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             recorded_calls.append((list(cmd), dict(env) if env is not None else None))
             if cmd[0] == "pg_restore" and "--list" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, stdout="TABLE DATA public pupils\n", stderr="")
@@ -279,7 +283,7 @@ class TestRestoreDrillHardening(unittest.TestCase):
     def test_peer_auth_quotes_su_arguments_with_spaces(self):
         recorded_su_cmds = []
 
-        def fake_run(cmd, capture_output=True, text=True, check=False, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             if cmd[0] == "su":
                 recorded_su_cmds.append(cmd)
             if cmd[0] == "pg_restore" and "--list" in cmd:
@@ -317,7 +321,7 @@ class TestBackupM365Hardening(unittest.TestCase):
         db_url = "postgresql://" + f"smile:{db_pass}@127.0.0.1:5432/smile_db"
         recorded_pg_dump = []
 
-        def fake_run(cmd, capture_output=True, text=True, check=False, env=None):
+        def fake_run(cmd, capture_output=True, text=True, env=None, check=False):
             if cmd[0] == "pg_dump":
                 recorded_pg_dump.append((list(cmd), dict(env) if env is not None else None))
                 return subprocess.CompletedProcess(
@@ -325,7 +329,6 @@ class TestBackupM365Hardening(unittest.TestCase):
                 )
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        logged = []
         with (
             tempfile.TemporaryDirectory() as tmpdir,
             patch.dict(os.environ, {
@@ -338,11 +341,12 @@ class TestBackupM365Hardening(unittest.TestCase):
             patch("backup_m365.load_env", return_value={}),
             patch("backup_m365.preflight", return_value=[]),
             patch("backup_m365.subprocess.run", side_effect=fake_run),
-            patch("backup_m365.log", side_effect=logged.append),
         ):
-            with self.assertRaises(SystemExit) as cm:
-                backup_m365.main()
-            self.assertEqual(cm.exception.code, 1)
+            logged = []
+            with patch("backup_m365.log", side_effect=logged.append):
+                with self.assertRaises(SystemExit) as cm:
+                    backup_m365.main()
+                self.assertEqual(cm.exception.code, 1)
 
         self.assertEqual(len(recorded_pg_dump), 1)
         argv, env = recorded_pg_dump[0]

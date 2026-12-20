@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
@@ -9,6 +9,7 @@ import * as api from '../services/api';
 vi.mock('../services/api', () => ({
   getNotificationPreferences: vi.fn(),
   saveNotificationPreferences: vi.fn(),
+  updateMyRecoveryEmail: vi.fn(),
 }));
 
 const baseClass = {
@@ -31,6 +32,16 @@ describe('NotificationSettingsModal', () => {
       ],
     });
     vi.mocked(api.saveNotificationPreferences).mockResolvedValue({ success: true });
+    vi.mocked(api.updateMyRecoveryEmail).mockResolvedValue({
+      success: true,
+      user: {
+        id: 'u1',
+        username: 'anna',
+        email: 'anna.berger@schule.at',
+        hasRecoveryEmail: true,
+        role: 'teacher',
+      },
+    });
   });
 
   it('saves the selected event and class for the entered address', async () => {
@@ -225,6 +236,102 @@ describe('NotificationSettingsModal', () => {
 
     for (const th of table.querySelectorAll('th')) {
       expect(th).toHaveAttribute('scope');
+    }
+  });
+
+  it('saves recovery email independently and copies it into class notification Empfängeradresse', async () => {
+    const onRecoveryEmailChanged = vi.fn();
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: null,
+            hasRecoveryEmail: false,
+            role: 'teacher',
+          }}
+          onRecoveryEmailChanged={onRecoveryEmailChanged}
+          onClose={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('1A');
+    expect(screen.getByText('Keine Adresse hinterlegt')).toBeInTheDocument();
+
+    const recoveryInput = screen.getByLabelText('Wiederherstellungs-E-Mail');
+    await userEvent.type(recoveryInput, 'anna.berger@schule.at');
+    await userEvent.click(screen.getByRole('button', { name: /Adresse sichern/i }));
+
+    await waitFor(() =>
+      expect(api.updateMyRecoveryEmail).toHaveBeenCalledWith('anna.berger@schule.at'),
+    );
+    expect(onRecoveryEmailChanged).toHaveBeenCalledWith('anna.berger@schule.at');
+    expect(screen.getByText('Reset bereit')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Für Benachrichtigungen übernehmen/i }),
+    );
+    expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('anna.berger@schule.at');
+    expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
+  });
+
+  it('applies scroll-padding-top on the overflow-y-auto modal body matching the sticky thead height plus buffer', async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    const resizeCallbacks: Array<() => void> = [];
+    class MockResizeObserver {
+      private cb: () => void;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = () => cb([], this as unknown as ResizeObserver);
+        resizeCallbacks.push(this.cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    let theadHeight = 44;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.tagName === 'THEAD' ? theadHeight : 0;
+        return {
+          height,
+          width: 720,
+          top: 0,
+          left: 0,
+          bottom: height,
+          right: 720,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      },
+    );
+
+    try {
+      render(
+        <ToastProvider>
+          <NotificationSettingsModal onClose={vi.fn()} />
+        </ToastProvider>,
+      );
+
+      const table = await screen.findByRole('table', {
+        name: 'E-Mail-Benachrichtigungen pro Klasse',
+      });
+      const scrollBody = table.closest('.overflow-y-auto') as HTMLElement | null;
+      expect(scrollBody).not.toBeNull();
+      expect(scrollBody?.style.scrollPaddingTop).toBe('60px');
+
+      theadHeight = 62;
+      act(() => {
+        for (const cb of resizeCallbacks) cb();
+      });
+      expect(scrollBody?.style.scrollPaddingTop).toBe('78px');
+    } finally {
+      rectSpy.mockRestore();
+      vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
     }
   });
 });
