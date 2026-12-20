@@ -247,17 +247,17 @@ fi
   CLONE_SUCCESS=true
 fi
 
-# Fallback: if git clone failed (e.g. private repo) and host has CT 115, copy from CT 115
+# Fallback: if git clone failed (e.g. private repo) and host has CT 115, stream from CT 115
 if [ "$CLONE_SUCCESS" = false ]; then
   if pct list | awk '{print $1}' | grep -qx "115"; then
     info "Cloning directly from CT 115 on this host..."
-    pct exec 115 -- tar -czf /tmp/smile_source.tar.gz -C /opt/smile --exclude="node_modules" --exclude=".env" .
-    pct pull 115 /tmp/smile_source.tar.gz /tmp/smile_source.tar.gz
-    pct push "$CTID" /tmp/smile_source.tar.gz /tmp/smile_source.tar.gz
-    pct exec "$CTID" -- bash -c "mkdir -p /opt/smile-releases/$REL && tar -xzf /tmp/smile_source.tar.gz -C /opt/smile-releases/$REL"
-    pct exec 115 -- rm -f /tmp/smile_source.tar.gz
-    rm -f /tmp/smile_source.tar.gz
-    CLONE_SUCCESS=true
+    # shellcheck disable=SC2016 # $1 intentionally expands inside the container bash -c.
+    if pct exec 115 -- tar -czf - -C /opt/smile --exclude="node_modules" --exclude=".env" . |
+      pct exec "$CTID" -- bash -c 'set -euo pipefail; mkdir -p "/opt/smile-releases/$1" && tar -xzf - -C "/opt/smile-releases/$1"' _ "$REL"; then
+      CLONE_SUCCESS=true
+    else
+      pct exec "$CTID" -- rm -rf "/opt/smile-releases/$REL" >/dev/null 2>&1 || true
+    fi
   fi
 fi
 

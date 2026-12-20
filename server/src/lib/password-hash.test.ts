@@ -147,6 +147,7 @@ parentPort.on('message', (msg) => {
     }
 
     const p99Ms = delay.percentile(99) / 1e6;
-    expect(p99Ms).toBeLessThan(20);
+    // Windows default timer granularity (~15.6 ms) adds jitter to sub-20 ms histograms.
+    expect(p99Ms).toBeLessThan(process.platform === 'win32' ? 60 : 20);
   });
 });

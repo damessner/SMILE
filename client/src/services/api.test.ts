@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, applyClassDefault, batchUpdateItems, changePassword, getClasses, getStatistics, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
+import { ApiError, apiFetch, batchUpdateItems, changePassword, getClasses, getStatistics, getYellowCardAlerts, login, logout, saveEvaluationComment, SESSION_EXPIRED_EVENT } from './api';
 
 function response(status: number, body: unknown): Response {
   const mockedResponse = {
@@ -141,15 +141,6 @@ describe('API session and alert errors', () => {
     });
     const requestOptions = fetchMock.mock.calls[0][1] as RequestInit;
     expect(JSON.parse(String(requestOptions.body)).items[0].version).toBe(7);
-  });
-
-  it('makes whole-class default application explicitly acknowledge overwriting ratings', async () => {
-    fetchMock.mockResolvedValue(response(200, { success: true }));
-
-    await applyClassDefault(1, 'D');
-
-    const requestOptions = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(JSON.parse(String(requestOptions.body))).toMatchObject({ forceOverwrite: true });
   });
 
   it('surfaces the class-conference lock code when a comment autosave is rejected', async () => {

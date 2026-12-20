@@ -47,7 +47,11 @@ def run_cmd(cmd, check=True):
 def prune_old_backups(dest_dir, keep_days=14):
     cutoff = time.time() - (keep_days * 86400)
     for entry in os.scandir(dest_dir):
-        if entry.is_file() and entry.name.endswith(".independent.enc") and entry.stat().st_mtime < cutoff:
+        if (
+            entry.is_file()
+            and entry.name.endswith(".independent.enc")
+            and entry.stat().st_mtime < cutoff
+        ):
             try:
                 os.remove(entry.path)
                 log(f"Pruned expired independent backup: {entry.name}")
