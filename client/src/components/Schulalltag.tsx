@@ -1,7 +1,6 @@
 import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
-  Search,
   Plus,
   CheckSquare,
   X,
@@ -53,14 +52,14 @@ import {
 } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { LiveRegion } from './ui';
+import { hasOpenDialog, InfoPopover, LiveRegion, SearchInput, focusSafeTarget } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { useClassAbsences } from '../hooks/useClassAbsences';
-import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { formatElapsedMinutes } from './schulalltag/dateHelpers';
+import { canEditCardNote } from './schulalltag/cardNotePermissions';
+import { ElapsedMinutes } from './schulalltag/ElapsedMinutes';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
 import type {
   ActiveCardModalState,
@@ -70,9 +69,6 @@ import type {
   TimeoutConfirmPayload,
   TimeoutTargetState,
 } from './schulalltag/SchulalltagActionSheets';
-import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
-import { ResolveTimeoutModal } from './schulalltag/ResolveTimeoutModal';
-import { LernwerkstattHistoryPanel } from './schulalltag/LernwerkstattHistoryPanel';
 import { getTimeoutStatusPresentation } from '../lib/timeoutStatus';
 import {
   issueCard,
@@ -107,6 +103,20 @@ const AllClassesBehaviorPanel = lazyWithRetry(() =>
 );
 const LernwerkstattPanel = lazyWithRetry(() =>
   import('./schulalltag/LernwerkstattPanel').then((m) => ({ default: m.LernwerkstattPanel })),
+);
+const LernwerkstattHistoryPanel = lazyWithRetry(() =>
+  import('./schulalltag/LernwerkstattHistoryPanel').then((m) => ({
+    default: m.LernwerkstattHistoryPanel,
+  })),
+);
+const CardNoteEditor = lazyWithRetry(() =>
+  import('./schulalltag/CardNoteEditor').then((m) => ({ default: m.CardNoteEditor })),
+);
+const BulkCardActionBar = lazyWithRetry(() =>
+  import('./schulalltag/BulkCardActionBar').then((m) => ({ default: m.BulkCardActionBar })),
+);
+const ResolveTimeoutModal = lazyWithRetry(() =>
+  import('./schulalltag/ResolveTimeoutModal').then((m) => ({ default: m.ResolveTimeoutModal })),
 );
 
 const YELLOW_RANK_LOSS_THRESHOLD = 3;
@@ -156,6 +166,8 @@ interface SchulalltagProps {
   onOpenClassReport?: () => void;
   /** Opens the school-wide behavior tag catalog manager (admin / head teacher). */
   onManageBehaviorTags?: () => void;
+  /** Opens the WebUntis account connection modal. */
+  onOpenWebUntisConnect?: () => void;
 }
 
 function getInitials(name: string): string {
@@ -165,11 +177,18 @@ function getInitials(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
+function demoteRank(rank: AssessmentRank): AssessmentRank {
+  if (rank === 'Meister') return 'Geselle';
+  if (rank === 'Geselle') return 'Lehrling';
+  return 'Lehrling';
+}
+
 export const Schulalltag: React.FC<SchulalltagProps> = ({
   currentClass,
   classes,
   pupils,
   currentUser,
+  onSelectClass,
   onRefreshClassData,
   criteria,
   timetableSnapshot = null,
@@ -181,6 +200,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   isLiveConnected = false,
   onOpenClassReport,
   onManageBehaviorTags,
+  onOpenWebUntisConnect,
 }) => {
   const fallbackCoordinator = useMemo(() => createRefreshCoordinator(), []);
   const coordinator = refreshCoordinator ?? fallbackCoordinator;
@@ -193,10 +213,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Unified view mode (class roster | Lernwerkstatt LW | school-wide Alle Klassen)
   const [internalViewMode, setInternalViewMode] = useState<'class' | 'lw' | 'all'>('class');
   const activeViewMode = viewMode ?? internalViewMode;
-  const setViewMode = (next: 'class' | 'lw' | 'all') => {
-    setInternalViewMode(next);
-    onViewModeChange?.(next);
-  };
+  const setViewMode = useCallback(
+    (next: 'class' | 'lw' | 'all') => {
+      setInternalViewMode(next);
+      onViewModeChange?.(next);
+    },
+    [onViewModeChange],
+  );
   const isAllClassesView = activeViewMode === 'all';
   const isLwView = activeViewMode === 'lw';
 
@@ -217,6 +240,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     cardsError,
     activeTimeouts,
     timeoutHistory,
+    timeoutHistoryTotal,
+    timeoutHistoryHasMore,
     loadingTimeouts,
     timeoutsError,
     loadClassCards,
@@ -245,14 +270,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // Roster multi-select state (class view)
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedPupilIds, setSelectedPupilIds] = useState<Set<number>>(() => new Set());
+  const [hasMountedBulkBar, setHasMountedBulkBar] = useState(false);
   const [wholeClassSelectionActive, setWholeClassSelectionActive] = useState(false);
   const [hideAbsent, setHideAbsent] = useState(false);
   const [allClassesSelectionResetKey, setAllClassesSelectionResetKey] = useState(0);
 
   // Daily WebUntis absences (parallel, non-blocking, fail-open)
-  const { activeAbsenceByPupilId, status: absencesStatus } = useClassAbsences(
-    currentClass?.id ?? null,
-  );
+  const {
+    activeAbsenceByPupilId,
+    status: absencesStatus,
+    refresh: refreshAbsences,
+  } = useClassAbsences(currentClass?.id ?? null);
 
   // Two-Step Security Modal for ROTE Karte (Instant Rank Loss)
   const [redCardTarget, setRedCardTarget] = useState<RedCardTargetState | null>(null);
@@ -476,12 +504,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     [criteria],
   );
 
-  const demoteRank = (rank: AssessmentRank): AssessmentRank => {
-    if (rank === 'Meister') return 'Geselle';
-    if (rank === 'Geselle') return 'Lehrling';
-    return 'Lehrling';
-  };
-
   const applyDemotion = (rank: AssessmentRank | null, steps: number): AssessmentRank | null => {
     if (!rank) return null;
     let current = rank;
@@ -670,10 +692,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         });
         toast.info(`${colour} Karte für ${only.pupilName} lokal in Warteschlange gespeichert.`);
       } else {
+        const affectedClassNames = Array.from(
+          new Set(target.targets.map((item) => item.className).filter(Boolean)),
+        ).sort((a, b) => a.localeCompare(b, 'de'));
         offlineOutbox.enqueue({
           kind: 'bulk_card',
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
-          className: currentClass.name,
+          className:
+            affectedClassNames.length > 0 ? affectedClassNames.join(', ') : currentClass.name,
           detail: note,
           classId: affectedClassIds[0] ?? currentClass.id,
           affectedClassIds,
@@ -1020,7 +1046,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       const summary =
         target.deductions.length > 0
           ? target.deductions.map((d) => `${d.label}: ${d.currentRank} → ${d.demotedRank}`).join(', ')
-          : 'kein Rangverlust';
+          : target.pendingNote
+            ? 'kein Rangverlust'
+            : 'Rangverlust wird berechnet';
       toast.success(`Rote Karte für ${target.pupilName}: ${summary}.`, {
           action: {
             label: 'Rückgängig',
@@ -1247,12 +1275,23 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         return;
       }
       if (action === 'red') {
-        // The overview does not carry the per-subject raster, so the school-wide
-        // dialog states the consequence without a subject-by-subject preview.
+        // The overview carries only the confirmed overall rank (not the per-subject raster),
+        // so derive the overall rank demotion when present and otherwise fall back cleanly.
+        const deductions = pupil.rank
+          ? [
+              {
+                label: 'Gesamtrang',
+                currentRank: pupil.rank,
+                demotedRank: (demoteRank(pupil.rank) === 'Geselle' ? 'Geselle' : 'Lehrling') as
+                  | 'Lehrling'
+                  | 'Geselle',
+              },
+            ]
+          : [];
         openRedCardModal({
           pupilId: pupil.id,
           pupilName: pupil.fullName,
-          deductions: [],
+          deductions,
           pendingNote: null,
           ...classInfo,
         });
@@ -1278,6 +1317,20 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       });
     },
     [],
+  );
+
+  /** Open a pupil's profile modal directly from the school-wide panel. */
+  const handleAllClassesOpenProfile = useCallback((pupilId: number) => {
+    setActiveProfilePupilId(pupilId);
+  }, []);
+
+  /** Switch from the school-wide panel straight to a single-class ledger. */
+  const handleAllClassesSelectClass = useCallback(
+    (classId: number) => {
+      onSelectClass(classId);
+      setViewMode('class');
+    },
+    [onSelectClass, setViewMode],
   );
 
   // Open structured resolution modal for an active Time-Out / Cool-Down
@@ -1996,18 +2049,31 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // the first visible row in filteredPupils when nothing is expanded.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Never hijack typing.
+      if (e.defaultPrevented || e.isComposing) return;
+      // Never hijack typing, native select type-ahead, or keyboard interaction inside dialogs.
       const el = e.target as HTMLElement | null;
       if (
         el &&
         (el.tagName === 'INPUT' ||
           el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
+          el.tagName === 'SELECT' ||
+          el.isContentEditable ||
+          (el instanceof Element &&
+            Boolean(el.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'))))
       ) {
         return;
       }
       // A modal is open: the dialog owns the keyboard.
-      if (activeCardModal || redCardTarget || timeoutTarget || activeProfilePupilId !== null) return;
+      if (
+        activeCardModal ||
+        redCardTarget ||
+        timeoutTarget ||
+        resolveTarget ||
+        activeProfilePupilId !== null ||
+        hasOpenDialog()
+      ) {
+        return;
+      }
       if (isLwView || isAllClassesView) return;
 
       // Cmd/Ctrl+K focuses the pupil search (like the desktop apps teachers know).
@@ -2104,6 +2170,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     activeCardModal,
     redCardTarget,
     timeoutTarget,
+    resolveTarget,
     activeProfilePupilId,
     isLwView,
     isAllClassesView,
@@ -2117,6 +2184,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     () => pupils.filter((p) => selectedPupilIds.has(p.id)),
     [pupils, selectedPupilIds],
   );
+  const shouldRenderBulkBar = hasMountedBulkBar || selectedClassPupils.length > 0;
+  useEffect(() => {
+    if (selectedClassPupils.length > 0) {
+      setHasMountedBulkBar(true);
+    }
+  }, [selectedClassPupils.length]);
 
   const selectedAbsentCount = useMemo(
     () => selectedClassPupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
@@ -2362,7 +2435,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         {currentClassIntervention.pupil_name}
                       </p>
                       <p className="text-2xs text-on-surface-variant truncate tabular">
-                        seit {formatElapsedMinutes(currentClassIntervention.sent_at)} · {currentClassIntervention.task_assignment}
+                        seit <ElapsedMinutes sentAt={currentClassIntervention.sent_at} /> · {currentClassIntervention.task_assignment}
                       </p>
                     </div>
                   </div>
@@ -2460,38 +2533,27 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           {/* Unified action bar: search + filter segments | sort + shortcuts + multi-select + LW + scope */}
           <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-[260px]">
-              <div className="relative w-full sm:max-w-[280px] shrink-0">
-                <Search
-                  className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Lernende suchen..."
-                  aria-label="Lernende suchen"
-                  className="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl placeholder:text-on-surface-variant/70 text-sm focus:border-accent transition selectable"
-                />
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    aria-label="Suche leeren"
-                    onClick={() => setSearchQuery('')}
-                    className="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                ) : (
+              <SearchInput
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Lernende suchen..."
+                aria-label="Lernende suchen"
+                clearLabel="Suche leeren"
+                className="relative w-full sm:max-w-[280px] shrink-0"
+                iconClassName="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                inputClassName="field w-full h-11 min-h-[44px] pl-9 pr-12 rounded-xl text-sm focus:border-accent transition selectable"
+                clearButtonClassName="focus-ring absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-xl text-on-surface-variant hover:text-on-surface"
+                clearIconClassName="w-4 h-4"
+                trailingHint={
                   <kbd
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-surface-highest text-on-surface-variant text-2xs font-bold pointer-events-none"
                     aria-hidden="true"
                   >
                     ⌘K
                   </kbd>
-                )}
-              </div>
+                }
+              />
 
               <div
                 className="flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl overflow-x-auto no-scrollbar w-fit max-w-full"
@@ -2514,7 +2576,13 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <span className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`} aria-hidden="true" />
                     )}
                     <span>{seg.label}</span>
-                    <span className="tabular opacity-70 font-semibold">{seg.count}</span>
+                    <span
+                      className={`tabular font-semibold ${
+                        seg.active ? 'text-on-surface-variant' : 'text-on-surface-muted'
+                      }`}
+                    >
+                      {seg.count}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -2614,18 +2682,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               )}
 
               {(absencesStatus === 'disconnected' || absencesStatus === 'unavailable') && (
-                <span
+                <button
+                  type="button"
                   data-testid="absences-unavailable-hint"
+                  onClick={() => {
+                    if (absencesStatus === 'disconnected' && onOpenWebUntisConnect) {
+                      onOpenWebUntisConnect();
+                    } else {
+                      void refreshAbsences();
+                    }
+                  }}
                   title={
                     absencesStatus === 'disconnected'
-                      ? 'Kein WebUntis-Konto verbunden — Abwesenheiten werden nicht angezeigt.'
-                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar.'
+                      ? 'Kein WebUntis-Konto verbunden — klicken, um WebUntis zu verknüpfen.'
+                      : 'WebUntis-Abwesenheiten sind derzeit nicht erreichbar — klicken zum Aktualisieren.'
                   }
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-medium whitespace-nowrap"
+                  className={`pressable focus-ring min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-2xs font-medium whitespace-nowrap transition ${
+                    absencesStatus === 'disconnected' && onOpenWebUntisConnect
+                      ? 'bg-surface-1 hover:bg-accent/10 border-accent/45 text-accent'
+                      : 'bg-surface-1 hover:bg-surface-2 border-hairline text-on-surface-variant hover:text-on-surface'
+                  }`}
                 >
-                  <CalendarX className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                  <span>Abwesenheiten nicht verfügbar</span>
-                </span>
+                  <CalendarX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {absencesStatus === 'disconnected' && onOpenWebUntisConnect
+                      ? 'Abwesenheiten · WebUntis verbinden'
+                      : 'Abwesenheiten nicht verfügbar'}
+                  </span>
+                </button>
               )}
 
               <button
@@ -2688,7 +2772,6 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           >
             <LernwerkstattPanel
               activeTimeouts={activeTimeouts}
-              timeoutHistory={[]}
               loadingTimeouts={loadingTimeouts}
               timeoutsError={timeoutsError}
               onRefresh={(options) => {
@@ -2706,13 +2789,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             />
           </Suspense>
 
-          <LernwerkstattHistoryPanel
-            defaultHistory={timeoutHistory}
-            classes={classes}
-            refreshKey={historyRefreshKey}
-            canDeleteTimeout={canDeleteTimeout}
-            onDeleteTimeout={handleDeleteTimeout}
-          />
+          <ChunkErrorBoundary
+            variant="panel"
+            headingLevel={2}
+            resetKeys={[activeViewMode, currentClass?.id]}
+          >
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-on-surface-muted">
+                  Verlauf wird geladen...
+                </div>
+              }
+            >
+              <LernwerkstattHistoryPanel
+                defaultHistory={timeoutHistory}
+                defaultTotal={timeoutHistoryTotal}
+                defaultHasMore={timeoutHistoryHasMore}
+                classes={classes}
+                refreshKey={historyRefreshKey}
+                canDeleteTimeout={canDeleteTimeout}
+                onDeleteTimeout={handleDeleteTimeout}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
         </div>
       ) : isAllClassesView ? (
         <ChunkErrorBoundary
@@ -2734,6 +2833,8 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               onRefresh={handleRefreshAllClasses}
               onAction={handleAllClassesAction}
               onBulkAction={handleAllClassesBulkAction}
+              onOpenProfile={handleAllClassesOpenProfile}
+              onSelectClass={handleAllClassesSelectClass}
               selectionResetKey={allClassesSelectionResetKey}
             />
           </Suspense>
@@ -2745,7 +2846,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         /* ===================================================================== */
         <>
           {/* Column headers (desktop ledger). "Schüler*in & Rang" sorts by rank. */}
-          <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-variant/70">
+          <div className="hidden lg:grid grid-cols-12 px-4 pb-1 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
             <div className="col-span-5">
               <button
                 type="button"
@@ -2777,6 +2878,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                           setFilterRank('all');
                           setSearchQuery('');
                           setHideAbsent(false);
+                          focusSafeTarget(searchInputRef.current);
                         }}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-semibold transition"
                       >
@@ -2870,16 +2972,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       .filter(Boolean)
                       .join(' · ')
                   : '';
-                const absenceTooltip = activeAbsence
+                const absenceReason = activeAbsence?.reason?.trim() || '';
+                const absenceDetailsText = activeAbsence
                   ? [
                       'WebUntis Abwesenheit',
                       activeAbsence.timeRangeLabel,
                       activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
-                      activeAbsence.reason,
+                      absenceReason,
                     ]
                       .filter(Boolean)
                       .join(' · ')
-                  : undefined;
+                  : '';
 
                 return (
                   <div
@@ -2890,11 +2993,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     className={`rounded-2xl border transition-all ${
                       isSelected
                         ? 'border-emerald-400/60 border-l-4 border-l-emerald-400 bg-emerald-500/10 shadow-sm'
+                        : isAbsent
+                        ? `row-absent ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
+                            isExpanded ? 'shadow-md overflow-hidden' : 'shadow-sm hover:shadow-md'
+                          }`
                         : `${rankBorder} ${isKeyboardTarget ? 'ring-2 ring-inset ring-accent' : ''} ${
                             isExpanded
                               ? 'bg-surface-2 shadow-md overflow-hidden'
                               : `${rankTint ?? 'bg-surface-2/80'} shadow-sm hover:shadow-md`
-                          } ${isAbsent ? 'opacity-60 hover:opacity-90' : ''}`
+                          }`
                     }`}
                   >
                     {/* Main row */}
@@ -2956,18 +3063,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {rankLabel}
                             </Chip>
-                            {activeAbsence && (
-                              <span
-                                data-testid="pupil-absent-badge"
-                                title={absenceTooltip}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
-                              >
-                                <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                <span>
+                            {activeAbsence &&
+                              (absenceReason ? (
+                                <InfoPopover
+                                  data-testid="pupil-absent-badge"
+                                  stopPropagation
+                                  label={`Abwesend${absencePillDetails ? ` · ${absencePillDetails}` : ''} – Abwesenheitsgrund anzeigen`}
+                                  triggerClassName="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight hover:border-hairline-strong"
+                                  trigger={
+                                    <>
+                                      <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <span>
+                                        Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                      </span>
+                                    </>
+                                  }
+                                >
+                                  {absenceDetailsText}
+                                </InfoPopover>
+                              ) : (
+                                <Chip
+                                  tone="muted"
+                                  data-testid="pupil-absent-badge"
+                                  icon={<CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                                  className="rounded-full font-semibold tabular"
+                                >
                                   Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
-                                </span>
-                              </span>
-                            )}
+                                </Chip>
+                              ))}
                             {activeTimeoutIncident && (
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold tabular leading-tight ${
@@ -2983,7 +3106,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                 )}
                                 <span>
                                   {activeTimeoutIncident.kind === 'cooldown' ? 'CD' : 'LW'} ·{' '}
-                                  {formatElapsedMinutes(activeTimeoutIncident.sent_at)}
+                                  <ElapsedMinutes sentAt={activeTimeoutIncident.sent_at} />
                                 </span>
                               </span>
                             )}
@@ -3006,9 +3129,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                       <div
                         data-tour={index === 0 ? 'card-actions' : undefined}
                         onClick={(e) => e.stopPropagation()}
-                        className={`lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5 transition-opacity ${
-                          multiSelectMode ? 'opacity-50' : ''
-                        }`}
+                        className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center justify-start lg:justify-center gap-1.5"
                       >
                         {/* No "Rückkehr" button here on purpose: it shifted the whole
                             row. Return from LW happens in the active-intervention bar
@@ -3029,7 +3150,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ],
                             });
                           }}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-green transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-green'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Grüne Karte vergeben (Lob · Tastatur: 1) — bisher ${greenCount}`
@@ -3075,7 +3198,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                               ],
                             });
                           }}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-yellow transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-yellow'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Gelbe Karte vergeben (Mahnung · Tastatur: 2) — bisher ${yellowCount}`
@@ -3109,7 +3234,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenRedCardModal(pupil)}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-red transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[68px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-red'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Rote Karte vergeben (sofortiger Rangverlust · Tastatur: 3) — bisher ${redCount}`
@@ -3143,7 +3270,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'timeout')}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-timeout transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[74px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-timeout'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Ins Time-Out (Lernwerkstatt) schicken (Tastatur: 4) — bisher ${timeoutCount}`
@@ -3177,7 +3306,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenTimeoutModal(pupil, 'cooldown')}
-                          className="pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl smile-card-cooldown transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs"
+                          className={`pressable focus-ring min-h-[48px] sm:min-w-[76px] px-1.5 sm:px-2.5 py-1 rounded-xl ${
+                            multiSelectMode ? 'card-action-muted' : 'smile-card-cooldown'
+                          } transition-colors flex flex-col items-center justify-center gap-0.5 text-2xs font-bold leading-none shadow-xs`}
                           title={
                             shortcutsEnabled
                               ? `Cool-Down in die Lernwerkstatt (kein Rangverlust, Notiz möglich · Tastatur: 5) — bisher ${cooldownCount}`
@@ -3338,7 +3469,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                             <BehaviorTagBadge label={c.tag_label} targetType={c.card_type} />
                                           )}
                                         </span>
-                                        <span className="opacity-80 tabular shrink-0">
+                                        <span className="tabular shrink-0">
                                           {c.teacher_short} · {new Date(c.created_at).toLocaleDateString('de-AT')}{' '}
                                           {new Date(c.created_at).toLocaleTimeString('de-AT', {
                                             hour: '2-digit',
@@ -3346,43 +3477,45 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                           })}
                                         </span>
                                       </div>
-                                      <CardNoteEditor
-                                        cardId={c.id}
-                                        cardType={c.card_type}
-                                        note={c.note}
-                                        tagId={c.tag_id}
-                                        behaviorTags={behaviorTags}
-                                        hasTag={Boolean(c.tag_id || c.tag_label)}
-                                        canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
-                                        isEditing={editingCardId === c.id}
-                                        onStartEdit={() => setEditingCardId(c.id)}
-                                        onCancelEdit={() => setEditingCardId(null)}
-                                        onSaved={async (updatedNote, updatedTagId) => {
-                                          const resolvedTagLabel =
-                                            updatedTagId !== undefined
-                                              ? (updatedTagId
-                                                  ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
-                                                    c.tag_label ??
-                                                    null)
-                                                  : null)
-                                              : c.tag_label;
-                                          setCards((prev) =>
-                                            prev.map((item) =>
-                                              item.id === c.id
-                                                ? {
-                                                    ...item,
-                                                    note: updatedNote,
-                                                    ...(updatedTagId !== undefined
-                                                      ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
-                                                      : {}),
-                                                  }
-                                                : item,
-                                            ),
-                                          );
-                                          setEditingCardId(null);
-                                          await loadClassCards(c.class_id);
-                                        }}
-                                      />
+                                      <Suspense fallback={null}>
+                                        <CardNoteEditor
+                                          cardId={c.id}
+                                          cardType={c.card_type}
+                                          note={c.note}
+                                          tagId={c.tag_id}
+                                          behaviorTags={behaviorTags}
+                                          hasTag={Boolean(c.tag_id || c.tag_label)}
+                                          canEdit={canEditCardNote(c, currentUser, currentClass?.isKv)}
+                                          isEditing={editingCardId === c.id}
+                                          onStartEdit={() => setEditingCardId(c.id)}
+                                          onCancelEdit={() => setEditingCardId(null)}
+                                          onSaved={async (updatedNote, updatedTagId) => {
+                                            const resolvedTagLabel =
+                                              updatedTagId !== undefined
+                                                ? (updatedTagId
+                                                    ? (behaviorTags.find((t) => t.id === updatedTagId)?.label ??
+                                                      c.tag_label ??
+                                                      null)
+                                                    : null)
+                                                : c.tag_label;
+                                            setCards((prev) =>
+                                              prev.map((item) =>
+                                                item.id === c.id
+                                                  ? {
+                                                      ...item,
+                                                      note: updatedNote,
+                                                      ...(updatedTagId !== undefined
+                                                        ? { tag_id: updatedTagId, tag_label: resolvedTagLabel }
+                                                        : {}),
+                                                    }
+                                                  : item,
+                                              ),
+                                            );
+                                            setEditingCardId(null);
+                                            await loadClassCards(c.class_id);
+                                          }}
+                                        />
+                                      </Suspense>
                                     </div>
                                   </div>
 
@@ -3392,7 +3525,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                       e.stopPropagation();
                                       handleRevokeCard(c);
                                     }}
-                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                    className="pressable focus-ring flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg hover:bg-black/15 transition shrink-0"
                                     title="Karte zurücknehmen"
                                     aria-label="Karte zurücknehmen"
                                   >
@@ -3440,7 +3573,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                           Nachtrag
                                         </span>
                                       )}
-                                      <span className="opacity-80 tabular">
+                                      <span className="text-on-surface-muted tabular">
                                         {ti.sent_by_short ?? 'SL'} ·{' '}
                                         {new Date(ti.sent_at).toLocaleDateString('de-AT')}{' '}
                                         {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
@@ -3474,7 +3607,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                         e.stopPropagation();
                                         handleDeleteTimeout(ti.id, pupil.fullName);
                                       }}
-                                      className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 opacity-75 hover:opacity-100 rounded-lg hover:bg-black/15 transition shrink-0"
+                                      className="pressable focus-ring flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-black/15 transition shrink-0"
                                       title="Time-Out löschen (z. B. versehentlich doppelt erfasst)"
                                       aria-label={`Time-Out vom ${new Date(ti.sent_at).toLocaleDateString('de-AT')} löschen`}
                                     >
@@ -3549,38 +3682,26 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             </section>
           )}
 
-          <BulkCardActionBar
-            selectedCount={selectedClassPupils.length}
-            skippedAbsentCount={skippedAbsentPupils.length}
-            selectedAbsentCount={selectedAbsentCount}
-            onIncludeAbsent={
-              skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
-            }
-            onClearSelection={() => {
-              setSelectedPupilIds(new Set());
-              setWholeClassSelectionActive(false);
-            }}
-            onIssueGreen={() => openBulkClassCardModal('green')}
-            onIssueYellow={() => openBulkClassCardModal('yellow')}
-          />
+          {shouldRenderBulkBar && (
+            <Suspense fallback={null}>
+              <BulkCardActionBar
+                selectedCount={selectedClassPupils.length}
+                skippedAbsentCount={skippedAbsentPupils.length}
+                selectedAbsentCount={selectedAbsentCount}
+                onIncludeAbsent={
+                  skippedAbsentPupils.length > 0 ? handleIncludeAbsentInBulkSelection : undefined
+                }
+                onClearSelection={() => {
+                  setSelectedPupilIds(new Set());
+                  setWholeClassSelectionActive(false);
+                }}
+                onIssueGreen={() => openBulkClassCardModal('green')}
+                onIssueYellow={() => openBulkClassCardModal('yellow')}
+              />
+            </Suspense>
+          )}
         </>
 
-      )}
-
-      {resolveTarget && (
-        <ResolveTimeoutModal
-          target={resolveTarget}
-          note={resolveNote}
-          onNoteChange={setResolveNote}
-          submitting={submittingResolve}
-          error={resolveError}
-          onClose={() => {
-            setResolveTarget(null);
-            setResolveNote('');
-            setResolveError(null);
-          }}
-          onSubmit={handleConfirmResolve}
-        />
       )}
 
       <ChunkErrorBoundary
@@ -3589,12 +3710,16 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           setActiveCardModal(null);
           setRedCardTarget(null);
           setTimeoutTarget(null);
+          setResolveTarget(null);
+          setResolveNote('');
+          setResolveError(null);
           setActiveProfilePupilId(null);
         }}
         resetKeys={[
           Boolean(activeCardModal),
           Boolean(redCardTarget),
           Boolean(timeoutTarget),
+          Boolean(resolveTarget),
           activeProfilePupilId,
         ]}
       >
@@ -3605,11 +3730,29 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 setActiveCardModal(null);
                 setRedCardTarget(null);
                 setTimeoutTarget(null);
+                setResolveTarget(null);
+                setResolveNote('');
+                setResolveError(null);
                 setActiveProfilePupilId(null);
               }}
             />
           }
         >
+        {resolveTarget && (
+          <ResolveTimeoutModal
+            target={resolveTarget}
+            note={resolveNote}
+            onNoteChange={setResolveNote}
+            submitting={submittingResolve}
+            error={resolveError}
+            onClose={() => {
+              setResolveTarget(null);
+              setResolveNote('');
+              setResolveError(null);
+            }}
+            onSubmit={handleConfirmResolve}
+          />
+        )}
         {Boolean(activeCardModal || redCardTarget || timeoutTarget) && (
           <SchulalltagActionSheets
             behaviorTags={behaviorTags}
@@ -3635,14 +3778,30 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           <PupilProfileModal
             pupilId={activeProfilePupilId}
             currentUser={currentUser}
-            isKv={currentClass?.isKv}
+            isKv={
+              isAllClassesView
+                ? (() => {
+                    const overviewPupil = allClassesData?.pupils.find(
+                      (p) => p.id === activeProfilePupilId,
+                    );
+                    if (!overviewPupil) return currentClass?.isKv;
+                    return classes.find((c) => c.id === overviewPupil.classId)?.isKv ?? false;
+                  })()
+                : currentClass?.isKv
+            }
             onClose={() => setActiveProfilePupilId(null)}
             onRefreshParent={() => {
               if (currentClass) {
                 void loadClassCards(currentClass.id);
                 void loadClassTimeouts(currentClass.id);
               }
+              if (isAllClassesView) {
+                handleRefreshAllClasses();
+              }
               onRefreshClassData();
+              if (isAllClassesView) {
+                void loadAllClasses({ rerunIfInFlight: true });
+              }
             }}
           />
         )}

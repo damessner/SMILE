@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
@@ -8,12 +9,12 @@ import {
   computeHistoryDateFrom,
 } from './LernwerkstattHistoryPanel';
 
-const getTimeoutHistoryPageMock = vi.fn();
-const downloadTimeoutHistoryCsvMock = vi.fn();
+const getTimeoutHistoryMock = vi.fn();
+const exportTimeoutHistoryCsvMock = vi.fn();
 
 vi.mock('../../services/api', () => ({
-  getTimeoutHistoryPage: (...args: unknown[]) => getTimeoutHistoryPageMock(...args),
-  downloadTimeoutHistoryCsv: (...args: unknown[]) => downloadTimeoutHistoryCsvMock(...args),
+  getTimeoutHistory: (...args: unknown[]) => getTimeoutHistoryMock(...args),
+  exportTimeoutHistoryCsv: (...args: unknown[]) => exportTimeoutHistoryCsvMock(...args),
 }));
 
 const CLASSES: SchoolClass[] = [
@@ -46,18 +47,19 @@ function makeHistoryItem(overrides: Partial<TimeoutItem> = {}): TimeoutItem {
 
 describe('LernwerkstattHistoryPanel', () => {
   beforeEach(() => {
-    getTimeoutHistoryPageMock.mockReset();
-    downloadTimeoutHistoryCsvMock.mockReset();
-    getTimeoutHistoryPageMock.mockResolvedValue({
+    getTimeoutHistoryMock.mockReset();
+    exportTimeoutHistoryCsvMock.mockReset();
+    getTimeoutHistoryMock.mockResolvedValue({
       items: [],
       total: 0,
-      hasMore: false,
-      limit: 200,
+      limit: 50,
       offset: 0,
+      hasMore: false,
     });
-    downloadTimeoutHistoryCsvMock.mockResolvedValue({
+    exportTimeoutHistoryCsvMock.mockResolvedValue({
       blob: new Blob(['\ufeff"Schüler*in"\r\n'], { type: 'text/csv;charset=utf-8' }),
-      filename: 'lernwerkstatt_verlauf_2026-12-12.csv',
+      filename: 'lernwerkstatt_verlauf_2026-12-15.csv',
+      truncated: false,
     });
   });
 
@@ -96,10 +98,10 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(
       screen.getByText(/Rückmeldung: Nicht in der Lernwerkstatt erschienen · Erfasst von KRA/),
     ).toBeInTheDocument();
-    expect(getTimeoutHistoryPageMock).not.toHaveBeenCalled();
+    expect(getTimeoutHistoryMock).not.toHaveBeenCalled();
   });
 
-  it('queries backend with filter params and supports pagination via Mehr laden', async () => {
+  it('queries backend with paginated includeMeta params and supports Mehr laden', async () => {
     const firstRow = makeHistoryItem({
       id: 'h2',
       pupil_name: 'Elena Novak',
@@ -119,13 +121,13 @@ describe('LernwerkstattHistoryPanel', () => {
       resolution_note: 'Eltern informiert',
       resolved_by_short: 'HUB',
     });
-    getTimeoutHistoryPageMock.mockImplementation(async (params?: { offset?: number }) => {
+    getTimeoutHistoryMock.mockImplementation(async (params?: { offset?: number }) => {
       if ((params?.offset ?? 0) > 0) {
         return {
           items: [secondRow],
           total: 3,
           hasMore: false,
-          limit: 200,
+          limit: 50,
           offset: 1,
         };
       }
@@ -133,7 +135,7 @@ describe('LernwerkstattHistoryPanel', () => {
         items: [firstRow],
         total: 3,
         hasMore: true,
-        limit: 200,
+        limit: 50,
         offset: 0,
       };
     });
@@ -153,34 +155,33 @@ describe('LernwerkstattHistoryPanel', () => {
     fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: '30d' } });
 
     await waitFor(() => {
-      expect(getTimeoutHistoryPageMock).toHaveBeenLastCalledWith(
+      expect(getTimeoutHistoryMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           classId: 4,
           kind: 'cooldown',
-          limit: 200,
+          limit: 50,
           offset: 0,
+          includeMeta: true,
           from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         }),
       );
     });
 
     expect(await screen.findByText('Elena Novak')).toBeInTheDocument();
-    expect(screen.getByText('1 von 3 Einträgen')).toBeInTheDocument();
+    expect(screen.getByTestId('history-count-badge')).toHaveTextContent('1 von 3 Einträgen');
     expect(screen.getByRole('button', { name: 'CSV exportieren (3)' })).toBeInTheDocument();
-    expect(
-      screen.getByText('Zeige 1–1 von 3 Einträgen · CSV exportiert alle 3 Einträge'),
-    ).toBeInTheDocument();
 
     const loadMoreBtn = screen.getByRole('button', { name: 'Mehr laden (2 weitere)' });
     fireEvent.click(loadMoreBtn);
 
     await waitFor(() => {
-      expect(getTimeoutHistoryPageMock).toHaveBeenLastCalledWith(
+      expect(getTimeoutHistoryMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           classId: 4,
           kind: 'cooldown',
-          limit: 200,
+          limit: 50,
           offset: 1,
+          includeMeta: true,
         }),
       );
     });
@@ -191,13 +192,13 @@ describe('LernwerkstattHistoryPanel', () => {
 
   it('shows Erneut versuchen in filterError alert and retries active query without resetting filters', async () => {
     const recoveredRow = makeHistoryItem({ id: 'h-ok', pupil_name: 'Recovered Pupil' });
-    getTimeoutHistoryPageMock
+    getTimeoutHistoryMock
       .mockRejectedValueOnce(new Error('Verbindung kurz unterbrochen'))
       .mockResolvedValueOnce({
         items: [recoveredRow],
         total: 1,
         hasMore: false,
-        limit: 200,
+        limit: 50,
         offset: 0,
       });
 
@@ -225,63 +226,167 @@ describe('LernwerkstattHistoryPanel', () => {
     expect((screen.getByLabelText('Zeitraum filtern') as HTMLSelectElement).value).toBe(
       'school_year',
     );
-    expect(getTimeoutHistoryPageMock).toHaveBeenCalledTimes(2);
+    expect(getTimeoutHistoryMock).toHaveBeenCalledTimes(2);
   });
 
-  it('triggers server-side CSV download with active filter parameters', async () => {
-    const origCreateObjectURL = URL.createObjectURL;
-    const origRevokeObjectURL = URL.revokeObjectURL;
-    const createObjectURLMock = vi.fn().mockReturnValue('blob:mock-csv');
-    const revokeObjectURLMock = vi.fn();
-    URL.createObjectURL = createObjectURLMock;
-    URL.revokeObjectURL = revokeObjectURLMock;
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-
-    getTimeoutHistoryPageMock.mockResolvedValue({
-      items: [makeHistoryItem()],
-      total: 342,
-      hasMore: true,
-      limit: 200,
+  it('reveals Von and Bis pickers for Benutzerdefiniert, queries both bounds, and rejects inverted ranges inline', async () => {
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [makeHistoryItem({ id: 'h-custom', pupil_name: 'Lukas Gruber' })],
+      total: 1,
+      limit: 50,
       offset: 0,
+      hasMore: false,
     });
 
-    try {
-      render(
-        <LernwerkstattHistoryPanel
-          defaultHistory={[]}
-          classes={CLASSES}
-          refreshKey={0}
-          canDeleteTimeout={() => false}
-          onDeleteTimeout={vi.fn()}
-        />,
-      );
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
 
-      fireEvent.change(screen.getByLabelText('Klasse filtern'), { target: { value: '3' } });
-      fireEvent.change(screen.getByLabelText('Zeitraum filtern'), {
-        target: { value: 'school_year' },
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+    const fromInput = screen.getByLabelText('Von Datum');
+    const toInput = screen.getByLabelText('Bis Datum');
+    expect(fromInput).toBeInTheDocument();
+    expect(toInput).toBeInTheDocument();
+
+    fireEvent.change(fromInput, { target: { value: '2026-09-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-12-15' } });
+
+    await waitFor(() => {
+      expect(getTimeoutHistoryMock).toHaveBeenLastCalledWith({
+        from: '2026-09-01',
+        to: '2026-12-15',
+        limit: 50,
+        offset: 0,
+        includeMeta: true,
       });
+    });
 
-      const exportBtn = await screen.findByRole('button', { name: 'CSV exportieren (342)' });
-      fireEvent.click(exportBtn);
+    getTimeoutHistoryMock.mockClear();
+    fireEvent.change(fromInput, { target: { value: '2026-12-20' } });
 
-      await waitFor(() => {
-        expect(downloadTimeoutHistoryCsvMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            classId: 3,
-            from: expect.stringMatching(/^\d{4}-09-01$/),
-          }),
-        );
+    expect(
+      screen.getByText('Das Startdatum darf nicht nach dem Enddatum liegen.'),
+    ).toBeInTheDocument();
+    expect(getTimeoutHistoryMock).not.toHaveBeenCalled();
+  });
+
+  it('shows exact loaded/total count in header and appends next page without duplicates on Mehr laden', async () => {
+    const initialItems = Array.from({ length: 50 }, (_, idx) =>
+      makeHistoryItem({ id: `row-${idx}`, pupil_name: `Pupil ${idx}` }),
+    );
+    const secondPageItems = [
+      // Duplicate of last item on page 1 must be deduplicated
+      makeHistoryItem({ id: 'row-49', pupil_name: 'Pupil 49' }),
+      makeHistoryItem({ id: 'row-50', pupil_name: 'Pupil 50' }),
+      makeHistoryItem({ id: 'row-51', pupil_name: 'Pupil 51' }),
+    ];
+
+    getTimeoutHistoryMock.mockResolvedValueOnce({
+      items: secondPageItems,
+      total: 52,
+      limit: 50,
+      offset: 50,
+      hasMore: false,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={initialItems}
+        defaultTotal={52}
+        defaultHasMore={true}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('history-count-badge')).toHaveTextContent('50 von 52 Einträgen');
+    expect(screen.getByText('50 von 52 Einträgen geladen')).toBeInTheDocument();
+    const loadMoreBtn = screen.getByRole('button', { name: /Mehr laden/i });
+    expect(loadMoreBtn).toHaveTextContent('Mehr laden (2 weitere)');
+
+    fireEvent.click(loadMoreBtn);
+
+    await waitFor(() => {
+      expect(getTimeoutHistoryMock).toHaveBeenCalledWith({
+        limit: 50,
+        offset: 50,
+        includeMeta: true,
       });
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      URL.createObjectURL = origCreateObjectURL;
-      URL.revokeObjectURL = origRevokeObjectURL;
-      clickSpy.mockRestore();
-    }
+    });
+
+    expect(await screen.findByText('Pupil 50')).toBeInTheDocument();
+    expect(screen.getByText('Pupil 51')).toBeInTheDocument();
+    // Deduplicated: Pupil 49 only appears once
+    expect(screen.getAllByText('Pupil 49')).toHaveLength(1);
+    expect(screen.getByTestId('history-count-badge')).toHaveTextContent('52 Einträge');
+  });
+
+  it('exports all matching rows via server CSV endpoint with active filters and shows truncation notice', async () => {
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-url');
+    const revokeObjectUrlSpy = vi.fn();
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectUrlSpy,
+      revokeObjectURL: revokeObjectUrlSpy,
+    });
+
+    getTimeoutHistoryMock.mockResolvedValue({
+      items: [makeHistoryItem({ id: 'h-1', pupil_name: 'Lukas Gruber' })],
+      total: 248,
+      limit: 50,
+      offset: 0,
+      hasMore: true,
+    });
+    exportTimeoutHistoryCsvMock.mockResolvedValueOnce({
+      blob: new Blob(['\ufeff"Schüler*in"\r\n'], { type: 'text/csv;charset=utf-8' }),
+      filename: 'lernwerkstatt_verlauf_2026-12-15.csv',
+      truncated: true,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Klasse filtern'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Von Datum'), { target: { value: '2026-09-01' } });
+    fireEvent.change(screen.getByLabelText('Bis Datum'), { target: { value: '2026-12-15' } });
+
+    const exportBtn = await screen.findByRole('button', { name: /CSV exportieren \(248\)/i });
+    fireEvent.click(exportBtn);
+
+    await waitFor(() => {
+      expect(exportTimeoutHistoryCsvMock).toHaveBeenCalledWith({
+        classId: 3,
+        from: '2026-09-01',
+        to: '2026-12-15',
+      });
+    });
+
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-url');
+    expect(await screen.findByText(/auf 10\.000 Einträge begrenzt/i)).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
   });
 
   it('computes Austrian school year start date correctly', () => {
     expect(computeHistoryDateFrom('48h', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
+    expect(computeHistoryDateFrom('custom', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
     expect(computeHistoryDateFrom('7d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-10-08');
     expect(computeHistoryDateFrom('30d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-09-15');
     expect(computeHistoryDateFrom('school_year', new Date('2026-10-15T10:00:00Z'))).toBe(
@@ -290,6 +395,94 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(computeHistoryDateFrom('school_year', new Date('2026-03-15T10:00:00Z'))).toBe(
       '2025-09-01',
     );
+  });
+
+  it('announces loading, filtered result counts, and zero-match messages in a persistent polite LiveRegion', async () => {
+    let resolveFetch: ((rows: TimeoutItem[]) => void) | undefined;
+    getTimeoutHistoryMock.mockImplementationOnce(
+      () =>
+        new Promise<TimeoutItem[]>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const statusRegion = screen.getByRole('status');
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toHaveClass('sr-only');
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    const classSelect = screen.getByLabelText('Klasse filtern');
+    classSelect.focus();
+    fireEvent.change(classSelect, { target: { value: '4' } });
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent('Lade Verlauf…');
+      },
+      { timeout: 1000 },
+    );
+    expect(document.activeElement).toBe(classSelect);
+
+    resolveFetch?.([
+      makeHistoryItem({ id: 'h2', pupil_name: 'Elena Novak', class_id: 4, class_name: '4b' }),
+      makeHistoryItem({ id: 'h3', pupil_name: 'Lukas Hofer', class_id: 4, class_name: '4b' }),
+    ]);
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent('2 Lernwerkstatt-Einträge gefunden.');
+      },
+      { timeout: 1000 },
+    );
+    expect(screen.getByRole('status')).toBe(statusRegion);
+
+    getTimeoutHistoryMock.mockResolvedValueOnce([]);
+    fireEvent.change(screen.getByLabelText('Art filtern'), { target: { value: 'cooldown' } });
+
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent(
+          'Keine Lernwerkstatt-Einträge für die gewählten Filter gefunden.',
+        );
+      },
+      { timeout: 1000 },
+    );
+    expect(screen.getByRole('status')).toBe(statusRegion);
+  });
+
+  it('renders the search-clear control via IconButton size="xs" with 24x24px bounds and hidden icon', () => {
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText('Schüler*in im Verlauf suchen');
+    fireEvent.change(searchInput, { target: { value: 'Jonas' } });
+
+    const clearButton = screen.getByRole('button', { name: 'Suche leeren' });
+    expect(clearButton).toHaveAttribute('type', 'button');
+    expect(clearButton).toHaveClass('min-h-6', 'min-w-6', 'focus-ring');
+    const icon = clearButton.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.click(clearButton);
+    expect(searchInput).toHaveValue('');
   });
 
   it('builds CSV with Status, Verhaltenstag, and formula injection escaping', () => {
@@ -315,5 +508,31 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(lines[1]).toContain('"\'@SUM(A1) erledigt"');
     expect(lines[1]).toContain('"\'-HUB"');
     expect(lines[1]).toContain('"MEY"');
+  });
+
+  it('returns focus to the search input when clearing via keyboard on Suche leeren', async () => {
+    const user = userEvent.setup();
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[makeHistoryItem()]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText('Schüler*in im Verlauf suchen');
+    await user.type(searchInput, 'Jonas');
+
+    const clearBtn = screen.getByRole('button', { name: 'Suche leeren' });
+    clearBtn.focus();
+    expect(document.activeElement).toBe(clearBtn);
+
+    await user.keyboard('{Enter}');
+
+    expect(searchInput).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Suche leeren' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(searchInput);
   });
 });

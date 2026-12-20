@@ -1,15 +1,11 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // SMILE_ENV_FILE lets an operator point at an alternative file, and lets the test
 // suite load without picking up the developer's real .env.
 const envFile = process.env.SMILE_ENV_FILE
   ? path.resolve(process.env.SMILE_ENV_FILE)
-  : path.resolve(__dirname, '../../.env');
+  : path.resolve(import.meta.dirname, '../../.env');
 
 dotenv.config({ path: envFile });
 
@@ -521,6 +517,7 @@ export const config = {
       maxAttempts: readInt('WEBUNTIS_SYNC_MAX_ATTEMPTS', 8),
       /** Stop retrying an item older than this; it is reported as failed instead. */
       maxAgeMs: readInt('WEBUNTIS_SYNC_MAX_AGE_MS', 7 * 24 * 60 * 60 * 1000),
+      concurrency: readInt('WEBUNTIS_SYNC_CONCURRENCY', 5),
     },
   },
 } as const;
@@ -559,6 +556,7 @@ export function assertServerConfig(): void {
     ['WEBUNTIS_SYNC_INTERVAL_MS', config.webuntis.sync.intervalMs],
     ['WEBUNTIS_SYNC_MAX_ATTEMPTS', config.webuntis.sync.maxAttempts],
     ['WEBUNTIS_SYNC_MAX_AGE_MS', config.webuntis.sync.maxAgeMs],
+    ['WEBUNTIS_SYNC_CONCURRENCY', config.webuntis.sync.concurrency],
   ];
   for (const [name, value] of positiveSettings) {
     if (value <= 0) {
