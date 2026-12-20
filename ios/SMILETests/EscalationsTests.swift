@@ -116,4 +116,123 @@ final class EscalationsTests: XCTestCase {
         XCTAssertEqual(reopened?.resolvedStatus, .open)
         XCTAssertEqual(reopened?.reopenReason, "Termin versäumt")
     }
+
+    @MainActor
+    private final class MockEscalationsAPI: EscalationsAPI {
+        private let demo = DemoReviewService()
+        var nextLoadError: Error?
+
+        func getTimeoutEscalations() async throws -> TimeoutEscalationsResponse {
+            if let error = nextLoadError {
+                nextLoadError = nil
+                throw error
+            }
+            return demo.getTimeoutEscalations()
+        }
+
+        @discardableResult
+        func updateTimeoutEscalation(
+            _ payload: UpdateTimeoutEscalationRequest
+        ) async throws -> EscalationMutationResponse {
+            try demo.updateTimeoutEscalation(payload)
+        }
+    }
+
+    @MainActor
+    func testInitialLoadFailureShowsErrorLoadStateAcrossAllTabsAndRecoversOnRetry() async {
+        let api = MockEscalationsAPI()
+        api.nextLoadError = APIError.serverError(
+            status: 500,
+            message: "SMILE-Server nicht erreichbar.",
+            code: nil
+        )
+        let store = EscalationsStore()
+
+        let count = await store.loadData(api: api)
+
+        XCTAssertNil(count)
+        XCTAssertFalse(store.hasLoaded)
+        for tab in EscalationSheetTab.allCases {
+            store.activeTab = tab
+            if case .error(let message, let isForbidden) = store.currentLoadState {
+                XCTAssertEqual(message, "SMILE-Server nicht erreichbar.")
+                XCTAssertFalse(isForbidden)
+            } else {
+                XCTFail("Expected .error load state on tab \(tab), got \(store.currentLoadState)")
+            }
+        }
+
+        // Retry recovers cleanly to .loaded
+        store.activeTab = .open
+        let retryCount = await store.loadData(api: api)
+        XCTAssertEqual(retryCount, 2)
+        XCTAssertTrue(store.hasLoaded)
+        if case .loaded(let items) = store.currentLoadState {
+            XCTAssertEqual(items.count, 1)
+        } else {
+            XCTFail("Expected .loaded after retry, got \(store.currentLoadState)")
+        }
+    }
+
+    @MainActor
+    func testHTTP403SetsForbiddenErrorStateAcrossAllTabs() async {
+        let api = MockEscalationsAPI()
+        api.nextLoadError = APIError.serverError(
+            status: 403,
+            message: "Nur die Schulleitung darf die Eskalationsübersicht einsehen.",
+            code: "FORBIDDEN"
+        )
+        let store = EscalationsStore()
+
+        let count = await store.loadData(api: api)
+
+        XCTAssertNil(count)
+        XCTAssertTrue(store.isForbidden)
+        XCTAssertFalse(store.hasLoaded)
+        for tab in EscalationSheetTab.allCases {
+            store.activeTab = tab
+            if case .error(let message, let isForbidden) = store.currentLoadState {
+                XCTAssertTrue(message.contains("Schulleitung"))
+                XCTAssertTrue(isForbidden)
+            } else {
+                XCTFail("Expected forbidden .error load state on tab \(tab), got \(store.currentLoadState)")
+            }
+        }
+    }
+
+    @MainActor
+    func testSubsequentRefreshFailurePreservesCachedItemsAndDrafts() async throws {
+        let api = MockEscalationsAPI()
+        let store = EscalationsStore()
+
+        await store.loadData(api: api)
+        let openItem = try XCTUnwrap(store.openItems.first)
+        store.updateDraft(for: openItem) { draft in
+            draft.contactChannel = .phone
+            draft.notes = "Entwurf vor Refresh-Fehler"
+        }
+
+        api.nextLoadError = APIError.serverError(
+            status: 503,
+            message: "Zeitüberschreitung beim Aktualisieren.",
+            code: nil
+        )
+        let count = await store.loadData(api: api)
+
+        XCTAssertNil(count)
+        XCTAssertTrue(store.hasLoaded)
+        XCTAssertEqual(store.errorMessage, "Zeitüberschreitung beim Aktualisieren.")
+        XCTAssertEqual(store.openItems.count, 1)
+        XCTAssertEqual(store.inProgressItems.count, 1)
+        XCTAssertEqual(store.handledEscalations.count, 1)
+        if case .loaded(let items) = store.currentLoadState {
+            XCTAssertEqual(items.count, 1)
+        } else {
+            XCTFail("Expected .loaded state to stay visible during refresh error, got \(store.currentLoadState)")
+        }
+
+        let preservedDraft = store.draftFor(openItem)
+        XCTAssertEqual(preservedDraft.contactChannel, .phone)
+        XCTAssertEqual(preservedDraft.notes, "Entwurf vor Refresh-Fehler")
+    }
 }

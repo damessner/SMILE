@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,9 +90,7 @@ fun LernwerkstattScreen(
     val showHistory = uiState.showHistory
     val isLoading = uiState.isLoading
     var isRefreshing by remember { mutableStateOf(false) }
-    val errorMessage = uiState.errorMessage
     var actionError by remember { mutableStateOf<String?>(null) }
-    val displayedError = actionError ?: errorMessage
 
     var resolvingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var noShowItem by remember { mutableStateOf<TimeoutIncident?>(null) }
@@ -132,7 +128,18 @@ fun LernwerkstattScreen(
     val inTransitItems = activeItems.filter { !it.isArrived }
     val inRoomItems = activeItems.filter { it.isArrived }
     val sortedActiveItems = inTransitItems + inRoomItems
-    val items = if (showHistory) historyItems else sortedActiveItems
+    val currentLoadState = if (showHistory) {
+        uiState.historyLoadState
+    } else {
+        uiState.activeLoadState
+    }
+    val inlineError = if (showHistory) {
+        uiState.historyErrorMessage
+    } else {
+        actionError ?: uiState.errorMessage
+    }
+    val showInlineErrorBanner = inlineError != null &&
+        (currentLoadState !is LoadState.Error || (!showHistory && actionError != null))
 
     Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
         // Segmented control
@@ -310,21 +317,23 @@ fun LernwerkstattScreen(
             }
         }
 
-        displayedError?.let { error ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
-                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actionError = null; scope.launch { viewModel.loadData() } }) {
-                    Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
+        if (showInlineErrorBanner) {
+            SmileInlineErrorBanner(
+                message = inlineError!!,
+                onRetry = {
+                    actionError = null
+                    scope.launch {
+                        if (showHistory) {
+                            viewModel.reloadHistory()
+                        } else {
+                            viewModel.loadData()
+                        }
+                    }
+                },
+                retryLabel = "Erneut",
+                retryEnabled = if (showHistory) !isLoading && !isLoadingHistory else !isLoading,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
 
         PullToRefreshBox(
@@ -332,105 +341,142 @@ fun LernwerkstattScreen(
             onRefresh = { scope.launch { triggerRefresh() } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            if ((isLoading || (showHistory && isLoadingHistory)) && items.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator()
-                        Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            when (val loadState = currentLoadState) {
+                is LoadState.Loading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator()
+                            Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        }
                     }
                 }
-            } else if (items.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(
-                            if (showHistory) Icons.Default.Schedule else Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.4f),
-                            modifier = Modifier.size(40.dp),
+                is LoadState.Error -> {
+                    SmileErrorStateView(
+                        title = if (showHistory) {
+                            "Verlauf konnte nicht geladen werden"
+                        } else {
+                            "Lernwerkstatt konnte nicht geladen werden"
+                        },
+                        message = loadState.message,
+                        onRetry = {
+                            actionError = null
+                            scope.launch {
+                                if (showHistory) {
+                                    viewModel.reloadHistory()
+                                } else {
+                                    viewModel.loadData()
+                                }
+                            }
+                        },
+                        retryEnabled = if (showHistory) !isLoading && !isLoadingHistory else !isLoading,
+                        scrollable = true,
+                    )
+                }
+                is LoadState.Empty -> {
+                    if (showHistory && uiState.hasActiveHistoryFilters) {
+                        val summary = uiState.activeHistoryFilterSummary
+                        val description = if (summary.isNotEmpty()) {
+                            "Für die aktiven Filter ($summary) wurden keine abgeschlossenen Einträge gefunden."
+                        } else {
+                            "Für die aktiven Filter wurden keine abgeschlossenen Einträge gefunden."
+                        }
+                        SmileEmptyStateView(
+                            icon = Icons.Default.Search,
+                            title = "Keine passenden Einträge gefunden",
+                            description = description,
+                            actionLabel = "Filter zurücksetzen",
+                            onAction = { scope.launch { viewModel.resetHistoryFilters() } },
+                            scrollable = true,
                         )
-                        Text(
-                            if (showHistory) "Noch keine abgeschlossenen Einträge" else "Lernwerkstatt ist aktuell frei",
-                            color = Color.White, fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            if (showHistory) "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier." else "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down.",
-                            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                    } else {
+                        SmileEmptyStateView(
+                            icon = if (showHistory) Icons.Default.Schedule else Icons.Default.CheckCircle,
+                            title = if (showHistory) {
+                                "Noch keine abgeschlossenen Einträge"
+                            } else {
+                                "Lernwerkstatt ist aktuell frei"
+                            },
+                            description = if (showHistory) {
+                                "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier."
+                            } else {
+                                "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down."
+                            },
+                            scrollable = true,
                         )
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(items, key = { it.id }) { item ->
-                        IncidentRow(
-                            item = item,
-                            isReadOnly = isReadOnly,
-                            onCheckIn = {
-                                if (!isReadOnly) {
-                                    Haptics.run { view.impact() }
-                                    scope.launch {
-                                        actionError = null
-                                        try {
-                                            api.checkInTimeout(
-                                                item.id,
-                                                pupilName = item.pupilName,
-                                                className = item.className,
-                                            )
-                                            Haptics.run { view.notify(true) }
-                                            viewModel.loadData()
-                                        } catch (e: Exception) {
-                                            Haptics.run { view.notify(false) }
-                                            actionError = e.localizedMessage ?: "Ankunft fehlgeschlagen"
+                is LoadState.Loaded -> {
+                    val items = if (showHistory) loadState.data else sortedActiveItems
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            IncidentRow(
+                                item = item,
+                                isReadOnly = isReadOnly,
+                                onCheckIn = {
+                                    if (!isReadOnly) {
+                                        Haptics.run { view.impact() }
+                                        scope.launch {
+                                            actionError = null
+                                            try {
+                                                api.checkInTimeout(
+                                                    item.id,
+                                                    pupilName = item.pupilName,
+                                                    className = item.className,
+                                                )
+                                                Haptics.run { view.notify(true) }
+                                                viewModel.loadData()
+                                            } catch (e: Exception) {
+                                                Haptics.run { view.notify(false) }
+                                                actionError = e.localizedMessage ?: "Ankunft fehlgeschlagen"
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            onNoShow = {
-                                if (!isReadOnly) {
-                                    Haptics.run { view.impact() }
-                                    resolveError = null
-                                    noShowItem = item
-                                }
-                            },
-                            onResolve = {
-                                if (!isReadOnly) {
-                                    Haptics.run { view.impact() }
-                                    resolutionNote = ""
-                                    resolveError = null
-                                    resolvingItem = item
-                                }
-                            },
-                        )
-                    }
-                    if (showHistory && historyHasMore) {
-                        item(key = "load-more-history") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                OutlinedButton(
-                                    onClick = { scope.launch { viewModel.loadMoreHistory() } },
-                                    enabled = !isLoadingMoreHistory && uiState.historyDateError == null,
+                                },
+                                onNoShow = {
+                                    if (!isReadOnly) {
+                                        Haptics.run { view.impact() }
+                                        resolveError = null
+                                        noShowItem = item
+                                    }
+                                },
+                                onResolve = {
+                                    if (!isReadOnly) {
+                                        Haptics.run { view.impact() }
+                                        resolutionNote = ""
+                                        resolveError = null
+                                        resolvingItem = item
+                                    }
+                                },
+                            )
+                        }
+                        if (showHistory && historyHasMore) {
+                            item(key = "load-more-history") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    if (isLoadingMoreHistory) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Lade weitere…", fontSize = 13.sp)
-                                    } else {
-                                        val remaining = (historyTotal - historyItems.size).coerceAtLeast(1)
-                                        val nextBatch = remaining.coerceAtMost(LernwerkstattViewModel.PAGE_SIZE)
-                                        Text("Mehr laden ($nextBatch weitere)", fontSize = 13.sp)
+                                    OutlinedButton(
+                                        onClick = { scope.launch { viewModel.loadMoreHistory() } },
+                                        enabled = !isLoadingMoreHistory && uiState.historyDateError == null,
+                                    ) {
+                                        if (isLoadingMoreHistory) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Lade weitere…", fontSize = 13.sp)
+                                        } else {
+                                            val remaining = (historyTotal - historyItems.size).coerceAtLeast(1)
+                                            val nextBatch = remaining.coerceAtMost(LernwerkstattViewModel.PAGE_SIZE)
+                                            Text("Mehr laden ($nextBatch weitere)", fontSize = 13.sp)
+                                        }
                                     }
                                 }
                             }

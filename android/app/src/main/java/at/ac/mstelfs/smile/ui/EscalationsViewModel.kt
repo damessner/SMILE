@@ -55,6 +55,22 @@ data class EscalationsUiState(
                 it.resolvedStatus == EscalationStatus.Scheduled
         }
 
+    val currentItems: List<TimeoutEscalationItem>
+        get() = when (activeTab) {
+            EscalationTab.Open -> openItems
+            EscalationTab.InProgress -> inProgressItems
+            EscalationTab.Completed -> handledEscalations
+        }
+
+    val currentLoadState: LoadState<List<TimeoutEscalationItem>>
+        get() = resolveCollectionLoadState(
+            items = currentItems,
+            isLoading = isLoading,
+            hasLoaded = hasLoaded,
+            errorMessage = errorMessage,
+            isForbidden = isForbidden,
+        )
+
     fun draftFor(item: TimeoutEscalationItem): EscalationDraft =
         drafts[item.stableKey] ?: EscalationDraft(
             contactChannel = item.resolvedContactChannel,

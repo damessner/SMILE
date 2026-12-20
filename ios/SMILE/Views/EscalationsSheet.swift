@@ -48,19 +48,153 @@ enum EscalationDateHelper {
     }
 }
 
-private enum EscalationSheetTab: String, CaseIterable {
+enum EscalationSheetTab: String, CaseIterable {
     case open
     case inProgress
     case completed
 }
 
-private struct EscalationDraft: Equatable {
+struct EscalationDraft: Equatable {
     var contactChannel: EscalationContactChannel?
     var contactAttempts: Int
     var contactAttemptsModified: Bool
     var scheduledDate: Date?
     var notes: String
     var reopenReason: String
+}
+
+@MainActor
+protocol EscalationsAPI: AnyObject {
+    func getTimeoutEscalations() async throws -> TimeoutEscalationsResponse
+    @discardableResult
+    func updateTimeoutEscalation(_ payload: UpdateTimeoutEscalationRequest) async throws -> EscalationMutationResponse
+}
+
+extension APIClient: EscalationsAPI {}
+
+@MainActor
+final class EscalationsStore: ObservableObject {
+    @Published var pendingEscalations: [TimeoutEscalationItem] = []
+    @Published var handledEscalations: [TimeoutEscalationItem] = []
+    @Published var totalPendingCount: Int = 0
+    @Published var activeTab: EscalationSheetTab = .open
+    @Published var expandedKeys: Set<String> = []
+    @Published var drafts: [String: EscalationDraft] = [:]
+    @Published var isLoading = false
+    @Published var hasLoaded = false
+    @Published var errorMessage: String?
+    @Published var isForbidden = false
+
+    var openItems: [TimeoutEscalationItem] {
+        pendingEscalations.filter { $0.resolvedStatus == .open }
+    }
+
+    var inProgressItems: [TimeoutEscalationItem] {
+        pendingEscalations.filter {
+            $0.resolvedStatus == .contactPending || $0.resolvedStatus == .scheduled
+        }
+    }
+
+    var currentItems: [TimeoutEscalationItem] {
+        switch activeTab {
+        case .open: return openItems
+        case .inProgress: return inProgressItems
+        case .completed: return handledEscalations
+        }
+    }
+
+    var currentLoadState: LoadState<[TimeoutEscalationItem]> {
+        resolveCollectionLoadState(
+            items: currentItems,
+            isLoading: isLoading,
+            hasLoaded: hasLoaded,
+            errorMessage: errorMessage,
+            isForbidden: isForbidden
+        )
+    }
+
+    func draftFor(_ item: TimeoutEscalationItem) -> EscalationDraft {
+        if let existing = drafts[item.stableKey] {
+            return existing
+        }
+        return EscalationDraft(
+            contactChannel: item.resolvedContactChannel,
+            contactAttempts: item.resolvedAttempts,
+            contactAttemptsModified: false,
+            scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
+            notes: item.notes ?? "",
+            reopenReason: ""
+        )
+    }
+
+    func updateDraft(for item: TimeoutEscalationItem, _ mutate: (inout EscalationDraft) -> Void) {
+        var copy = draftFor(item)
+        mutate(&copy)
+        drafts[item.stableKey] = copy
+    }
+
+    func toggleExpanded(_ item: TimeoutEscalationItem) {
+        let key = item.stableKey
+        if expandedKeys.contains(key) {
+            expandedKeys.remove(key)
+        } else {
+            expandedKeys.insert(key)
+        }
+    }
+
+    @discardableResult
+    func loadData(api: EscalationsAPI, resetDraftsForKeys: Set<String> = []) async -> Int? {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let response = try await api.getTimeoutEscalations()
+            pendingEscalations = response.pendingEscalations
+            handledEscalations = response.handledEscalations
+            totalPendingCount = response.totalPendingCount
+
+            let allItems = response.pendingEscalations + response.handledEscalations
+            for item in allItems {
+                let key = item.stableKey
+                if drafts[key] == nil || resetDraftsForKeys.contains(key) {
+                    drafts[key] = EscalationDraft(
+                        contactChannel: item.resolvedContactChannel,
+                        contactAttempts: item.resolvedAttempts,
+                        contactAttemptsModified: false,
+                        scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
+                        notes: item.notes ?? "",
+                        reopenReason: ""
+                    )
+                }
+            }
+
+            if !hasLoaded && expandedKeys.isEmpty {
+                if let firstOpen = openItems.first {
+                    expandedKeys.insert(firstOpen.stableKey)
+                }
+                if let firstInProgress = inProgressItems.first {
+                    expandedKeys.insert(firstInProgress.stableKey)
+                }
+            }
+            hasLoaded = true
+            isForbidden = false
+            return response.totalPendingCount
+        } catch let apiError as APIError {
+            if case .serverError(let status, let msg, _) = apiError, status == 403 {
+                errorMessage = msg
+                isForbidden = true
+            } else {
+                errorMessage = apiError.errorDescription ?? "Die Time-Out-Eskalationen konnten nicht geladen werden."
+            }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            errorMessage = "Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut."
+            return nil
+        }
+    }
 }
 
 private enum LifecycleStepState {
@@ -78,18 +212,11 @@ struct EscalationsSheet: View {
     var onPendingCountChanged: (Int) -> Void
     var onForbidden: () -> Void
 
-    @State private var pendingEscalations: [TimeoutEscalationItem] = []
-    @State private var handledEscalations: [TimeoutEscalationItem] = []
-    @State private var activeTab: EscalationSheetTab = .open
-    @State private var expandedKeys: Set<String> = []
+    @StateObject private var store = EscalationsStore()
     @State private var expandedHistoryKeys: Set<String> = []
     @State private var editingCompletedKey: String?
     @State private var reopeningCompletedKey: String?
-    @State private var drafts: [String: EscalationDraft] = [:]
-    @State private var isLoading = false
-    @State private var hasLoaded = false
     @State private var submittingKey: String?
-    @State private var errorMessage: String?
 
     @State private var datePickerItem: TimeoutEscalationItem?
     @State private var tempPickedDate: Date = Date().addingTimeInterval(86400)
@@ -111,21 +238,15 @@ struct EscalationsSheet: View {
     private let mutedText = Color(red: 0.76, green: 0.78, blue: 0.84)           // #C2C6D6
 
     private var openItems: [TimeoutEscalationItem] {
-        pendingEscalations.filter { $0.resolvedStatus == .open }
+        store.openItems
     }
 
     private var inProgressItems: [TimeoutEscalationItem] {
-        pendingEscalations.filter {
-            $0.resolvedStatus == .contactPending || $0.resolvedStatus == .scheduled
-        }
+        store.inProgressItems
     }
 
     private var currentItems: [TimeoutEscalationItem] {
-        switch activeTab {
-        case .open: return openItems
-        case .inProgress: return inProgressItems
-        case .completed: return handledEscalations
-        }
+        store.currentItems
     }
 
     var body: some View {
@@ -150,25 +271,62 @@ struct EscalationsSheet: View {
                     .padding(.top, 8)
                     .padding(.bottom, 10)
 
-                if let errorMessage {
-                    errorBanner(errorMessage)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                let loadState = store.currentLoadState
+
+                if let errorMessage = store.errorMessage, !loadState.isError {
+                    SmileInlineErrorBanner(
+                        message: errorMessage,
+                        retryLabel: "Erneut versuchen",
+                        isRetryDisabled: store.isLoading,
+                        onRetry: {
+                            Task { await loadData() }
+                        },
+                        containerColor: errorContainer.opacity(0.9),
+                        borderColor: Color.red.opacity(0.45),
+                        contentColor: onErrorContainer,
+                        actionColor: .white
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
                 }
 
-                if isLoading && !hasLoaded {
+                switch loadState {
+                case .loading:
                     Spacer()
                     ProgressView("Lade Time-Out-Eskalationen…")
                         .tint(primaryAccent)
                         .foregroundStyle(mutedText)
                     Spacer()
-                } else if currentItems.isEmpty {
-                    emptyStateView
-                } else {
+                case .error(let message, let isForbidden):
+                    SmileErrorStateView(
+                        title: isForbidden
+                            ? "Zugriff verweigert"
+                            : "Mahnungen konnten nicht geladen werden",
+                        message: message,
+                        retryLabel: "Erneut versuchen",
+                        isRetryDisabled: store.isLoading,
+                        onRetry: {
+                            Task { await loadData() }
+                        },
+                        iconColor: onErrorContainer,
+                        titleColor: onSurface,
+                        messageColor: mutedText,
+                        buttonTint: primaryAccent
+                    )
+                case .empty:
+                    SmileEmptyStateView(
+                        systemImage: "checkmark.circle.fill",
+                        title: emptyTitle,
+                        description: emptyDescription,
+                        iconColor: emeraldAccent,
+                        titleColor: onSurface,
+                        descriptionColor: mutedText
+                    )
+                case .loaded(let items):
                     ScrollView {
                         LazyVStack(spacing: 14) {
-                            ForEach(currentItems, id: \.stableKey) { item in
-                                if activeTab == .completed {
+                            ForEach(items, id: \.stableKey) { item in
+                                if store.activeTab == .completed {
                                     completedCard(item)
                                 } else {
                                     activeCard(item)
@@ -217,7 +375,7 @@ struct EscalationsSheet: View {
         HStack(spacing: 4) {
             segmentButton(.open, label: "Offen (\(openItems.count))")
             segmentButton(.inProgress, label: "In Bearbeitung (\(inProgressItems.count))")
-            segmentButton(.completed, label: "Erledigt (\(handledEscalations.count))")
+            segmentButton(.completed, label: "Erledigt (\(store.handledEscalations.count))")
         }
         .padding(4)
         .background(inputSurface, in: RoundedRectangle(cornerRadius: 10))
@@ -228,9 +386,9 @@ struct EscalationsSheet: View {
     }
 
     private func segmentButton(_ tab: EscalationSheetTab, label: String) -> some View {
-        let selected = activeTab == tab
+        let selected = store.activeTab == tab
         return Button {
-            activeTab = tab
+            store.activeTab = tab
         } label: {
             Text(label)
                 .font(.caption2.weight(.semibold))
@@ -245,52 +403,10 @@ struct EscalationsSheet: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Error Banner & Empty State
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(onErrorContainer)
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(onErrorContainer)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Erneut versuchen") {
-                Task { await loadData() }
-            }
-            .font(.caption.weight(.bold))
-            .foregroundStyle(.white)
-            .disabled(isLoading)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(errorContainer.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.red.opacity(0.45), lineWidth: 1)
-        )
-    }
-
-    private var emptyStateView: some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 38))
-                .foregroundStyle(emeraldAccent)
-            Text(emptyTitle)
-                .font(.headline)
-                .foregroundStyle(onSurface)
-            Text(emptyDescription)
-                .font(.subheadline)
-                .foregroundStyle(mutedText)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Spacer()
-        }
-    }
+    // MARK: - Empty State Copy
 
     private var emptyTitle: String {
-        switch activeTab {
+        switch store.activeTab {
         case .open: return "Keine offenen Time-Out-Eskalationen"
         case .inProgress: return "Keine Eskalationen in Bearbeitung"
         case .completed: return "Noch keine erledigten Vereinbarungen"
@@ -298,7 +414,7 @@ struct EscalationsSheet: View {
     }
 
     private var emptyDescription: String {
-        switch activeTab {
+        switch store.activeTab {
         case .open: return "Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits bearbeitet."
         case .inProgress: return "Speichern Sie einen Elternkontakt oder Nachholtermin unter „Offen“."
         case .completed: return "Abgeschlossene Elternvereinbarungen erscheinen hier."
@@ -309,7 +425,7 @@ struct EscalationsSheet: View {
 
     private func activeCard(_ item: TimeoutEscalationItem) -> some View {
         let key = item.stableKey
-        let isExpanded = expandedKeys.contains(key)
+        let isExpanded = store.expandedKeys.contains(key)
         let isSubmitting = submittingKey == key
         let draft = draftFor(item)
 
@@ -980,78 +1096,23 @@ struct EscalationsSheet: View {
     // MARK: - State & Networking
 
     private func draftFor(_ item: TimeoutEscalationItem) -> EscalationDraft {
-        if let existing = drafts[item.stableKey] {
-            return existing
-        }
-        return EscalationDraft(
-            contactChannel: item.resolvedContactChannel,
-            contactAttempts: item.resolvedAttempts,
-            contactAttemptsModified: false,
-            scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
-            notes: item.notes ?? "",
-            reopenReason: ""
-        )
+        store.draftFor(item)
     }
 
     private func updateDraft(for item: TimeoutEscalationItem, _ mutate: (inout EscalationDraft) -> Void) {
-        var copy = draftFor(item)
-        mutate(&copy)
-        drafts[item.stableKey] = copy
+        store.updateDraft(for: item, mutate)
     }
 
     private func toggleExpanded(_ item: TimeoutEscalationItem) {
-        let key = item.stableKey
-        if expandedKeys.contains(key) {
-            expandedKeys.remove(key)
-        } else {
-            expandedKeys.insert(key)
-        }
+        store.toggleExpanded(item)
     }
 
     private func loadData(resetDraftsForKeys: Set<String> = []) async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            let response = try await api.getTimeoutEscalations()
-            pendingEscalations = response.pendingEscalations
-            handledEscalations = response.handledEscalations
-            onPendingCountChanged(response.totalPendingCount)
-
-            let allItems = response.pendingEscalations + response.handledEscalations
-            for item in allItems {
-                let key = item.stableKey
-                if drafts[key] == nil || resetDraftsForKeys.contains(key) {
-                    drafts[key] = EscalationDraft(
-                        contactChannel: item.resolvedContactChannel,
-                        contactAttempts: item.resolvedAttempts,
-                        contactAttemptsModified: false,
-                        scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
-                        notes: item.notes ?? "",
-                        reopenReason: ""
-                    )
-                }
-            }
-
-            if !hasLoaded && expandedKeys.isEmpty {
-                if let firstOpen = openItems.first {
-                    expandedKeys.insert(firstOpen.stableKey)
-                }
-                if let firstInProgress = inProgressItems.first {
-                    expandedKeys.insert(firstInProgress.stableKey)
-                }
-            }
-            hasLoaded = true
-        } catch let apiError as APIError {
-            if case .serverError(let status, let msg, _) = apiError, status == 403 {
-                errorMessage = msg
-                onForbidden()
-            } else {
-                errorMessage = apiError.errorDescription ?? "Die Time-Out-Eskalationen konnten nicht geladen werden."
-            }
-        } catch {
-            errorMessage = "Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut."
+        if let pendingCount = await store.loadData(api: api, resetDraftsForKeys: resetDraftsForKeys) {
+            onPendingCountChanged(pendingCount)
+        } else if store.isForbidden {
+            onForbidden()
         }
-        isLoading = false
     }
 
     private func saveProgress(
@@ -1086,7 +1147,7 @@ struct EscalationsSheet: View {
             : nil
 
         submittingKey = key
-        errorMessage = nil
+        store.errorMessage = nil
         do {
             try await api.updateTimeoutEscalation(
                 UpdateTimeoutEscalationRequest(
@@ -1106,21 +1167,22 @@ struct EscalationsSheet: View {
             editingCompletedKey = nil
             await loadData(resetDraftsForKeys: [key])
             if forceCompleted {
-                activeTab = .completed
-            } else if !preserveCompleted && activeTab == .open {
-                activeTab = .inProgress
+                store.activeTab = .completed
+            } else if !preserveCompleted && store.activeTab == .open {
+                store.activeTab = .inProgress
             }
             Haptics.notify(.success)
         } catch let apiError as APIError {
             if case .serverError(let status, let msg, _) = apiError, status == 403 {
-                errorMessage = msg
+                store.errorMessage = msg
+                store.isForbidden = true
                 onForbidden()
             } else {
-                errorMessage = apiError.errorDescription ?? "Fehler beim Speichern der Time-Out-Eskalation."
+                store.errorMessage = apiError.errorDescription ?? "Fehler beim Speichern der Time-Out-Eskalation."
             }
             Haptics.notify(.error)
         } catch {
-            errorMessage = "Fehler beim Speichern der Time-Out-Eskalation."
+            store.errorMessage = "Fehler beim Speichern der Time-Out-Eskalation."
             Haptics.notify(.error)
         }
         submittingKey = nil
@@ -1136,7 +1198,7 @@ struct EscalationsSheet: View {
         let reason: String? = trimmedReason.isEmpty ? nil : String(trimmedReason)
 
         submittingKey = key
-        errorMessage = nil
+        store.errorMessage = nil
         do {
             try await api.updateTimeoutEscalation(
                 UpdateTimeoutEscalationRequest(
@@ -1150,19 +1212,20 @@ struct EscalationsSheet: View {
             reopeningCompletedKey = nil
             editingCompletedKey = nil
             await loadData(resetDraftsForKeys: [key])
-            activeTab = .open
-            expandedKeys.insert(key)
+            store.activeTab = .open
+            store.expandedKeys.insert(key)
             Haptics.notify(.success)
         } catch let apiError as APIError {
             if case .serverError(let status, let msg, _) = apiError, status == 403 {
-                errorMessage = msg
+                store.errorMessage = msg
+                store.isForbidden = true
                 onForbidden()
             } else {
-                errorMessage = apiError.errorDescription ?? "Fehler beim Wiederöffnen der Time-Out-Eskalation."
+                store.errorMessage = apiError.errorDescription ?? "Fehler beim Wiederöffnen der Time-Out-Eskalation."
             }
             Haptics.notify(.error)
         } catch {
-            errorMessage = "Fehler beim Wiederöffnen der Time-Out-Eskalation."
+            store.errorMessage = "Fehler beim Wiederöffnen der Time-Out-Eskalation."
             Haptics.notify(.error)
         }
         submittingKey = nil

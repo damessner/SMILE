@@ -541,8 +541,123 @@ class TabViewModelsTest {
 
         val state = vm.uiState.value
         assertNull(state.errorMessage)
+        assertNotNull(state.historyErrorMessage)
+        assertTrue(state.activeLoadState is LoadState.Loaded)
+        assertTrue(state.historyLoadState is LoadState.Error)
         assertEquals(2, state.activeItems.size)
         assertTrue(state.historyItems.isEmpty())
+    }
+
+    @Test
+    fun lernwerkstattHistoryRefreshFailurePreservesLoadedHistoryAndPagination() = runBlocking {
+        var failHistory = false
+        val page1 = TimeoutHistoryPage(
+            items = listOf(
+                TimeoutIncident(
+                    id = "h1",
+                    pupilId = 101,
+                    classId = 2,
+                    sentAt = "2026-11-10T09:00:00Z",
+                    taskAssignment = "Aufgabe 1",
+                    status = "resolved",
+                    pupilName = "Lukas Gruber",
+                ),
+            ),
+            total = 5,
+            limit = 50,
+            offset = 0,
+            hasMore = true,
+        )
+        val api = FakeSmileApi(
+            delayMs = 5L,
+            historyPageProvider = { _ ->
+                if (failHistory) throw RuntimeException("Verlauf vorübergehend nicht erreichbar")
+                page1
+            },
+        )
+        val vm = LernwerkstattViewModel(api)
+
+        vm.ensureInitialLoaded()
+        assertEquals(1, vm.uiState.value.historyItems.size)
+        assertEquals(5, vm.uiState.value.historyTotal)
+        assertTrue(vm.uiState.value.historyHasMore)
+        assertNull(vm.uiState.value.historyErrorMessage)
+        assertTrue(vm.uiState.value.historyLoadState is LoadState.Loaded)
+
+        // Subsequent periodic refresh fails on history -> existing items, total, and hasMore stay intact.
+        failHistory = true
+        vm.loadData()
+
+        val afterRefreshFail = vm.uiState.value
+        assertNull(afterRefreshFail.errorMessage)
+        assertEquals("Verlauf vorübergehend nicht erreichbar", afterRefreshFail.historyErrorMessage)
+        assertEquals(listOf("h1"), afterRefreshFail.historyItems.map { it.id })
+        assertEquals(5, afterRefreshFail.historyTotal)
+        assertTrue(afterRefreshFail.historyHasMore)
+        assertTrue(afterRefreshFail.historyLoadState is LoadState.Loaded)
+        assertEquals(2, afterRefreshFail.activeItems.size)
+
+        // Retry recovers cleanly and clears historyErrorMessage.
+        failHistory = false
+        vm.reloadHistory()
+        assertNull(vm.uiState.value.historyErrorMessage)
+        assertEquals(listOf("h1"), vm.uiState.value.historyItems.map { it.id })
+        assertEquals(5, vm.uiState.value.historyTotal)
+    }
+
+    @Test
+    fun lernwerkstattFilteredEmptyStateDetectsFiltersAndResetsToDefault() = runBlocking {
+        val emptyPage = TimeoutHistoryPage(items = emptyList(), total = 0, limit = 50, offset = 0, hasMore = false)
+        val filledPage = TimeoutHistoryPage(
+            items = listOf(
+                TimeoutIncident(
+                    id = "h1",
+                    pupilId = 101,
+                    classId = 2,
+                    sentAt = "2026-11-10T09:00:00Z",
+                    taskAssignment = "Aufgabe 1",
+                    status = "resolved",
+                    pupilName = "Lukas Gruber",
+                ),
+            ),
+            total = 1,
+            limit = 50,
+            offset = 0,
+            hasMore = false,
+        )
+        var returnEmpty = true
+        val api = FakeSmileApi(
+            delayMs = 5L,
+            historyPageProvider = { _ -> if (returnEmpty) emptyPage else filledPage },
+        )
+        val vm = LernwerkstattViewModel(api)
+
+        vm.ensureInitialLoaded()
+        assertFalse(vm.uiState.value.hasActiveHistoryFilters)
+        assertTrue(vm.uiState.value.historyLoadState is LoadState.Empty)
+
+        vm.updateHistorySearchQuery("Niemand")
+        vm.selectHistoryDatePreset(HistoryDatePreset.DAYS_7)
+        vm.reloadHistory()
+
+        val filtered = vm.uiState.value
+        assertTrue(filtered.hasActiveHistoryFilters)
+        assertTrue(filtered.activeHistoryFilterSummary.contains("Niemand"))
+        assertTrue(filtered.activeHistoryFilterSummary.contains("7 Tage"))
+        assertTrue(filtered.historyLoadState is LoadState.Empty)
+
+        // Reset clears query, restores 48h preset, and reloads history.
+        returnEmpty = false
+        vm.resetHistoryFilters()
+
+        val reset = vm.uiState.value
+        assertEquals("", reset.historySearchQuery)
+        assertEquals(HistoryDatePreset.HOURS_48, reset.historyDatePreset)
+        assertFalse(reset.hasActiveHistoryFilters)
+        assertNull(api.lastHistoryQuery)
+        assertNull(api.lastHistoryFrom)
+        assertTrue(reset.historyLoadState is LoadState.Loaded)
+        assertEquals(1, reset.historyItems.size)
     }
 
     @Test
