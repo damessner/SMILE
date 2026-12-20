@@ -197,4 +197,84 @@ class LiveSyncClientTest {
         assertNotNull(validateNewPassword("ValidPass1234", "Mismatch1234"))
         assertNull(validateNewPassword("ValidPass1234", "ValidPass1234"))
     }
+
+    @Test
+    fun parseRefreshEvent_classifiesTimeoutCardAndEscalationDomains() {
+        val timeoutTypes = listOf(
+            "TIMEOUT_ISSUED",
+            "TIMEOUT_CHECKED_IN",
+            "TIMEOUT_RESOLVED",
+            "TIMEOUT_NO_SHOW",
+            "TIMEOUT_OVERDUE",
+            "TIMEOUT_DELETED",
+        )
+        for (type in timeoutTypes) {
+            val frame = """{"type":"$type","incident":{"id":"inc-1","classId":12}}"""
+            val parsed = LiveSyncEventParser.parseRefreshEvent(frame)
+            assertEquals("Expected TIMEOUT for $type", LiveSyncRefreshDomain.TIMEOUT, parsed?.domain)
+        }
+
+        val cardFrames = listOf(
+            "CARD_ISSUED" to """{"type":"CARD_ISSUED","card":{"id":"c-1","classId":12,"pupilId":4}}""",
+            "CARDS_BULK_ISSUED" to """{"type":"CARDS_BULK_ISSUED","classId":12,"cards":[{"id":"c-1"},{"id":"c-2"}]}""",
+            "CARD_REVOKED" to """{"type":"CARD_REVOKED","cardId":"c-1","pupilId":4}""",
+            "CARDS_BULK_REVOKED" to """{"type":"CARDS_BULK_REVOKED","classId":12,"cardIds":["c-1","c-2"]}""",
+            "CARD_NOTE_UPDATED" to """{"type":"CARD_NOTE_UPDATED","card":{"id":"c-1","classId":12,"note":"Geändert"}}""",
+        )
+        for ((type, frame) in cardFrames) {
+            val parsed = LiveSyncEventParser.parseRefreshEvent(frame)
+            assertEquals("Expected CARD for $type", LiveSyncRefreshDomain.CARD, parsed?.domain)
+        }
+
+        val escalationFrame = """{"type":"TIMEOUT_ESCALATION_UPDATED","pupilId":7,"milestoneCount":3,"status":"scheduled","escalation":{"id":"esc-1","updatedAt":"2026-12-20T09:00:00Z"}}"""
+        val parsedEscalation = LiveSyncEventParser.parseRefreshEvent(escalationFrame)
+        assertEquals(LiveSyncRefreshDomain.ESCALATION, parsedEscalation?.domain)
+
+        assertNull(LiveSyncEventParser.parseRefreshEvent("""{"type":"UNKNOWN_EVENT"}"""))
+    }
+
+    @Test
+    fun messageRouter_deduplicatesDualRoomFramesAcrossAllRefreshDomains() {
+        var now = 10_000L
+        val dedup = LiveSyncDeduplicator(windowMs = 2_000L, clock = { now })
+        val router = LiveSyncMessageRouter(deduplicator = dedup)
+
+        // TIMEOUT_ISSUED sent to both class room and room 999
+        val issuedFrame = """{"type":"TIMEOUT_ISSUED","incident":{"id":"to-10","classId":5,"pupilId":2}}"""
+        assertEquals(
+            LiveSyncRefreshDomain.TIMEOUT,
+            router.process(issuedFrame, currentTeacherId = 1, selectedClassId = 5)?.domain,
+        )
+        now += 50L
+        assertNull(router.process(issuedFrame, currentTeacherId = 1, selectedClassId = 5))
+
+        // Distinct incident ID passes through
+        val otherIssued = """{"type":"TIMEOUT_ISSUED","incident":{"id":"to-11","classId":5,"pupilId":3}}"""
+        assertEquals(
+            LiveSyncRefreshDomain.TIMEOUT,
+            router.process(otherIssued, currentTeacherId = 1, selectedClassId = 5)?.domain,
+        )
+
+        // TIMEOUT_ESCALATION_UPDATED sent to both class room and room 999
+        val escalationFrame = """{"type":"TIMEOUT_ESCALATION_UPDATED","pupilId":2,"milestoneCount":3,"status":"contact_pending","escalation":{"id":"esc-2","updatedAt":"2026-12-20T09:00:00Z"}}"""
+        assertEquals(
+            LiveSyncRefreshDomain.ESCALATION,
+            router.process(escalationFrame, currentTeacherId = 1, selectedClassId = 5)?.domain,
+        )
+        now += 50L
+        assertNull(router.process(escalationFrame, currentTeacherId = 1, selectedClassId = 5))
+
+        // CARD_NOTE_UPDATED duplicate dropped, updated note passes through
+        val cardNote1 = """{"type":"CARD_NOTE_UPDATED","card":{"id":"c-5","classId":5,"pupilId":2,"note":"Erste Notiz"}}"""
+        val cardNote2 = """{"type":"CARD_NOTE_UPDATED","card":{"id":"c-5","classId":5,"pupilId":2,"note":"Zweite Notiz"}}"""
+        assertEquals(
+            LiveSyncRefreshDomain.CARD,
+            router.process(cardNote1, currentTeacherId = 1, selectedClassId = 5)?.domain,
+        )
+        assertNull(router.process(cardNote1, currentTeacherId = 1, selectedClassId = 5))
+        assertEquals(
+            LiveSyncRefreshDomain.CARD,
+            router.process(cardNote2, currentTeacherId = 1, selectedClassId = 5)?.domain,
+        )
+    }
 }

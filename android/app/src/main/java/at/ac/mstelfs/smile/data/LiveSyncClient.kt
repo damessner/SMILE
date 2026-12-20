@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -45,6 +46,23 @@ data class LiveSyncAlert(
 ) {
     val fullMessage: String get() = "$titlePrefix $messageBody"
 }
+
+enum class LiveSyncRefreshDomain {
+    TIMEOUT,
+    CARD,
+    ESCALATION,
+}
+
+data class ParsedLiveSyncRefreshEvent(
+    val type: String,
+    val domain: LiveSyncRefreshDomain,
+    val deduplicationKey: String,
+)
+
+data class LiveSyncRouteResult(
+    val domain: LiveSyncRefreshDomain,
+    val alert: LiveSyncAlert?,
+)
 
 data class ParsedTimeoutEvent(
     val type: String,
@@ -138,8 +156,26 @@ object LiveSyncEventParser {
         "TIMEOUT_NO_SHOW",
         "TIMEOUT_OVERDUE",
         "TIMEOUT_DELETED",
+    )
+
+    val cardRefreshTypes = setOf(
+        "CARD_ISSUED",
+        "CARDS_BULK_ISSUED",
+        "CARD_REVOKED",
+        "CARDS_BULK_REVOKED",
+        "CARD_NOTE_UPDATED",
+    )
+
+    val escalationRefreshTypes = setOf(
         "TIMEOUT_ESCALATION_UPDATED",
     )
+
+    fun refreshDomainFor(type: String): LiveSyncRefreshDomain? = when (type) {
+        in timeoutRefreshTypes -> LiveSyncRefreshDomain.TIMEOUT
+        in cardRefreshTypes -> LiveSyncRefreshDomain.CARD
+        in escalationRefreshTypes -> LiveSyncRefreshDomain.ESCALATION
+        else -> null
+    }
 
     fun parseType(rawMessage: String): String? {
         return try {
@@ -147,6 +183,96 @@ object LiveSyncEventParser {
             root["type"].asTrimmedString()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun parseRefreshEvent(rawMessage: String): ParsedLiveSyncRefreshEvent? {
+        val root = try {
+            json.parseToJsonElement(rawMessage).jsonObject
+        } catch (_: Exception) {
+            return null
+        }
+        val type = root["type"].asTrimmedString() ?: return null
+        val domain = refreshDomainFor(type) ?: return null
+        val key = buildDeduplicationKey(type, domain, root)
+        return ParsedLiveSyncRefreshEvent(
+            type = type,
+            domain = domain,
+            deduplicationKey = key,
+        )
+    }
+
+    private fun buildDeduplicationKey(
+        type: String,
+        domain: LiveSyncRefreshDomain,
+        root: JsonObject,
+    ): String = when (domain) {
+        LiveSyncRefreshDomain.TIMEOUT -> {
+            val incident = root["incident"] as? JsonObject
+            val incidentId = incident?.get("id").asTrimmedString()
+                ?: root["incidentId"].asTrimmedString()
+                ?: root["id"].asTrimmedString()
+            if (!incidentId.isNullOrBlank()) {
+                "$type|$incidentId"
+            } else {
+                val classId = root["classId"].asIntOrNull()
+                    ?: incident?.get("classId").asIntOrNull()
+                    ?: incident?.get("class_id").asIntOrNull()
+                val pupilId = root["pupilId"].asIntOrNull()
+                    ?: incident?.get("pupilId").asIntOrNull()
+                    ?: incident?.get("pupil_id").asIntOrNull()
+                val pupilName = root["pupilName"].asTrimmedString()
+                    ?: incident?.get("pupilName").asTrimmedString()
+                    ?: incident?.get("pupil_name").asTrimmedString()
+                val resolutionNote = root["resolutionNote"].asTrimmedString()
+                    ?: incident?.get("resolutionNote").asTrimmedString()
+                    ?: incident?.get("resolution_note").asTrimmedString()
+                "$type|${classId ?: ""}|${pupilId ?: ""}|${pupilName ?: ""}|${resolutionNote ?: ""}"
+            }
+        }
+        LiveSyncRefreshDomain.ESCALATION -> {
+            val escalation = root["escalation"] as? JsonObject
+            val escalationId = escalation?.get("id").asTrimmedString()
+                ?: root["id"].asTrimmedString()
+            val pupilId = root["pupilId"].asIntOrNull()
+                ?: escalation?.get("pupilId").asIntOrNull()
+                ?: escalation?.get("pupil_id").asIntOrNull()
+            val milestoneCount = root["milestoneCount"].asIntOrNull()
+                ?: escalation?.get("milestoneCount").asIntOrNull()
+                ?: escalation?.get("milestone_count").asIntOrNull()
+            val status = root["status"].asTrimmedString()
+                ?: escalation?.get("status").asTrimmedString()
+            val updatedAt = escalation?.get("updatedAt").asTrimmedString()
+                ?: escalation?.get("updated_at").asTrimmedString()
+                ?: root["updatedAt"].asTrimmedString()
+            "$type|${escalationId ?: ""}|${pupilId ?: ""}|${milestoneCount ?: ""}|${status ?: ""}|${updatedAt ?: ""}"
+        }
+        LiveSyncRefreshDomain.CARD -> {
+            val card = root["card"] as? JsonObject
+            val classId = root["classId"].asIntOrNull()
+                ?: card?.get("classId").asIntOrNull()
+                ?: card?.get("class_id").asIntOrNull()
+            if (type == "CARDS_BULK_ISSUED" || type == "CARDS_BULK_REVOKED") {
+                val ids = (root["cardIds"] as? JsonArray)
+                    ?.mapNotNull { it.asTrimmedString() }
+                    ?: (root["cards"] as? JsonArray)
+                        ?.mapNotNull { (it as? JsonObject)?.get("id").asTrimmedString() }
+                    ?: emptyList()
+                val joinedIds = ids.sorted().joinToString(",")
+                "$type|${classId ?: ""}|$joinedIds"
+            } else {
+                val cardId = card?.get("id").asTrimmedString()
+                    ?: root["cardId"].asTrimmedString()
+                    ?: root["id"].asTrimmedString()
+                val pupilId = root["pupilId"].asIntOrNull()
+                    ?: card?.get("pupilId").asIntOrNull()
+                    ?: card?.get("pupil_id").asIntOrNull()
+                val updatedAt = card?.get("updatedAt").asTrimmedString()
+                    ?: card?.get("updated_at").asTrimmedString()
+                val note = card?.get("note").asTrimmedString()
+                    ?: root["note"].asTrimmedString()
+                "$type|${cardId ?: ""}|${classId ?: ""}|${pupilId ?: ""}|${updatedAt ?: ""}|${note ?: ""}"
+            }
         }
     }
 
@@ -298,6 +424,44 @@ class LiveSyncDeduplicator(
                 "${event.type}|${event.classId ?: ""}|${event.pupilName ?: ""}|${event.resolutionNote ?: ""}"
             }
         }
+
+        fun keyFor(event: ParsedLiveSyncRefreshEvent): String = event.deduplicationKey
+    }
+}
+
+/**
+ * Routes incoming WebSocket frames through dual-room deduplication, alert targeting,
+ * and domain classification (timeout, card, or escalation).
+ */
+class LiveSyncMessageRouter(
+    private val deduplicator: LiveSyncDeduplicator = LiveSyncDeduplicator(),
+    private val reconciler: TimeoutNoShowReconciler = TimeoutNoShowReconciler(),
+) {
+    fun process(
+        rawMessage: String,
+        currentTeacherId: Int?,
+        selectedClassId: Int?,
+    ): LiveSyncRouteResult? {
+        val refreshEvent = LiveSyncEventParser.parseRefreshEvent(rawMessage) ?: return null
+        if (deduplicator.isDuplicate(LiveSyncDeduplicator.keyFor(refreshEvent))) {
+            return null
+        }
+
+        val parsed = LiveSyncEventParser.parseTimeoutEvent(rawMessage)
+        val alert = if (parsed != null) {
+            if (parsed.type == "TIMEOUT_NO_SHOW") {
+                reconciler.markLiveNoShowAlerted(parsed.incidentId)
+            }
+            LiveSyncEventParser.toAlertIfTargeted(
+                event = parsed,
+                currentTeacherId = currentTeacherId,
+                selectedClassId = selectedClassId,
+            )
+        } else {
+            null
+        }
+
+        return LiveSyncRouteResult(domain = refreshEvent.domain, alert = alert)
     }
 }
 
@@ -382,16 +546,23 @@ class TimeoutNoShowReconciler {
  */
 class LiveSyncClient(
     private val api: ApiClient,
+    private val deduplicator: LiveSyncDeduplicator = LiveSyncDeduplicator(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val deduplicator = LiveSyncDeduplicator()
     private val reconciler = TimeoutNoShowReconciler()
+    private val router = LiveSyncMessageRouter(deduplicator = deduplicator, reconciler = reconciler)
 
     private val _currentAlert = MutableStateFlow<LiveSyncAlert?>(null)
     val currentAlert: StateFlow<LiveSyncAlert?> = _currentAlert.asStateFlow()
 
     private val _timeoutRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val timeoutRefreshEvents: SharedFlow<Unit> = _timeoutRefreshEvents.asSharedFlow()
+
+    private val _cardRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val cardRefreshEvents: SharedFlow<Unit> = _cardRefreshEvents.asSharedFlow()
+
+    private val _escalationRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val escalationRefreshEvents: SharedFlow<Unit> = _escalationRefreshEvents.asSharedFlow()
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
@@ -587,29 +758,19 @@ class LiveSyncClient(
         socket.send(frame)
     }
 
-    private fun handleMessage(text: String) {
-        val type = LiveSyncEventParser.parseType(text) ?: return
+    internal fun handleMessage(text: String) {
+        val result = router.process(
+            rawMessage = text,
+            currentTeacherId = currentUser?.teacherId,
+            selectedClassId = selectedClassId,
+        ) ?: return
 
-        val parsed = LiveSyncEventParser.parseTimeoutEvent(text)
-        if (parsed != null) {
-            if (deduplicator.isDuplicate(LiveSyncDeduplicator.keyFor(parsed))) {
-                return
-            }
-            if (parsed.type == "TIMEOUT_NO_SHOW") {
-                reconciler.markLiveNoShowAlerted(parsed.incidentId)
-            }
-            val alert = LiveSyncEventParser.toAlertIfTargeted(
-                event = parsed,
-                currentTeacherId = currentUser?.teacherId,
-                selectedClassId = selectedClassId,
-            )
-            if (alert != null) {
-                showAlert(alert)
-            }
-        }
+        result.alert?.let { showAlert(it) }
 
-        if (type in LiveSyncEventParser.timeoutRefreshTypes) {
-            _timeoutRefreshEvents.tryEmit(Unit)
+        when (result.domain) {
+            LiveSyncRefreshDomain.TIMEOUT -> _timeoutRefreshEvents.tryEmit(Unit)
+            LiveSyncRefreshDomain.CARD -> _cardRefreshEvents.tryEmit(Unit)
+            LiveSyncRefreshDomain.ESCALATION -> _escalationRefreshEvents.tryEmit(Unit)
         }
     }
 

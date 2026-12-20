@@ -116,4 +116,38 @@ final class EscalationsTests: XCTestCase {
         XCTAssertEqual(reopened?.resolvedStatus, .open)
         XCTAssertEqual(reopened?.reopenReason, "Termin versäumt")
     }
+
+    @MainActor
+    func testLiveEscalationReloadGuardAndDraftPreservation() {
+        XCTAssertTrue(EscalationsSheet.shouldReloadOnLiveUpdate(submittingKey: nil))
+        XCTAssertFalse(EscalationsSheet.shouldReloadOnLiveUpdate(submittingKey: "1:3"))
+
+        let demo = DemoReviewService()
+        let initial = demo.getTimeoutEscalations()
+        let allItems = initial.pendingEscalations + initial.handledEscalations
+        guard allItems.count >= 2 else {
+            XCTFail("Expected at least two escalation fixtures")
+            return
+        }
+
+        let editedItem = allItems[0]
+        let colleagueItem = allItems[1]
+        let unsavedDraft = EscalationDraft(
+            contactChannel: .email,
+            contactAttempts: 2,
+            contactAttemptsModified: true,
+            scheduledDate: nil,
+            notes: "Ungespeicherter Entwurf",
+            reopenReason: ""
+        )
+
+        let merged = EscalationsSheet.mergeDrafts(
+            existing: [editedItem.stableKey: unsavedDraft],
+            items: allItems
+        )
+
+        XCTAssertEqual(merged[editedItem.stableKey], unsavedDraft)
+        XCTAssertNotNil(merged[colleagueItem.stableKey])
+        XCTAssertEqual(merged[colleagueItem.stableKey]?.notes, colleagueItem.notes ?? "")
+    }
 }

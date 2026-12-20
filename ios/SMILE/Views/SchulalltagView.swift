@@ -50,10 +50,12 @@ struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
     var refreshTick: Int = 0
+    var cardRefreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
     var onSelectedClassChanged: (Int?) -> Void = { _ in }
 
     @State private var lastHandledRefreshTick = 0
+    @State private var lastHandledCardRefreshTick = 0
 
     @State private var classes: [SchoolClass] = []
     @State private var selectedClassId: Int?
@@ -472,6 +474,13 @@ struct SchulalltagView: View {
             guard refreshTick > lastHandledRefreshTick else { return }
             lastHandledRefreshTick = refreshTick
             await refreshFromServer()
+        }
+        .task(id: cardRefreshTick) {
+            guard cardRefreshTick > lastHandledCardRefreshTick else { return }
+            lastHandledCardRefreshTick = cardRefreshTick
+            if let cid = selectedClassId {
+                await loadClassDetails(classId: cid, includeActiveTimeouts: false)
+            }
         }
         .task(id: classAbsences.isEmpty) {
             // Re-evaluate active absence windows every 60s while visible.

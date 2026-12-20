@@ -13,6 +13,7 @@ struct MainTabView: View {
     @State private var escalationsForbidden = false
     @State private var showEscalationsSheet = false
     @State private var schulalltagRefreshTick: Int = 0
+    @State private var schulalltagCardRefreshTick: Int = 0
     @State private var lernwerkstattRefreshTick: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
@@ -39,6 +40,7 @@ struct MainTabView: View {
                 SchulalltagView(
                     user: user,
                     refreshTick: schulalltagRefreshTick,
+                    cardRefreshTick: schulalltagCardRefreshTick,
                     onActiveCountChanged: { count in activeTimeoutCount = count },
                     onSelectedClassChanged: { classId in
                         selectedClassId = classId
@@ -103,6 +105,7 @@ struct MainTabView: View {
             EscalationsSheet(
                 isReadOnly: user.viewAs == true,
                 readOnlyUsername: user.actUsername ?? user.username,
+                liveRefreshTick: liveSync.escalationRefreshTick,
                 onPendingCountChanged: { count in
                     pendingEscalationCount = count
                 },
@@ -142,7 +145,25 @@ struct MainTabView: View {
         }
         .onChange(of: liveSync.timeoutRefreshTick) { _, _ in
             Task {
-                await refreshActiveBadge()
+                await MainTabPollingScheduler.dispatchTimeoutLiveRefresh(
+                    for: selectedTab,
+                    onSchulalltag: { schulalltagRefreshTick += 1 },
+                    onLernwerkstatt: { lernwerkstattRefreshTick += 1 },
+                    onRefreshEscalationsBadge: { await refreshEscalationsBadge() },
+                    onRefreshAllBadges: { await refreshActiveBadge() }
+                )
+            }
+        }
+        .onChange(of: liveSync.cardRefreshTick) { _, _ in
+            MainTabPollingScheduler.dispatchCardLiveRefresh(
+                for: selectedTab,
+                onSchulalltagCards: { schulalltagCardRefreshTick += 1 }
+            )
+        }
+        .onChange(of: liveSync.escalationRefreshTick) { _, _ in
+            guard !showEscalationsSheet else { return }
+            Task {
+                await refreshEscalationsBadge()
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -234,23 +255,26 @@ struct MainTabView: View {
         )
     }
 
+    private func refreshEscalationsBadge() async {
+        guard canShowEscalations else { return }
+        do {
+            let res = try await api.getTimeoutEscalations()
+            pendingEscalationCount = res.totalPendingCount
+        } catch let apiError as APIError {
+            if case .serverError(let status, _, _) = apiError, status == 403 {
+                escalationsForbidden = true
+                pendingEscalationCount = 0
+            }
+        } catch {
+            // Keep previous badge on transient network errors
+        }
+    }
+
     private func refreshActiveBadge() async {
         if let active = try? await api.getActiveTimeouts() {
             activeTimeoutCount = active.count
         }
-        if canShowEscalations {
-            do {
-                let res = try await api.getTimeoutEscalations()
-                pendingEscalationCount = res.totalPendingCount
-            } catch let apiError as APIError {
-                if case .serverError(let status, _, _) = apiError, status == 403 {
-                    escalationsForbidden = true
-                    pendingEscalationCount = 0
-                }
-            } catch {
-                // Keep previous badge on transient network errors
-            }
-        }
+        await refreshEscalationsBadge()
     }
 }
 
@@ -269,6 +293,34 @@ enum MainTabPollingScheduler {
             onLernwerkstatt()
         case .statistik:
             await onStatistik()
+        }
+    }
+
+    static func dispatchTimeoutLiveRefresh(
+        for tab: MainTabView.AppTab,
+        onSchulalltag: () -> Void,
+        onLernwerkstatt: () -> Void,
+        onRefreshEscalationsBadge: () async -> Void,
+        onRefreshAllBadges: () async -> Void
+    ) async {
+        switch tab {
+        case .schulalltag:
+            onSchulalltag()
+            await onRefreshEscalationsBadge()
+        case .lernwerkstatt:
+            onLernwerkstatt()
+            await onRefreshEscalationsBadge()
+        case .statistik:
+            await onRefreshAllBadges()
+        }
+    }
+
+    static func dispatchCardLiveRefresh(
+        for tab: MainTabView.AppTab,
+        onSchulalltagCards: () -> Void
+    ) {
+        if tab == .schulalltag {
+            onSchulalltagCards()
         }
     }
 

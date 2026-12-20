@@ -146,4 +146,64 @@ final class ForegroundPollingTests: XCTestCase {
         XCTAssertEqual(spy.loadedTimetable?.weekLessonsCount, 10)
         XCTAssertEqual(spy.reportedBadgeCounts, [activeTimeouts.count])
     }
+
+    func testTimeoutLiveRefreshDispatchesActiveTabWithoutDuplicateActiveTimeoutsFetch() async {
+        var schulalltagTicks = 0
+        var lernwerkstattTicks = 0
+        var escalationsBadgeCalls = 0
+        var allBadgesCalls = 0
+
+        await MainTabPollingScheduler.dispatchTimeoutLiveRefresh(
+            for: .schulalltag,
+            onSchulalltag: { schulalltagTicks += 1 },
+            onLernwerkstatt: { lernwerkstattTicks += 1 },
+            onRefreshEscalationsBadge: { escalationsBadgeCalls += 1 },
+            onRefreshAllBadges: { allBadgesCalls += 1 }
+        )
+        XCTAssertEqual(schulalltagTicks, 1)
+        XCTAssertEqual(lernwerkstattTicks, 0)
+        XCTAssertEqual(escalationsBadgeCalls, 1)
+        XCTAssertEqual(allBadgesCalls, 0)
+
+        await MainTabPollingScheduler.dispatchTimeoutLiveRefresh(
+            for: .lernwerkstatt,
+            onSchulalltag: { schulalltagTicks += 1 },
+            onLernwerkstatt: { lernwerkstattTicks += 1 },
+            onRefreshEscalationsBadge: { escalationsBadgeCalls += 1 },
+            onRefreshAllBadges: { allBadgesCalls += 1 }
+        )
+        XCTAssertEqual(schulalltagTicks, 1)
+        XCTAssertEqual(lernwerkstattTicks, 1)
+        XCTAssertEqual(escalationsBadgeCalls, 2)
+        XCTAssertEqual(allBadgesCalls, 0)
+
+        await MainTabPollingScheduler.dispatchTimeoutLiveRefresh(
+            for: .statistik,
+            onSchulalltag: { schulalltagTicks += 1 },
+            onLernwerkstatt: { lernwerkstattTicks += 1 },
+            onRefreshEscalationsBadge: { escalationsBadgeCalls += 1 },
+            onRefreshAllBadges: { allBadgesCalls += 1 }
+        )
+        XCTAssertEqual(schulalltagTicks, 1)
+        XCTAssertEqual(lernwerkstattTicks, 1)
+        XCTAssertEqual(escalationsBadgeCalls, 2)
+        XCTAssertEqual(allBadgesCalls, 1)
+    }
+
+    func testCardLiveRefreshDispatchesOnlyWhenSchulalltagTabIsActive() {
+        var cardTicks = 0
+
+        MainTabPollingScheduler.dispatchCardLiveRefresh(for: .schulalltag) {
+            cardTicks += 1
+        }
+        XCTAssertEqual(cardTicks, 1)
+
+        MainTabPollingScheduler.dispatchCardLiveRefresh(for: .lernwerkstatt) {
+            cardTicks += 1
+        }
+        MainTabPollingScheduler.dispatchCardLiveRefresh(for: .statistik) {
+            cardTicks += 1
+        }
+        XCTAssertEqual(cardTicks, 1)
+    }
 }

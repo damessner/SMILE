@@ -78,6 +78,7 @@ import at.ac.mstelfs.smile.data.TimeoutEscalationItem
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -109,6 +110,7 @@ fun EscalationsSheetContent(
     onPendingCountChanged: (Int) -> Unit,
     onForbidden: () -> Unit,
     onDismiss: () -> Unit,
+    escalationRefreshEvents: SharedFlow<Unit>? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -120,6 +122,15 @@ fun EscalationsSheetContent(
         val count = viewModel.loadData()
         if (count != null) {
             onPendingCountChanged(count)
+        }
+    }
+
+    LaunchedEffect(viewModel, escalationRefreshEvents) {
+        escalationRefreshEvents?.collect {
+            val count = viewModel.reloadIfIdle()
+            if (count != null) {
+                onPendingCountChanged(count)
+            }
         }
     }
 

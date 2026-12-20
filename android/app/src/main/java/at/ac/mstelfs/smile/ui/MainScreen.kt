@@ -123,6 +123,32 @@ internal suspend fun dispatchMainPollingTick(
     }
 }
 
+internal suspend fun dispatchTimeoutLiveRefresh(
+    selectedTab: AppTab,
+    onRefreshVisibleTab: () -> Unit,
+    refreshEscalationsBadge: suspend () -> Unit,
+    refreshActiveBadge: suspend () -> Unit,
+) {
+    when (selectedTab) {
+        AppTab.Schulalltag, AppTab.Lernwerkstatt -> {
+            onRefreshVisibleTab()
+            refreshEscalationsBadge()
+        }
+        AppTab.Statistik -> {
+            refreshActiveBadge()
+        }
+    }
+}
+
+internal fun dispatchCardLiveRefresh(
+    selectedTab: AppTab,
+    onRefreshSchulalltagCards: () -> Unit,
+) {
+    if (selectedTab == AppTab.Schulalltag) {
+        onRefreshSchulalltagCards()
+    }
+}
+
 internal suspend fun runLifecycleAwarePolling(
     lifecycle: Lifecycle,
     intervalMs: Long = 30_000L,
@@ -188,6 +214,7 @@ fun MainScreen(api: ApiClient, user: User) {
     var escalationsForbidden by remember(sessionKey) { mutableStateOf(false) }
     var showEscalationsSheet by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    var schulalltagCardRefreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     var showOutboxSheet by remember { mutableStateOf(false) }
@@ -214,10 +241,7 @@ fun MainScreen(api: ApiClient, user: User) {
         }
     }
 
-    suspend fun refreshActiveBadge() {
-        try {
-            activeTimeoutCount = api.getActiveTimeouts().size
-        } catch (_: Exception) { /* keep old badge on transient errors */ }
+    suspend fun refreshEscalationsBadge() {
         if ((user.isSchoolLeadership || isDemoMode) && !escalationsForbidden) {
             try {
                 pendingEscalationCount = api.getTimeoutEscalations().totalPendingCount
@@ -230,6 +254,13 @@ fun MainScreen(api: ApiClient, user: User) {
         }
     }
 
+    suspend fun refreshActiveBadge() {
+        try {
+            activeTimeoutCount = api.getActiveTimeouts().size
+        } catch (_: Exception) { /* keep old badge on transient errors */ }
+        refreshEscalationsBadge()
+    }
+
     // Keep WebSocket subscribed to the currently viewed class (and room 999).
     LaunchedEffect(liveSync, selectedClassId) {
         liveSync.updateSelectedClass(selectedClassId)
@@ -238,8 +269,31 @@ fun MainScreen(api: ApiClient, user: User) {
     // Refresh views and badge whenever a live timeout broadcast arrives.
     LaunchedEffect(liveSync) {
         liveSync.timeoutRefreshEvents.collect {
-            refreshTrigger++
-            refreshActiveBadge()
+            dispatchTimeoutLiveRefresh(
+                selectedTab = selectedTab,
+                onRefreshVisibleTab = { refreshTrigger++ },
+                refreshEscalationsBadge = ::refreshEscalationsBadge,
+                refreshActiveBadge = ::refreshActiveBadge,
+            )
+        }
+    }
+
+    // Refresh only the visible Schulalltag class view when a card broadcast arrives.
+    LaunchedEffect(liveSync) {
+        liveSync.cardRefreshEvents.collect {
+            dispatchCardLiveRefresh(
+                selectedTab = selectedTab,
+                onRefreshSchulalltagCards = { schulalltagCardRefreshTrigger++ },
+            )
+        }
+    }
+
+    // Refresh escalations badge when a colleague updates an escalation while the sheet is closed.
+    LaunchedEffect(liveSync) {
+        liveSync.escalationRefreshEvents.collect {
+            if (!showEscalationsSheet) {
+                refreshEscalationsBadge()
+            }
         }
     }
 
@@ -486,7 +540,13 @@ fun MainScreen(api: ApiClient, user: User) {
             }
             val isReadOnly = user.viewAs == true
             when (selectedTab) {
-                AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
+                AppTab.Schulalltag -> SchulalltagScreen(
+                    api,
+                    user,
+                    schulalltagViewModel,
+                    refreshTrigger = refreshTrigger,
+                    cardRefreshTrigger = schulalltagCardRefreshTrigger,
+                )
                 AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
                 AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
@@ -509,6 +569,7 @@ fun MainScreen(api: ApiClient, user: User) {
                     pendingEscalationCount = 0
                 },
                 onDismiss = { showEscalationsSheet = false },
+                escalationRefreshEvents = liveSync.escalationRefreshEvents,
             )
         }
     }
