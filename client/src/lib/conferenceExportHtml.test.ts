@@ -147,6 +147,70 @@ describe('buildConferenceExportHtml', () => {
 
     expect(html).toContain('Keine Schüler*innen in dieser Klasse eingetragen.');
   });
+
+  it('hides the Konferenz-Beschluss column under before filter', () => {
+    const html = buildConferenceExportHtml({
+      classes: [klass({ pupils: [pupil({ confirmedRank: 'Meister' })] })],
+      filterLabel: 'Vorkonferenz-Übersicht (Voten)',
+      generatedAt: '12.10.2026, 18:00 Uhr',
+      exportFilter: 'before',
+    });
+
+    expect(html).not.toContain('<th>Konferenz-Beschluss</th>');
+    expect(html).toContain('<th>Vorschlag</th>');
+    expect(html).toContain('<th>Voten je Kategorie (Lehrkräfte)</th>');
+    expect(html).not.toContain('✓ Meister');
+  });
+
+  it('renders confirmed-only columns and empty-state notice under after filter', () => {
+    const emptyConfirmedHtml = buildConferenceExportHtml({
+      classes: [klass({ pupils: [], totalPupils: 3, confirmedCount: 0, openDecisionCount: 3 })],
+      filterLabel: 'Konferenz-Abschlussprotokoll',
+      generatedAt: '19.06.2026, 14:30 Uhr',
+      exportFilter: 'after',
+    });
+
+    expect(emptyConfirmedHtml).toContain(
+      'Noch keine bestätigten Konferenz-Beschlüsse für diese Klasse vorhanden.',
+    );
+    expect(emptyConfirmedHtml).toContain('Klassenstatistik (0 bestätigte Beschlüsse · 3 offen)');
+    expect(emptyConfirmedHtml).not.toContain('<th>Vorschlag</th>');
+    expect(emptyConfirmedHtml).not.toContain('<th>Voten je Kategorie (Lehrkräfte)</th>');
+    expect(emptyConfirmedHtml).toContain('<th>Konferenz-Beschluss</th>');
+  });
+
+  it('renders live round metadata formatted in de-AT without hardcoded 2026/27 dates', () => {
+    const html = buildConferenceExportHtml({
+      classes: [klass()],
+      filterLabel: 'Konferenz-Abschlussprotokoll',
+      generatedAt: '19.06.2026, 14:30 Uhr',
+      exportFilter: 'after',
+      roundName: '2. Semester 2025/26',
+      submissionDeadline: '2026-06-15T12:00:00.000Z',
+      officialConferenceDate: '2026-06-19T12:00:00.000Z',
+    });
+
+    expect(html).toContain('2. Semester 2025/26');
+    expect(html).toContain('15.06.2026');
+    expect(html).toContain('19.06.2026');
+    expect(html).not.toContain('2026/27');
+    expect(html).not.toContain('30.10.2026');
+    expect(html).not.toContain('03.11.2026');
+  });
+
+  it('uses natural multi-page print pagination CSS instead of 275mm fixed height', () => {
+    const html = buildConferenceExportHtml({
+      classes: [klass()],
+      filterLabel: 'Konferenzprotokoll & Votenübersicht',
+      generatedAt: '19.06.2026, 14:30 Uhr',
+    });
+
+    expect(html).not.toContain('275mm');
+    expect(html).toContain('thead { display: table-header-group; }');
+    expect(html).toContain('tr { page-break-inside: avoid; break-inside: avoid; }');
+    expect(html).toContain('Klassenvorstand: ____________________');
+    expect(html).toContain('Konferenzleitung: ____________________');
+  });
 });
 
 function summaryPupil(overrides: Partial<ConferencePupilSummary> = {}): ConferencePupilSummary {
@@ -347,6 +411,126 @@ describe('buildConferenceExportClass', () => {
       totalPupils: 0,
       confirmedCount: 0,
       openDecisionCount: 0,
+      pctLehrling: 0,
+      pctGeselle: 0,
+      pctMeister: 0,
+      pupils: [],
+    });
+  });
+
+  it('computes rank totals strictly from suggestedRank under before filter', () => {
+    const result = buildConferenceExportClass(
+      {
+        classInfo: { id: 40, name: '4A', headTeacher1: 'HUB' },
+        totalClassTeachers: 6,
+        summary: [
+          summaryPupil({
+            id: 1,
+            fullName: 'Lena Gruber',
+            isConfirmed: true,
+            suggestedRank: 'Geselle',
+            finalRank: 'Meister',
+          }),
+          summaryPupil({
+            id: 2,
+            fullName: 'Lukas Hofer',
+            isConfirmed: false,
+            suggestedRank: 'Lehrling',
+            finalRank: null,
+          }),
+        ],
+      },
+      'before',
+    );
+
+    expect(result).toMatchObject({
+      totalPupils: 2,
+      confirmedCount: 1,
+      openDecisionCount: 1,
+      lehrlingCount: 1,
+      geselleCount: 1,
+      meisterCount: 0,
+      pctLehrling: 50,
+      pctGeselle: 50,
+      pctMeister: 0,
+    });
+    expect(result.pupils).toHaveLength(2);
+  });
+
+  it('filters to confirmed pupils and counts strictly from finalRank under after filter', () => {
+    const result = buildConferenceExportClass(
+      {
+        classInfo: { id: 41, name: '4A', headTeacher1: 'HUB' },
+        totalClassTeachers: 6,
+        summary: [
+          summaryPupil({
+            id: 1,
+            fullName: 'Unconfirmed Pupil',
+            isConfirmed: false,
+            suggestedRank: 'Lehrling',
+            finalRank: null,
+          }),
+          summaryPupil({
+            id: 2,
+            fullName: 'Lena Gruber',
+            isConfirmed: true,
+            suggestedRank: 'Geselle',
+            finalRank: 'Meister',
+          }),
+          summaryPupil({
+            id: 3,
+            fullName: 'Tobias Mayer',
+            isConfirmed: true,
+            suggestedRank: 'Lehrling',
+            finalRank: 'Geselle',
+          }),
+        ],
+      },
+      'after',
+    );
+
+    expect(result).toMatchObject({
+      totalPupils: 3,
+      confirmedCount: 2,
+      openDecisionCount: 1,
+      lehrlingCount: 0,
+      geselleCount: 1,
+      meisterCount: 1,
+      pctLehrling: 0,
+      pctGeselle: 50,
+      pctMeister: 50,
+    });
+    expect(result.pupils.map((p) => ({ index: p.index, name: p.name }))).toEqual([
+      { index: 1, name: 'Lena Gruber' },
+      { index: 2, name: 'Tobias Mayer' },
+    ]);
+  });
+
+  it('returns zero counts and empty pupils under after filter when no decisions are confirmed', () => {
+    const result = buildConferenceExportClass(
+      {
+        classInfo: { id: 42, name: '4B', headTeacher1: 'HUB' },
+        totalClassTeachers: 4,
+        summary: [
+          summaryPupil({
+            id: 1,
+            fullName: 'Open Pupil',
+            isConfirmed: false,
+            suggestedRank: 'Meister',
+            finalRank: null,
+          }),
+        ],
+      },
+      'after',
+    );
+
+    expect(result).toMatchObject({
+      totalPupils: 1,
+      confirmedCount: 0,
+      openDecisionCount: 1,
+      lehrlingCount: 0,
+      geselleCount: 0,
+      meisterCount: 0,
       pctLehrling: 0,
       pctGeselle: 0,
       pctMeister: 0,

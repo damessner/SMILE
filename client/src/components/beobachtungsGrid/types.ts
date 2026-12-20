@@ -19,8 +19,6 @@ export interface BeobachtungsGridProps {
     expectedVersion: number,
     subjectCode: string
   ) => void | Promise<void>;
-  onOpenCardDrawer: (pupilId: number, name: string) => void;
-  onOpenKelReport: (pupil: PupilWithData) => void;
   isLockedByConference: boolean;
   canRate?: boolean;
   canAccessRaster?: boolean;
@@ -30,6 +28,7 @@ export interface BeobachtungsGridProps {
   onSubmitPupil?: (pupilId: number, proposedStatus?: string, comment?: string, subjectCode?: string) => Promise<void>;
   onReopenPupil?: (pupilId: number, subjectCode?: string) => Promise<void>;
   onBatchUpdate?: (pupilId: number, items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>, subjectCode?: string) => Promise<void>;
+  onOpenKelReport?: (pupil: PupilWithData) => void;
   currentTeacherId?: number;
 }
 

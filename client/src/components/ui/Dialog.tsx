@@ -56,14 +56,17 @@ export const Dialog: React.FC<DialogProps> = ({
   const hasCustomPadding = Boolean(
     backdropClassName && /(?:^|\s)p[xytrbl]?-/.test(backdropClassName),
   );
+  const hasCustomPanelScroll = Boolean(
+    panelClassName && /(?:^|\s)(?:(?:sm|md|lg|xl|2xl):)?(?:max-h-|overflow-)/.test(panelClassName),
+  );
 
   const content = (
     <div
       id={backdropId}
       className={clsx(
-        'fixed inset-0 scrim flex justify-center',
+        'fixed inset-0 scrim flex justify-center overflow-y-auto',
         !hasCustomZ && 'z-50',
-        !hasCustomPadding && 'p-4',
+        !hasCustomPadding && 'p-2 sm:p-4',
         align === 'sheet' ? 'items-end sm:items-center' : 'items-center',
         backdropClassName,
       )}
@@ -77,7 +80,11 @@ export const Dialog: React.FC<DialogProps> = ({
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className={panelClassName}
+        className={clsx(
+          !hasCustomPanelScroll &&
+            'max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto',
+          panelClassName,
+        )}
       >
         {children}
       </div>

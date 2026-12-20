@@ -112,8 +112,8 @@ describe('WebUntisView', () => {
     });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValue({
       success: true,
+      queued: false,
       requeued: 0,
-      result: { processed: 0, succeeded: 0, retried: 0, failed: 0 },
     });
   });
 
@@ -211,9 +211,11 @@ describe('WebUntisView', () => {
       />,
     );
 
-    // Summary chips
-    expect(await screen.findByText('1x Lehrstoff fehlt')).toBeInTheDocument();
-    expect(screen.getByText('1x Anwesenheit fehlt')).toBeInTheDocument();
+    // Summary chips + accessible day-header StatusIndicator labels
+    const missingLehrstoffLabels = await screen.findAllByText('1x Lehrstoff fehlt');
+    expect(missingLehrstoffLabels.length).toBeGreaterThanOrEqual(2);
+    const missingAttendanceLabels = screen.getAllByText('1x Anwesenheit fehlt');
+    expect(missingAttendanceLabels.length).toBeGreaterThanOrEqual(2);
 
     // Card badges
     expect(screen.getByText('Lehrstoff fehlt')).toBeInTheDocument();
@@ -510,8 +512,8 @@ describe('WebUntisView', () => {
       .mockResolvedValueOnce({ items: [], pendingCount: 0, failedCount: 0 });
     vi.mocked(api.retryWebUntisOutbox).mockResolvedValueOnce({
       success: true,
+      queued: true,
       requeued: 1,
-      result: { processed: 1, succeeded: 1, retried: 0, failed: 0 },
     });
 
     render(

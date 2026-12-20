@@ -110,7 +110,6 @@ export function MainContent({
   onBatchUpdate,
 }: MainContentProps) {
   const {
-    setActiveCardDrawer,
     setActiveKelPupil,
     setKelBatchModalOpen,
     setTeacherReportModalOpen,
@@ -250,6 +249,7 @@ export function MainContent({
           onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
           onOpenClassKelReport={() => setKelBatchModalOpen(true)}
           onManageBehaviorTags={() => modals.setBehaviorTagManagerOpen(true)}
+          onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
         />
       );
     }
@@ -327,8 +327,6 @@ export function MainContent({
               onSendFocus={grid.onSendFocus}
               onSendBlur={grid.onSendBlur}
               onRate={grid.onRate}
-              onOpenCardDrawer={(pupilId, name) => setActiveCardDrawer({ pupilId, name })}
-              onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
               isLockedByConference={isLockedByConference}
               canRate={canRateCurrentClass}
               canAccessRaster={currentClass?.canAccessRaster}
@@ -338,6 +336,7 @@ export function MainContent({
               onSubmitPupil={onSubmitPupil}
               onReopenPupil={onReopenPupil}
               onBatchUpdate={onBatchUpdate}
+              onOpenKelReport={(pupil) => setActiveKelPupil(pupil)}
               currentTeacherId={currentUser.teacherId}
             />
           </Suspense>

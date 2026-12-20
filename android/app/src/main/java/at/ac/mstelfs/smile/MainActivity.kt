@@ -1,6 +1,8 @@
 package at.ac.mstelfs.smile
 
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.enableEdgeToEdge
@@ -19,7 +21,10 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val api = (application as SmileApplication).apiClient
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(getColor(R.color.background)),
+        )
         setContent {
             SmileTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {

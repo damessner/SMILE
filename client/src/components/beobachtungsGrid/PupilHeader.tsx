@@ -5,6 +5,7 @@ import { scoreSubject, type AssessmentRank } from '../../lib/pupilItems';
 import type { PupilWithData } from '../../types';
 import type { HoursInfo } from './helpers';
 import type { GridSubject } from './types';
+import { Button } from '../ui/Button';
 import { StatusBanner } from '../ui/StatusBanner';
 
 interface PupilHeaderProps {
@@ -90,15 +91,16 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
                 <span>Eingereicht</span>
               </span>
               {showReopen && canWrite && !isLockedByConference && !isPastDeadline && (
-                <button
-                  type="button"
+                <Button
+                  size="xs"
+                  variant="secondary"
                   onClick={onReopen}
-                  className="px-2 py-0.5 rounded-md bg-surface-2 hover:bg-surface-3 text-caution hover:text-caution border border-amber-400/40 text-2xs font-bold transition flex items-center gap-1"
+                  className="gap-1 bg-surface-2 hover:bg-surface-3 text-caution hover:text-caution border-amber-400/40"
                   title="Einreichung zurücknehmen und Bewertung weiter bearbeiten"
                 >
-                  <RotateCcw className="w-3 h-3 text-caution" />
+                  <RotateCcw className="w-3 h-3 text-caution" aria-hidden="true" />
                   <span>Wieder öffnen</span>
-                </button>
+                </Button>
               )}
               {canWrite && !isLockedByConference && !isPastDeadline && (
                 <span className="text-2xs text-on-surface-muted">Erst zurücknehmen, um zu ändern.</span>
@@ -162,7 +164,7 @@ export const PupilHeader: React.FC<PupilHeaderProps> = ({
           >
             {isAllSubjectsMode ? <Sparkles className="w-3.5 h-3.5 text-caution shrink-0" /> : <BookOpen className="w-3.5 h-3.5 opacity-80 shrink-0" />}
             <span>{isAllSubjectsMode ? '🌟 Gesamtbewertung' : mySubject.name}</span>
-            <span className="font-mono text-2xs opacity-75">
+            <span className="font-mono text-2xs">
               [{isAllSubjectsMode ? mySubjects.map((s) => s.code).join(' + ') : mySubject.code}]
             </span>
           </div>
