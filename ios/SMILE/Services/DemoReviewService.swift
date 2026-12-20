@@ -74,6 +74,7 @@ final class DemoReviewService {
     private var cards: [ClassCardItem] = []
     private var timeouts: [TimeoutIncident] = []
     private var evaluations: [Evaluation] = []
+    private var escalations: [TimeoutEscalationItem] = []
     private var nextIdCounter = 100
 
     private let behaviorTags: [BehaviorTag] = [
@@ -103,6 +104,9 @@ final class DemoReviewService {
         let now = isoString(Date())
         let earlier = isoString(Date().addingTimeInterval(-3600))
         let yesterday = isoString(Date().addingTimeInterval(-86400))
+        let twoDaysAgo = isoString(Date().addingTimeInterval(-2 * 86400))
+        let fourDaysAgo = isoString(Date().addingTimeInterval(-4 * 86400))
+        let tomorrowAfternoon = isoString(Date().addingTimeInterval(86400))
 
         cards = [
             ClassCardItem(
@@ -216,6 +220,159 @@ final class DemoReviewService {
             Evaluation(id: "demo-e-201-d", roundId: "demo-r1", pupilId: 201, classId: 2, subjectCode: "D", teacherId: 1, proposedStatus: "Meister", nextStep: nil, comment: nil, isSubmitted: true, items: [])
         ]
 
+        escalations = [
+            TimeoutEscalationItem(
+                id: nil,
+                pupilId: 104,
+                pupilName: "Probe Noah",
+                classId: 1,
+                className: "3a",
+                milestoneCount: 3,
+                totalTimeouts: 3,
+                status: EscalationStatus.open.rawValue,
+                handledAt: nil,
+                handledByShort: nil,
+                handledByName: nil,
+                notes: nil,
+                parentContactedAt: nil,
+                contactChannel: nil,
+                contactAttempts: 0,
+                scheduledFor: nil,
+                completedAt: nil,
+                reopenedAt: nil,
+                reopenedBy: nil,
+                reopenedByShort: nil,
+                reopenReason: nil,
+                updatedAt: nil,
+                timeoutsHistory: [
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-1",
+                        pupilId: 104,
+                        sentAt: earlier,
+                        taskAssignment: "Arbeitsauftrag S. 42 Nr. 1–4 selbstständig fertigstellen",
+                        status: "active",
+                        resolvedAt: nil,
+                        sentByShort: "MES"
+                    ),
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-1b",
+                        pupilId: 104,
+                        sentAt: twoDaysAgo,
+                        taskAssignment: "Reflexionsbogen ausfüllen",
+                        status: "resolved",
+                        resolvedAt: yesterday,
+                        sentByShort: "HUB"
+                    ),
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-1c",
+                        pupilId: 104,
+                        sentAt: fourDaysAgo,
+                        taskAssignment: "Übungsblatt Bruchrechnen abschließen",
+                        status: "resolved",
+                        resolvedAt: fourDaysAgo,
+                        sentByShort: "MES"
+                    )
+                ]
+            ),
+            TimeoutEscalationItem(
+                id: "demo-esc-202-3",
+                pupilId: 202,
+                pupilName: "Test Jonas",
+                classId: 2,
+                className: "3b",
+                milestoneCount: 3,
+                totalTimeouts: 4,
+                status: EscalationStatus.scheduled.rawValue,
+                handledAt: yesterday,
+                handledByShort: "MED",
+                handledByName: "Schulleitung Demo",
+                notes: "Mutter telefonisch informiert, Nachholtermin vereinbart",
+                parentContactedAt: yesterday,
+                contactChannel: EscalationContactChannel.phone.rawValue,
+                contactAttempts: 1,
+                scheduledFor: tomorrowAfternoon,
+                completedAt: nil,
+                reopenedAt: nil,
+                reopenedBy: nil,
+                reopenedByShort: nil,
+                reopenReason: nil,
+                updatedAt: yesterday,
+                timeoutsHistory: [
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-2",
+                        pupilId: 202,
+                        sentAt: yesterday,
+                        taskAssignment: "Reflexionsbogen ausgefüllt",
+                        status: "resolved",
+                        resolvedAt: earlier,
+                        sentByShort: "MES"
+                    ),
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-2b",
+                        pupilId: 202,
+                        sentAt: twoDaysAgo,
+                        taskAssignment: "Textverständnis S. 18 bearbeiten",
+                        status: "resolved",
+                        resolvedAt: twoDaysAgo,
+                        sentByShort: "SCH"
+                    ),
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-2c",
+                        pupilId: 202,
+                        sentAt: fourDaysAgo,
+                        taskAssignment: "Vokabelübung Unit 3",
+                        status: "resolved",
+                        resolvedAt: fourDaysAgo,
+                        sentByShort: "MAY"
+                    )
+                ]
+            ),
+            TimeoutEscalationItem(
+                id: "demo-esc-102-3",
+                pupilId: 102,
+                pupilName: "Beispiel Lukas",
+                classId: 1,
+                className: "3a",
+                milestoneCount: 3,
+                totalTimeouts: 3,
+                status: EscalationStatus.completed.rawValue,
+                handledAt: yesterday,
+                handledByShort: "MED",
+                handledByName: "Schulleitung Demo",
+                notes: "Elterngespräch und Nachholtermin erfolgreich absolviert",
+                parentContactedAt: twoDaysAgo,
+                contactChannel: EscalationContactChannel.inPerson.rawValue,
+                contactAttempts: 2,
+                scheduledFor: yesterday,
+                completedAt: yesterday,
+                reopenedAt: nil,
+                reopenedBy: nil,
+                reopenedByShort: nil,
+                reopenReason: nil,
+                updatedAt: yesterday,
+                timeoutsHistory: [
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-3a",
+                        pupilId: 102,
+                        sentAt: twoDaysAgo,
+                        taskAssignment: "Mathe-Aufgaben nacharbeiten",
+                        status: "resolved",
+                        resolvedAt: twoDaysAgo,
+                        sentByShort: "MES"
+                    ),
+                    EscalationTimeoutHistoryRow(
+                        id: "demo-to-3b",
+                        pupilId: 102,
+                        sentAt: fourDaysAgo,
+                        taskAssignment: "Deutsch-Arbeitsblatt fertigstellen",
+                        status: "resolved",
+                        resolvedAt: fourDaysAgo,
+                        sentByShort: "HUB"
+                    )
+                ]
+            )
+        ]
+
         nextIdCounter = 100
     }
 
@@ -300,15 +457,6 @@ final class DemoReviewService {
         .sorted { $0.yellow_count > $1.yellow_count }
     }
 
-    func getTimeoutEscalations() -> TimeoutEscalationsResponse {
-        TimeoutEscalationsResponse(
-            pendingEscalations: [],
-            handledEscalations: [],
-            totalPendingCount: 0,
-            readOnly: true
-        )
-    }
-
     func getClassTimeouts(classId: Int) -> [TimeoutIncident] {
         timeouts.filter { $0.class_id == classId }
     }
@@ -319,6 +467,40 @@ final class DemoReviewService {
 
     func getTimeoutHistory() -> [TimeoutIncident] {
         timeouts.filter { $0.status == "resolved" }
+    }
+
+    func getTimeoutHistoryPage(
+        q: String? = nil,
+        from: String? = nil,
+        to: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) -> TimeoutHistoryPage {
+        let needle = q?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = timeouts.filter { item in
+            guard item.status != "active" else { return false }
+            if let needle, !needle.isEmpty {
+                let name = (item.pupil_name ?? "").lowercased()
+                if !name.contains(needle) { return false }
+            }
+            return isInDateRange(item.sent_at, startDate: from, endDate: to)
+        }
+        let safeOffset = max(0, offset)
+        let safeLimit = min(max(1, limit), 200)
+        let pageItems: [TimeoutIncident]
+        if safeOffset < filtered.count {
+            let end = min(filtered.count, safeOffset + safeLimit)
+            pageItems = Array(filtered[safeOffset..<end])
+        } else {
+            pageItems = []
+        }
+        return TimeoutHistoryPage(
+            items: pageItems,
+            total: filtered.count,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + pageItems.count < filtered.count
+        )
     }
 
     func getStatistics(classId: String, startDate: String? = nil, endDate: String? = nil) -> StatisticsResponse {
@@ -795,6 +977,143 @@ final class DemoReviewService {
             items: old.items
         )
     }
+    // MARK: - Timeout Escalations
+
+    func getTimeoutEscalations() -> TimeoutEscalationsResponse {
+        let pending = escalations.filter { $0.resolvedStatus != .completed }
+        let handled = escalations.filter { $0.resolvedStatus == .completed }
+        return TimeoutEscalationsResponse(
+            pendingEscalations: pending,
+            handledEscalations: handled,
+            totalPendingCount: pending.count
+        )
+    }
+
+    func updateTimeoutEscalation(_ payload: UpdateTimeoutEscalationRequest) throws -> EscalationMutationResponse {
+        guard let idx = escalations.firstIndex(where: {
+            $0.pupilId == payload.pupilId && $0.milestoneCount == payload.milestoneCount
+        }) else {
+            throw APIError.serverError(status: 404, message: "Eskalation nicht gefunden.", code: nil)
+        }
+
+        let existing = escalations[idx]
+        let now = isoString(Date())
+        let prevStatus = existing.resolvedStatus
+
+        let nextChannel: String? = payload.includeContactChannel
+            ? payload.contactChannel?.rawValue
+            : existing.contactChannel
+
+        let nextScheduledFor: String? = payload.includeScheduledFor
+            ? {
+                let t = payload.scheduledFor?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return (t?.isEmpty == false) ? t : nil
+            }()
+            : existing.scheduledFor
+
+        var nextAttempts = existing.resolvedAttempts
+        if let explicitAttempts = payload.contactAttempts {
+            nextAttempts = min(100, max(0, explicitAttempts))
+        } else if payload.logContactAttempt == true {
+            nextAttempts += 1
+        } else if payload.includeContactChannel, nextChannel != nil, nextAttempts == 0 {
+            nextAttempts = 1
+        }
+
+        let nextParentContactedAt: String?
+        if payload.includeParentContactedAt {
+            let t = payload.parentContactedAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+            nextParentContactedAt = (t?.isEmpty == false) ? t : nil
+        } else if payload.logContactAttempt == true || (payload.includeContactChannel && nextChannel != nil && existing.parentContactedAt == nil) {
+            nextParentContactedAt = now
+        } else {
+            nextParentContactedAt = existing.parentContactedAt
+        }
+
+        let nextNotes: String? = payload.includeNotes
+            ? {
+                let t = payload.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let t, !t.isEmpty else { return nil }
+                return String(t.prefix(EscalationLimits.maxNotesLength))
+            }()
+            : existing.notes
+
+        let nextStatus: EscalationStatus
+        if let requested = payload.status {
+            nextStatus = requested
+        } else if prevStatus == .completed {
+            nextStatus = .completed
+        } else if nextScheduledFor != nil {
+            nextStatus = .scheduled
+        } else if nextChannel != nil || nextParentContactedAt != nil || nextAttempts > 0 || nextNotes != nil {
+            nextStatus = .contactPending
+        } else {
+            nextStatus = .open
+        }
+
+        let reopening = prevStatus == .completed && nextStatus != .completed
+        let nextCompletedAt: String? = (nextStatus == .completed) ? (existing.completedAt ?? now) : nil
+        let nextReopenedAt: String? = reopening ? now : existing.reopenedAt
+        let nextReopenedByShort: String? = reopening ? demoUser.shortBadge : existing.reopenedByShort
+        let nextReopenReason: String?
+        if reopening || payload.includeReopenReason {
+            let t = payload.reopenReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+            nextReopenReason = (t?.isEmpty == false) ? String(t!.prefix(EscalationLimits.maxReopenReasonLength)) : nil
+        } else {
+            nextReopenReason = existing.reopenReason
+        }
+
+        escalations[idx] = TimeoutEscalationItem(
+            id: existing.id ?? "demo-esc-\(existing.pupilId)-\(existing.milestoneCount)",
+            pupilId: existing.pupilId,
+            pupilName: existing.pupilName,
+            classId: existing.classId,
+            className: existing.className,
+            milestoneCount: existing.milestoneCount,
+            totalTimeouts: existing.totalTimeouts,
+            status: nextStatus.rawValue,
+            handledAt: now,
+            handledByShort: demoUser.shortBadge,
+            handledByName: demoUser.displayName,
+            notes: nextNotes,
+            parentContactedAt: nextParentContactedAt,
+            contactChannel: nextChannel,
+            contactAttempts: nextAttempts,
+            scheduledFor: nextScheduledFor,
+            completedAt: nextCompletedAt,
+            reopenedAt: nextReopenedAt,
+            reopenedBy: existing.reopenedBy,
+            reopenedByShort: nextReopenedByShort,
+            reopenReason: nextReopenReason,
+            updatedAt: now,
+            timeoutsHistory: existing.timeoutsHistory
+        )
+
+        return EscalationMutationResponse(success: true)
+    }
+
+    func acknowledgeTimeoutEscalation(_ payload: AcknowledgeTimeoutEscalationRequest) throws -> EscalationMutationResponse {
+        let trimmedNotes = payload.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = (trimmedNotes?.isEmpty == false)
+            ? String(trimmedNotes!.prefix(EscalationLimits.maxNotesLength))
+            : "Eltern verständigt & Nachholtermin am Nachmittag vereinbart"
+        return try updateTimeoutEscalation(
+            UpdateTimeoutEscalationRequest(
+                pupilId: payload.pupilId,
+                milestoneCount: payload.milestoneCount,
+                status: .completed,
+                contactChannel: payload.contactChannel,
+                includeContactChannel: payload.contactChannel != nil,
+                parentContactedAt: payload.parentContactedAt ?? isoString(Date()),
+                includeParentContactedAt: true,
+                scheduledFor: payload.scheduledFor,
+                includeScheduledFor: payload.scheduledFor != nil,
+                notes: notes,
+                includeNotes: true
+            )
+        )
+    }
+
     // MARK: - Helpers
 
     private func buildPupilWithData(_ seed: DemoPupilSeed) -> PupilWithData {

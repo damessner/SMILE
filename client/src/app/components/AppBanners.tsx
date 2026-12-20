@@ -25,6 +25,7 @@ export interface AppBannersProps {
   retryingWebUntisOutbox?: boolean;
   onRetryWebUntisOutbox?: () => void;
   onOpenWebUntisConnect?: () => void;
+  onOpenWebUntisDrawer?: () => void;
   onOpenQueueDrawer?: () => void;
 }
 
@@ -48,6 +49,7 @@ export function AppBanners({
   retryingWebUntisOutbox = false,
   onRetryWebUntisOutbox,
   onOpenWebUntisConnect,
+  onOpenWebUntisDrawer,
   onOpenQueueDrawer,
 }: AppBannersProps) {
   const [dismissedAlertsKey, setDismissedAlertsKey] = useState<string | null>(null);
@@ -85,7 +87,9 @@ export function AppBanners({
   const firstFailedError =
     webUntisOutbox?.items.find((item) => item.status === 'failed' && item.lastError)?.lastError ??
     null;
-  const showWebUntisRetryAction = Boolean(webUntisAccountConnected && onRetryWebUntisOutbox);
+  const canRetryWebUntis = webUntisOutbox?.canRetryAny ?? webUntisAccountConnected;
+  const showWebUntisDetailsAction = Boolean(onOpenWebUntisDrawer);
+  const showWebUntisRetryAction = Boolean(canRetryWebUntis && onRetryWebUntisOutbox);
   const showWebUntisConnectAction = Boolean(
     onOpenWebUntisConnect && (!webUntisAccountConnected || isWebUntisAuthError(firstFailedError)),
   );
@@ -150,8 +154,17 @@ export function AppBanners({
           liveMode="assertive"
           icon={<AlertTriangle className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />}
           action={
-            showWebUntisRetryAction || showWebUntisConnectAction ? (
+            showWebUntisDetailsAction || showWebUntisRetryAction || showWebUntisConnectAction ? (
               <div className="flex flex-wrap items-center gap-2">
+                {showWebUntisDetailsAction && (
+                  <button
+                    type="button"
+                    onClick={onOpenWebUntisDrawer}
+                    className="pressable focus-ring min-h-[34px] px-3 py-1 rounded-lg border border-hairline-strong bg-surface-1/80 hover:bg-surface-2 text-on-surface font-semibold text-xs transition shrink-0"
+                  >
+                    Details anzeigen
+                  </button>
+                )}
                 {showWebUntisRetryAction && (
                   <button
                     type="button"

@@ -2,14 +2,15 @@ name: SMILE iOS App Build & TestFlight
 
 on:
   push:
-    branches: [main]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-build.yml'
+      - '.github/actions/setup-xcodegen/**'
   pull_request:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-build.yml'
+      - '.github/actions/setup-xcodegen/**'
   workflow_dispatch:
     inputs:
       build_number:

@@ -10,6 +10,9 @@ describe('Checkbox', () => {
     const checkbox = screen.getByRole('checkbox', { name: 'Lena Weber auswählen' });
     expect(checkbox).toHaveAttribute('type', 'button');
     expect(checkbox).toHaveAttribute('aria-checked', 'false');
+    expect(checkbox).toHaveClass('min-w-6', 'min-h-6', 'w-6', 'h-6');
+    expect(checkbox.className).not.toContain('w-5');
+    expect(checkbox.className).not.toContain('h-5');
     expect(checkbox.className).toContain('focus-ring');
     expect(checkbox.className).toContain('border-(--field-border)');
     expect(checkbox.className).toContain('border');

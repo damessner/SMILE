@@ -40,6 +40,8 @@ const dayOfWeek = (() => {
 export const DEMO_USER = {
   id: 'u-med',
   username: 'med',
+  email: 'maria.einfalt@schule.at',
+  hasRecoveryEmail: true,
   role: 'head_teacher',
   teacherId: 7,
   teacher: { id: 7, shortName: 'MED', fullName: 'Maria Einfalt' },
@@ -336,6 +338,12 @@ const STATISTICS = {
     { classId: 3, className: '3a', grade: 3, pupilCount: 23, green: 8, yellow: 3, red: 1, cooldown: 1, timeout: 2, totalCards: 15, totalIncidents: 4 },
     { classId: 4, className: '4c', grade: 4, pupilCount: 21, green: 2, yellow: 1, red: 0, cooldown: 1, timeout: 0, totalCards: 4, totalIncidents: 1 },
   ],
+  tagBreakdown: [
+    { tagId: 'tag-hilfsbereit', targetType: 'green', label: 'Hilfsbereitschaft', isActive: true, count: 14 },
+    { tagId: 'tag-stoerung', targetType: 'yellow', label: 'Unterrichtsstörung', isActive: true, count: 9 },
+    { tagId: 'tag-hausuebung', targetType: 'timeout', label: 'Hausübung vergessen', isActive: true, count: 5 },
+    { tagId: 'tag-elterngespraech', targetType: 'stage_action', label: 'Elterngespräch', isActive: true, count: 3 },
+  ],
   pupilCardStats: [
     { id: 107, fullName: 'Emma Pichler', classId: 3, className: '3a', grade: 3, green: 0, yellow: 1, red: 1, timeout: 1, cooldown: 0, total: 3, stage: { level: -5, title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', type: 'red' }, trend14d: { prev: 1, curr: 3, delta: 2 }, lastAction: { date: new Date(Date.now() - 2 * 86400000).toISOString(), stageLevel: -5, stageTitle: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', status: 'pending', notes: 'Elterngespräch vereinbart' } },
     { id: 103, fullName: 'Anna Hofer', classId: 3, className: '3a', grade: 3, green: 1, yellow: 2, red: 0, timeout: 1, cooldown: 0, total: 4, stage: { level: -5, title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft', type: 'red' }, trend14d: { prev: 3, curr: 1, delta: -2 }, lastAction: null },
@@ -413,7 +421,47 @@ const FIXTURES: Record<string, unknown> = {
   getYellowCardAlerts: [{ pupil_id: 108, pupil_name: 'Lukas Gruber', class_id: 3, class_name: '3a', yellow_count: 2 }],
   getCurrentTimetable: TIMETABLE,
   getActiveTimeouts: ACTIVE_TIMEOUTS,
-  getTimeoutHistory: TIMEOUT_HISTORY,
+  getTimeoutHistory: (params?: {
+    q?: string;
+    classId?: number;
+    kind?: 'timeout' | 'cooldown';
+    limit?: number;
+    offset?: number;
+    includeMeta?: boolean;
+  }) => {
+    let items = [...TIMEOUT_HISTORY];
+    if (params?.q?.trim()) {
+      const needle = params.q.trim().toLowerCase();
+      items = items.filter((item) => item.pupil_name.toLowerCase().includes(needle));
+    }
+    if (params?.classId !== undefined) {
+      items = items.filter((item) => item.class_id === params.classId);
+    }
+    if (params?.kind) {
+      items = items.filter((item) => item.kind === params.kind);
+    }
+    const limit = params?.limit ?? 50;
+    const offset = params?.offset ?? 0;
+    const pageItems = items.slice(offset, offset + limit);
+    if (params?.includeMeta) {
+      return {
+        items: pageItems,
+        total: items.length,
+        limit,
+        offset,
+        hasMore: offset + pageItems.length < items.length,
+      };
+    }
+    return pageItems;
+  },
+  exportTimeoutHistoryCsv: () => ({
+    blob: new Blob(
+      ['\ufeff"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"\r\n'],
+      { type: 'text/csv;charset=utf-8' },
+    ),
+    filename: `lernwerkstatt_verlauf_${new Date().toISOString().slice(0, 10)}.csv`,
+    truncated: false,
+  }),
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
   getTimeoutEscalations: {
     totalPendingCount: 1,
@@ -488,17 +536,61 @@ const FIXTURES: Record<string, unknown> = {
         period: 4,
         status: 'resolved',
       },
+      {
+        id: 'demo-act-1',
+        source: 'action' as const,
+        type: 'stage_action' as const,
+        pupilId: 107,
+        pupilName: 'Emma Pichler',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'MED',
+        tagId: 'tag-elterngespraech',
+        tagLabel: 'Elterngespräch',
+        stageTitle: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft',
+        note: 'Gespräch mit Eltern zur Lernvereinbarung',
+        timestamp: new Date(2026, 10, 5, 10, 15, 0).toISOString(),
+        weekday: 4,
+        period: 3,
+        status: 'completed',
+      },
+      {
+        id: 'demo-act-2',
+        source: 'action' as const,
+        type: 'stage_action' as const,
+        pupilId: 108,
+        pupilName: 'Lukas Gruber',
+        classId: 3,
+        className: '3a',
+        teacherShort: 'SLC',
+        tagId: 'tag-elterngespraech',
+        tagLabel: 'Elterngespräch',
+        stageTitle: 'Ermahnung und Zurechtweisung',
+        note: 'Einladung zum gemeinsamen Reflexionsgespräch',
+        timestamp: new Date(2026, 10, 4, 14, 30, 0).toISOString(),
+        weekday: 3,
+        period: null,
+        status: 'pending',
+      },
     ];
+    const cardType = typeof query.cardType === 'string' ? query.cardType.trim().toLowerCase() : '';
+    const tagId = typeof query.tagId === 'string' ? query.tagId.trim() : '';
     const q = typeof query.q === 'string' ? query.q.trim().toLowerCase() : '';
-    const filtered = q
-      ? sampleItems.filter((item) =>
-          [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase()
-            .includes(q),
-        )
-      : sampleItems;
+    let filtered = sampleItems.filter((item) => {
+      if (cardType && item.type !== cardType) return false;
+      if (tagId && item.tagId !== tagId) return false;
+      if (!cardType && !tagId && item.source === 'action') return false;
+      return true;
+    });
+    if (q) {
+      filtered = filtered.filter((item) =>
+        [item.pupilName, item.className, item.note, item.tagLabel, item.teacherShort]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      );
+    }
     return {
       items: filtered,
       total: filtered.length,
@@ -517,7 +609,6 @@ const FIXTURES: Record<string, unknown> = {
   getNotificationPreferences: { email: 'med@ms-telfs.at', classes: [] },
   getAdminUsers: { users: [] },
   listBackups: { backups: [] },
-  getAuditLog: { entries: [], total: 0 },
   apiFetch: () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
   issueCard: (pupilId: number, classId: number, cardType: string, note?: string) => ({
     card: { id: `card-new-${Date.now()}`, pupil_id: pupilId, class_id: classId, card_type: cardType, note, created_at: new Date().toISOString() },
@@ -581,32 +672,39 @@ const FIXTURES: Record<string, unknown> = {
   sendToCooldown: { id: `to-new-${Date.now()}` },
   resolveTimeout: { ok: true },
   deleteTimeout: { ok: true },
-  saveStatus: { ok: true },
   saveEvaluationComment: { ok: true },
   submitEvaluation: { ok: true },
   reopenEvaluation: { ok: true },
   batchUpdateItems: { ok: true },
-  lockVoting: { ok: true },
   voteConference: { ok: true },
   voteAllConference: { ok: true },
-  conferenceOverride: { ok: true },
-  applyClassDefault: { ok: true },
   getConferenceSummary: { pupils: [], decisions: {} },
   addPupil: { id: 999 },
   updatePupil: { ok: true },
   archivePupil: { ok: true },
   updateCardNote: { ok: true },
   changePassword: DEMO_USER,
+  updateMyRecoveryEmail: (email: string | null) => ({
+    success: true,
+    user: { ...DEMO_USER, email: email?.trim() || null, hasRecoveryEmail: Boolean(email?.trim()) },
+  }),
+  updateAdminUserEmail: (userId: string, email: string | null) => ({
+    success: true,
+    id: userId,
+    username: 'demo',
+    email: email?.trim() || null,
+    hasRecoveryEmail: Boolean(email?.trim()),
+    hasNotificationEmailFallback: false,
+    recoveryReady: Boolean(email?.trim()),
+  }),
   requestPasswordReset: { ok: true },
   startViewAs: DEMO_USER,
   stopViewAs: { ok: true },
   resetStartPassword: { ok: true },
   logout: undefined,
-  acknowledgeTimeoutEscalation: { ok: true },
   updateTimeoutEscalation: { ok: true },
   restoreBackup: { ok: true },
   exportBackup: { ok: true },
-  verifyBackup: { ok: true },
   savePupilBehaviorAction: { id: 'act-1' },
   deletePupilBehaviorAction: { ok: true },
   saveNotificationPreferences: { ok: true },
@@ -619,7 +717,10 @@ const FIXTURES: Record<string, unknown> = {
     success: true,
     webuntisAutoSyncCards: enabled,
   }),
-  retryWebUntisOutbox: { ok: true },
+  retryWebUntisOutbox: { success: true, queued: false, requeued: 0 },
+  retryWebUntisOutboxItem: { success: true, requeued: 0, result: { processed: 0, succeeded: 0, retried: 0, failed: 0 } },
+  discardWebUntisOutboxItem: { success: true, deleted: 1 },
+  clearFailedWebUntisOutbox: { success: true, deleted: 0 },
   checkInTimeout: (id: string) => {
     const item = ACTIVE_TIMEOUTS.find((t) => t.id === id);
     if (item && !item.arrived_at) {
@@ -664,8 +765,10 @@ export const login = stub('login');
 export const logout = stub('logout');
 export const getMe = stub('getMe');
 export const changePassword = stub('changePassword');
+export const updateMyRecoveryEmail = stub('updateMyRecoveryEmail');
 export const requestPasswordReset = stub('requestPasswordReset');
 export const getAdminUsers = stub('getAdminUsers');
+export const updateAdminUserEmail = stub('updateAdminUserEmail');
 export const startViewAs = stub('startViewAs');
 export const stopViewAs = stub('stopViewAs');
 export const resetStartPassword = stub('resetStartPassword');
@@ -688,18 +791,13 @@ export const reorderBehaviorTags = stub('reorderBehaviorTags');
 export const archiveBehaviorTag = stub('archiveBehaviorTag');
 export const getYellowCardAlerts = stub('getYellowCardAlerts');
 export const getClassCards = stub('getClassCards');
-export const getPupilCardHistory = stub('getPupilCardHistory');
-export const lockVoting = stub('lockVoting');
 export const getConferenceSummary = stub('getConferenceSummary');
 export const voteConference = stub('voteConference');
 export const voteAllConference = stub('voteAllConference');
-export const saveStatus = stub('saveStatus');
 export const saveEvaluationComment = stub('saveEvaluationComment');
 export const submitEvaluation = stub('submitEvaluation');
 export const reopenEvaluation = stub('reopenEvaluation');
 export const batchUpdateItems = stub('batchUpdateItems');
-export const conferenceOverride = stub('conferenceOverride');
-export const applyClassDefault = stub('applyClassDefault');
 export const getStatistics = stub('getStatistics');
 export const getStatisticsIncidents = stub('getStatisticsIncidents');
 export const getBehaviorOverview = stub('getBehaviorOverview');
@@ -712,15 +810,13 @@ export const deleteTimeout = stub('deleteTimeout');
 export const checkInTimeout = stub('checkInTimeout');
 export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');
+export const exportTimeoutHistoryCsv = stub('exportTimeoutHistoryCsv');
 export const getClassTimeouts = stub('getClassTimeouts');
 export const getTimeoutEscalations = stub('getTimeoutEscalations');
-export const acknowledgeTimeoutEscalation = stub('acknowledgeTimeoutEscalation');
 export const updateTimeoutEscalation = stub('updateTimeoutEscalation');
 export const listBackups = stub('listBackups');
 export const restoreBackup = stub('restoreBackup');
 export const exportBackup = stub('exportBackup');
-export const verifyBackup = stub('verifyBackup');
-export const getAuditLog = stub('getAuditLog');
 export const getPupilBehaviorProfile = stub('getPupilBehaviorProfile');
 export const savePupilBehaviorAction = stub('savePupilBehaviorAction');
 export const deletePupilBehaviorAction = stub('deletePupilBehaviorAction');
@@ -738,6 +834,9 @@ export const disconnectWebUntisAccount = stub('disconnectWebUntisAccount');
 export const setWebUntisAutoSyncCards = stub('setWebUntisAutoSyncCards');
 export const getWebUntisOutbox = stub('getWebUntisOutbox');
 export const retryWebUntisOutbox = stub('retryWebUntisOutbox');
+export const retryWebUntisOutboxItem = stub('retryWebUntisOutboxItem');
+export const discardWebUntisOutboxItem = stub('discardWebUntisOutboxItem');
+export const clearFailedWebUntisOutbox = stub('clearFailedWebUntisOutbox');
 export const apiJson = stub('apiJson');
 export const getPasswordResetStatus = async (): Promise<{ enabled: boolean }> => ({
   enabled: false,

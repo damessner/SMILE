@@ -31,9 +31,18 @@ import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
 import { KvDigestDrawer } from './app/components/KvDigestDrawer';
-import { OfflineOutboxDrawer } from './app/components/OfflineOutboxDrawer';
+import { WebUntisOutboxDrawer } from './app/components/WebUntisOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { ModalLoadingFallback } from './components/ModalLoadingFallback';
+import { lazyWithRetry } from './lib/lazyWithRetry';
+
+const OfflineOutboxDrawer = lazyWithRetry(() =>
+  import('./app/components/OfflineOutboxDrawer').then((m) => ({
+    default: m.OfflineOutboxDrawer,
+  })),
+);
 
 const LoginModal = lazy(() =>
   import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
@@ -66,6 +75,7 @@ export function App() {
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
   const [kvDigestOpen, setKvDigestOpen] = useState(false);
+  const [webUntisDrawerOpen, setWebUntisDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -130,7 +140,7 @@ export function App() {
     setStatisticsClasses([]);
   }, [classData.clearClassState, refreshCoordinator]);
 
-  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged, updateWebUntisAutoSyncCards } =
+  const { currentUser, loadingAuth, authBootError, retryAuthBoot, handleLoginSuccess, handleLogout, handlePasswordChanged, updateWebUntisAutoSyncCards, updateRecoveryEmail } =
     useAuthSession({
       toast,
       loadClasses,
@@ -203,6 +213,7 @@ export function App() {
       resetModals();
       setOutboxDrawerOpen(false);
       setKvDigestOpen(false);
+      setWebUntisDrawerOpen(false);
     }
 
     if (prevUserId !== null && prevUserId !== nextUserId) {
@@ -375,7 +386,7 @@ export function App() {
   }, [navCurrentClass?.id, navCurrentClass?.isKv]);
 
   const handleJumpToPupil = useCallback(
-    (pupilId: number, pupilName: string, classId?: number) => {
+    (_pupilId: number, _pupilName: string, classId?: number) => {
       setKvDigestOpen(false);
       if (classId && classId !== selectedClassId && classes.some((c) => c.id === classId)) {
         classData.setSelectedClassId(classId);
@@ -383,9 +394,8 @@ export function App() {
       }
       setSchulalltagView('class');
       setActiveTab('schulalltag');
-      modals.setActiveCardDrawer({ pupilId, name: pupilName });
     },
-    [selectedClassId, classes, classData.setSelectedClassId, setActiveTab, modals],
+    [selectedClassId, classes, classData.setSelectedClassId, setActiveTab],
   );
 
   const handleSelectYellowAlert = useCallback(
@@ -647,6 +657,7 @@ export function App() {
         retryingWebUntisOutbox={webUntis.retrying}
         onRetryWebUntisOutbox={() => void webUntis.retryOutbox()}
         onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+        onOpenWebUntisDrawer={() => setWebUntisDrawerOpen(true)}
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
       />
 
@@ -662,21 +673,52 @@ export function App() {
         onJumpToPupil={handleJumpToPupil}
       />
 
-      <OfflineOutboxDrawer
-        isOpen={outboxDrawerOpen}
-        entries={outbox.entries}
-        isOnline={isOnline}
-        isFlushing={outbox.isFlushing}
-        onClose={() => setOutboxDrawerOpen(false)}
-        onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
-        onDiscardEntry={(id) => {
-          offlineOutbox.remove(id);
-        }}
-        onSendAll={() => void handleSendAllOutbox()}
-        onClearFailed={() => {
-          offlineOutbox.clearFailed();
+      <WebUntisOutboxDrawer
+        isOpen={webUntisDrawerOpen}
+        items={webUntis.outbox?.items ?? []}
+        canRetryAny={
+          webUntis.outbox?.canRetryAny ?? Boolean(webUntis.accountStatus?.connected)
+        }
+        accountConnected={webUntis.accountStatus?.connected ?? false}
+        retryingAll={webUntis.retrying}
+        clearingFailed={webUntis.clearingFailed}
+        busyItemIds={webUntis.busyItemIds}
+        onClose={() => setWebUntisDrawerOpen(false)}
+        onRetryItem={(id) => void webUntis.retryItem(id)}
+        onDiscardItem={(id) => void webUntis.discardItem(id)}
+        onRetryAll={() => void webUntis.retryOutbox()}
+        onClearFailed={() => void webUntis.clearFailed()}
+        onOpenConnect={() => {
+          setWebUntisDrawerOpen(false);
+          modals.setWebUntisConnectOpen(true);
         }}
       />
+
+      <ChunkErrorBoundary
+        variant="modal"
+        onClose={() => setOutboxDrawerOpen(false)}
+        resetKeys={[outboxDrawerOpen]}
+      >
+        <Suspense fallback={<ModalLoadingFallback onCancel={() => setOutboxDrawerOpen(false)} />}>
+          {outboxDrawerOpen && (
+            <OfflineOutboxDrawer
+              isOpen={outboxDrawerOpen}
+              entries={outbox.entries}
+              isOnline={isOnline}
+              isFlushing={outbox.isFlushing}
+              onClose={() => setOutboxDrawerOpen(false)}
+              onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
+              onDiscardEntry={(id) => {
+                offlineOutbox.remove(id);
+              }}
+              onSendAll={() => void handleSendAllOutbox()}
+              onClearFailed={() => {
+                offlineOutbox.clearFailed();
+              }}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       {/* Main Body */}
       {/* Bottom padding clears MobileBottomNav (+ safe-area) and BulkCardActionBar so final rows stay reachable. */}
@@ -779,6 +821,7 @@ export function App() {
         onWebUntisConnected={() => void webUntis.handleAccountConnected()}
         onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
         onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
+        onRecoveryEmailChanged={updateRecoveryEmail}
       />
     </div>
   );

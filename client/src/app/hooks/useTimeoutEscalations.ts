@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getTimeoutEscalations, type TimeoutEscalationsResponse } from '../../services/api';
 import type { User } from '../../types';
+import type { TimeoutsUpdatedEventDetail } from './useAppLiveSync';
+
+function shouldRefreshTimeoutEscalations(
+  detail: TimeoutsUpdatedEventDetail | null | undefined,
+): boolean {
+  if (!detail) return true;
+  if (detail.eventType === 'TIMEOUT_ESCALATION_UPDATED') return true;
+  if (detail.eventType === 'TIMEOUT_DELETED') {
+    return detail.kind !== 'cooldown';
+  }
+  if (detail.eventType === 'TIMEOUT_ISSUED') {
+    return detail.kind !== 'cooldown' && detail.isEscalationTriggered !== false;
+  }
+  return false;
+}
 
 /**
  * Pending time-out escalation count and records. Loaded for school leadership
@@ -38,7 +53,12 @@ export function useTimeoutEscalations(
 
   useEffect(() => {
     if (!currentUser || currentUser.mustChangePassword || !canLoadEscalations) return;
-    const refresh = () => refreshPendingTimeoutCount();
+    const refresh = (event: Event) => {
+      const detail = (event as CustomEvent<TimeoutsUpdatedEventDetail | null | undefined>).detail;
+      if (shouldRefreshTimeoutEscalations(detail)) {
+        refreshPendingTimeoutCount();
+      }
+    };
     window.addEventListener('smile:timeouts-updated', refresh);
     return () => window.removeEventListener('smile:timeouts-updated', refresh);
   }, [currentUser, canLoadEscalations, refreshPendingTimeoutCount]);
