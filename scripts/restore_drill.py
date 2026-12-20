@@ -252,7 +252,7 @@ def main():
             with open(status_file, "w", encoding="utf-8") as f:
                 json.dump(receipt, f, indent=2)
             log(f"Receipt written to {status_file}")
-        except OSError as e:
+        except (OSError, TypeError, ValueError) as e:
             log(f"Notice: Could not write receipt file: {e}")
 
     finally:
@@ -260,7 +260,7 @@ def main():
         log(f"Cleaning up isolated drill database: {drill_db}...")
         try:
             exec_db_admin(f"DROP DATABASE IF EXISTS {drill_db};")
-        except Exception as e:  # noqa: BLE001
+        except (OSError, RuntimeError) as e:
             log(f"Warning: Failed to drop drill db on cleanup: {e}")
         if os.path.exists(temp_dir):
             import shutil

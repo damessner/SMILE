@@ -19,8 +19,6 @@ export interface BeobachtungsGridProps {
     expectedVersion: number,
     subjectCode: string
   ) => void | Promise<void>;
-  onOpenCardDrawer: (pupilId: number, name: string) => void;
-  onOpenKelReport: (pupil: PupilWithData) => void;
   isLockedByConference: boolean;
   canRate?: boolean;
   canAccessRaster?: boolean;

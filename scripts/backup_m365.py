@@ -177,10 +177,10 @@ def get_m365_token(username, password, tenant_id="42864638-c600-42c0-8f6a-18beaa
             err_json = json.loads(err_body)
             desc = err_json.get("error_description", err_body)
             log(f"M365 OAuth authentication failed ({err_json.get('error', e.code)}): {desc}")
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, AttributeError):
             log(f"M365 OAuth HTTPError {e.code}: {err_body}")
         return None
-    except Exception as e:  # noqa: BLE001
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"M365 OAuth authentication failed: {e}")
         return None
 
@@ -201,7 +201,7 @@ def upload_file_to_onedrive(access_token, remote_path, local_file_path, retries=
                 with urllib.request.urlopen(req, timeout=300) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     return True, data.get("name")
-            except Exception as e:  # noqa: BLE001
+            except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
                 if attempt == retries:
                     return False, str(e)
                 time.sleep(2 * attempt)
@@ -241,7 +241,7 @@ def prune_cloud_backups(access_token, keep_days=7):
     problems = []
     try:
         items = graph_list_children(access_token, "SMILE-Backups")
-    except Exception as e:  # noqa: BLE001
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log(f"Cloud retention scan failed: {e}")
         return [f"cloud retention scan failed: {e}"]
 
@@ -268,7 +268,7 @@ def prune_cloud_backups(access_token, keep_days=7):
                     )
                     urllib.request.urlopen(del_req, timeout=15)
                     log(f"Pruned expired cloud snapshot folder: {name}")
-            except Exception as e:  # noqa: BLE001
+            except (urllib.error.URLError, OSError, ValueError) as e:
                 # One folder failing must not abort the scan of the rest.
                 problems.append(f"cloud prune of {name} failed: {e}")
     return problems
@@ -427,7 +427,12 @@ def main():
         fail(f"pg_dump failed: {redact_secrets(res_dump.stderr.strip(), pg_secrets)}")
 
     # Validate dump table of contents with pg_restore --list
-    res_toc = subprocess.run(["pg_restore", "--list", local_dump_file], capture_output=True, text=True, check=False)
+    res_toc = subprocess.run(
+        ["pg_restore", "--list", local_dump_file],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if res_toc.returncode != 0:
         fail(f"pg_restore --list failed: Dump is corrupt! Error: {res_toc.stderr.strip()}")
     if "pupils" not in res_toc.stdout:
@@ -460,7 +465,9 @@ def main():
         if os.path.exists(gen_script):
             res = subprocess.run(
                 [sys.executable, gen_script, "--html", html_file, "--md", md_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             # Reports are a named deliverable of this pipeline. A silent failure
             # here means teachers get nothing at class conference and only find
@@ -482,7 +489,9 @@ def main():
         if os.path.exists(excel_script):
             res = subprocess.run(
                 [sys.executable, excel_script, excel_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             if res.returncode != 0:
                 report_errors.append(

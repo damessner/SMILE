@@ -3,11 +3,14 @@
  *
  * The modal's screen/print view is styled with Tailwind; a downloaded file has no
  * stylesheet, so this module builds a self-contained document with a small,
- * dedicated stylesheet instead: one A4 page per class, print-ready without the app.
+ * dedicated stylesheet instead: automatic A4 pagination per class, print-ready without the app.
  */
 
+import { formatDeAtDate } from './dateFormat';
 import { exportPalette } from './exportPalette';
 import type { ConferencePupilSummary, SchoolClass } from '../types';
+
+export type ConferenceExportFilter = 'all' | 'before' | 'after';
 
 export interface ConferenceExportPupil {
   id?: number;
@@ -55,6 +58,10 @@ export interface ConferenceExportOptions {
   classes: ConferenceExportClass[];
   filterLabel: string;
   generatedAt: string;
+  exportFilter?: ConferenceExportFilter;
+  roundName?: string | null;
+  submissionDeadline?: string | null;
+  officialConferenceDate?: string | null;
 }
 
 /** Escapes text for safe interpolation into HTML. */
@@ -92,20 +99,30 @@ function participationLabel(p: ConferencePupilSummary, classTotalTeachers: numbe
  */
 export function buildConferenceExportClass(
   source: ConferenceExportClassSource,
+  exportFilter: ConferenceExportFilter = 'all',
 ): ConferenceExportClass {
   const { classInfo, totalClassTeachers, summary } = source;
   const totalPupils = summary.length;
   const confirmedCount = summary.filter((p) => p.isConfirmed).length;
-  const lehrlingCount = summary.filter(
-    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Lehrling',
-  ).length;
-  const geselleCount = summary.filter(
-    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Geselle',
-  ).length;
-  const meisterCount = summary.filter(
-    (p) => (p.isConfirmed ? p.finalRank : p.suggestedRank) === 'Meister',
-  ).length;
-  const classPct = (n: number) => (totalPupils > 0 ? Math.round((n / totalPupils) * 100) : 0);
+  const filteredSummary =
+    exportFilter === 'after' ? summary.filter((p) => p.isConfirmed === true) : summary;
+
+  const rankForStats = (p: ConferencePupilSummary): string | null => {
+    if (exportFilter === 'before') {
+      return p.suggestedRank;
+    }
+    if (exportFilter === 'after') {
+      return p.isConfirmed ? p.finalRank : null;
+    }
+    return p.isConfirmed ? p.finalRank : p.suggestedRank;
+  };
+
+  const lehrlingCount = filteredSummary.filter((p) => rankForStats(p) === 'Lehrling').length;
+  const geselleCount = filteredSummary.filter((p) => rankForStats(p) === 'Geselle').length;
+  const meisterCount = filteredSummary.filter((p) => rankForStats(p) === 'Meister').length;
+  const statsDenominator = exportFilter === 'after' ? confirmedCount : totalPupils;
+  const classPct = (n: number) =>
+    statsDenominator > 0 ? Math.round((n / statsDenominator) * 100) : 0;
 
   return {
     classId: classInfo.id,
@@ -123,7 +140,7 @@ export function buildConferenceExportClass(
     pctLehrling: classPct(lehrlingCount),
     pctGeselle: classPct(geselleCount),
     pctMeister: classPct(meisterCount),
-    pupils: summary.map((p, pIdx) => {
+    pupils: filteredSummary.map((p, pIdx) => {
       const vStats = p.voteStats || { Lehrling: 0, Geselle: 0, Meister: 0 };
       const totalVotes = vStats.Lehrling + vStats.Geselle + vStats.Meister;
       const votePct = (n: number) => (totalVotes > 0 ? Math.round((n / totalVotes) * 100) : 0);
@@ -152,8 +169,9 @@ export function buildConferenceExportClass(
 
 export function buildConferenceExportClasses(
   sources: ConferenceExportClassSource[],
+  exportFilter: ConferenceExportFilter = 'all',
 ): ConferenceExportClass[] {
-  return sources.map(buildConferenceExportClass);
+  return sources.map((source) => buildConferenceExportClass(source, exportFilter));
 }
 
 function voteBar(pupil: ConferenceExportPupil): string {
@@ -175,7 +193,7 @@ function voteBar(pupil: ConferenceExportPupil): string {
             <div class="votecounts">${counts}</div>`;
 }
 
-function pupilRow(pupil: ConferenceExportPupil): string {
+function pupilRow(pupil: ConferenceExportPupil, exportFilter: ConferenceExportFilter): string {
   const suggestion = `${escapeHtml(pupil.suggestedRank ?? 'Ausstehend')}${pupil.hasRedCardDemotion ? ' (Rangabzug Karten)' : ''}`;
   const decision = pupil.confirmedRank
     ? `✓ ${escapeHtml(pupil.confirmedRank)}`
@@ -186,22 +204,67 @@ function pupilRow(pupil: ConferenceExportPupil): string {
   ]
     .filter(Boolean)
     .join(' ');
+  const voteAndSuggestionCells =
+    exportFilter === 'after'
+      ? ''
+      : `
+              <td class="votes">${voteBar(pupil)}</td>
+              <td>${suggestion}</td>`;
+  const decisionCell =
+    exportFilter === 'before'
+      ? ''
+      : `
+              <td>${decision}</td>`;
   return `
             <tr>
               <td class="num">${pupil.index}</td>
               <td class="name">${escapeHtml(pupil.name)}</td>
-              <td>${escapeHtml(pupil.participation)}</td>
-              <td class="votes">${voteBar(pupil)}</td>
-              <td>${suggestion}</td>
-              <td>${decision}</td>
+              <td>${escapeHtml(pupil.participation)}</td>${voteAndSuggestionCells}${decisionCell}
               <td>${cards ? `${cards}<div class="note">${escapeHtml(pupil.note)}</div>` : `<div class="note">${escapeHtml(pupil.note)}</div>`}</td>
             </tr>`;
 }
 
-function classPage(cls: ConferenceExportClass, filterLabel: string, generatedAt: string): string {
+interface ClassPageRenderMeta {
+  filterLabel: string;
+  generatedAt: string;
+  exportFilter: ConferenceExportFilter;
+  displayRoundName: string;
+  displaySubmissionDeadline: string;
+  displayConferenceDate: string;
+}
+
+function classPage(cls: ConferenceExportClass, meta: ClassPageRenderMeta): string {
+  const {
+    filterLabel,
+    generatedAt,
+    exportFilter,
+    displayRoundName,
+    displaySubmissionDeadline,
+    displayConferenceDate,
+  } = meta;
+  const colSpan = exportFilter === 'before' ? 6 : exportFilter === 'after' ? 5 : 7;
+  const emptyMessage =
+    exportFilter === 'after' && cls.totalPupils > 0
+      ? 'Noch keine bestätigten Konferenz-Beschlüsse für diese Klasse vorhanden.'
+      : 'Keine Schüler*innen in dieser Klasse eingetragen.';
   const pupilRows = cls.pupils.length
-    ? cls.pupils.map((p) => pupilRow(p)).join('')
-    : `<tr><td colspan="7" class="muted">Keine Schüler*innen in dieser Klasse eingetragen.</td></tr>`;
+    ? cls.pupils.map((p) => pupilRow(p, exportFilter)).join('')
+    : `<tr><td colspan="${colSpan}" class="muted">${emptyMessage}</td></tr>`;
+  const statsHeading =
+    exportFilter === 'after'
+      ? `Klassenstatistik (${cls.confirmedCount} bestätigte Beschlüsse · ${cls.openDecisionCount} offen)`
+      : `Klassenstatistik (${cls.totalPupils} Schüler*innen · ${cls.confirmedCount} Beschlüsse bestätigt, ${cls.openDecisionCount} offen)`;
+  const voteAndSuggestionHeaders =
+    exportFilter === 'after'
+      ? ''
+      : `
+              <th>Voten je Kategorie (Lehrkräfte)</th>
+              <th>Vorschlag</th>`;
+  const decisionHeader =
+    exportFilter === 'before'
+      ? ''
+      : `
+              <th>Konferenz-Beschluss</th>`;
   return `
     <section class="page">
       <div>
@@ -210,7 +273,7 @@ function classPage(cls: ConferenceExportClass, filterLabel: string, generatedAt:
             <div class="brand">
               <span class="logo">SMILE</span>
               <span class="chip">MS Weissenbach</span>
-              <span class="muted">· Schuljahr 2026/27</span>
+              <span class="muted">· ${escapeHtml(displayRoundName)}</span>
             </div>
             <div class="classline">
               <h1>Klasse ${escapeHtml(cls.className)}</h1>
@@ -220,13 +283,13 @@ function classPage(cls: ConferenceExportClass, filterLabel: string, generatedAt:
           <div class="meta">
             <div><strong>Klassenvorstand:</strong> ${escapeHtml(cls.kvInfo)}</div>
             <div><strong>Schülerzahl:</strong> ${cls.totalPupils} · <strong>Lehrkräfte:</strong> ${cls.totalClassTeachers}</div>
-            <div><strong>Stichtag:</strong> 30.10.2026 · <strong>Konferenz:</strong> 03.11.2026</div>
+            <div><strong>Stichtag:</strong> ${escapeHtml(displaySubmissionDeadline)} · <strong>Konferenz:</strong> ${escapeHtml(displayConferenceDate)}</div>
           </div>
         </header>
 
         <div class="stats">
           <div class="stats-title">
-            Klassenstatistik (${cls.totalPupils} Schüler*innen · ${cls.confirmedCount} Beschlüsse bestätigt, ${cls.openDecisionCount} offen)
+            ${statsHeading}
             <span class="muted">Stand: ${escapeHtml(generatedAt)}</span>
           </div>
           <div class="statgrid">
@@ -246,10 +309,7 @@ function classPage(cls: ConferenceExportClass, filterLabel: string, generatedAt:
             <tr>
               <th class="num">Nr.</th>
               <th>Schüler*in</th>
-              <th>Beteiligung</th>
-              <th>Voten je Kategorie (Lehrkräfte)</th>
-              <th>Vorschlag</th>
-              <th>Konferenz-Beschluss</th>
+              <th>Beteiligung</th>${voteAndSuggestionHeaders}${decisionHeader}
               <th>Karten &amp; Anmerkung</th>
             </tr>
           </thead>
@@ -259,15 +319,31 @@ function classPage(cls: ConferenceExportClass, filterLabel: string, generatedAt:
       </div>
       <footer class="sign">
         <span>Erstellt am: ${escapeHtml(generatedAt)} · SMILE Konferenzprotokoll</span>
-        <span>Klassenvorstand/Konferenzleitung: ____________________</span>
+        <span class="sign-lines"><span>Klassenvorstand: ____________________</span><span>Konferenzleitung: ____________________</span></span>
       </footer>
     </section>`;
 }
 
 export function buildConferenceExportHtml(options: ConferenceExportOptions): string {
-  const { classes, filterLabel, generatedAt } = options;
+  const {
+    classes,
+    filterLabel,
+    generatedAt,
+    exportFilter = 'all',
+    roundName = null,
+    submissionDeadline = null,
+    officialConferenceDate = null,
+  } = options;
   const p = exportPalette;
-  const pages = classes.map((cls) => classPage(cls, filterLabel, generatedAt)).join('');
+  const meta: ClassPageRenderMeta = {
+    filterLabel,
+    generatedAt,
+    exportFilter,
+    displayRoundName: roundName?.trim() || 'Aktuelle Runde',
+    displaySubmissionDeadline: formatDeAtDate(submissionDeadline),
+    displayConferenceDate: formatDeAtDate(officialConferenceDate),
+  };
+  const pages = classes.map((cls) => classPage(cls, meta)).join('');
 
   return `<!doctype html>
 <html lang="de">
@@ -287,11 +363,7 @@ export function buildConferenceExportHtml(options: ConferenceExportOptions): str
   .page {
     page-break-after: always;
     break-after: page;
-    break-inside: avoid;
-    height: 275mm;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    display: block;
     padding: 4mm 0;
   }
   .page:last-child { page-break-after: auto; break-after: auto; }
@@ -361,13 +433,15 @@ export function buildConferenceExportHtml(options: ConferenceExportOptions): str
   .blue { background: ${p.blue}; }
   .amber { background: ${p.amber}; }
   table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
   th, td { border: 1px solid ${p.border}; padding: 3px 5px; text-align: left; vertical-align: top; }
   th { background: ${p.surface}; font-size: 10px; text-transform: uppercase; letter-spacing: 0.02em; }
   .num { width: 4%; text-align: center; }
   .name { font-weight: 700; }
   .votes { width: 17%; }
   .votecounts { font-size: 9.5px; color: ${p.faint}; }
-  .note { font-size: 9.5px; color: ${p.faint}; margin-top: 2px; }
+  .note { font-size: 9.5px; color: ${p.faint}; margin-top: 2px; overflow-wrap: break-word; }
   .card {
     display: inline-block;
     font-size: 9px;
@@ -381,11 +455,17 @@ export function buildConferenceExportHtml(options: ConferenceExportOptions): str
   .sign {
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
     border-top: 1px solid ${p.border};
     padding-top: 5px;
     font-size: 10px;
     color: ${p.faint};
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
+  .sign-lines { display: flex; gap: 18px; }
 </style>
 </head>
 <body>${pages}
