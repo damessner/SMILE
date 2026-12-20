@@ -97,6 +97,34 @@ export async function cancelPendingWebUntisOutboxByKey(idempotencyKey: string): 
 }
 
 /**
+ * Batch version of {@link cancelPendingWebUntisOutboxByKey}.
+ * Deletes all unsent (`pending` or `failed`) outbox rows matching any key in
+ * `idempotencyKeys` in a single query and returns the cancelled keys.
+ */
+export async function cancelPendingWebUntisOutboxByKeys(
+  idempotencyKeys: ReadonlyArray<string>,
+): Promise<Set<string>> {
+  const uniqueKeys = Array.from(new Set(idempotencyKeys));
+  if (uniqueKeys.length === 0) return new Set();
+
+  const deleted = await db
+    .delete(webuntisSyncOutbox)
+    .where(
+      and(
+        inArray(webuntisSyncOutbox.idempotencyKey, uniqueKeys),
+        inArray(webuntisSyncOutbox.status, ['pending', 'failed']),
+      ),
+    )
+    .returning({ idempotencyKey: webuntisSyncOutbox.idempotencyKey });
+
+  const cancelled = new Set<string>();
+  for (const row of deleted) {
+    if (row.idempotencyKey) cancelled.add(row.idempotencyKey);
+  }
+  return cancelled;
+}
+
+/**
  * Returns `true` when an outbox row with `idempotencyKey` was already sent
  * (`done`) or is currently being transmitted (`processing`).
  */
@@ -112,6 +140,34 @@ export async function hasActiveOrSentWebUntisOutboxByKey(idempotencyKey: string)
     )
     .limit(1);
   return existing.length > 0;
+}
+
+/**
+ * Batch version of {@link hasActiveOrSentWebUntisOutboxByKey}.
+ * Returns the subset of `idempotencyKeys` whose outbox row is already `done`
+ * or currently `processing` in a single query.
+ */
+export async function getActiveOrSentWebUntisOutboxKeys(
+  idempotencyKeys: ReadonlyArray<string>,
+): Promise<Set<string>> {
+  const uniqueKeys = Array.from(new Set(idempotencyKeys));
+  if (uniqueKeys.length === 0) return new Set();
+
+  const existing = await db
+    .select({ idempotencyKey: webuntisSyncOutbox.idempotencyKey })
+    .from(webuntisSyncOutbox)
+    .where(
+      and(
+        inArray(webuntisSyncOutbox.idempotencyKey, uniqueKeys),
+        inArray(webuntisSyncOutbox.status, ['done', 'processing']),
+      ),
+    );
+
+  const matched = new Set<string>();
+  for (const row of existing) {
+    if (row.idempotencyKey) matched.add(row.idempotencyKey);
+  }
+  return matched;
 }
 
 export interface OutboxProcessResult {

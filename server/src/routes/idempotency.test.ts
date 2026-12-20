@@ -109,6 +109,7 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregCorrection: vi.fn(),
   queueWebUntisClassregCorrections: vi.fn(),
   reconcileWebUntisClassregDeletion: vi.fn(),
+  reconcileWebUntisClassregDeletions: vi.fn(async () => {}),
 }));
 
 vi.mock('../lib/teams.js', () => ({

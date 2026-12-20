@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
     sortOrder: number;
   }>,
   transactionCalls: 0,
+  userSelectCalls: 0,
+  teacherSelectCalls: 0,
   autoSyncCards: true,
   teacherShort: 'MUE',
   simulateConcurrentRevoke: false,
@@ -43,6 +45,9 @@ const queueWebUntisEventsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionsMock = vi.hoisted(() => vi.fn());
 const reconcileWebUntisDeletionMock = vi.hoisted(() => vi.fn(async () => {}));
+const reconcileWebUntisDeletionsMock = vi.hoisted(() =>
+  vi.fn(async (_payloads: unknown[], _options?: Record<string, unknown>) => {}),
+);
 const queueTeamsRankMock = vi.hoisted(() => vi.fn());
 const queueTeamsRanksMock = vi.hoisted(() => vi.fn());
 
@@ -120,11 +125,13 @@ vi.mock('../db/index.js', async (importOriginal) => {
       from: (table?: unknown) => ({
         where: () => {
           if (tableName(table) === 'users') {
+            state.userSelectCalls += 1;
             return {
               limit: async () => [{ webuntisAutoSyncCards: state.autoSyncCards }],
             };
           }
           if (tableName(table) === 'teachers') {
+            state.teacherSelectCalls += 1;
             return {
               limit: async () => [{ shortName: state.teacherShort }],
             };
@@ -216,6 +223,7 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
   queueWebUntisClassregCorrections: queueWebUntisCorrectionsMock,
   reconcileWebUntisClassregDeletion: reconcileWebUntisDeletionMock,
+  reconcileWebUntisClassregDeletions: reconcileWebUntisDeletionsMock,
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -294,6 +302,8 @@ beforeEach(() => {
   state.yellowCounts = [];
   state.behaviorTags = [];
   state.transactionCalls = 0;
+  state.userSelectCalls = 0;
+  state.teacherSelectCalls = 0;
   state.autoSyncCards = true;
   state.teacherShort = 'MUE';
   state.simulateConcurrentRevoke = false;
@@ -309,6 +319,7 @@ beforeEach(() => {
   queueWebUntisCorrectionMock.mockClear();
   queueWebUntisCorrectionsMock.mockClear();
   reconcileWebUntisDeletionMock.mockClear();
+  reconcileWebUntisDeletionsMock.mockClear();
   queueTeamsRankMock.mockClear();
   queueTeamsRanksMock.mockClear();
 });
@@ -664,7 +675,10 @@ describe('POST /api/cards/bulk-revoke', () => {
     );
     expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
     expect(getClassAccessMock).not.toHaveBeenCalled();
-    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledTimes(3);
+    expect(reconcileWebUntisDeletionsMock).toHaveBeenCalledTimes(1);
+    expect(reconcileWebUntisDeletionsMock.mock.calls[0]![0]).toHaveLength(3);
+    expect(reconcileWebUntisDeletionsMock.mock.calls[0]![1]).toEqual({ onlyIfUpsertExists: true });
+    expect(reconcileWebUntisDeletionMock).not.toHaveBeenCalled();
     expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
     expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(2);
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
@@ -724,9 +738,40 @@ describe('POST /api/cards/bulk-revoke', () => {
     expect(res.json().revokedCount).toBe(60);
     expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
     expect(getClassAccessMock).not.toHaveBeenCalled();
-    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledTimes(60);
+    expect(reconcileWebUntisDeletionsMock).toHaveBeenCalledTimes(1);
+    expect(reconcileWebUntisDeletionsMock.mock.calls[0]![0]).toHaveLength(60);
+    expect(reconcileWebUntisDeletionsMock.mock.calls[0]![1]).toEqual({ onlyIfUpsertExists: true });
+    expect(reconcileWebUntisDeletionMock).not.toHaveBeenCalled();
     expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
     expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(60);
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
+  });
+
+  it('reuses the getTeacher cache and makes 0 users/teachers queries on cache hit during bulk-revoke', async () => {
+    const { getTeacher, invalidateTeacherCache } = await import('../lib/guards.js');
+    invalidateTeacherCache();
+    // Warm the 30-second teacher cache (as prior requests in the same session do).
+    const cachedTeacher = await getTeacher(101);
+    expect(cachedTeacher?.shortName).toBe('MUE');
+    state.userSelectCalls = 0;
+    state.teacherSelectCalls = 0;
+
+    state.existingCards = [
+      { id: CARD_A, pupilId: 1, classId: 3, teacherId: 101, cardType: 'yellow', note: 'n1', createdAt: new Date(), revokedAt: null },
+      { id: CARD_B, pupilId: 2, classId: 3, teacherId: 101, cardType: 'green', note: null, createdAt: new Date(), revokedAt: null },
+    ];
+
+    const res = await postBulkRevoke({ cardIds: [CARD_A, CARD_B] });
+
+    expect(res.statusCode).toBe(200);
+    expect(state.userSelectCalls).toBe(0);
+    expect(state.teacherSelectCalls).toBe(0);
+    expect(reconcileWebUntisDeletionsMock).toHaveBeenCalledTimes(1);
+    expect(reconcileWebUntisDeletionsMock.mock.calls[0]![0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sourceId: CARD_A, teacherShort: 'MUE' }),
+        expect.objectContaining({ sourceId: CARD_B, teacherShort: 'MUE' }),
+      ]),
+    );
   });
 });

@@ -15,13 +15,28 @@ import {
   queueWebUntisClassregEvent,
   queueWebUntisClassregEvents,
   reconcileWebUntisClassregDeletion,
+  reconcileWebUntisClassregDeletions,
 } from './sync.js';
 import { isWebUntisError } from './errors.js';
 
-const { enqueued, enqueuedBatches, cancelPendingMock } = vi.hoisted(() => ({
+const {
+  enqueued,
+  enqueuedBatches,
+  cancelPendingMock,
+  cancelPendingBatchMock,
+  hasActiveOrSentMock,
+  getActiveOrSentBatchMock,
+  enqueueBatchMock,
+} = vi.hoisted(() => ({
   enqueued: [] as Array<Record<string, unknown>>,
   enqueuedBatches: [] as Array<Array<Record<string, unknown>>>,
   cancelPendingMock: vi.fn(async (_key: string) => false),
+  cancelPendingBatchMock: vi.fn(async (_keys: ReadonlyArray<string>) => new Set<string>()),
+  hasActiveOrSentMock: vi.fn(async (_key: string) => false),
+  getActiveOrSentBatchMock: vi.fn(async (_keys: ReadonlyArray<string>) => new Set<string>()),
+  enqueueBatchMock: vi.fn(async (inputs: Array<Record<string, unknown>>) => {
+    return inputs;
+  }),
 }));
 
 vi.mock('./outbox.js', () => ({
@@ -30,8 +45,12 @@ vi.mock('./outbox.js', () => ({
   }),
   enqueueWebUntisOutboxBatch: vi.fn(async (inputs: Array<Record<string, unknown>>) => {
     enqueuedBatches.push(inputs);
+    await enqueueBatchMock(inputs);
   }),
   cancelPendingWebUntisOutboxByKey: cancelPendingMock,
+  cancelPendingWebUntisOutboxByKeys: cancelPendingBatchMock,
+  hasActiveOrSentWebUntisOutboxByKey: hasActiveOrSentMock,
+  getActiveOrSentWebUntisOutboxKeys: getActiveOrSentBatchMock,
 }));
 
 describe('WebUntis client configuration', () => {
@@ -171,6 +190,14 @@ describe('WebUntis class-register mirror', () => {
     enqueuedBatches.length = 0;
     cancelPendingMock.mockReset();
     cancelPendingMock.mockResolvedValue(false);
+    cancelPendingBatchMock.mockReset();
+    cancelPendingBatchMock.mockResolvedValue(new Set<string>());
+    hasActiveOrSentMock.mockReset();
+    hasActiveOrSentMock.mockResolvedValue(false);
+    getActiveOrSentBatchMock.mockReset();
+    getActiveOrSentBatchMock.mockResolvedValue(new Set<string>());
+    enqueueBatchMock.mockReset();
+    enqueueBatchMock.mockImplementation(async (inputs) => inputs);
   });
 
   it('renders the same text for cards and time-outs', () => {
@@ -327,6 +354,243 @@ describe('WebUntis class-register mirror', () => {
         text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
       },
     });
+  });
+
+  it('reconciles a 60-card pending batch in 1 batch DELETE with 0 SELECTs and 0 INSERTs', async () => {
+    const payloads = Array.from({ length: 60 }, (_, idx) => ({
+      pupilId: idx + 1,
+      classId: 430,
+      type: 'yellow' as const,
+      note: 'Sammelvergabe',
+      occurredAt: new Date(2026, 10, 5, 9, 35),
+      teacherUserId: 'user-1',
+      teacherShort: 'MUE',
+      allowServiceAccountFallback: true,
+      sourceId: `pending-card-${idx + 1}`,
+    }));
+    cancelPendingBatchMock.mockResolvedValueOnce(
+      new Set(payloads.map((p) => `classreg:upsert:${p.sourceId}`)),
+    );
+
+    await reconcileWebUntisClassregDeletions(payloads, { onlyIfUpsertExists: true });
+
+    expect(cancelPendingBatchMock).toHaveBeenCalledTimes(1);
+    expect(getActiveOrSentBatchMock).not.toHaveBeenCalled();
+    expect(enqueuedBatches).toHaveLength(0);
+    expect(cancelPendingMock).not.toHaveBeenCalled();
+    expect(hasActiveOrSentMock).not.toHaveBeenCalled();
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('produces identical cancellations and [Korrektur] rows to single-card reconciliation for a mixed batch', async () => {
+    const occurredAt = new Date(2026, 10, 5, 9, 35);
+    const statuses = new Map<string, 'pending' | 'failed' | 'done' | 'processing'>([
+      ['classreg:upsert:card-pending', 'pending'],
+      ['classreg:upsert:card-failed', 'failed'],
+      ['classreg:upsert:card-done', 'done'],
+      ['classreg:upsert:card-processing', 'processing'],
+    ]);
+    const payloads = [
+      { pupilId: 1, classId: 430, type: 'green' as const, note: 'Lob', occurredAt, teacherUserId: 'u1', teacherShort: 'MUE', allowServiceAccountFallback: true, sourceId: 'card-pending' },
+      { pupilId: 2, classId: 430, type: 'yellow' as const, note: 'Unruhe', occurredAt, teacherUserId: 'u1', teacherShort: 'MUE', allowServiceAccountFallback: true, sourceId: 'card-failed' },
+      { pupilId: 3, classId: 430, type: 'yellow' as const, note: 'Störung', occurredAt, teacherUserId: 'u1', teacherShort: 'MUE', allowServiceAccountFallback: true, sourceId: 'card-done' },
+      { pupilId: 4, classId: 430, type: 'red' as const, note: 'Vorfall', occurredAt, teacherUserId: 'u1', teacherShort: 'MUE', allowServiceAccountFallback: true, sourceId: 'card-processing' },
+      { pupilId: 5, classId: 430, type: 'green' as const, note: 'Nie gesynct', occurredAt, teacherUserId: 'u1', teacherShort: 'MUE', allowServiceAccountFallback: true, sourceId: 'card-unsynced' },
+    ];
+
+    // Single-card baseline
+    const singleCancelled = new Set<string>();
+    cancelPendingMock.mockImplementation(async (key: string) => {
+      const st = statuses.get(key);
+      if (st === 'pending' || st === 'failed') {
+        singleCancelled.add(key);
+        return true;
+      }
+      return false;
+    });
+    hasActiveOrSentMock.mockImplementation(async (key: string) => {
+      const st = statuses.get(key);
+      return st === 'done' || st === 'processing';
+    });
+
+    for (const payload of payloads) {
+      await reconcileWebUntisClassregDeletion(payload, { onlyIfUpsertExists: true });
+    }
+    await Promise.resolve();
+    const singleCorrections = [...enqueued];
+
+    // Batched path
+    enqueued.length = 0;
+    enqueuedBatches.length = 0;
+    const batchCancelled = new Set<string>();
+    cancelPendingBatchMock.mockImplementation(async (keys: ReadonlyArray<string>) => {
+      const out = new Set<string>();
+      for (const key of keys) {
+        const st = statuses.get(key);
+        if (st === 'pending' || st === 'failed') {
+          batchCancelled.add(key);
+          out.add(key);
+        }
+      }
+      return out;
+    });
+    getActiveOrSentBatchMock.mockImplementation(async (keys: ReadonlyArray<string>) => {
+      const out = new Set<string>();
+      for (const key of keys) {
+        const st = statuses.get(key);
+        if (st === 'done' || st === 'processing') out.add(key);
+      }
+      return out;
+    });
+
+    await reconcileWebUntisClassregDeletions(payloads, { onlyIfUpsertExists: true });
+
+    expect(batchCancelled).toEqual(singleCancelled);
+    expect(enqueuedBatches).toHaveLength(1);
+    expect(enqueuedBatches[0]).toEqual(singleCorrections);
+    expect(enqueuedBatches[0]!.map((e) => e.idempotencyKey)).toEqual([
+      'classreg:correction:card-done',
+      'classreg:correction:card-processing',
+    ]);
+    expect(cancelPendingBatchMock).toHaveBeenCalledTimes(1);
+    expect(getActiveOrSentBatchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips work when autoSyncDisciplinary is false or list is empty, and catches errors without throwing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const originalFlag = config.webuntis.autoSyncDisciplinary;
+    try {
+      await reconcileWebUntisClassregDeletions([], { onlyIfUpsertExists: true });
+      expect(cancelPendingBatchMock).not.toHaveBeenCalled();
+
+      (config.webuntis as { autoSyncDisciplinary: boolean }).autoSyncDisciplinary = false;
+      await reconcileWebUntisClassregDeletions(
+        [{ pupilId: 1, classId: 430, type: 'yellow', teacherUserId: 'u1', sourceId: 'c1' }],
+        { onlyIfUpsertExists: true },
+      );
+      expect(cancelPendingBatchMock).not.toHaveBeenCalled();
+
+      (config.webuntis as { autoSyncDisciplinary: boolean }).autoSyncDisciplinary = true;
+      cancelPendingBatchMock.mockRejectedValueOnce(new Error('DB connection lost'));
+      await expect(
+        reconcileWebUntisClassregDeletions(
+          [{ pupilId: 1, classId: 430, type: 'yellow', teacherUserId: 'u1', sourceId: 'c1' }],
+          { onlyIfUpsertExists: true },
+        ),
+      ).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      (config.webuntis as { autoSyncDisciplinary: boolean }).autoSyncDisciplinary = originalFlag;
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('benchmarks 60-card undo before vs after on a 20-connection pool (query count, peak checkouts, latency)', async () => {
+    const POOL_MAX = 20;
+    const QUERY_LATENCY_MS = 2;
+
+    const createSimulatedPool = () => {
+      let active = 0;
+      let peakActive = 0;
+      let totalQueries = 0;
+      const waitQueue: Array<() => void> = [];
+
+      const runQuery = async <T>(fn: () => T): Promise<T> => {
+        if (active >= POOL_MAX) {
+          await new Promise<void>((resolve) => waitQueue.push(resolve));
+        }
+        active += 1;
+        totalQueries += 1;
+        peakActive = Math.max(peakActive, active);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, QUERY_LATENCY_MS));
+          return fn();
+        } finally {
+          active -= 1;
+          const next = waitQueue.shift();
+          if (next) next();
+        }
+      };
+
+      return {
+        runQuery,
+        stats: () => ({ totalQueries, peakActive }),
+      };
+    };
+
+    // 60-card mixed batch: 20 pending, 20 done, 10 processing, 10 never-synced
+    const occurredAt = new Date(2026, 10, 5, 9, 35);
+    const payloads = Array.from({ length: 60 }, (_, idx) => ({
+      pupilId: idx + 1,
+      classId: 430,
+      type: (idx % 2 === 0 ? 'yellow' : 'green') as 'yellow' | 'green',
+      note: 'Sammelvergabe',
+      occurredAt,
+      teacherUserId: 'user-1',
+      teacherShort: 'MUE',
+      allowServiceAccountFallback: true,
+      sourceId: `bench-card-${idx + 1}`,
+    }));
+    const statusByKey = new Map<string, 'pending' | 'done' | 'processing'>();
+    payloads.forEach((p, idx) => {
+      const key = `classreg:upsert:${p.sourceId}`;
+      if (idx < 20) statusByKey.set(key, 'pending');
+      else if (idx < 40) statusByKey.set(key, 'done');
+      else if (idx < 50) statusByKey.set(key, 'processing');
+    });
+
+    // BEFORE: unbounded Promise.all of single-card reconcileWebUntisClassregDeletion
+    const beforePool = createSimulatedPool();
+    cancelPendingMock.mockImplementation((key: string) =>
+      beforePool.runQuery(() => statusByKey.get(key) === 'pending'),
+    );
+    hasActiveOrSentMock.mockImplementation((key: string) =>
+      beforePool.runQuery(() => {
+        const st = statusByKey.get(key);
+        return st === 'done' || st === 'processing';
+      }),
+    );
+    const beforeStart = performance.now();
+    await Promise.all(
+      payloads.map((p) => reconcileWebUntisClassregDeletion(p, { onlyIfUpsertExists: true })),
+    );
+    const beforeDurationMs = performance.now() - beforeStart;
+    const beforeStats = beforePool.stats();
+    // Each of the 30 done/processing cards also enqueues 1 INSERT via enqueueWebUntisOutbox
+    const beforeTotalWithInserts = beforeStats.totalQueries + enqueued.length;
+
+    // AFTER: batched reconcileWebUntisClassregDeletions
+    enqueued.length = 0;
+    enqueuedBatches.length = 0;
+    const afterPool = createSimulatedPool();
+    cancelPendingBatchMock.mockImplementation((keys: ReadonlyArray<string>) =>
+      afterPool.runQuery(() => new Set(keys.filter((k) => statusByKey.get(k) === 'pending'))),
+    );
+    getActiveOrSentBatchMock.mockImplementation((keys: ReadonlyArray<string>) =>
+      afterPool.runQuery(
+        () =>
+          new Set(
+            keys.filter((k) => {
+              const st = statusByKey.get(k);
+              return st === 'done' || st === 'processing';
+            }),
+          ),
+      ),
+    );
+    enqueueBatchMock.mockImplementation((inputs) => afterPool.runQuery(() => inputs));
+
+    const afterStart = performance.now();
+    await reconcileWebUntisClassregDeletions(payloads, { onlyIfUpsertExists: true });
+    const afterDurationMs = performance.now() - afterStart;
+    const afterStats = afterPool.stats();
+
+    expect(beforeTotalWithInserts).toBe(130); // 60 DELETE + 40 SELECT + 30 INSERT
+    expect(beforeStats.peakActive).toBe(POOL_MAX); // Saturates all 20 connections
+    expect(afterStats.totalQueries).toBe(3); // 1 DELETE + 1 SELECT + 1 INSERT
+    expect(afterStats.peakActive).toBe(1); // Only 1 connection checked out at a time
+    expect(enqueuedBatches).toHaveLength(1);
+    expect(enqueuedBatches[0]).toHaveLength(30);
+    expect(afterDurationMs).toBeLessThanOrEqual(beforeDurationMs);
   });
 });
 

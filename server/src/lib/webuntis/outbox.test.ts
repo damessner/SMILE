@@ -90,16 +90,63 @@ vi.mock('../../db/index.js', () => {
 
   return {
     db: {
-      select: () => ({
+      select: (fields?: Record<string, unknown>) => ({
         from: () => ({
-          where: () => ({
-            orderBy: () => ({
-              limit: async (limit: number) => {
-                mocks.dbCalls += 1;
-                return mocks.rows.filter((row) => row.status === 'pending').slice(0, limit);
-              },
-            }),
-          }),
+          where: (whereExpr: unknown) => {
+            if (fields && 'idempotencyKey' in fields) {
+              mocks.dbCalls += 1;
+              const knownKeys = new Set(
+                mocks.rows
+                  .map((r) => r.idempotencyKey)
+                  .filter((k): k is string => typeof k === 'string'),
+              );
+              const targetKeys = extractTargetRowIds(whereExpr, knownKeys);
+              return Promise.resolve(
+                mocks.rows
+                  .filter(
+                    (row) =>
+                      typeof row.idempotencyKey === 'string' &&
+                      targetKeys.has(row.idempotencyKey) &&
+                      (row.status === 'done' || row.status === 'processing'),
+                  )
+                  .map((row) => ({ idempotencyKey: row.idempotencyKey })),
+              );
+            }
+            return {
+              orderBy: () => ({
+                limit: async (limit: number) => {
+                  mocks.dbCalls += 1;
+                  return mocks.rows.filter((row) => row.status === 'pending').slice(0, limit);
+                },
+              }),
+            };
+          },
+        }),
+      }),
+      delete: () => ({
+        where: (whereExpr: unknown) => ({
+          returning: async () => {
+            mocks.dbCalls += 1;
+            const knownKeys = new Set(
+              mocks.rows
+                .map((r) => r.idempotencyKey)
+                .filter((k): k is string => typeof k === 'string'),
+            );
+            const targetKeys = extractTargetRowIds(whereExpr, knownKeys);
+            const deleted: Array<{ idempotencyKey: string | null }> = [];
+            for (let i = mocks.rows.length - 1; i >= 0; i--) {
+              const row = mocks.rows[i]!;
+              if (
+                typeof row.idempotencyKey === 'string' &&
+                targetKeys.has(row.idempotencyKey) &&
+                (row.status === 'pending' || row.status === 'failed')
+              ) {
+                deleted.push({ idempotencyKey: row.idempotencyKey });
+                mocks.rows.splice(i, 1);
+              }
+            }
+            return deleted;
+          },
         }),
       }),
       insert: () => ({
@@ -115,7 +162,12 @@ vi.mock('../../db/index.js', () => {
   };
 });
 
-import { enqueueWebUntisOutboxBatch, processWebUntisOutbox } from './outbox.js';
+import {
+  cancelPendingWebUntisOutboxByKeys,
+  enqueueWebUntisOutboxBatch,
+  getActiveOrSentWebUntisOutboxKeys,
+  processWebUntisOutbox,
+} from './outbox.js';
 
 function pendingRow(overrides: Record<string, unknown> = {}): Record<string, any> {
   return {
@@ -508,5 +560,54 @@ describe('WebUntis outbox worker', () => {
     expect((retryRow.nextAttemptAt as Date).getTime()).toBeGreaterThan(now.getTime());
     expect(failRow.status).toBe('failed');
     expect(failRow.lastError).toContain('Forbidden');
+  });
+
+  it('cancels pending and failed outbox rows in a single batch query and leaves done/processing rows untouched', async () => {
+    mocks.rows.push(
+      pendingRow({ id: 'r-1', idempotencyKey: 'classreg:upsert:c1', status: 'pending' }),
+      pendingRow({ id: 'r-2', idempotencyKey: 'classreg:upsert:c2', status: 'failed' }),
+      pendingRow({ id: 'r-3', idempotencyKey: 'classreg:upsert:c3', status: 'done' }),
+      pendingRow({ id: 'r-4', idempotencyKey: 'classreg:upsert:c4', status: 'processing' }),
+    );
+
+    const cancelled = await cancelPendingWebUntisOutboxByKeys([
+      'classreg:upsert:c1',
+      'classreg:upsert:c2',
+      'classreg:upsert:c2',
+      'classreg:upsert:c3',
+      'classreg:upsert:c4',
+      'classreg:upsert:missing',
+    ]);
+
+    expect(mocks.dbCalls).toBe(1);
+    expect(cancelled).toEqual(new Set(['classreg:upsert:c1', 'classreg:upsert:c2']));
+    expect(mocks.rows.map((r) => r.id)).toEqual(['r-3', 'r-4']);
+  });
+
+  it('queries done and processing outbox keys in a single batch query and skips DB when input is empty', async () => {
+    const emptyCancel = await cancelPendingWebUntisOutboxByKeys([]);
+    const emptyLookup = await getActiveOrSentWebUntisOutboxKeys([]);
+    expect(emptyCancel.size).toBe(0);
+    expect(emptyLookup.size).toBe(0);
+    expect(mocks.dbCalls).toBe(0);
+
+    mocks.rows.push(
+      pendingRow({ id: 'r-1', idempotencyKey: 'classreg:upsert:c1', status: 'pending' }),
+      pendingRow({ id: 'r-2', idempotencyKey: 'classreg:upsert:c2', status: 'failed' }),
+      pendingRow({ id: 'r-3', idempotencyKey: 'classreg:upsert:c3', status: 'done' }),
+      pendingRow({ id: 'r-4', idempotencyKey: 'classreg:upsert:c4', status: 'processing' }),
+    );
+
+    const activeOrSent = await getActiveOrSentWebUntisOutboxKeys([
+      'classreg:upsert:c1',
+      'classreg:upsert:c2',
+      'classreg:upsert:c3',
+      'classreg:upsert:c4',
+      'classreg:upsert:c4',
+      'classreg:upsert:missing',
+    ]);
+
+    expect(mocks.dbCalls).toBe(1);
+    expect(activeOrSent).toEqual(new Set(['classreg:upsert:c3', 'classreg:upsert:c4']));
   });
 });
