@@ -552,12 +552,14 @@ describe('ConferenceVotingModal hardening regressions', () => {
       expect(pill?.className).not.toContain('bg-rose-500');
     }
 
-    // Carousel button tooltip reads '1. Anna Muster (Offen)' and uses neutral slate dot.
+    // Carousel button tooltip reads '1. Anna Muster (Offen)' and uses neutral monogram badge.
     const carouselBtn = screen.getByTitle('1. Anna Muster (Offen)');
     expect(carouselBtn).toBeInTheDocument();
-    const dot = carouselBtn.querySelector('span.rounded-full');
-    expect(dot?.className).toContain('bg-surface-highest');
-    expect(dot?.className).not.toContain('bg-rose-500');
+    const monogram = carouselBtn.querySelector('span.rounded-full');
+    expect(monogram?.className).toContain('bg-surface-2/50');
+    expect(monogram?.className).not.toContain('bg-rose-500');
+    expect(monogram?.textContent).toContain('–');
+    expect(monogram?.querySelector('.sr-only')?.textContent).toBe('Offen');
     expect(screen.queryByTitle(/\(null\)/)).toBeNull();
   });
 
@@ -864,5 +866,93 @@ describe('ConferenceVotingModal hardening regressions', () => {
     await waitFor(() => {
       expect(stateLiveRegion).toHaveTextContent(/Keine aktiven Schüler in Klasse 1B gefunden\./);
     });
+  });
+
+  it('applies scroll-padding-top equal to the sticky header height plus buffer in table overview mode and updates on resize', async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    const resizeCallbacks: Array<() => void> = [];
+    class MockResizeObserver {
+      private cb: () => void;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = () => cb([], this as unknown as ResizeObserver);
+        resizeCallbacks.push(this.cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    let stickyHeaderHeight = 76;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.classList.contains('sticky') ? stickyHeaderHeight : 0;
+        return {
+          height,
+          width: 960,
+          top: 0,
+          left: 0,
+          bottom: height,
+          right: 960,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      },
+    );
+
+    try {
+      mockSummary([
+        pupil({ id: 10, fullName: 'Anna Muster', suggestedRank: 'Meister' }),
+        pupil({ id: 11, fullName: 'Bernd Berger', suggestedRank: 'Geselle' }),
+      ]);
+
+      renderModal({ initialViewMode: 'table' });
+
+      const heading = await screen.findByText(/Beschlüsse bearbeiten/);
+      const scrollContainer = heading.closest('.overflow-y-auto') as HTMLElement | null;
+      expect(scrollContainer).not.toBeNull();
+      expect(scrollContainer?.style.scrollPaddingTop).toBe('92px');
+
+      stickyHeaderHeight = 104;
+      act(() => {
+        for (const cb of resizeCallbacks) cb();
+      });
+      expect(scrollContainer?.style.scrollPaddingTop).toBe('120px');
+    } finally {
+      rectSpy.mockRestore();
+      vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
+    }
+  });
+
+  it('displays a visible keyboard-accessible Rückstufung InfoPopover for red-card demotion and closes only the popover on Escape', async () => {
+    mockSummary([
+      pupil({
+        id: 10,
+        fullName: 'Anna Muster',
+        suggestedRank: 'Meister',
+        hasRedCardDemotion: true,
+      }),
+    ]);
+
+    const { onClose } = renderModal();
+    await waitFor(() => {
+      expect(screen.getByText('Anna Muster')).toBeInTheDocument();
+    });
+
+    const trigger = screen.getByRole('button', { name: /Rückstufung/ });
+    expect(trigger).toHaveTextContent('Rückstufung');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Ohne Karten wäre die Einordnung Meister')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByText('Ohne Karten wäre die Einordnung Meister')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

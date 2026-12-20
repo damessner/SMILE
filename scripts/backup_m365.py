@@ -93,8 +93,8 @@ def encrypt_file(source_path, dest_path, passphrase):
         cmd,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase},
+        check=False,
     )
     if res.returncode != 0 or not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
         raise RuntimeError(f"OpenSSL encryption failed: {redact_secrets(res.stderr.strip(), [passphrase])}")
@@ -177,7 +177,7 @@ def get_m365_token(username, password, tenant_id="42864638-c600-42c0-8f6a-18beaa
             err_json = json.loads(err_body)
             desc = err_json.get("error_description", err_body)
             log(f"M365 OAuth authentication failed ({err_json.get('error', e.code)}): {desc}")
-        except (json.JSONDecodeError, AttributeError, ValueError):
+        except (json.JSONDecodeError, ValueError, AttributeError):
             log(f"M365 OAuth HTTPError {e.code}: {err_body}")
         return None
     except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as e:
@@ -420,15 +420,18 @@ def main():
         cmd_dump,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, **pg_env},
+        check=False,
     )
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
         fail(f"pg_dump failed: {redact_secrets(res_dump.stderr.strip(), pg_secrets)}")
 
     # Validate dump table of contents with pg_restore --list
     res_toc = subprocess.run(
-        ["pg_restore", "--list", local_dump_file], capture_output=True, text=True, check=False
+        ["pg_restore", "--list", local_dump_file],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if res_toc.returncode != 0:
         fail(f"pg_restore --list failed: Dump is corrupt! Error: {res_toc.stderr.strip()}")

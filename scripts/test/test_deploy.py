@@ -148,9 +148,7 @@ class TestDeployHardening(unittest.TestCase):
         rendered = deploy.render(deploy.BACKUP_SH, STAMP='20261209-120000')
         self.assertIn('f=/var/backups/smile/smile_db-$STAMP.dump', rendered)
         self.assertNotIn('smile_db_$STAMP.dump', rendered)
-        proc = subprocess.run(
-            ['bash', '-n'], input=rendered, text=True, capture_output=True, check=False
-        )
+        proc = subprocess.run(['bash', '-n'], input=rendered, text=True, capture_output=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
@@ -193,9 +191,7 @@ class TestDeployHardening(unittest.TestCase):
             os.utime(safety_path, (base_mtime - 3600, base_mtime - 3600))
 
             script = deploy.PRUNE_BACKUPS_SH.replace('/var/backups/smile', tmpdir)
-            proc = subprocess.run(
-                ['bash', '-c', script], text=True, capture_output=True, check=False
-            )
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
             remaining = set(os.listdir(tmpdir))

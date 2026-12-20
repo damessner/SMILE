@@ -5,8 +5,11 @@
  * Modes:
  *   - Default (pre-commit / `npm run check:commit`):
  *       Inspects staged files and staged added lines from `git diff --cached`,
- *       plus targeted quality checks (shell/Python syntax, client design lint,
- *       client accessibility lint, workspace typecheck).
+ *       plus targeted quality checks (shell syntax + ShellCheck, Python syntax
+ *       + Ruff with `pipx run --spec ruff==0.17.6` fallback, client design lint,
+ *       client accessibility lint, workspace typecheck, Biome `node:` imports).
+ *       Staging `.sh` files requires `shellcheck` on `PATH`; staging `.py` files
+ *       requires `ruff` or `pipx` on `PATH`.
  *   - CI (`--ci [--base <ref>] [--head <ref>]`):
  *       Checks all tracked files for forbidden paths and scans added lines in
  *       the commit/PR diff range for secrets. Never skips when `CI === 'true'`.
@@ -14,14 +17,14 @@
  * Security invariant: matched secret values are NEVER printed to stdout or stderr.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const defaultRoot = resolve(import.meta.dirname, '..');
 const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const ZERO_SHA = '0000000000000000000000000000000000000000';
 const MAX_DIFF_BUFFER = 50 * 1024 * 1024;
+export const RUFF_PIPX_SPEC = 'ruff==0.17.6';
 
 /**
  * Normalize repository-relative paths to forward slashes with no leading `./`.
@@ -88,8 +91,8 @@ const FORBIDDEN_PATH_RULES = [
   },
   {
     id: 'forbidden-key-material',
-    test: (p) => /\.(?:pem|key|p12)$/i.test(p),
-    reason: 'Private keys and certificates (*.pem, *.key, *.p12) must never be committed.',
+    test: (p) => /\.(?:pem|key|p12|p8)$/i.test(p),
+    reason: 'Private keys and certificates (*.pem, *.key, *.p12, *.p8) must never be committed.',
   },
   {
     id: 'forbidden-github-token',
@@ -98,8 +101,22 @@ const FORBIDDEN_PATH_RULES = [
   },
   {
     id: 'forbidden-ios-signing',
-    test: (p) => /(?:^|\/)ios_signing(?:\/|$)/.test(p),
-    reason: 'iOS signing material (ios_signing/) must never be committed.',
+    test: (p) =>
+      /(?:^|\/)ios_signing(?:\/|$)/.test(p) || /\.(?:mobileprovision|certSigningRequest)$/i.test(p),
+    reason:
+      'iOS signing material (ios_signing/, *.mobileprovision, *.certSigningRequest) must never be committed.',
+  },
+  {
+    id: 'forbidden-android-keystore',
+    test: (p) => /\.(?:jks|keystore)$/i.test(p) || /(?:^|\/)keystore\.properties$/i.test(p),
+    reason:
+      'Android keystores and signing configs (*.jks, *.keystore, keystore.properties) must never be committed.',
+  },
+  {
+    id: 'forbidden-rclone-config',
+    test: (p) => /(?:^|\/)generated_rclone\.conf$/i.test(p),
+    reason:
+      'Generated rclone configuration (generated_rclone.conf) contains OAuth tokens/credentials and must never be committed.',
   },
 ];
 
@@ -156,12 +173,32 @@ const HARDCODED_JWT_SECRET_RE =
 const HARDCODED_DB_URI_RE =
   /\bpostgres(?:ql)?:\/\/[^:\s/'"]+:([^@\s/'"]+)@[^/\s'"]+\/[^\s'"]+/i;
 
+const HARDCODED_KEYSTORE_PASSWORD_RE =
+  /\b(?:storePassword|keyPassword)\s*[:=]\s*(?:(['"])([^'"]+)\1|([^\s'",;#`]+))/g;
+
+const RCLONE_TOKEN_LINE_RE = /^\s*token\s*=\s*\{/;
+const RCLONE_TOKEN_FIELD_RE = /"(?:access_token|refresh_token)"\s*:\s*"([^"]+)"/g;
+const RCLONE_CREDENTIAL_RE =
+  /^\s*(?:password2|client_secret)\s*=\s*(?:(['"])([^'"]+)\1|([^\s,;#]+))/;
+const RCLONE_OBSCURED_PASSWORD_RE = /^\s*password\s*=\s*([A-Za-z0-9_-]{22,})\s*$/;
+
 function isSafePlaceholderValue(val) {
   if (!val) return true;
-  if (val.startsWith('${') || val.startsWith('$') || val.startsWith('<') || val.includes('process.env')) {
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (
+    trimmed.startsWith('${') ||
+    trimmed.startsWith('$') ||
+    trimmed.startsWith('<') ||
+    trimmed.includes('process.env') ||
+    trimmed.includes('System.getenv') ||
+    trimmed.includes('getProperty(') ||
+    /^\.{3,}$/.test(trimmed) ||
+    /^\*+$/.test(trimmed)
+  ) {
     return true;
   }
-  if (PLACEHOLDER_RE.test(val)) return true;
+  if (PLACEHOLDER_RE.test(trimmed)) return true;
   return false;
 }
 
@@ -230,6 +267,48 @@ export function scanAddedLineForSecrets(line, filePath = '') {
         message: 'Contains a PostgreSQL connection string with a hardcoded password (value redacted).',
       });
     }
+  }
+
+  for (const ksMatch of line.matchAll(HARDCODED_KEYSTORE_PASSWORD_RE)) {
+    const candidate = ksMatch[2] ?? ksMatch[3];
+    if (!isSafePlaceholderValue(candidate)) {
+      findings.push({
+        rule: 'secret-keystore-password',
+        message: 'Contains a hardcoded Android keystore password (value redacted).',
+      });
+      break;
+    }
+  }
+
+  let hasRcloneCredential = false;
+  if (RCLONE_TOKEN_LINE_RE.test(line)) {
+    for (const tokenMatch of line.matchAll(RCLONE_TOKEN_FIELD_RE)) {
+      if (!isSafePlaceholderValue(tokenMatch[1])) {
+        hasRcloneCredential = true;
+        break;
+      }
+    }
+  }
+  if (!hasRcloneCredential) {
+    const rcloneCredMatch = RCLONE_CREDENTIAL_RE.exec(line);
+    if (rcloneCredMatch) {
+      const candidate = rcloneCredMatch[2] ?? rcloneCredMatch[3];
+      if (!isSafePlaceholderValue(candidate)) {
+        hasRcloneCredential = true;
+      }
+    }
+  }
+  if (!hasRcloneCredential) {
+    const rcloneObscuredMatch = RCLONE_OBSCURED_PASSWORD_RE.exec(line);
+    if (rcloneObscuredMatch && !isSafePlaceholderValue(rcloneObscuredMatch[1])) {
+      hasRcloneCredential = true;
+    }
+  }
+  if (hasRcloneCredential) {
+    findings.push({
+      rule: 'secret-rclone-credential',
+      message: 'Contains hardcoded rclone credentials or OAuth token material (value redacted).',
+    });
   }
 
   return findings;
@@ -323,17 +402,114 @@ function resolveBashBinary() {
 }
 
 /**
+ * Resolve an executable on PATH without spawning a subprocess.
+ */
+export function resolveBinaryOnPath(
+  name,
+  { env = process.env, platform = process.platform } = {},
+) {
+  const pathValue = env.PATH || env.Path || '';
+  if (!pathValue) return null;
+
+  const dirs = pathValue.split(platform === 'win32' ? ';' : ':').filter(Boolean);
+  const exts =
+    platform === 'win32'
+      ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+          .split(';')
+          .filter(Boolean)
+          .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`))
+      : [''];
+  const hasExt = platform === 'win32' && /\.[A-Za-z0-9]+$/.test(name);
+  const candidates = hasExt ? [name] : exts.map((ext) => `${name}${ext}`);
+
+  for (const dir of dirs) {
+    for (const file of candidates) {
+      const fullPath = join(dir, file);
+      try {
+        if (!statSync(fullPath).isFile()) continue;
+        if (platform !== 'win32') {
+          accessSync(fullPath, fsConstants.X_OK);
+        }
+        return fullPath;
+      } catch {
+        // Not present or not executable; keep searching PATH.
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve the Ruff linter invocation: prefer local `ruff` on PATH, falling back
+ * to `pipx run --spec ruff==0.17.6 ruff check` when `ruff` is unavailable.
+ */
+export function resolveRuffCommand({
+  env = process.env,
+  platform = process.platform,
+  resolveBinary = resolveBinaryOnPath,
+} = {}) {
+  const ruffBin = resolveBinary('ruff', { env, platform });
+  if (ruffBin) {
+    return { command: ruffBin, prefixArgs: ['check'], viaPipx: false };
+  }
+  const pipxBin = resolveBinary('pipx', { env, platform });
+  if (pipxBin) {
+    return {
+      command: pipxBin,
+      prefixArgs: ['run', '--spec', RUFF_PIPX_SPEC, 'ruff', 'check'],
+      viaPipx: true,
+    };
+  }
+  return null;
+}
+
+function needsWindowsShell(command, platform = process.platform) {
+  return platform === 'win32' && /\.(?:cmd|bat)$/i.test(command);
+}
+
+function missingShellcheckMessage() {
+  return [
+    'shellcheck is required to lint staged .sh files, but was not found on PATH.',
+    'Install shellcheck and retry:',
+    '  - macOS:         brew install shellcheck',
+    '  - Debian/Ubuntu: sudo apt-get install shellcheck',
+    '  - Windows:       winget install koalaman.shellcheck (or: scoop install shellcheck)',
+  ].join('\n');
+}
+
+function missingRuffMessage() {
+  return [
+    `ruff (or pipx to run ${RUFF_PIPX_SPEC}) is required to lint staged .py files, but neither was found on PATH.`,
+    'Install ruff or pipx and retry:',
+    '  - macOS:   brew install ruff   (or: brew install pipx)',
+    `  - Python:  pipx install ${RUFF_PIPX_SPEC}   (or: python3 -m pip install --user ${RUFF_PIPX_SPEC})`,
+    '  - Windows: winget install astral-sh.ruff   (or: scoop install ruff)',
+  ].join('\n');
+}
+
+/**
  * Run targeted quality checks on staged files.
  */
-export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
+export function runQualityChecks(
+  stagedFiles,
+  cwd = defaultRoot,
+  {
+    env = process.env,
+    platform = process.platform,
+    execFn = execFileSync,
+    resolveBinary = resolveBinaryOnPath,
+  } = {},
+) {
   const failures = [];
   const existingFiles = stagedFiles.filter((f) => existsSync(join(cwd, f)));
 
   const shFiles = existingFiles.filter((f) => f.endsWith('.sh'));
   const bashBin = shFiles.length > 0 ? resolveBashBinary() : 'bash';
+  const syntaxValidShFiles = [];
   for (const file of shFiles) {
     try {
-      execFileSync(bashBin, ['-n', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
+      execFn(bashBin, ['-n', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
+      syntaxValidShFiles.push(file);
     } catch (err) {
       const stderr = err?.stderr ? String(err.stderr).trim() : String(err?.message || err);
       failures.push({
@@ -344,10 +520,48 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     }
   }
 
+  if (syntaxValidShFiles.length > 0) {
+    const shellcheckBin = resolveBinary('shellcheck', { env, platform });
+    if (!shellcheckBin) {
+      failures.push({
+        check: 'shellcheck',
+        file: syntaxValidShFiles.join(', '),
+        message: missingShellcheckMessage(),
+      });
+    } else {
+      try {
+        execFn(shellcheckBin, syntaxValidShFiles, {
+          cwd,
+          env,
+          encoding: 'utf8',
+          stdio: 'pipe',
+          shell: needsWindowsShell(shellcheckBin, platform),
+        });
+      } catch (err) {
+        if (err?.code === 'ENOENT') {
+          failures.push({
+            check: 'shellcheck',
+            file: syntaxValidShFiles.join(', '),
+            message: missingShellcheckMessage(),
+          });
+        } else {
+          const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
+          failures.push({
+            check: 'shellcheck',
+            file: syntaxValidShFiles.join(', '),
+            message: output || 'ShellCheck lint failed.',
+          });
+        }
+      }
+    }
+  }
+
   const pyFiles = existingFiles.filter((f) => f.endsWith('.py'));
+  const syntaxValidPyFiles = [];
   for (const file of pyFiles) {
     try {
-      execFileSync('python3', ['-m', 'py_compile', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
+      execFn('python3', ['-m', 'py_compile', file], { cwd, encoding: 'utf8', stdio: 'pipe' });
+      syntaxValidPyFiles.push(file);
     } catch (err) {
       const stderr = err?.stderr ? String(err.stderr).trim() : String(err?.message || err);
       failures.push({
@@ -355,6 +569,42 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
         file,
         message: stderr || 'Python syntax check failed.',
       });
+    }
+  }
+
+  if (syntaxValidPyFiles.length > 0) {
+    const ruffCmd = resolveRuffCommand({ env, platform, resolveBinary });
+    if (!ruffCmd) {
+      failures.push({
+        check: 'python-ruff',
+        file: syntaxValidPyFiles.join(', '),
+        message: missingRuffMessage(),
+      });
+    } else {
+      try {
+        execFn(ruffCmd.command, [...ruffCmd.prefixArgs, ...syntaxValidPyFiles], {
+          cwd,
+          env,
+          encoding: 'utf8',
+          stdio: 'pipe',
+          shell: needsWindowsShell(ruffCmd.command, platform),
+        });
+      } catch (err) {
+        if (err?.code === 'ENOENT') {
+          failures.push({
+            check: 'python-ruff',
+            file: syntaxValidPyFiles.join(', '),
+            message: missingRuffMessage(),
+          });
+        } else {
+          const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
+          failures.push({
+            check: 'python-ruff',
+            file: syntaxValidPyFiles.join(', '),
+            message: output || 'Ruff lint failed.',
+          });
+        }
+      }
     }
   }
 
@@ -435,8 +685,14 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     (f) => f.endsWith('.ts') || f.endsWith('.tsx') || f.endsWith('.js') || f.endsWith('.mjs'),
   );
   const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const biomeBin = join(
+    cwd,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'biome.cmd' : 'biome',
+  );
 
-  if (jsTsFiles.length > 0 && existsSync(join(cwd, 'node_modules'))) {
+  if (jsTsFiles.length > 0 && existsSync(biomeBin)) {
     try {
       execFileSync(
         npxCmd,
@@ -445,6 +701,7 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
           'biome',
           'lint',
           '--only=style/useNodejsImportProtocol',
+          '--only=style/noRestrictedImports',
           '--no-errors-on-unmatched',
           ...jsTsFiles,
         ],
@@ -453,9 +710,11 @@ export function runQualityChecks(stagedFiles, cwd = defaultRoot) {
     } catch (err) {
       const output = [err?.stdout, err?.stderr].filter(Boolean).join('\n').trim();
       failures.push({
-        check: 'biome-nodejs-import-protocol',
+        check: 'biome-import-rules',
         file: jsTsFiles.join(', '),
-        message: output || 'Node.js built-in imports must use the node: protocol.',
+        message:
+          output ||
+          'Node.js built-in imports must use the node: protocol and avoid restricted imports such as fileURLToPath.',
       });
     }
   }
@@ -589,7 +848,7 @@ function parseCliArgs(argv) {
 
 const isDirectRun =
   process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  resolve(process.argv[1]) === resolve(import.meta.filename);
 
 if (isDirectRun) {
   const opts = parseCliArgs(process.argv.slice(2));
