@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import base64
-import json
 import os
 import re
 import shlex
@@ -192,9 +191,7 @@ def capture_screenshots(username: str | None = None, base_url: str | None = None
             'sameSite': 'Strict'
         }])
         page = context.new_page()
-        tour_key = json.dumps(f'smile_tour_seen_{account}')
-        page.add_init_script(f"""
-            localStorage.setItem({tour_key}, 'true');
+        page.add_init_script("""
             localStorage.setItem('smile-theme', 'dark');
         """)
 

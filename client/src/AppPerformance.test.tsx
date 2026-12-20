@@ -6,7 +6,6 @@ import { ConfirmProvider } from './components/ConfirmDialog';
 import { ThemeProvider } from './components/ThemeToggle';
 import { ToastProvider } from './components/Toast';
 import { resetActiveRubricConfig } from './lib/rubricConfig';
-import { whatsNewStorageKey } from './lib/releases';
 import type { LiveSyncEvent } from './hooks/useLiveSync';
 
 function deferred<T = any>() {
@@ -92,7 +91,6 @@ vi.mock('./components/OnboardingTour', () => ({
 }));
 
 vi.mock('./components/ReleaseNotes', () => ({
-  WhatsNewDialog: () => null,
   ReleaseHistoryModal: () => null,
 }));
 
@@ -153,7 +151,6 @@ describe('Client startup parallelization and mutation refresh coalescing', () =>
     latestOnRatingUpdated = undefined;
     mockLiveConnected = true;
     localStorage.clear();
-    localStorage.setItem(whatsNewStorageKey('teacher1'), 'true');
     window.history.replaceState(null, '', '/');
 
     vi.mocked(api.getMe).mockResolvedValue(teacherUser as any);

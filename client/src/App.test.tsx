@@ -73,13 +73,19 @@ vi.mock('./components/LoginModal', () => ({
 }));
 
 vi.mock('./components/OnboardingTour', () => ({
-  OnboardingTour: () => null,
+  OnboardingTour: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? (
+      <div data-testid="onboarding-tour-stub">
+        <button type="button" onClick={onClose}>
+          Close tour stub
+        </button>
+      </div>
+    ) : null,
 }));
 
-// The release notice and version history are covered by ReleaseNotes.test.tsx.
-// Keeping them out of this suite keeps its dialog assertions unambiguous.
+// Release history is covered by ReleaseNotes.test.tsx.
+// Keeping it out of this suite keeps its dialog assertions unambiguous.
 vi.mock('./components/ReleaseNotes', () => ({
-  WhatsNewDialog: () => null,
   ReleaseHistoryModal: () => null,
 }));
 
@@ -846,5 +852,16 @@ describe('App scroll-padding chrome state and skip link', () => {
     await waitFor(() => {
       expect(document.documentElement.dataset.hasClassNav).toBe('true');
     });
+  });
+
+  it('allows replaying the tour directly from the account menu', async () => {
+    vi.mocked(api.getClasses).mockResolvedValue([] as any);
+    renderApp();
+
+    const accountBtn = await screen.findByRole('button', { name: 'Konto und Werkzeuge' });
+    fireEvent.click(accountBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Einführungstour starten/i }));
+
+    expect(await screen.findByTestId('onboarding-tour-stub')).toBeInTheDocument();
   });
 });

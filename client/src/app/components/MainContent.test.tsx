@@ -49,8 +49,6 @@ function createModals(): AppModals {
     setTimeoutEscalationOpen: vi.fn(),
     onboardingOpen: false,
     setOnboardingOpen: vi.fn(),
-    whatsNewOpen: false,
-    setWhatsNewOpen: vi.fn(),
     releaseHistoryOpen: false,
     setReleaseHistoryOpen: vi.fn(),
     notificationSettingsOpen: false,

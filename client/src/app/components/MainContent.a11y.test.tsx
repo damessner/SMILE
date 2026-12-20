@@ -76,8 +76,6 @@ const mockModals: AppModals = {
   setAdminRestoreOpen: vi.fn(),
   timeoutEscalationOpen: false,
   setTimeoutEscalationOpen: vi.fn(),
-  whatsNewOpen: false,
-  setWhatsNewOpen: vi.fn(),
   releaseHistoryOpen: false,
   setReleaseHistoryOpen: vi.fn(),
   notificationSettingsOpen: false,
