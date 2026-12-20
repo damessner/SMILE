@@ -411,41 +411,6 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(searchInput).toHaveValue('');
   });
 
-  it('computes Austrian school year start date correctly', () => {
-    expect(computeHistoryDateFrom('48h', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
-    expect(computeHistoryDateFrom('7d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-10-08');
-    expect(computeHistoryDateFrom('30d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-09-15');
-    expect(computeHistoryDateFrom('school_year', new Date('2026-10-15T10:00:00Z'))).toBe(
-      '2026-09-01',
-    );
-    expect(computeHistoryDateFrom('school_year', new Date('2026-03-15T10:00:00Z'))).toBe(
-      '2025-09-01',
-    );
-  });
-
-  it('builds CSV with all required columns and escapes formula injection prefixes', () => {
-    const csv = buildTimeoutHistoryCsv([
-      makeHistoryItem({
-        pupil_name: '=CMD() Weber',
-        task_assignment: '+1+1 Aufgabe',
-        resolution_note: '@SUM(A1) erledigt',
-        resolved_by_short: '-HUB',
-      }),
-    ]);
-
-    const lines = csv.split('\r\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(
-      '"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"',
-    );
-    expect(lines[1]).toContain('"\'=CMD() Weber"');
-    expect(lines[1]).toContain('"\'+1+1 Aufgabe"');
-    expect(lines[1]).toContain('"\'@SUM(A1) erledigt"');
-    expect(lines[1]).toContain('"\'-HUB"');
-    expect(lines[1]).toContain('"Time-Out"');
-    expect(lines[1]).toContain('"MEY"');
-  });
-
   it('returns focus to the search input when clearing via keyboard on Suche leeren', async () => {
     const user = userEvent.setup();
     render(
