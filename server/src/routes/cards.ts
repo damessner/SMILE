@@ -35,8 +35,10 @@ import {
 } from '../lib/webuntis/sync.js';
 import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
+  computeIdempotencyRequestHash,
   extractIdempotencyKey,
   lookupIdempotentResponse,
+  sendIdempotencyConflict,
   storeIdempotentResponse,
 } from '../lib/idempotency.js';
 
@@ -593,14 +595,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const user = requireAuth(request);
     if (!assertPasswordCurrent(user, reply)) return;
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
     const { pupilId, classId, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
       pupilId?: number;
       classId?: number;
@@ -657,6 +651,24 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const actorId = requirePersistedTeacherActor(user, reply);
     if (actorId === null) return;
 
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
+    }
+
     const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
     const [card] = await insertIssuedCardsWithAudits({
@@ -693,12 +705,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     );
 
     const responseBody = { card: cardWithTag, alertTriggered };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 201,
         body: responseBody,
       });
@@ -752,14 +765,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
-
-      const idempotencyKey = extractIdempotencyKey(request);
-      if (idempotencyKey) {
-        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-        if (cached) {
-          return reply.status(cached.statusCode).send(cached.body);
-        }
-      }
 
       const { items, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
@@ -817,6 +822,24 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       const validatedTargets = await validateIssuanceTargets(user, items, reply, { bulk: true });
       if (!validatedTargets) return;
+
+      const idempotencyKey = extractIdempotencyKey(request);
+      const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+      if (idempotencyKey && requestHash) {
+        const lookup = await lookupIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+        });
+        if (lookup.status === 'conflict') {
+          return sendIdempotencyConflict(reply);
+        }
+        if (lookup.status === 'hit') {
+          return reply.status(lookup.response.statusCode).send(lookup.response.body);
+        }
+      }
 
       const createdCards = await insertIssuedCardsWithAudits({
         targets: validatedTargets,
@@ -877,12 +900,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
       };
-      if (idempotencyKey) {
+      if (idempotencyKey && requestHash) {
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
+          requestHash,
           statusCode: 201,
           body: responseBody,
         });
@@ -946,9 +970,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       if (existingCards.length !== cardIds.length) {
         return reply.status(404).send({ error: 'Eine oder mehrere Karten wurden nicht gefunden.' });
       }
-      if (existingCards.some((card) => Boolean(card.revokedAt))) {
-        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
-      }
 
       const isIssuerByCardId = await authorizeCardRevocation(
         user,
@@ -958,6 +979,46 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         { bulk: true },
       );
       if (!isIssuerByCardId) return;
+
+      const idempotencyKey = extractIdempotencyKey(request);
+      const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+      if (idempotencyKey && requestHash) {
+        const lookup = await lookupIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+        });
+        if (lookup.status === 'conflict') {
+          return sendIdempotencyConflict(reply);
+        }
+        if (lookup.status === 'hit') {
+          return reply.status(lookup.response.statusCode).send(lookup.response.body);
+        }
+      }
+
+      if (existingCards.some((card) => Boolean(card.revokedAt))) {
+        if (idempotencyKey && requestHash && existingCards.every((card) => Boolean(card.revokedAt))) {
+          const replayBody = {
+            success: true,
+            cards: existingCards,
+            revokedCount: existingCards.length,
+            idempotentReplay: true,
+          };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            requestHash,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
+        }
+        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
+      }
 
       const revokedRows = await revokeCardsWithAudits(
         cardIds,
@@ -982,7 +1043,20 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       await queueRevokedCardSyncs(revokedRows, user, { bulk: true });
 
-      return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });
+      const responseBody = { success: true, cards: revokedRows, revokedCount: revokedRows.length };
+      if (idempotencyKey && requestHash) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 
@@ -1154,14 +1228,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       return badRequest(reply, 'Ungültige Karten-ID.');
     }
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
     const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
 
@@ -1173,14 +1239,33 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     );
     if (!isIssuerByCardId) return;
 
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
+    }
+
     if (existing.revokedAt) {
-      if (idempotencyKey) {
+      if (idempotencyKey && requestHash) {
         const replayBody = { success: true, card: existing, idempotentReplay: true };
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
+          requestHash,
           statusCode: 200,
           body: replayBody,
         });
@@ -1209,12 +1294,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     await queueRevokedCardSyncs([revoked], user);
 
     const responseBody = { success: true, card: revoked };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 200,
         body: responseBody,
       });

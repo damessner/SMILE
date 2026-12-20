@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Check, Pencil, Plus, X } from 'lucide-react';
-import type { BehaviorTag, User } from '../../types';
+import type { BehaviorTag } from '../../types';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { updateCardNote } from '../../services/api';
 import {
@@ -18,18 +18,7 @@ const LazyBehaviorTagPicker = lazyWithRetry(() =>
 
 export type EditableCardType = 'green' | 'yellow' | 'red' | 'cooldown';
 
-/** Matches the server rule on PUT /api/cards/:id/note. */
-export function canEditCardNote(
-  card: { teacher_id?: number | null },
-  user: User,
-  isKv?: boolean,
-): boolean {
-  if (user.viewAs === true) return false;
-  if (user.role === 'admin' || user.role === 'head_teacher' || isKv === true) {
-    return true;
-  }
-  return user.teacherId != null && card.teacher_id != null && card.teacher_id === user.teacherId;
-}
+export { canEditCardNote } from './cardNotePermissions';
 
 interface CardNoteEditorProps {
   cardId: string;

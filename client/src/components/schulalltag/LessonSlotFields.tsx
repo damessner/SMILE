@@ -31,7 +31,7 @@ function formatSlotDateLabel(dateKey: string): string {
 }
 
 /**
- * Shared lesson-slot / retroactive selector used across card modals and CardDrawer.
+ * Shared lesson-slot / retroactive selector used across card modals.
  * Renders a compact one-line summary row displaying the smart default slot and
  * expands date and period pickers only when the teacher taps "Ändern".
  */
@@ -52,7 +52,7 @@ export const LessonSlotFields: React.FC<LessonSlotFieldsProps> = ({
     : `Stunde: ${dateLabel}, ${period}. Stunde (Standard)`;
 
   return (
-    <div className="mb-4 rounded-xl border border-hairline-strong/70 bg-surface-0/40 px-3 py-2 space-y-2.5">
+    <div className="mb-4 rounded-xl border border-hairline-strong bg-surface-0/40 px-3 py-2 space-y-2.5">
       <div className="flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0 text-on-surface-variant">
           <Clock className="h-3.5 w-3.5 shrink-0 text-on-surface-muted" aria-hidden="true" />
@@ -84,7 +84,7 @@ export const LessonSlotFields: React.FC<LessonSlotFieldsProps> = ({
               Derzeit läuft keine Unterrichtsstunde — vorgeschlagene Stunde wird automatisch verwendet:
             </p>
           )}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <FormField
               label="Datum"
               labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"

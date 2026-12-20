@@ -24,6 +24,7 @@
 #         RCLONE_CONFIG=/etc/smile/rclone.conf bash setup-m365-rclone.sh
 
 set -euo pipefail
+umask 077
 
 REMOTE="${RCLONE_REMOTE:-m365}"
 CONFIG="${RCLONE_CONFIG:-/etc/smile/rclone.conf}"
@@ -55,7 +56,13 @@ printf '  rclone %s\n' "$RCLONE_VERSION"
 say "2/3  Checking for an existing '$REMOTE' remote"
 
 mkdir -p "$(dirname "$CONFIG")"
-touch "$CONFIG"; chmod "$MODE" "$CONFIG"
+if [ -L "$CONFIG" ]; then
+  die "Refusing to write to symlink: $CONFIG"
+fi
+if [ ! -e "$CONFIG" ]; then
+  install -m "$MODE" /dev/null "$CONFIG"
+fi
+chmod "$MODE" "$CONFIG"
 
 if grep -q "^\[${REMOTE}\]" "$CONFIG" 2>/dev/null; then
   printf '  remote already configured\n'
