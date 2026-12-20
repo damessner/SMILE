@@ -227,13 +227,12 @@ describe('live-sync module source', () => {
   it('keeps every server-emitted event in the client handler and omits obsolete aliases', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
 
     // Discover the producers instead of listing them. The hand-written list omitted
     // `routes/pupils.ts` (six PUPIL_ROSTER_CHANGED broadcasts) and
     // `lib/timeout-sweeper.ts` (TIMEOUT_RESOLVED), so a new event added there was outside
     // this guard and would have been dropped silently by the client's `default` branch.
-    const srcRoot = fileURLToPath(new URL('..', import.meta.url));
+    const srcRoot = path.resolve(import.meta.dirname, '..');
     const producerSources: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

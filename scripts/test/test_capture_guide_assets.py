@@ -109,13 +109,16 @@ def _run_remote_python_with_stub_db(
         'JWT_SECRET': jwt_secret,
         'SMILE_CAPTURE_USERNAME': exported_username,
     }
-    with patch.dict(sys.modules, {'psycopg2': fake_psycopg2}):
-        with patch.dict(os.environ, env_patch):
-            with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
-                try:
-                    exec(compile(python_source, '<remote_token_python>', 'exec'), {})
-                except SystemExit as exc:
-                    exit_code = exc.code if isinstance(exc.code, int) else 1
+    with (
+        patch.dict(sys.modules, {'psycopg2': fake_psycopg2}),
+        patch.dict(os.environ, env_patch),
+        redirect_stdout(stdout_buf),
+        redirect_stderr(stderr_buf),
+    ):
+        try:
+            exec(compile(python_source, '<remote_token_python>', 'exec'), {})
+        except SystemExit as exc:
+            exit_code = exc.code if isinstance(exc.code, int) else 1
 
     return exit_code, stdout_buf.getvalue(), stderr_buf.getvalue(), db_queries, commit_called['count']
 
@@ -181,9 +184,11 @@ class TestCaptureGuideAssets(unittest.TestCase):
             def close(self):
                 pass
 
-        with patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}):
-            with patch('ssh_utils.create_ssh_client', return_value=FakeSSH()):
-                token = mod.get_real_token('ofj')
+        with (
+            patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}),
+            patch('ssh_utils.create_ssh_client', return_value=FakeSSH()),
+        ):
+            token = mod.get_real_token('ofj')
 
         self.assertEqual(len(captured_cmds), 1)
         self.assertFalse(any('UPDATE' in q['sql'].upper() for q in db_queries_holder))
@@ -211,7 +216,7 @@ class TestCaptureGuideAssets(unittest.TestCase):
         expected_sig = base64.urlsafe_b64encode(
             hmac.new(
                 jwt_secret.encode('utf-8'),
-                f'{parts[0]}.{parts[1]}'.encode('utf-8'),
+                f'{parts[0]}.{parts[1]}'.encode(),
                 hashlib.sha256,
             ).digest()
         ).decode('utf-8').rstrip('=')
@@ -240,10 +245,12 @@ class TestCaptureGuideAssets(unittest.TestCase):
             def close(self):
                 pass
 
-        with patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}):
-            with patch('ssh_utils.create_ssh_client', return_value=FakeSSH()):
-                with self.assertRaises(RuntimeError) as ctx:
-                    mod.get_real_token('ofj')
+        with (
+            patch.dict(os.environ, {'PROXMOX_PASSWORD': 'test-password'}),
+            patch('ssh_utils.create_ssh_client', return_value=FakeSSH()),
+            self.assertRaises(RuntimeError) as ctx,
+        ):
+            mod.get_real_token('ofj')
 
         msg = str(ctx.exception)
         self.assertIn('must_change_password', msg)
@@ -387,9 +394,11 @@ class TestCaptureGuideAssets(unittest.TestCase):
             try:
                 with patch.dict(os.environ, {}, clear=False):
                     os.environ.pop('SMILE_BASE_URL', None)
-                    with patch.object(mod, 'get_real_token', return_value='stub.jwt.token'):
-                        with patch.object(mod, 'sync_playwright', return_value=FakePlaywrightCM()):
-                            mod.capture_screenshots()
+                    with (
+                        patch.object(mod, 'get_real_token', return_value='stub.jwt.token'),
+                        patch.object(mod, 'sync_playwright', return_value=FakePlaywrightCM()),
+                    ):
+                        mod.capture_screenshots()
             finally:
                 os.chdir(orig_cwd)
 
@@ -422,12 +431,16 @@ class TestCaptureGuideAssets(unittest.TestCase):
         )
 
     def test_capture_screenshots_rejects_insecure_env_before_ssh(self):
-        with patch.dict(os.environ, {'SMILE_BASE_URL': 'http://172.16.1.11:3000'}):
-            with patch.object(mod, 'get_real_token') as mock_token:
-                with patch.object(mod, 'sync_playwright', return_value=MagicMock()):
-                    with self.assertRaises(ValueError):
-                        mod.capture_screenshots()
-                mock_token.assert_not_called()
+        with (
+            patch.dict(os.environ, {'SMILE_BASE_URL': 'http://172.16.1.11:3000'}),
+            patch.object(mod, 'get_real_token') as mock_token,
+        ):
+            with (
+                patch.object(mod, 'sync_playwright', return_value=MagicMock()),
+                self.assertRaises(ValueError),
+            ):
+                mod.capture_screenshots()
+            mock_token.assert_not_called()
 
 
 if __name__ == '__main__':
