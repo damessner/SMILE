@@ -260,7 +260,7 @@ def main():
         log(f"Cleaning up isolated drill database: {drill_db}...")
         try:
             exec_db_admin(f"DROP DATABASE IF EXISTS {drill_db};")
-        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        except (OSError, RuntimeError) as e:
             log(f"Warning: Failed to drop drill db on cleanup: {e}")
         if os.path.exists(temp_dir):
             import shutil

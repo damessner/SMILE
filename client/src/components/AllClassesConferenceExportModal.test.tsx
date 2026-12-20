@@ -166,3 +166,194 @@ describe('AllClassesConferenceExportModal accessibility', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Klasse 1A' })).toBeInTheDocument();
   });
 });
+
+describe('AllClassesConferenceExportModal phase filters, live dates, print CSS, and retry', () => {
+  const mixedSummary = [
+    {
+      id: 101,
+      fullName: 'Lena Gruber',
+      suggestedRank: 'Geselle',
+      finalRank: 'Meister',
+      hasRedCardDemotion: false,
+      isConfirmed: true,
+      teacherVotes: [],
+      voteStats: {
+        Lehrling: 0,
+        Geselle: 2,
+        Meister: 3,
+        pctLehrling: 0,
+        pctGeselle: 40,
+        pctMeister: 60,
+      },
+      cards: { green: [], yellow: [], red: [] },
+    },
+    {
+      id: 102,
+      fullName: 'Lukas Hofer',
+      suggestedRank: 'Lehrling',
+      finalRank: null,
+      hasRedCardDemotion: false,
+      isConfirmed: false,
+      teacherVotes: [],
+      voteStats: {
+        Lehrling: 3,
+        Geselle: 1,
+        Meister: 0,
+        pctLehrling: 75,
+        pctGeselle: 25,
+        pctMeister: 0,
+      },
+      cards: { green: [], yellow: [], red: [] },
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getAllClasses).mockResolvedValue([
+      { id: 1, name: '4A', grade: 4 },
+    ] as any);
+  });
+
+  it('switches rows, columns, and rank counts between Vollständig, Vor Konferenz, and Nach Konferenz', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
+      totalClassTeachers: 5,
+      isAuthorized: true,
+      round: {
+        id: 'r-2026',
+        name: '2. Semester 2025/26',
+        isLocked: false,
+        endsOn: '2026-06-15T12:00:00.000Z',
+      },
+      summary: mixedSummary,
+    } as any);
+
+    render(
+      <AllClassesConferenceExportModal
+        classes={[{ id: 1, name: '4A', grade: 4 }]}
+        currentUser={mockUser}
+        officialConferenceDate="2026-06-19T12:00:00.000Z"
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Lena Gruber')).toBeInTheDocument();
+      expect(screen.getByText('Lukas Hofer')).toBeInTheDocument();
+    });
+
+    // Live round metadata from res.round fallback + officialConferenceDate prop, no hardcoded dates
+    expect(screen.getByText(/2\. Semester 2025\/26/)).toBeInTheDocument();
+    expect(screen.getByText(/15\.06\.2026/)).toBeInTheDocument();
+    expect(screen.getByText(/19\.06\.2026/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('2026/27');
+    expect(document.body.textContent).not.toContain('30.10.2026');
+    expect(document.body.textContent).not.toContain('03.11.2026');
+
+    // Vollständig shows all columns
+    expect(screen.getByRole('columnheader', { name: 'Konferenz-Beschluss' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Vorschlag' })).toBeInTheDocument();
+
+    // Vor Konferenz hides Konferenz-Beschluss and computes counts from suggestedRank (1 Lehrling, 1 Geselle, 0 Meister)
+    await user.click(screen.getByRole('button', { name: 'Vor Konferenz' }));
+    expect(screen.queryByRole('columnheader', { name: 'Konferenz-Beschluss' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Vorschlag' })).toBeInTheDocument();
+    expect(screen.getByText('Lena Gruber')).toBeInTheDocument();
+    expect(screen.getByText('Lukas Hofer')).toBeInTheDocument();
+
+    // Nach Konferenz excludes unconfirmed Lukas Hofer and counts only confirmed finalRank (Meister = 100%)
+    await user.click(screen.getByRole('button', { name: 'Nach Konferenz' }));
+    expect(screen.getByText('Lena Gruber')).toBeInTheDocument();
+    expect(screen.queryByText('Lukas Hofer')).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Konferenz-Beschluss' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Vorschlag' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Klassenstatistik \(1 bestätigte Beschlüsse · 1 offen\)/),
+    ).toBeInTheDocument();
+  });
+
+  it('uses natural multi-page print pagination CSS without 275mm clipping', async () => {
+    vi.mocked(api.getConferenceSummary).mockResolvedValue({
+      totalClassTeachers: 4,
+      isAuthorized: true,
+      summary: mixedSummary,
+    } as any);
+
+    render(
+      <AllClassesConferenceExportModal
+        classes={[{ id: 1, name: '4A', grade: 4 }]}
+        currentUser={mockUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Lena Gruber')).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole('dialog');
+    const styleText = dialog.querySelector('style')?.textContent ?? '';
+    expect(styleText).not.toContain('275mm');
+    expect(styleText).not.toContain('overflow: hidden');
+    expect(styleText).toContain('display: table-header-group');
+    expect(styleText).toContain('.print-signature-footer');
+    expect(screen.getByText(/Automatischer Seitenumbruch je Klasse/i)).toBeInTheDocument();
+  });
+
+  it('retries only failed classes inline and re-enables export actions on success', async () => {
+    const user = userEvent.setup();
+    const twoClasses: SchoolClass[] = [
+      { id: 1, name: '4A', grade: 4 },
+      { id: 2, name: '3B', grade: 3 },
+    ];
+    vi.mocked(api.getAllClasses).mockResolvedValue(twoClasses as any);
+    vi.mocked(api.getConferenceSummary).mockImplementation(async (classId) => {
+      if (classId === 2) {
+        throw new Error('Zeitüberschreitung');
+      }
+      return {
+        totalClassTeachers: 4,
+        isAuthorized: true,
+        summary: [mixedSummary[0]],
+      } as any;
+    });
+
+    render(
+      <AllClassesConferenceExportModal
+        classes={twoClasses}
+        currentUser={mockUser}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const retryButton = await screen.findByRole('button', {
+      name: /Fehlgeschlagene Klassen erneut laden/i,
+    });
+    expect(retryButton).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Drucken \/ Als PDF speichern/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /HTML herunterladen/i })).toBeDisabled();
+    expect(api.getConferenceSummary).toHaveBeenCalledTimes(2);
+
+    // Resolve class 2 on retry
+    vi.mocked(api.getConferenceSummary).mockResolvedValueOnce({
+      totalClassTeachers: 5,
+      isAuthorized: true,
+      summary: [mixedSummary[1]],
+    } as any);
+
+    await user.click(retryButton);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: /Fehlgeschlagene Klassen erneut laden/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Drucken \/ Als PDF speichern/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /HTML herunterladen/i })).toBeEnabled();
+    });
+
+    // Only the failed class (id: 2) was re-fetched
+    expect(api.getConferenceSummary).toHaveBeenCalledTimes(3);
+    expect(api.getConferenceSummary).toHaveBeenLastCalledWith(2);
+    expect(screen.getByText('Lukas Hofer')).toBeInTheDocument();
+  });
+});

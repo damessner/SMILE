@@ -153,7 +153,11 @@ class TestDeployHardening(unittest.TestCase):
 
     def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
         proc_syntax = subprocess.run(
-            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True, check=False
+            ['bash', '-n'],
+            input=deploy.PRUNE_BACKUPS_SH,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
 
@@ -220,7 +224,10 @@ class TestDeployHardening(unittest.TestCase):
         mock_remote.host.side_effect = fake_host
         mock_remote.ex.side_effect = fake_ex
 
-        with patch.object(deploy, 'Remote', return_value=mock_remote), self.assertRaises(deploy.DeployError):
+        with (
+            patch.object(deploy, 'Remote', return_value=mock_remote),
+            self.assertRaises(deploy.DeployError),
+        ):
             deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         expected_container_cleanup = (
