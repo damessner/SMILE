@@ -221,14 +221,16 @@
   /*
     Layout chrome offsets for WCAG 2.2 SC 2.4.11 (Focus Not Obscured) and
     SC 1.4.10 (Reflow). AppHeader is 64px (h-16), ClassNavBar is 48px
-    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and
-    BulkCardActionBar publishes its live height + bottom gap into
-    --bulk-bar-offset while mounted.
+    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and floating
+    overlays publish their live heights into --bulk-bar-offset,
+    --toast-viewport-offset, and --grid-banner-offset while mounted.
   */
   :root {
     --chrome-top-offset: calc(64px + 48px + env(safe-area-inset-top, 0px) + 16px);
     --chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   :root[data-has-class-nav='false'] {
@@ -242,8 +244,8 @@
   }
 
   html {
-    scroll-padding-top: var(--chrome-top-offset);
-    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + var(--bulk-bar-offset) + 16px);
+    scroll-padding-top: calc(var(--chrome-top-offset) + var(--grid-banner-offset));
+    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + max(var(--bulk-bar-offset), var(--toast-viewport-offset)) + 16px);
   }
 
   html, body {
@@ -606,7 +608,10 @@
     color: var(--field-fg);
     border-radius: var(--radius-xl);
   }
-  .field::placeholder { color: var(--field-placeholder); }
+  .field::placeholder {
+    color: var(--field-placeholder);
+    opacity: 1;
+  }
   .field:focus {
 
     border-color: var(--field-border-focus);
@@ -868,6 +873,27 @@
     background-color: color-mix(in srgb, var(--color-rose-500) 7%, var(--color-surface-2));
   }
 
+  /* --- Semantic row & multi-select card states ----------------------------
+     Opaque state styles replace opacity-60/opacity-50 so active text, badges,
+     and clickable card controls stay >= 4.5:1 in dark, light, and beamer themes. */
+  .row-absent {
+    background-color: var(--color-surface-1);
+    border-style: dashed;
+    border-color: var(--color-hairline-strong);
+  }
+
+  .card-action-muted {
+    background-image: none;
+    background-color: var(--color-surface-1);
+    border: 1px solid var(--color-hairline-strong);
+    color: var(--color-on-surface-variant);
+  }
+  .card-action-muted:hover {
+    background-image: none;
+    background-color: var(--color-surface-2);
+    color: var(--color-on-surface);
+  }
+
   /* --- Printable white-paper surface scope -------------------------------
      Printable report previews always render dark ink on white paper,
      regardless of whether the app is in dark, light, force-dark, or beamer
@@ -1025,6 +1051,8 @@ summary:focus-visible,
     --chrome-top-offset: 0px;
     --chrome-bottom-offset: 0px;
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   html {
@@ -1044,6 +1072,20 @@ summary:focus-visible,
     margin-inline: auto;
     width: 100%;
     max-width: 100%;
+  }
+
+  .fullscreen-modal-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .fullscreen-modal-pane {
+    overflow: visible;
+  }
+
+  .fullscreen-modal-sticky {
+    position: static;
   }
 }
 

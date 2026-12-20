@@ -22,6 +22,18 @@ struct User: Codable, Identifiable, Equatable {
     var shortBadge: String {
         teacher?.shortName ?? username.uppercased()
     }
+
+    /// School leadership = Schulleitung (SLC, MED) plus the system administrator.
+    /// Mirrors `client/src/app/helpers.ts` (`isSchoolLeadershipUser`) and
+    /// `server/src/lib/guards.ts` (`isSchoolLeader`).
+    var isSchoolLeadership: Bool {
+        if role == "pupil" { return false }
+        if role == "admin" { return true }
+        let teacherShort = teacher?.shortName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        return teacherShort == "MED" || teacherShort == "SLC"
+    }
 }
 
 struct TeacherInfo: Codable, Equatable {
@@ -61,10 +73,23 @@ struct PasswordResetStatusResponse: Codable, Equatable {
     let enabled: Bool
 }
 
-struct ForgotPasswordResponse: Codable, Equatable {
+struct PasswordResetNoticeResponse: Codable, Equatable {
     let success: Bool
     let notice: String?
+
+    init(success: Bool = false, notice: String? = nil) {
+        self.success = success
+        self.notice = notice
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.success = try container.decodeIfPresent(Bool.self, forKey: .success) ?? false
+        self.notice = try container.decodeIfPresent(String.self, forKey: .notice)
+    }
 }
+
+typealias ForgotPasswordResponse = PasswordResetNoticeResponse
 
 struct APIErrorPayload: Codable {
     let error: String?
@@ -306,38 +331,6 @@ extension PupilWithData {
     }
 }
 
-// MARK: - Behavior Tags & Bulk Cards
-
-struct BehaviorTag: Codable, Identifiable, Equatable, Hashable {
-    let id: String
-    let label: String
-    let targetType: String // "green" | "yellow" | "red" | "timeout" | "cooldown" | "all"
-    let sortOrder: Int?
-    let isActive: Bool?
-}
-
-struct BehaviorTagsResponse: Codable {
-    let tags: [BehaviorTag]
-}
-
-struct BulkCardTarget: Codable, Equatable, Hashable {
-    let pupilId: Int
-    let classId: Int
-}
-
-struct BulkIssuedCardItem: Codable, Identifiable, Equatable {
-    let id: String
-    let pupilId: Int
-    let classId: Int
-    let cardType: String
-    let note: String?
-}
-
-struct BulkIssueCardsResponse: Codable, Equatable {
-    let count: Int
-    let cards: [BulkIssuedCardItem]
-}
-
 // MARK: - Class Cards & Timeouts (Schulalltag & Lernwerkstatt)
 
 struct ClassCardItem: Codable, Identifiable, Equatable {
@@ -432,6 +425,26 @@ struct TimeoutIncident: Codable, Identifiable, Equatable {
     var isNoShow: Bool {
         status == "no_show"
     }
+
+    var statusBadgeLabel: String {
+        if isNoShow { return "Nicht erschienen" }
+        if status == "active" { return "Aktiv" }
+        return "Erledigt"
+    }
+
+    var statusBadgeColor: Color {
+        if isNoShow { return .red }
+        if status == "active" { return .orange }
+        return .green
+    }
+}
+
+struct TimeoutHistoryPage: Codable, Equatable {
+    let items: [TimeoutIncident]
+    let total: Int
+    let limit: Int
+    let offset: Int
+    let hasMore: Bool
 }
 
 // MARK: - School-Wide Behavior Tags & Bulk Cards
@@ -596,4 +609,238 @@ struct PupilBehaviorProfile: Codable, Equatable {
     let pupil: PupilBehaviorProfileSummary
     let calculation: PupilStageCalculation
     let actions: [PupilBehaviorActionItem]?
+}
+
+// MARK: - WebUntis Absences
+
+struct WebUntisAbsenceItem: Codable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let studentId: Int
+    let studentName: String?
+    let classId: Int?
+    let className: String?
+    let startTime: String?
+    let endTime: String?
+    let startDate: String?
+    let endDate: String?
+    let reason: String?
+    let excused: Bool
+    let text: String?
+
+    init(
+        id: Int,
+        studentId: Int,
+        studentName: String? = nil,
+        classId: Int? = nil,
+        className: String? = nil,
+        startTime: String? = nil,
+        endTime: String? = nil,
+        startDate: String? = nil,
+        endDate: String? = nil,
+        reason: String? = nil,
+        excused: Bool = false,
+        text: String? = nil
+    ) {
+        self.id = id
+        self.studentId = studentId
+        self.studentName = studentName
+        self.classId = classId
+        self.className = className
+        self.startTime = startTime
+        self.endTime = endTime
+        self.startDate = startDate
+        self.endDate = endDate
+        self.reason = reason
+        self.excused = excused
+        self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case studentId
+        case studentName
+        case classId
+        case className
+        case startTime
+        case endTime
+        case startDate
+        case endDate
+        case reason
+        case excused
+        case text
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(Int.self, forKey: .id)
+        self.studentId = try container.decode(Int.self, forKey: .studentId)
+        self.studentName = try container.decodeIfPresent(String.self, forKey: .studentName)
+        self.classId = try container.decodeIfPresent(Int.self, forKey: .classId)
+        self.className = try container.decodeIfPresent(String.self, forKey: .className)
+        self.startTime = try container.decodeIfPresent(String.self, forKey: .startTime)
+        self.endTime = try container.decodeIfPresent(String.self, forKey: .endTime)
+        self.startDate = try container.decodeIfPresent(String.self, forKey: .startDate)
+        self.endDate = try container.decodeIfPresent(String.self, forKey: .endDate)
+        self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        self.excused = try container.decodeIfPresent(Bool.self, forKey: .excused) ?? false
+        self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    }
+}
+
+struct WebUntisAbsencesResponse: Codable, Equatable, Sendable {
+    let absences: [WebUntisAbsenceItem]
+
+    init(absences: [WebUntisAbsenceItem] = []) {
+        self.absences = absences
+    }
+}
+
+enum ClassAbsencesStatus: Equatable, Sendable {
+    case idle
+    case loading
+    case loaded
+    case disconnected
+    case unavailable
+}
+
+struct ActivePupilAbsence: Equatable, Sendable {
+    let studentId: Int
+    let absence: WebUntisAbsenceItem
+    let timeRangeLabel: String?
+    let excused: Bool
+    let reason: String?
+
+    var pillDetails: String {
+        var parts: [String] = []
+        if let timeRangeLabel, !timeRangeLabel.isEmpty {
+            parts.append(timeRangeLabel)
+        }
+        parts.append(excused ? "Entschuldigt" : "Unentschuldigt")
+        return parts.joined(separator: " · ")
+    }
+
+    var pillLabel: String {
+        let details = pillDetails
+        return details.isEmpty ? "Abwesend" : "Abwesend · \(details)"
+    }
+}
+
+// MARK: - Timeout Escalations (Schulleitung)
+
+enum EscalationStatus: String, Codable, CaseIterable, Equatable {
+    case open = "open"
+    case contactPending = "contact_pending"
+    case scheduled = "scheduled"
+    case completed = "completed"
+}
+
+enum EscalationContactChannel: String, Codable, CaseIterable, Identifiable, Equatable {
+    case phone = "phone"
+    case email = "email"
+    case inPerson = "in_person"
+    case other = "other"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .phone: return "Telefon"
+        case .email: return "E-Mail"
+        case .inPerson: return "Persönlich"
+        case .other: return "Sonstiges"
+        }
+    }
+}
+
+struct EscalationTimeoutHistoryRow: Codable, Identifiable, Equatable {
+    let id: String
+    let pupilId: Int?
+    let sentAt: String
+    let taskAssignment: String
+    let status: String
+    let resolvedAt: String?
+    let sentByShort: String?
+}
+
+struct TimeoutEscalationItem: Codable, Identifiable, Equatable {
+    let id: String?
+    let pupilId: Int
+    let pupilName: String
+    let classId: Int?
+    let className: String
+    let milestoneCount: Int
+    let totalTimeouts: Int
+    let status: String?
+    let handledAt: String?
+    let handledByShort: String?
+    let handledByName: String?
+    let notes: String?
+    let parentContactedAt: String?
+    let contactChannel: String?
+    let contactAttempts: Int?
+    let scheduledFor: String?
+    let completedAt: String?
+    let reopenedAt: String?
+    let reopenedBy: Int?
+    let reopenedByShort: String?
+    let reopenReason: String?
+    let updatedAt: String?
+    let timeoutsHistory: [EscalationTimeoutHistoryRow]?
+
+    /// Stable identifier matching web `pupilId-milestoneCount` (`id` is nil before first save).
+    var stableKey: String { "\(pupilId)-\(milestoneCount)" }
+    var resolvedStatus: EscalationStatus {
+        EscalationStatus(rawValue: status ?? "open") ?? .open
+    }
+    var resolvedContactChannel: EscalationContactChannel? {
+        guard let raw = contactChannel else { return nil }
+        return EscalationContactChannel(rawValue: raw)
+    }
+    var resolvedAttempts: Int { contactAttempts ?? 0 }
+}
+
+extension TimeoutEscalationItem {
+    var idForList: String { stableKey }
+}
+
+struct TimeoutEscalationsResponse: Codable, Equatable {
+    let pendingEscalations: [TimeoutEscalationItem]
+    let handledEscalations: [TimeoutEscalationItem]
+    let totalPendingCount: Int
+}
+
+struct UpdateTimeoutEscalationRequest: Equatable {
+    let pupilId: Int
+    let milestoneCount: Int
+    var status: EscalationStatus? = nil
+    var contactChannel: EscalationContactChannel? = nil
+    var includeContactChannel: Bool = false
+    var parentContactedAt: String? = nil
+    var includeParentContactedAt: Bool = false
+    var logContactAttempt: Bool? = nil
+    var contactAttempts: Int? = nil
+    var scheduledFor: String? = nil
+    var includeScheduledFor: Bool = false
+    var notes: String? = nil
+    var includeNotes: Bool = false
+    var reopenReason: String? = nil
+    var includeReopenReason: Bool = false
+}
+
+struct AcknowledgeTimeoutEscalationRequest: Equatable {
+    let pupilId: Int
+    let milestoneCount: Int
+    var notes: String? = nil
+    var contactChannel: EscalationContactChannel? = nil
+    var scheduledFor: String? = nil
+    var parentContactedAt: String? = nil
+}
+
+struct EscalationMutationResponse: Codable, Equatable {
+    let success: Bool?
+}
+
+enum EscalationLimits {
+    static let maxNotesLength = 2000
+    static let maxReopenReasonLength = 1000
 }

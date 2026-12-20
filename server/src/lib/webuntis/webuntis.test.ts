@@ -536,4 +536,62 @@ describe('WebUntisClient multi-class filtering (absences & events)', () => {
     expect(result).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('deduplicates concurrent CSRF token fetches across parallel createKlassenbuchEntry calls', async () => {
+    let authCalls = 0;
+    let csrfCalls = 0;
+    let createCalls = 0;
+
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/jsonrpc.do')) {
+        authCalls += 1;
+        await new Promise((r) => setTimeout(r, 10));
+        return jsonResponse(
+          { result: { sessionId: 'sess-1', personType: 2, personId: 242 } },
+          200,
+          { 'set-cookie': 'JSESSIONID=abc123; Path=/WebUntis' },
+        );
+      }
+      if (url.includes('/api/token/new')) {
+        return new Response('tok-1', { status: 200 });
+      }
+      if (url.includes('/api/app/config')) {
+        csrfCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return jsonResponse({ data: { csrfToken: 'csrf-shared-123' } });
+      }
+      if (url.includes('/api/classreg/events')) {
+        createCalls += 1;
+        return jsonResponse({ data: { id: 9000 + createCalls } });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WebUntisClient({
+      server: 'ms-telfs.webuntis.com',
+      school: 'ms-telfs',
+      user: 'OFJ',
+      password: 'secret',
+    });
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, (_, idx) =>
+        client.createKlassenbuchEntry({
+          studentId: 100 + idx,
+          classId: 430,
+          date: '2026-11-05',
+          time: '08:50',
+          categoryId: 2,
+          text: `[Gelbe Karte] Parallel ${idx}`,
+        }),
+      ),
+    );
+
+    expect(results.every((r) => r.success)).toBe(true);
+    expect(authCalls).toBe(1);
+    expect(csrfCalls).toBe(1);
+    expect(createCalls).toBe(5);
+  });
 });

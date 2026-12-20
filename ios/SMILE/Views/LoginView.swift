@@ -8,7 +8,8 @@ struct LoginView: View {
     @State private var password = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var resetEnabled = false
+    @State private var loginNotice: String?
+    @State private var passwordResetEnabled = false
     @State private var showPasswordResetSheet = false
 
     /// The entered server address, normalized (https assumed for bare domains).
@@ -21,12 +22,12 @@ struct LoginView: View {
     /// Target server for checking password reset availability.
     /// Returns `nil` when the user entered an invalid/disallowed server URL or when
     /// a migrated insecure server URL is waiting to be replaced.
-    private var resolvedStatusServer: String? {
+    private var effectiveServerURL: String? {
         let trimmed = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            return normalizedServer
+        if trimmed.isEmpty {
+            return api.migratedInsecureServerURL != nil ? nil : api.baseURL
         }
-        return api.migratedInsecureServerURL == nil ? api.baseURL : nil
+        return normalizedServer
     }
 
     private var canSubmit: Bool {
@@ -56,6 +57,19 @@ struct LoginView: View {
 
                         // Login Card
                         VStack(spacing: 18) {
+                            if let notice = loginNotice {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text(notice)
+                                        .font(.footnote.weight(.medium))
+                                        .foregroundStyle(.green)
+                                    Spacer()
+                                }
+                                .padding(12)
+                                .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                            }
+
                             if let error = errorMessage {
                                 HStack(spacing: 10) {
                                     Image(systemName: "exclamationmark.triangle.fill")
@@ -176,7 +190,7 @@ struct LoginView: View {
                                 .overlay(Color.white.opacity(0.10))
                                 .padding(.top, 4)
 
-                            if resetEnabled {
+                            if passwordResetEnabled {
                                 Button {
                                     showPasswordResetSheet = true
                                 } label: {
@@ -217,23 +231,27 @@ struct LoginView: View {
                 errorMessage = "Die gespeicherte unverschlüsselte Server-Adresse (\(rejected)) ist aus Sicherheitsgründen nicht mehr zulässig. Bitte auf https:// umstellen."
             }
         }
-        .task(id: resolvedStatusServer) {
-            guard let targetServer = resolvedStatusServer else {
-                resetEnabled = false
+        .task(id: effectiveServerURL) {
+            guard let targetURL = effectiveServerURL else {
+                passwordResetEnabled = false
                 return
             }
             if !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                try? await Task.sleep(nanoseconds: 350_000_000)
+                try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
             }
-            let status = await api.getPasswordResetStatus(serverURL: targetServer)
+            let status = await api.getPasswordResetStatus(serverURL: targetURL)
             guard !Task.isCancelled else { return }
-            resetEnabled = status.enabled
+            passwordResetEnabled = status.enabled
         }
         .sheet(isPresented: $showPasswordResetSheet) {
-            PasswordResetSheetView(
+            PasswordResetSheet(
+                baseURLOverride: effectiveServerURL,
                 initialIdentifier: username.trimmingCharacters(in: .whitespacesAndNewlines),
-                serverURL: resolvedStatusServer
+                onResetCompleted: { notice in
+                    errorMessage = nil
+                    loginNotice = notice
+                }
             )
             .environmentObject(api)
             .presentationDetents([.medium, .large])
@@ -315,160 +333,336 @@ struct LoginView: View {
     }
 }
 
-private struct PasswordResetSheetView: View {
+private struct PasswordResetSheet: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
 
-    let serverURL: String?
+    let baseURLOverride: String?
+    let onResetCompleted: (String) -> Void
 
+    enum ResetMode {
+        case forgot
+        case reset
+    }
+
+    @State private var mode: ResetMode = .forgot
     @State private var identifier: String
+    @State private var tokenInput = ""
+    @State private var newPassword = ""
+    @State private var confirmPassword = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
-    @State private var successNotice: String?
+    @State private var forgotNotice: String?
 
     private static let defaultNotice =
         "Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet."
 
-    init(initialIdentifier: String, serverURL: String?) {
-        self.serverURL = serverURL
+    init(
+        baseURLOverride: String?,
+        initialIdentifier: String,
+        onResetCompleted: @escaping (String) -> Void
+    ) {
+        self.baseURLOverride = baseURLOverride
+        self.onResetCompleted = onResetCompleted
         _identifier = State(initialValue: initialIdentifier)
     }
 
-    private var canSubmit: Bool {
+    private var canSubmitForgot: Bool {
         !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Passwort zurücksetzen")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
+                if mode == .forgot {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Passwort zurücksetzen")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.white)
 
-                    Text("Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let error = errorMessage {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                        Text(error)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.red)
-                        Spacer()
+                        Text("Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(12)
-                    .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-                }
 
-                if let notice = successNotice {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Text(notice)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.green)
-                        Spacer()
+                    if let error = errorMessage {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            Text(error)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.red)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     }
-                    .padding(12)
-                    .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-                }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Benutzername oder E-Mail-Adresse")
-                        .font(.footnote.weight(.semibold))
+                    if let notice = forgotNotice {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text(notice)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.green)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Benutzername oder E-Mail-Adresse")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+
+                        TextField("z.B. ofj oder vorname.nachname@schule.at", text: $identifier)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.emailAddress)
+                            .textContentType(.username)
+                            .padding(14)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+                            .onSubmit {
+                                Task { await submitForgot() }
+                            }
+                    }
+
+                    Button {
+                        Task { await submitForgot() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "envelope")
+                                Text("Link zum Zurücksetzen senden")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(red: 0.15, green: 0.39, blue: 0.92), in: RoundedRectangle(cornerRadius: 12))
                         .foregroundStyle(.white)
+                    }
+                    .disabled(isSubmitting || !canSubmitForgot)
 
-                    TextField("z.B. ofj oder vorname.nachname@schule.at", text: $identifier)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                        .textContentType(.username)
-                        .padding(14)
+                    Button {
+                        mode = .reset
+                        errorMessage = nil
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "key.fill")
+                            Text("Ich habe bereits einen Reset-Token")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(Color.white.opacity(0.14), lineWidth: 1)
                         )
-                        .onSubmit {
-                            Task { await submitReset() }
-                        }
-                }
-
-                Button {
-                    Task { await submitReset() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if isSubmitting {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "envelope")
-                            Text("Link zum Zurücksetzen senden")
-                                .fontWeight(.semibold)
-                        }
+                        .foregroundStyle(.white)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color(red: 0.15, green: 0.39, blue: 0.92), in: RoundedRectangle(cornerRadius: 12))
-                    .foregroundStyle(.white)
-                }
-                .disabled(isSubmitting || !canSubmit)
+                    .disabled(isSubmitting)
 
-                HStack {
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.left")
-                                .font(.footnote.weight(.semibold))
-                            Text("Zurück zur Anmeldung")
-                                .font(.footnote.weight(.semibold))
+                    HStack {
+                        Spacer()
+                        Button {
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.left")
+                                    .font(.footnote.weight(.semibold))
+                                Text("Zurück zur Anmeldung")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
                         }
+                        .disabled(isSubmitting)
+                        Spacer()
+                    }
+
+                    Divider()
+                        .overlay(Color.white.opacity(0.12))
+
+                    Text("Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Neues Passwort festlegen")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.white)
+
+                        Text("Fügen Sie den Reset-Token oder den vollständigen Link aus der E-Mail ein und wählen Sie ein neues Passwort.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
+
+                    if let error = errorMessage {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            Text(error)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.red)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        TextField("Reset-Token oder Link", text: $tokenInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+
+                        SecureField("Neues Passwort (mind. 12 Zeichen)", text: $newPassword)
+                            .padding(14)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+
+                        SecureField("Neues Passwort wiederholen", text: $confirmPassword)
+                            .padding(14)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+                    }
+
+                    Button {
+                        Task { await submitReset() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text("Neues Passwort speichern")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(red: 0.15, green: 0.39, blue: 0.92), in: RoundedRectangle(cornerRadius: 12))
+                        .foregroundStyle(.white)
+                    }
+                    .disabled(isSubmitting)
+
+                    HStack {
+                        Spacer()
+                        Button("Zurück zur Link-Anforderung") {
+                            mode = .forgot
+                            errorMessage = nil
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .disabled(isSubmitting)
+                        Spacer()
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button {
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.left")
+                                    .font(.footnote.weight(.semibold))
+                                Text("Zurück zur Anmeldung")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 12)
+                        }
+                        .disabled(isSubmitting)
+                        Spacer()
+                    }
                 }
-
-                Divider()
-                    .overlay(Color.white.opacity(0.12))
-
-                Text("Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
             }
             .padding(24)
             .padding(.top, 8)
         }
     }
 
-    private func submitReset() async {
+    private func submitForgot() async {
         let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             errorMessage = "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein."
             return
         }
-
         errorMessage = nil
-        successNotice = nil
+        forgotNotice = nil
         isSubmitting = true
         defer { isSubmitting = false }
 
         do {
-            let response = try await api.requestPasswordReset(identifier: trimmed, serverURL: serverURL)
-            let serverNotice = response.notice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            successNotice = serverNotice.isEmpty ? Self.defaultNotice : serverNotice
+            let result = try await api.requestPasswordReset(
+                identifier: trimmed,
+                serverURL: baseURLOverride
+            )
+            let serverNotice = result.notice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            forgotNotice = serverNotice.isEmpty ? Self.defaultNotice : serverNotice
             identifier = ""
             Haptics.notify(.success)
+        } catch {
+            Haptics.notify(.error)
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func submitReset() async {
+        let cleanToken = PasswordResetHelpers.extractResetToken(from: tokenInput)
+        guard cleanToken.count >= 16 else {
+            errorMessage = "Bitte geben Sie einen gültigen Reset-Token oder den Link aus der E-Mail ein."
+            return
+        }
+        if let validationError = PasswordResetHelpers.validateNewPassword(newPassword, confirmPassword: confirmPassword) {
+            errorMessage = validationError
+            return
+        }
+        errorMessage = nil
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        do {
+            let result = try await api.confirmPasswordReset(
+                token: cleanToken,
+                newPassword: newPassword,
+                baseURLOverride: baseURLOverride
+            )
+            let notice = result.notice?.trimmingCharacters(in: .whitespacesAndNewlines)
+            Haptics.notify(.success)
+            onResetCompleted(
+                (notice?.isEmpty == false)
+                    ? notice!
+                    : "Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden."
+            )
+            dismiss()
         } catch {
             Haptics.notify(.error)
             errorMessage = error.localizedDescription

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowCircleRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -33,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -42,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +69,8 @@ import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.ServerAddress
+import at.ac.mstelfs.smile.data.extractResetToken
+import at.ac.mstelfs.smile.data.validateNewPassword
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileLoginCard
 import kotlinx.coroutines.delay
@@ -81,10 +86,14 @@ fun LoginScreen(api: ApiClient) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
+    val migratedInsecureServerURL by api.migratedInsecureServerURL.collectAsState()
     var serverAddress by remember { mutableStateOf("") }
     var username by remember { mutableStateOf(api.lastUsername ?: "") }
     var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+    var loginNotice by remember { mutableStateOf<String?>(null) }
+    var passwordResetEnabled by remember { mutableStateOf(false) }
+    var showPasswordResetSheet by remember { mutableStateOf(false) }
     var errorMessage by remember {
         mutableStateOf(
             api.migratedInsecureServerURL.value?.let { rejected ->
@@ -94,29 +103,23 @@ fun LoginScreen(api: ApiClient) {
     }
 
     val normalizedServer: String? = serverAddress.trim().takeIf { it.isNotEmpty() }?.let { ServerAddress.normalizeServerURL(it) }
-    val resolvedStatusServer: String? = if (serverAddress.trim().isNotEmpty()) {
-        normalizedServer
-    } else if (api.migratedInsecureServerURL.value == null) {
-        api.baseURL
+    val effectiveServerUrl: String? = if (serverAddress.trim().isEmpty()) {
+        if (migratedInsecureServerURL != null) null else api.baseURL
     } else {
-        null
+        normalizedServer
     }
     val canSubmit = username.trim().isNotEmpty() && password.isNotEmpty()
     val hasSaved = remember { CredentialsStore.hasSavedCredentials(context) }
 
-    var resetEnabled by remember { mutableStateOf(false) }
-    var showPasswordResetSheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(resolvedStatusServer) {
-        val targetServer = resolvedStatusServer
-        if (targetServer == null) {
-            resetEnabled = false
+    LaunchedEffect(effectiveServerUrl) {
+        if (effectiveServerUrl == null) {
+            passwordResetEnabled = false
             return@LaunchedEffect
         }
         if (serverAddress.isNotBlank()) {
             delay(350)
         }
-        resetEnabled = api.getPasswordResetStatus(serverURL = targetServer).enabled
+        passwordResetEnabled = api.getPasswordResetStatus(serverURL = effectiveServerUrl).enabled
     }
 
     fun showError(e: Throwable) {
@@ -275,6 +278,20 @@ fun LoginScreen(api: ApiClient) {
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
+                    loginNotice?.let { notice ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF22C55E).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80))
+                            Text(notice, color = Color(0xFF86EFAC), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
                     errorMessage?.let { error ->
                         Row(
                             modifier = Modifier
@@ -387,7 +404,7 @@ fun LoginScreen(api: ApiClient) {
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (resetEnabled) {
+                        if (passwordResetEnabled) {
                             TextButton(
                                 onClick = { showPasswordResetSheet = true },
                                 enabled = !isLoading,
@@ -421,9 +438,14 @@ fun LoginScreen(api: ApiClient) {
         ) {
             PasswordResetSheetContent(
                 api = api,
+                baseUrlOverride = effectiveServerUrl,
                 initialIdentifier = username.trim(),
-                serverURL = resolvedStatusServer,
                 onDismiss = { showPasswordResetSheet = false },
+                onResetCompleted = { notice ->
+                    showPasswordResetSheet = false
+                    errorMessage = null
+                    loginNotice = notice
+                },
             )
         }
     }
@@ -432,42 +454,53 @@ fun LoginScreen(api: ApiClient) {
 private const val DEFAULT_FORGOT_PASSWORD_NOTICE =
     "Falls ein passendes Konto mit hinterlegter E-Mail-Adresse existiert, wurde ein Link zum Zurücksetzen versendet."
 
+private enum class PasswordResetMode {
+    FORGOT,
+    RESET,
+}
+
 @Composable
 private fun PasswordResetSheetContent(
     api: ApiClient,
+    baseUrlOverride: String?,
     initialIdentifier: String,
-    serverURL: String?,
     onDismiss: () -> Unit,
+    onResetCompleted: (String) -> Unit,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
+    var mode by remember { mutableStateOf(PasswordResetMode.FORGOT) }
     var identifier by remember(initialIdentifier) { mutableStateOf(initialIdentifier) }
+    var tokenInput by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var successNotice by remember { mutableStateOf<String?>(null) }
+    var forgotNotice by remember { mutableStateOf<String?>(null) }
 
-    val canSubmit = identifier.trim().isNotEmpty()
+    val canSubmitForgot = identifier.trim().isNotEmpty()
 
-    fun submitReset() {
+    fun submitForgot() {
         val trimmed = identifier.trim()
         if (trimmed.isEmpty()) {
             errorMessage = "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein."
             return
         }
         errorMessage = null
-        successNotice = null
+        forgotNotice = null
         isSubmitting = true
         scope.launch {
             try {
-                val response = api.requestPasswordReset(trimmed, serverURL = serverURL)
-                successNotice = response.notice?.trim()?.takeIf { it.isNotEmpty() }
+                val result = api.requestPasswordReset(trimmed, serverURL = baseUrlOverride)
+                forgotNotice = result.notice?.trim()?.takeIf { it.isNotEmpty() }
                     ?: DEFAULT_FORGOT_PASSWORD_NOTICE
                 identifier = ""
                 Haptics.run { view.notify(true) }
             } catch (e: Exception) {
                 Haptics.run { view.notify(false) }
-                errorMessage = e.localizedMessage ?: "Anfrage fehlgeschlagen. Bitte versuchen Sie es später erneut."
+                errorMessage = e.localizedMessage
+                    ?: "Anfrage fehlgeschlagen. Bitte versuchen Sie es später erneut."
             } finally {
                 isSubmitting = false
             }
@@ -482,122 +515,277 @@ private fun PasswordResetSheetContent(
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Passwort zurücksetzen",
-                color = Color(0xFFDEE2F2),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.",
-                color = Color(0xFFC3C6D7),
-                fontSize = 14.sp,
-            )
-        }
-
-        errorMessage?.let { error ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
-                Text(error, color = Color(0xFFF87171), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-
-        successNotice?.let { notice ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF34D399).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
-                Text(notice, color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                "Benutzername oder E-Mail-Adresse",
-                color = Color(0xFFDEE2F2),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            OutlinedTextField(
-                value = identifier,
-                onValueChange = { identifier = it },
-                placeholder = { Text("z.B. ofj oder vorname.nachname@schule.at", fontSize = 14.sp) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (!isSubmitting && canSubmit) submitReset() }),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-            )
-        }
-
-        Button(
-            onClick = { submitReset() },
-            enabled = !isSubmitting && canSubmit,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF2563EB),
-                contentColor = Color(0xFFEEEFFF),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            if (isSubmitting) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Link zum Zurücksetzen senden", fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            TextButton(onClick = onDismiss) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null,
-                    tint = Color(0xFFC3C6D7),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(6.dp))
+        if (mode == PasswordResetMode.FORGOT) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Zurück zur Anmeldung",
+                    "Passwort zurücksetzen",
+                    color = Color(0xFFDEE2F2),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.",
                     color = Color(0xFFC3C6D7),
+                    fontSize = 14.sp,
+                )
+            }
+
+            errorMessage?.let { error ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
+                    Text(error, color = Color(0xFFF87171), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
+            forgotNotice?.let { notice ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF34D399).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                    Text(notice, color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Benutzername oder E-Mail-Adresse",
+                    color = Color(0xFFDEE2F2),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+                OutlinedTextField(
+                    value = identifier,
+                    onValueChange = { identifier = it },
+                    placeholder = { Text("z.B. ofj oder vorname.nachname@schule.at", fontSize = 14.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (!isSubmitting && canSubmitForgot) submitForgot() }),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
+
+            Button(
+                onClick = { submitForgot() },
+                enabled = !isSubmitting && canSubmitForgot,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2563EB),
+                    contentColor = Color(0xFFEEEFFF),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Link zum Zurücksetzen senden", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    mode = PasswordResetMode.RESET
+                    errorMessage = null
+                },
+                enabled = !isSubmitting,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Ich habe bereits einen Reset-Token")
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        tint = Color(0xFFC3C6D7),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        "Zurück zur Anmeldung",
+                        color = Color(0xFFC3C6D7),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            Text(
+                "Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.",
+                color = Color(0xFFC3C6D7),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Neues Passwort festlegen",
+                    color = Color(0xFFDEE2F2),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Fügen Sie den Reset-Token oder den vollständigen Link aus der E-Mail ein und wählen Sie ein neues Passwort.",
+                    color = Color(0xFFC3C6D7),
+                    fontSize = 14.sp,
+                )
+            }
+
+            errorMessage?.let { err ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
+                    Text(err, color = Color(0xFFF87171), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = { Text("Reset-Token oder Link") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+            OutlinedTextField(
+                value = newPassword,
+                onValueChange = { newPassword = it },
+                label = { Text("Neues Passwort (mind. 12 Zeichen)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+            OutlinedTextField(
+                value = confirmPassword,
+                onValueChange = { confirmPassword = it },
+                label = { Text("Neues Passwort wiederholen") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+
+            Button(
+                onClick = {
+                    val cleanToken = extractResetToken(tokenInput)
+                    if (cleanToken.length < 16) {
+                        errorMessage = "Bitte geben Sie einen gültigen Reset-Token oder den Link aus der E-Mail ein."
+                        return@Button
+                    }
+                    val validationError = validateNewPassword(newPassword, confirmPassword)
+                    if (validationError != null) {
+                        errorMessage = validationError
+                        return@Button
+                    }
+                    errorMessage = null
+                    isSubmitting = true
+                    scope.launch {
+                        try {
+                            val result = api.confirmPasswordReset(
+                                token = cleanToken,
+                                newPassword = newPassword,
+                                baseUrlOverride = baseUrlOverride,
+                            )
+                            Haptics.run { view.notify(true) }
+                            onResetCompleted(
+                                result.notice?.takeIf { it.isNotBlank() }
+                                    ?: "Ihr Passwort wurde erfolgreich geändert. Sie können sich jetzt anmelden."
+                            )
+                        } catch (e: Exception) {
+                            Haptics.run { view.notify(false) }
+                            errorMessage = e.localizedMessage
+                                ?: "Der Link zum Zurücksetzen ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Link an."
+                        } finally {
+                            isSubmitting = false
+                        }
+                    }
+                },
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2563EB),
+                    contentColor = Color(0xFFEEEFFF),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Neues Passwort speichern", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            TextButton(
+                onClick = {
+                    mode = PasswordResetMode.FORGOT
+                    errorMessage = null
+                },
+                enabled = !isSubmitting,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Zurück zur Link-Anforderung", color = Color(0xFFC3C6D7))
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        tint = Color(0xFFC3C6D7),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        "Zurück zur Anmeldung",
+                        color = Color(0xFFC3C6D7),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
-
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-
-        Text(
-            "Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.",
-            color = Color(0xFFC3C6D7),
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

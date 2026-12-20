@@ -1,6 +1,5 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as schema from './schema.js';
 import { databaseUrl } from '../config.js';
@@ -69,10 +68,7 @@ export const db = new Proxy({} as ReturnType<typeof drizzle>, {
  * Path to the generated migration folder. Resolved relative to this module so it
  * works both from `src/` (tsx) and `dist/` (compiled), i.e. `server/drizzle`.
  */
-const migrationsFolder = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../drizzle',
-);
+const migrationsFolder = path.resolve(import.meta.dirname, '../../drizzle');
 
 /**
  * Run pending Drizzle migrations. Safe to call on every boot.
