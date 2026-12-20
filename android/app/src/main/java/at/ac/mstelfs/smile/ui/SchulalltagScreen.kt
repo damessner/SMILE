@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +74,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -341,36 +347,21 @@ fun SchulalltagScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                timetable?.currentLesson?.let { lesson ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF60A5FA))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "${lesson.period}. Stunde · Klasse ${lesson.className} · ${lesson.subjectCode}",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            )
-                            val pInfo = timetable?.periodInfo
-                            Text(
-                                "${pInfo?.start ?: ""}–${pInfo?.end ?: ""} Uhr${lesson.room?.let { " · Raum $it" } ?: ""}".trim(),
-                                color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp,
-                            )
-                        }
-                        if (selectedClassId != lesson.classId) {
-                            Button(
-                                onClick = { scope.launch { viewModel.selectClass(lesson.classId) } },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            ) {
-                                Text("Zur Stunde", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                val timetableStripItems = remember(timetable, classes, selectedClassId) {
+                    buildTimetableStripItems(
+                        timetable = timetable,
+                        classes = classes,
+                        selectedClassId = selectedClassId,
+                    )
+                }
+                if (timetableStripItems.isNotEmpty()) {
+                    TodayTimetableStrip(
+                        items = timetableStripItems,
+                        onSelectClass = { classId ->
+                            Haptics.run { view.impact() }
+                            scope.launch { viewModel.selectClass(classId) }
+                        },
+                    )
                 }
 
                 Row(
@@ -775,6 +766,163 @@ fun SchulalltagScreen(
                 },
                 onDismiss = { historyPupil = null },
             )
+        }
+    }
+}
+
+@Composable
+private fun TodayTimetableStrip(
+    items: List<TimetableChipItem>,
+    onSelectClass: (Int) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val scrollTargetIndex = remember(items) { items.indexOfFirst { it.isScrollTarget } }
+
+    LaunchedEffect(scrollTargetIndex) {
+        if (scrollTargetIndex >= 0) {
+            listState.scrollToItem(scrollTargetIndex)
+        }
+    }
+
+    val amber = Color(0xFFF59E0B)
+    val sky = Color(0xFF60A5FA)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Schedule,
+                contentDescription = null,
+                tint = amber,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Heute",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        LazyRow(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(items, key = { it.lesson.id }) { item ->
+                val bgColor = when {
+                    !item.isSwitchable -> Color.White.copy(alpha = 0.04f)
+                    item.state == TimetableChipState.ACTIVE ->
+                        Color.White.copy(alpha = if (item.isSelected) 0.14f else 0.10f)
+                    item.state == TimetableChipState.NEXT ->
+                        Color.White.copy(alpha = if (item.isSelected) 0.12f else 0.07f)
+                    item.state == TimetableChipState.PAST ->
+                        Color.White.copy(alpha = if (item.isSelected) 0.11f else 0.03f)
+                    else ->
+                        Color.White.copy(alpha = if (item.isSelected) 0.11f else 0.06f)
+                }
+
+                val borderColor = when (item.state) {
+                    TimetableChipState.ACTIVE -> amber
+                    TimetableChipState.NEXT -> sky.copy(alpha = if (item.isSelected) 1f else 0.75f)
+                    TimetableChipState.PAST ->
+                        if (item.isSelected) amber.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.10f)
+                    TimetableChipState.UPCOMING ->
+                        if (item.isSelected) amber.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f)
+                }
+                val borderWidth = if (
+                    item.isSelected &&
+                    (item.state == TimetableChipState.ACTIVE || item.state == TimetableChipState.NEXT)
+                ) 2.dp else 1.dp
+
+                val textColor = when {
+                    !item.isSwitchable -> Color.White.copy(alpha = 0.45f)
+                    item.state == TimetableChipState.ACTIVE || item.state == TimetableChipState.NEXT -> Color.White
+                    item.state == TimetableChipState.PAST ->
+                        if (item.isSelected) Color.White else Color.White.copy(alpha = 0.55f)
+                    else ->
+                        if (item.isSelected) Color.White else Color.White.copy(alpha = 0.82f)
+                }
+
+                val stateLabel = when (item.state) {
+                    TimetableChipState.ACTIVE -> "Aktuelle Stunde"
+                    TimetableChipState.NEXT -> "Nächste Stunde"
+                    TimetableChipState.PAST -> "Bereits vorbei"
+                    TimetableChipState.UPCOMING -> "Spätere Stunde"
+                }
+
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(CircleShape)
+                        .background(bgColor, CircleShape)
+                        .border(borderWidth, borderColor, CircleShape)
+                        .semantics {
+                            contentDescription = buildString {
+                                append(item.label)
+                                append(", ")
+                                append(stateLabel)
+                                if (item.isSelected) append(", aktuell ausgewählt")
+                                if (!item.isSwitchable) append(", nicht auswählbar")
+                            }
+                            selected = item.isSelected
+                        }
+                        .clickable(enabled = item.isSwitchable) {
+                            onSelectClass(item.lesson.classId)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (item.state == TimetableChipState.ACTIVE) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = amber,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Text(
+                        text = item.label,
+                        color = textColor,
+                        fontSize = 12.sp,
+                        fontWeight = if (item.state == TimetableChipState.ACTIVE || item.isSelected) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.SemiBold
+                        },
+                        maxLines = 1,
+                    )
+                    if (item.state == TimetableChipState.ACTIVE) {
+                        Text(
+                            text = "Jetzt",
+                            color = amber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(amber.copy(alpha = 0.18f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    } else if (item.state == TimetableChipState.NEXT) {
+                        Text(
+                            text = "Nächste",
+                            color = sky,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(sky.copy(alpha = 0.18f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

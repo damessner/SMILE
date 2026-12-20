@@ -551,6 +551,71 @@ describe('App session and alert recovery', () => {
     });
   });
 
+  it('switches classes and exits Alle Klassen / Lernwerkstatt via the interactive Heute timetable strip', async () => {
+    const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
+    const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
+    vi.mocked(api.getMe).mockResolvedValue({ ...user, schoolWideBehaviour: true } as any);
+    vi.mocked(api.getClasses).mockResolvedValue([class1A, class2B] as any);
+    vi.mocked(api.getClassPupils).mockResolvedValue({ pupils: [], submissionDeadline: null } as any);
+    vi.mocked(api.getClassRubric).mockResolvedValue({ criteria: [] } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      isTeacher: true,
+      dayOfWeek: 2,
+      period: 2,
+      isSchoolHours: true,
+      currentLesson: { id: 2, period: 2, classId: 2, className: '2B', subjectCode: 'D', room: 'R12' },
+      nextLesson: { id: 3, period: 3, classId: 99, className: 'LW', subjectCode: 'LW', room: null },
+      todayLessons: [
+        { id: 1, period: 1, classId: 1, className: '1A', subjectCode: 'M', room: 'R04' },
+        { id: 2, period: 2, classId: 2, className: '2B', subjectCode: 'D', room: 'R12' },
+        { id: 3, period: 3, classId: 99, className: 'LW', subjectCode: 'LW', room: null },
+      ],
+      weekLessonsCount: 12,
+    } as any);
+    vi.mocked(api.getBehaviorOverview).mockResolvedValue({
+      schoolWide: true,
+      classes: [
+        { id: 1, name: '1A', grade: 1 },
+        { id: 2, name: '2B', grade: 2 },
+      ],
+      pupils: [],
+    } as any);
+    window.history.replaceState(null, '', '/?tab=schulalltag');
+
+    renderApp();
+
+    const strip = await screen.findByRole('region', { name: 'Heutiger Stundenplan' });
+    const classNav = screen.getByRole('navigation', { name: 'Klassenauswahl' });
+    const allPill = within(classNav).getByRole('button', { name: /Alle Klassen/i });
+
+    // Switch to Alle Klassen, then tap active lesson chip (2B) to return to class 2B
+    fireEvent.click(allPill);
+    await screen.findByRole('textbox', { name: 'Schüler suchen' });
+    expect(allPill).toHaveAttribute('aria-current', 'true');
+
+    const activeLessonChip = within(strip).getByRole('button', { name: /2\. Stunde.*Klasse 2B/i });
+    fireEvent.click(activeLessonChip);
+    await waitFor(() => {
+      expect(allPill).not.toHaveAttribute('aria-current');
+      expect(activeLessonChip).toHaveAttribute('aria-current', 'true');
+    });
+
+    // Tap LW chip to open Lernwerkstatt, then tap period 1 chip (1A) to return to class 1A
+    const lwChip = within(strip).getByRole('button', { name: /3\. Stunde.*Lernwerkstatt/i });
+    fireEvent.click(lwChip);
+    await waitFor(() => {
+      expect(lwChip).toHaveAttribute('aria-current', 'true');
+      expect(activeLessonChip).not.toHaveAttribute('aria-current');
+    });
+
+    const pastLessonChip = within(strip).getByRole('button', { name: /1\. Stunde.*Klasse 1A/i });
+    fireEvent.click(pastLessonChip);
+    await waitFor(() => {
+      expect(pastLessonChip).toHaveAttribute('aria-current', 'true');
+      expect(lwChip).not.toHaveAttribute('aria-current');
+    });
+  });
+
   it('keeps WebUntis active and syncs its class filter on ClassNavBar clicks, including repeated clicks after all', async () => {
     const class1A = { id: 1, name: '1A', grade: 1, canRate: true, canAccessRaster: true, mySubjects: [] };
     const class2B = { id: 2, name: '2B', grade: 2, canRate: true, canAccessRaster: true, mySubjects: [] };
