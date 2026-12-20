@@ -203,6 +203,8 @@ data class PupilWithData(
     val redCardCount: Int? = null,
     val rankDemotionSteps: Int? = null,
     val finalRank: String? = null,
+    val assignedTeachers: Map<String, List<Int>>? = null,
+    val assignedGroups: Map<String, String>? = null,
 ) {
     /// Computes the pupil's effective competence rank (finalRank or majority vote,
     /// with card demotions applied).

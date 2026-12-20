@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,8 @@ import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
+import at.ac.mstelfs.smile.data.TeachingGroupFilter
+import at.ac.mstelfs.smile.data.TeachingGroupFilterMode
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
@@ -224,6 +227,7 @@ fun SchulalltagScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedPupilIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var wholeClassSelectionActive by remember { mutableStateOf(false) }
+    var groupFilterMode by remember { mutableStateOf(TeachingGroupFilterMode.MY_GROUP) }
     var hideAbsent by remember { mutableStateOf(false) }
     var absenceClockTick by remember { mutableIntStateOf(0) }
     var pendingBulkCardKind by remember { mutableStateOf<BulkCardKind?>(null) }
@@ -262,12 +266,19 @@ fun SchulalltagScreen(
     val displayedSubjectCode: String? =
         timetable?.currentLesson?.takeIf { it.classId == selectedClassId }?.subjectCode
 
+    val teachingGroupScope = TeachingGroupFilter.resolveScope(
+        pupils = pupils,
+        subjectCode = displayedSubjectCode,
+        teacherId = user.teacherId,
+        mode = groupFilterMode,
+    )
+
     val activeAbsenceByPupilId = remember(uiState.absences, absenceClockTick) {
         AbsenceEvaluator.buildActiveAbsenceMap(uiState.absences, LocalDateTime.now())
     }
 
-    val baseFilteredPupils = pupils.filter { p ->
-        val matchesSearch = searchQuery.isEmpty() || p.fullName.contains(searchQuery, ignoreCase = true)
+    val baseFilteredPupils = teachingGroupScope.scopedPupils.filter { p ->
+        val matchesSearch = TeachingGroupFilter.matchesSearch(p, searchQuery, displayedSubjectCode)
         val matchesRank = selectedRankFilter == null || p.effectiveRank(displayedSubjectCode) == selectedRankFilter
         matchesSearch && matchesRank
     }
@@ -306,10 +317,16 @@ fun SchulalltagScreen(
         viewModel.ensureInitialLoaded()
     }
     LaunchedEffect(selectedClassId) {
-        // Switching classes always clears active multi-select and hide-absent toggle
+        // Switching classes always clears active multi-select, group filter mode, and hide-absent toggle
         // so teachers never issue cards to an unintended class or keep stale filters.
         exitSelectionMode()
+        groupFilterMode = TeachingGroupFilterMode.MY_GROUP
         hideAbsent = false
+    }
+    LaunchedEffect(displayedSubjectCode) {
+        groupFilterMode = TeachingGroupFilterMode.MY_GROUP
+        selectedPupilIds = emptySet()
+        wholeClassSelectionActive = false
     }
     LaunchedEffect(uiState.absences) {
         if (uiState.absences.isEmpty()) return@LaunchedEffect
@@ -371,6 +388,22 @@ fun SchulalltagScreen(
                             }
                         }
                     }
+                }
+
+                if (teachingGroupScope.canFilter) {
+                    TeachingGroupToggle(
+                        mode = groupFilterMode,
+                        myGroupCount = teachingGroupScope.myGroupCount,
+                        totalCount = teachingGroupScope.totalCount,
+                        onSelectMode = { nextMode ->
+                            if (nextMode != groupFilterMode) {
+                                Haptics.run { view.impact() }
+                                groupFilterMode = nextMode
+                                selectedPupilIds = emptySet()
+                                wholeClassSelectionActive = false
+                            }
+                        },
+                    )
                 }
 
                 Row(
@@ -562,8 +595,9 @@ fun SchulalltagScreen(
                                     maxBulkSelection = MAX_BULK_SELECTION,
                                 )
                                 val allSelected = selectableIds.isNotEmpty() && selectableIds.all { it in selectedPupilIds }
+                                val bulkSelectLabel = if (teachingGroupScope.isGroupFilterActive) "Meine Gruppe" else "Alle auswählen"
                                 Text(
-                                    if (allSelected) "Auswahl leeren" else "Alle auswählen",
+                                    if (allSelected) "Auswahl leeren" else bulkSelectLabel,
                                     color = Color(0xFF60A5FA),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -956,6 +990,19 @@ private fun PupilRow(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(rank.value, color = rankColor(rank), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        TeachingGroupFilter.groupLabel(pupil, subjectCode)?.let { groupLabel ->
+                            Text(
+                                groupLabel,
+                                color = Color(0xFF7BD0FF),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier
+                                    .background(Color(0xFF0284C7).copy(alpha = 0.22f), RoundedCornerShape(5.dp))
+                                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
                         activeAbsence?.let { absence ->
                             Row(
                                 modifier = Modifier
@@ -1023,6 +1070,77 @@ private fun PupilRow(
 }
 
 
+
+@Composable
+private fun TeachingGroupToggle(
+    mode: TeachingGroupFilterMode,
+    myGroupCount: Int,
+    totalCount: Int,
+    onSelectMode: (TeachingGroupFilterMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TeachingGroupToggleOption(
+            title = "Meine Gruppe",
+            count = myGroupCount,
+            active = mode == TeachingGroupFilterMode.MY_GROUP,
+            onClick = { onSelectMode(TeachingGroupFilterMode.MY_GROUP) },
+            modifier = Modifier.weight(1f),
+        )
+        TeachingGroupToggleOption(
+            title = "Ganze Klasse",
+            count = totalCount,
+            active = mode == TeachingGroupFilterMode.ALL,
+            onClick = { onSelectMode(TeachingGroupFilterMode.ALL) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun TeachingGroupToggleOption(
+    title: String,
+    count: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) Color(0xFF0284C7) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            count.toString(),
+            color = if (active) Color.White else Color.White.copy(alpha = 0.65f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .background(
+                    if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                    CircleShape,
+                )
+                .padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
 
 @Composable
 private fun BulkActionBar(
