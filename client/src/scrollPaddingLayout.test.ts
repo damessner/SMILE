@@ -13,6 +13,8 @@ describe('CSS scroll-padding tokens and reflow unsticking (WCAG 2.4.11 & 1.4.10)
       '--chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));',
     );
     expect(INDEX_CSS).toContain('--bulk-bar-offset: 0px;');
+    expect(INDEX_CSS).toContain('--toast-viewport-offset: 0px;');
+    expect(INDEX_CSS).toContain('--grid-banner-offset: 0px;');
     expect(INDEX_CSS).toMatch(
       /:root\[data-has-class-nav='false'\]\s*\{\s*--chrome-top-offset:\s*calc\(64px \+ env\(safe-area-inset-top, 0px\) \+ 16px\);/,
     );
@@ -20,7 +22,7 @@ describe('CSS scroll-padding tokens and reflow unsticking (WCAG 2.4.11 & 1.4.10)
       /@media \(min-width: 768px\)\s*\{\s*:root\s*\{\s*--chrome-bottom-offset:\s*0px;/,
     );
     expect(INDEX_CSS).toMatch(
-      /html\s*\{\s*scroll-padding-top:\s*var\(--chrome-top-offset\);\s*scroll-padding-bottom:\s*calc\(var\(--chrome-bottom-offset\) \+ var\(--bulk-bar-offset\) \+ 16px\);/,
+      /html\s*\{\s*scroll-padding-top:\s*calc\(var\(--chrome-top-offset\) \+ var\(--grid-banner-offset\)\);\s*scroll-padding-bottom:\s*calc\(var\(--chrome-bottom-offset\) \+ max\(var\(--bulk-bar-offset\), var\(--toast-viewport-offset\)\) \+ 16px\);/,
     );
   });
 
@@ -37,6 +39,8 @@ describe('CSS scroll-padding tokens and reflow unsticking (WCAG 2.4.11 & 1.4.10)
     expect(reflowBlock).toContain('--chrome-top-offset: 0px;');
     expect(reflowBlock).toContain('--chrome-bottom-offset: 0px;');
     expect(reflowBlock).toContain('--bulk-bar-offset: 0px;');
+    expect(reflowBlock).toContain('--toast-viewport-offset: 0px;');
+    expect(reflowBlock).toContain('--grid-banner-offset: 0px;');
     expect(reflowBlock).toContain('scroll-padding-top: 0px;');
     expect(reflowBlock).toContain('scroll-padding-bottom: 0px;');
     expect(reflowBlock).toContain('.app-header-chrome');

@@ -1,20 +1,76 @@
 import SwiftUI
 
+struct PupilRowSummary: Equatable {
+    var greenCount: Int = 0
+    var yellowCount: Int = 0
+    var redCount: Int = 0
+    var timeoutCount: Int = 0
+    var cooldownCount: Int = 0
+    var activeIncident: TimeoutIncident? = nil
+
+    static let empty = PupilRowSummary()
+}
+
+func buildRowSummaries(
+    cards: [ClassCardItem],
+    timeouts: [TimeoutIncident]
+) -> [Int: PupilRowSummary] {
+    var summaries: [Int: PupilRowSummary] = [:]
+
+    for card in cards {
+        switch card.card_type {
+        case "green":
+            summaries[card.pupil_id, default: PupilRowSummary()].greenCount += 1
+        case "yellow":
+            summaries[card.pupil_id, default: PupilRowSummary()].yellowCount += 1
+        case "red":
+            summaries[card.pupil_id, default: PupilRowSummary()].redCount += 1
+        default:
+            break
+        }
+    }
+
+    for incident in timeouts {
+        var summary = summaries[incident.pupil_id] ?? PupilRowSummary()
+        if incident.isCooldown {
+            summary.cooldownCount += 1
+        } else {
+            summary.timeoutCount += 1
+        }
+        if incident.status == "active" && summary.activeIncident == nil {
+            summary.activeIncident = incident
+        }
+        summaries[incident.pupil_id] = summary
+    }
+
+    return summaries
+}
+
 struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
+    var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
+    var onSelectedClassChanged: (Int?) -> Void = { _ in }
+
+    @State private var lastHandledRefreshTick = 0
 
     @State private var classes: [SchoolClass] = []
     @State private var selectedClassId: Int?
+    @State private var suppressedClassChangeId: Int?
     @State private var pupils: [PupilWithData] = []
     @State private var classCards: [ClassCardItem] = []
     @State private var classTimeouts: [TimeoutIncident] = []
+    @State private var classAbsences: [WebUntisAbsenceItem] = []
+    @State private var absencesStatus: ClassAbsencesStatus = .idle
+    @State private var rowSummaries: [Int: PupilRowSummary] = [:]
     @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
 
     @State private var searchQuery = ""
     @State private var selectedRankFilter: AssessmentRank? = nil
+    @State private var hideAbsent = false
+    @State private var absenceClockTick = Date()
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -24,6 +80,7 @@ struct SchulalltagView: View {
     // Multi-select & bulk card state
     @State private var isSelectionMode = false
     @State private var selectedPupilIds: Set<Int> = []
+    @State private var wholeClassSelectionActive = false
     @State private var pendingBulkCardType: BulkCardKind?
     @State private var undoBatch: BulkUndoBatch?
     @State private var undoDismissTask: Task<Void, Never>?
@@ -145,7 +202,11 @@ struct SchulalltagView: View {
         return nil
     }
 
-    private var filteredPupils: [PupilWithData] {
+    private var activeAbsenceByPupilId: [Int: ActivePupilAbsence] {
+        AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
+    }
+
+    private var baseFilteredPupils: [PupilWithData] {
         pupils.filter { p in
             let matchesSearch = searchQuery.isEmpty || p.fullName.localizedCaseInsensitiveContains(searchQuery)
             let matchesRank = selectedRankFilter == nil || p.effectiveRank(forSubject: displayedSubjectCode) == selectedRankFilter
@@ -153,9 +214,30 @@ struct SchulalltagView: View {
         }
     }
 
-        return AnyView(
-            EmptyView()
+    private var absentPupilCount: Int {
+        let activeMap = activeAbsenceByPupilId
+        return baseFilteredPupils.filter { activeMap[$0.id] != nil }.count
+    }
+
+    private var filteredPupils: [PupilWithData] {
+        guard hideAbsent else { return baseFilteredPupils }
+        let activeMap = activeAbsenceByPupilId
+        return baseFilteredPupils.filter { activeMap[$0.id] == nil }
+    }
+
+    private var selectedAbsentCount: Int {
+        let activeMap = activeAbsenceByPupilId
+        return pupils.filter { selectedPupilIds.contains($0.id) && activeMap[$0.id] != nil }.count
+    }
+
+    private var skippedAbsentIds: [Int] {
+        AbsenceEvaluator.computeSkippedAbsentIds(
+            baseFilteredPupilIds: baseFilteredPupils.map(\.id),
+            activeAbsenceIds: Set(activeAbsenceByPupilId.keys),
+            selectedIds: selectedPupilIds,
+            wholeClassSelectionActive: wholeClassSelectionActive
         )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,14 +291,20 @@ struct SchulalltagView: View {
                                 .font(.caption.weight(.bold))
                             Spacer()
                             if isSelectionMode {
-                                let selectableIds = Array(filteredPupils.prefix(Self.maxBulkSelection).map(\.id))
+                                let selectableIds = AbsenceEvaluator.selectWholeClassPresentIds(
+                                    filteredPupilIds: filteredPupils.map(\.id),
+                                    activeAbsenceIds: Set(activeAbsenceByPupilId.keys),
+                                    maxBulkSelection: Self.maxBulkSelection
+                                )
                                 let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy { selectedPupilIds.contains($0) }
                                 Button(allSelected ? "Auswahl leeren" : "Alle auswählen") {
                                     Haptics.impact(.light)
                                     if allSelected {
                                         selectedPupilIds.removeAll()
+                                        wholeClassSelectionActive = false
                                     } else {
                                         selectedPupilIds = Set(selectableIds)
+                                        wholeClassSelectionActive = true
                                     }
                                 }
                                 .font(.caption.weight(.bold))
@@ -326,7 +414,7 @@ struct SchulalltagView: View {
                 onRevokeCard: { cardId in
                     guard !isReadOnly else { return }
                     Task {
-                        try? await api.revokeCard(cardId: cardId)
+                        try? await api.revokeCard(cardId: cardId, pupilName: pupil.fullName)
                         Haptics.notify(.success)
                         if let cid = selectedClassId {
                             await loadClassDetails(classId: cid)
@@ -341,7 +429,8 @@ struct SchulalltagView: View {
                                 cardId: cardId,
                                 note: note,
                                 tagId: tagId,
-                                updateTag: true
+                                updateTag: true,
+                                pupilName: pupil.fullName
                             )
                             Haptics.notify(.success)
                             if let cid = selectedClassId {
@@ -357,7 +446,7 @@ struct SchulalltagView: View {
                     guard !isReadOnly else { return }
                     Task {
                         do {
-                            try await api.deleteTimeout(id: timeoutId)
+                            try await api.deleteTimeout(id: timeoutId, pupilName: pupil.fullName)
                             Haptics.notify(.success)
                             if let cid = selectedClassId {
                                 await loadClassDetails(classId: cid)
@@ -379,19 +468,33 @@ struct SchulalltagView: View {
         .task {
             await loadInitialData()
         }
-        .task {
-            // Lightweight live refresh: another teacher's cards/time-outs appear
-            // without leaving the class. Pull-to-refresh remains available.
+        .task(id: refreshTick) {
+            guard refreshTick > lastHandledRefreshTick else { return }
+            lastHandledRefreshTick = refreshTick
+            await refreshFromServer()
+        }
+        .task(id: classAbsences.isEmpty) {
+            // Re-evaluate active absence windows every 60s while visible.
+            guard !classAbsences.isEmpty else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard !Task.isCancelled else { break }
-                await refreshFromServer()
+                absenceClockTick = Date()
             }
         }
         .onChange(of: selectedClassId) { _, newId in
-            // Switching classes always clears active multi-select so teachers never
-            // issue cards to an unintended class.
+            // Switching classes always clears active multi-select, hide-absent toggle,
+            // and stale absence records so teachers never see stale class state.
+            onSelectedClassChanged(newId)
             exitSelectionMode()
+            hideAbsent = false
+            classAbsences = []
+            absencesStatus = newId != nil ? .loading : .idle
+            if let suppressedId = suppressedClassChangeId, suppressedId == newId {
+                suppressedClassChangeId = nil
+                return
+            }
+            suppressedClassChangeId = nil
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
             }
@@ -473,6 +576,12 @@ struct SchulalltagView: View {
                     rankFilterChip(title: "Meister", rank: .meister)
                     rankFilterChip(title: "Geselle", rank: .geselle)
                     rankFilterChip(title: "Lehrling", rank: .lehrling)
+
+                    if absentPupilCount > 0 {
+                        hideAbsentChip
+                    } else if absencesStatus == .disconnected || absencesStatus == .unavailable {
+                        absencesUnavailableChip
+                    }
                 }
             }
         }
@@ -503,92 +612,158 @@ struct SchulalltagView: View {
         }
     }
 
+    private var hideAbsentChip: some View {
+        Button {
+            Haptics.impact(.light)
+            hideAbsent.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .font(.caption2.weight(.semibold))
+                Text("\(absentPupilCount) abwesend · \(hideAbsent ? "Anzeigen" : "Ausblenden")")
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(hideAbsent ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(hideAbsent ? 0.35 : 0.22), lineWidth: 1)
+            )
+            .foregroundStyle(hideAbsent ? .white : .secondary)
+        }
+    }
+
+    private var absencesUnavailableChip: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.caption2)
+            Text("Abwesenheiten nicht verfügbar")
+                .font(.caption2.weight(.medium))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.05), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        )
+        .foregroundStyle(.secondary)
+    }
+
+    private func absenceBadge(for absence: ActivePupilAbsence) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.system(size: 9, weight: .semibold))
+            Text(absence.pillLabel)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(Color.white.opacity(0.12), in: Capsule())
+        .foregroundStyle(Color.white.opacity(0.82))
+    }
+
+    @ViewBuilder
     private func pupilRow(for pupil: PupilWithData) -> some View {
         let rank = pupil.effectiveRank(forSubject: displayedSubjectCode)
-        let greenCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "green" }.count
-        let yellowCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "yellow" }.count
-        let redCount = classCards.filter { $0.pupil_id == pupil.id && $0.card_type == "red" }.count
-        let timeoutCount = classTimeouts.filter { $0.pupil_id == pupil.id && !$0.isCooldown }.count
-        let cooldownCount = classTimeouts.filter { $0.pupil_id == pupil.id && $0.isCooldown }.count
-        let activeIncident = classTimeouts.first { $0.pupil_id == pupil.id && $0.status == "active" }
+        let summary = rowSummaries[pupil.id] ?? .empty
+        let activeAbsence = activeAbsenceByPupilId[pupil.id]
         let isSelected = selectedPupilIds.contains(pupil.id)
+        let shouldDim = activeAbsence != nil && !(isSelectionMode && isSelected)
 
         if isSelectionMode {
-            return AnyView(
-                Button {
-                    togglePupilSelection(pupil.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? Color.blue : Color.clear)
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Circle()
-                                        .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
-                                )
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
-                        }
-
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(rank.color)
-                            .frame(width: 5, height: 36)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(pupil.fullName)
-                                .font(.subheadline.weight(.bold))
+            Button {
+                togglePupilSelection(pupil.id)
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(isSelected ? Color.blue : Color.clear)
+                            .frame(width: 22, height: 22)
+                            .overlay(
+                                Circle()
+                                    .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
+                            )
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.white)
-                                .lineLimit(1)
+                        }
+                    }
+
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(rank.color)
+                        .frame(width: 5, height: 36)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(pupil.fullName)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
                             Text(rank.rawValue)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(rank.color)
+                            if let absence = activeAbsence {
+                                absenceBadge(for: absence)
+                            }
                         }
-
-                        Spacer(minLength: 4)
-                        countersBlock(
-                            green: greenCount,
-                            yellow: yellowCount,
-                            red: redCount,
-                            timeout: timeoutCount,
-                            cooldown: cooldownCount
-                        )
                     }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            )
-        }
 
-        return AnyView(
+                    Spacer(minLength: 4)
+                    countersBlock(
+                        green: summary.greenCount,
+                        yellow: summary.yellowCount,
+                        red: summary.redCount,
+                        timeout: summary.timeoutCount,
+                        cooldown: summary.cooldownCount
+                    )
+                }
+                .padding(.vertical, 4)
+                .opacity(shouldDim ? 0.6 : 1.0)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
             ViewThatFits(in: .horizontal) {
                 // Wide layout (iPad / Landscape)
                 HStack(spacing: 10) {
-                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                    pupilNameTile(pupil: pupil, rank: rank, activeIncident: summary.activeIncident, activeAbsence: activeAbsence)
                     Spacer(minLength: 4)
-                    countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
-                    actionButtonsBlock(for: pupil, activeIncident: activeIncident)
+                    countersBlock(
+                        green: summary.greenCount,
+                        yellow: summary.yellowCount,
+                        red: summary.redCount,
+                        timeout: summary.timeoutCount,
+                        cooldown: summary.cooldownCount
+                    )
+                    actionButtonsBlock(for: pupil, activeIncident: summary.activeIncident)
                 }
 
                 // Compact layout (iPhone Portrait)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: activeIncident)
+                        pupilNameTile(pupil: pupil, rank: rank, activeIncident: summary.activeIncident, activeAbsence: activeAbsence)
                         Spacer()
-                        countersBlock(green: greenCount, yellow: yellowCount, red: redCount, timeout: timeoutCount, cooldown: cooldownCount)
+                        countersBlock(
+                            green: summary.greenCount,
+                            yellow: summary.yellowCount,
+                            red: summary.redCount,
+                            timeout: summary.timeoutCount,
+                            cooldown: summary.cooldownCount
+                        )
                     }
                     HStack {
                         Spacer()
-                        actionButtonsBlock(for: pupil, activeIncident: activeIncident)
+                        actionButtonsBlock(for: pupil, activeIncident: summary.activeIncident)
                     }
                 }
             }
             .padding(.vertical, 4)
-        )
+            .opacity(shouldDim ? 0.6 : 1.0)
+        }
     }
 
     private func togglePupilSelection(_ pupilId: Int) {
@@ -606,6 +781,7 @@ struct SchulalltagView: View {
     private func exitSelectionMode() {
         isSelectionMode = false
         selectedPupilIds.removeAll()
+        wholeClassSelectionActive = false
     }
 
     private func showUndoBanner(_ batch: BulkUndoBatch) {
@@ -635,6 +811,7 @@ struct SchulalltagView: View {
                     Button("Auswahl leeren") {
                         Haptics.impact(.light)
                         selectedPupilIds.removeAll()
+                        wholeClassSelectionActive = false
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -646,6 +823,60 @@ struct SchulalltagView: View {
                 }
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.blue)
+            }
+
+            if !skippedAbsentIds.isEmpty {
+                HStack(spacing: 8) {
+                    Text(
+                        skippedAbsentIds.count == 1
+                            ? "1 abwesend übersprungen"
+                            : "\(skippedAbsentIds.count) abwesende übersprungen"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+
+                    Spacer()
+
+                    Button("Abwesende einschließen") {
+                        Haptics.impact(.light)
+                        selectedPupilIds = AbsenceEvaluator.includeAbsentIds(
+                            currentSelected: selectedPupilIds,
+                            skippedAbsentIds: skippedAbsentIds,
+                            maxBulkSelection: Self.maxBulkSelection
+                        )
+                        if hideAbsent {
+                            hideAbsent = false
+                        }
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.blue)
+                }
+            }
+
+            if selectedAbsentCount > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Text(
+                        selectedAbsentCount == 1
+                            ? "1 abwesende*r Schüler*in eingeschlossen"
+                            : "\(selectedAbsentCount) abwesende Schüler*innen eingeschlossen"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                )
             }
 
             HStack(spacing: 10) {
@@ -752,13 +983,18 @@ struct SchulalltagView: View {
         .padding(.bottom, 8)
     }
 
-    private func pupilNameContent(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+    private func pupilNameContent(
+        pupil: PupilWithData,
+        rank: AssessmentRank,
+        activeIncident: TimeoutIncident?,
+        activeAbsence: ActivePupilAbsence?
+    ) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 4)
                 .fill(rank.color)
                 .frame(width: 5, height: 36)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(pupil.fullName)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
@@ -768,6 +1004,10 @@ struct SchulalltagView: View {
                     Text(rank.rawValue)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(rank.color)
+
+                    if let absence = activeAbsence {
+                        absenceBadge(for: absence)
+                    }
 
                     if let active = activeIncident {
                         Text(active.isCooldown ? "❄️ Im Cool-Down" : "⏱️ Im Time-Out")
@@ -782,11 +1022,21 @@ struct SchulalltagView: View {
         }
     }
 
-    private func pupilNameTile(pupil: PupilWithData, rank: AssessmentRank, activeIncident: TimeoutIncident?) -> some View {
+    private func pupilNameTile(
+        pupil: PupilWithData,
+        rank: AssessmentRank,
+        activeIncident: TimeoutIncident?,
+        activeAbsence: ActivePupilAbsence?
+    ) -> some View {
         Button {
             selectedPupilHistory = pupil
         } label: {
-            pupilNameContent(pupil: pupil, rank: rank, activeIncident: activeIncident)
+            pupilNameContent(
+                pupil: pupil,
+                rank: rank,
+                activeIncident: activeIncident,
+                activeAbsence: activeAbsence
+            )
         }
         .buttonStyle(.plain)
     }
@@ -926,79 +1176,297 @@ struct SchulalltagView: View {
         defer { isLoading = false }
 
         do {
-            async let classesReq = api.getClasses()
-            async let timetableReq = try? api.getCurrentTimetable()
-            async let activeReq = try? api.getActiveTimeouts()
-            async let tagsReq = try? api.getBehaviorTags()
+            let wave1 = try await SchulalltagLoader.loadWave1(
+                api: api,
+                currentSelectedClassId: selectedClassId
+            )
 
-            let loadedClasses = try await classesReq
-            let loadedTimetable = await timetableReq
-            let activeTimeouts = await activeReq
-            let loadedTags = await tagsReq
-
-            self.classes = loadedClasses.filter { $0.id != 999 }
-            self.timetable = loadedTimetable
-            if let tags = loadedTags {
+            self.classes = wave1.classes
+            self.timetable = wave1.timetable
+            if let tags = wave1.behaviorTags {
                 self.behaviorTags = tags
             }
-            if let active = activeTimeouts {
+            if let active = wave1.activeTimeouts {
                 onActiveCountChanged(active.count)
             }
 
-            // Default to the teacher's current lesson class if available
-            let hadSelection = selectedClassId != nil
-            if let lessonClassId = loadedTimetable?.currentLesson?.classId,
-               self.classes.contains(where: { $0.id == lessonClassId }) {
-                self.selectedClassId = lessonClassId
-            } else if selectedClassId == nil {
-                self.selectedClassId = self.classes.first?.id
+            let previousSelection = selectedClassId
+            if wave1.nextSelectedClassId != previousSelection {
+                suppressedClassChangeId = wave1.nextSelectedClassId
+                self.selectedClassId = wave1.nextSelectedClassId
             }
 
-            // onChange(of: selectedClassId) already loads when the selection changed,
-            // so only load here when the selection was already set (e.g. "Erneut").
-            if hadSelection, let cid = self.selectedClassId {
-                await loadClassDetails(classId: cid)
+            // Wave 2: load class-scoped details directly without repeating getActiveTimeouts().
+            if let cid = wave1.nextSelectedClassId {
+                await loadClassDetails(classId: cid, includeActiveTimeouts: false)
             }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func loadClassDetails(classId: Int) async {
+    private func loadClassDetails(classId: Int, includeActiveTimeouts: Bool = true) async {
         do {
-            async let pupilsRes = api.getClassPupils(classId: classId)
-            async let cardsRes = api.getClassCards(classId: classId)
-            async let timeoutsRes = api.getClassTimeouts(classId: classId)
-            async let activeRes = try? api.getActiveTimeouts()
-
-            let (pData, cData, tData, activeData) = try await (pupilsRes, cardsRes, timeoutsRes, activeRes)
-            self.pupils = pData.pupils
-            self.classCards = cData
-            self.classTimeouts = tData
-            if let active = activeData {
+            let details = try await SchulalltagLoader.loadClassDetails(
+                api: api,
+                classId: classId,
+                includeActiveTimeouts: includeActiveTimeouts
+            )
+            if self.selectedClassId == classId {
+                self.pupils = details.pupils
+                self.classCards = details.cards
+                self.classTimeouts = details.timeouts
+                self.rowSummaries = buildRowSummaries(cards: details.cards, timeouts: details.timeouts)
+                self.classAbsences = details.absences
+                self.absencesStatus = details.absencesStatus
+                self.absenceClockTick = Date()
+            }
+            if let active = details.activeTimeouts {
                 onActiveCountChanged(active.count)
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Executes a single periodic refresh wave for Schulalltag without duplicating
+    /// `getActiveTimeouts()` inside the class-details reload.
+    @MainActor
+    static func performServerRefresh(
+        selectedClassId: Int?,
+        fetchTimetable: @escaping @MainActor () async -> TimetableResponse?,
+        fetchActiveTimeouts: @escaping @MainActor () async -> [TimeoutIncident]?,
+        loadClassDetailsWithoutActiveTimeouts: @escaping @MainActor (Int) async -> Void,
+        onTimetableLoaded: (TimetableResponse) -> Void,
+        onActiveCountChanged: (Int) -> Void
+    ) async {
+        async let timetableReq = fetchTimetable()
+        async let activeReq = fetchActiveTimeouts()
+        if let cid = selectedClassId {
+            async let detailsReq: Void = loadClassDetailsWithoutActiveTimeouts(cid)
+            let (loadedTimetable, activeTimeouts, _) = await (timetableReq, activeReq, detailsReq)
+            if let loadedTimetable {
+                onTimetableLoaded(loadedTimetable)
+            }
+            if let active = activeTimeouts {
+                onActiveCountChanged(active.count)
+            }
+        } else {
+            let (loadedTimetable, activeTimeouts) = await (timetableReq, activeReq)
+            if let loadedTimetable {
+                onTimetableLoaded(loadedTimetable)
+            }
+            if let active = activeTimeouts {
+                onActiveCountChanged(active.count)
+            }
         }
     }
 
     /// Refresh the timetable, the Lernwerkstatt badge and the open class without
     /// showing the full-screen loading state.
     private func refreshFromServer() async {
-        async let timetableReq = try? api.getCurrentTimetable()
-        async let activeReq = try? api.getActiveTimeouts()
+        await Self.performServerRefresh(
+            selectedClassId: selectedClassId,
+            fetchTimetable: { try? await api.getCurrentTimetable() },
+            fetchActiveTimeouts: { try? await api.getActiveTimeouts() },
+            loadClassDetailsWithoutActiveTimeouts: { cid in
+                await loadClassDetails(classId: cid, includeActiveTimeouts: false)
+            },
+            onTimetableLoaded: { loadedTimetable in
+                self.timetable = loadedTimetable
+            },
+            onActiveCountChanged: onActiveCountChanged
+        )
+    }
+}
 
+// MARK: - Schulalltag Data Loader
+
+@MainActor
+protocol SchulalltagAPI: AnyObject {
+    func getClasses() async throws -> [SchoolClass]
+    func getCurrentTimetable(day: Int?, period: Int?) async throws -> TimetableResponse
+    func getActiveTimeouts() async throws -> [TimeoutIncident]
+    func getBehaviorTags(targetType: String?) async throws -> [BehaviorTag]
+    func getClassPupils(classId: Int) async throws -> ClassPupilsResponse
+    func getClassCards(classId: Int) async throws -> [ClassCardItem]
+    func getClassTimeouts(classId: Int) async throws -> [TimeoutIncident]
+    func getWebUntisAbsences(date: String, classId: Int?) async throws -> WebUntisAbsencesResponse
+}
+
+extension APIClient: SchulalltagAPI {}
+
+@MainActor
+enum SchulalltagLoader {
+    struct Wave1Result {
+        let classes: [SchoolClass]
+        let timetable: TimetableResponse?
+        let activeTimeouts: [TimeoutIncident]?
+        let behaviorTags: [BehaviorTag]?
+        let nextSelectedClassId: Int?
+    }
+
+    struct ClassDetailsResult {
+        let pupils: [PupilWithData]
+        let cards: [ClassCardItem]
+        let timeouts: [TimeoutIncident]
+        let activeTimeouts: [TimeoutIncident]?
+        let absences: [WebUntisAbsenceItem]
+        let absencesStatus: ClassAbsencesStatus
+    }
+
+    struct RefreshResult {
+        let timetable: TimetableResponse?
+        let activeTimeouts: [TimeoutIncident]?
+        let classId: Int?
+        let classDetails: ClassDetailsResult?
+    }
+
+    private static func fetchAbsencesResult(
+        api: any SchulalltagAPI,
+        classId: Int
+    ) async -> (absences: [WebUntisAbsenceItem], status: ClassAbsencesStatus) {
+        do {
+            let response = try await api.getWebUntisAbsences(
+                date: AbsenceEvaluator.localDateKey(),
+                classId: classId
+            )
+            return (response.absences, .loaded)
+        } catch {
+            let status: ClassAbsencesStatus = AbsenceEvaluator.isWebUntisNotConnectedError(error)
+                ? .disconnected
+                : .unavailable
+            return ([], status)
+        }
+    }
+
+    static func loadWave1(
+        api: any SchulalltagAPI,
+        currentSelectedClassId: Int?
+    ) async throws -> Wave1Result {
+        async let classesReq = api.getClasses()
+        async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
+        async let activeReq = try? api.getActiveTimeouts()
+        async let tagsReq = try? api.getBehaviorTags(targetType: nil)
+
+        let loadedClasses = try await classesReq
         let loadedTimetable = await timetableReq
         let activeTimeouts = await activeReq
+        let loadedTags = await tagsReq
 
-        self.timetable = loadedTimetable
-        if let active = activeTimeouts {
-            onActiveCountChanged(active.count)
+        let filteredClasses = loadedClasses.filter { $0.id != 999 }
+
+        let nextSelectedClassId: Int?
+        if let lessonClassId = loadedTimetable?.currentLesson?.classId,
+           filteredClasses.contains(where: { $0.id == lessonClassId }) {
+            nextSelectedClassId = lessonClassId
+        } else if let current = currentSelectedClassId,
+                  filteredClasses.contains(where: { $0.id == current }) {
+            nextSelectedClassId = current
+        } else {
+            nextSelectedClassId = filteredClasses.first?.id
         }
-        if let cid = selectedClassId {
-            await loadClassDetails(classId: cid)
+
+        return Wave1Result(
+            classes: filteredClasses,
+            timetable: loadedTimetable,
+            activeTimeouts: activeTimeouts,
+            behaviorTags: loadedTags,
+            nextSelectedClassId: nextSelectedClassId
+        )
+    }
+
+    static func loadClassDetails(
+        api: any SchulalltagAPI,
+        classId: Int,
+        includeActiveTimeouts: Bool = true
+    ) async throws -> ClassDetailsResult {
+        if includeActiveTimeouts {
+            async let pupilsRes = api.getClassPupils(classId: classId)
+            async let cardsRes = api.getClassCards(classId: classId)
+            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+            async let activeRes = try? api.getActiveTimeouts()
+            async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
+
+            let (pData, cData, tData, activeData, absencesData) = try await (
+                pupilsRes,
+                cardsRes,
+                timeoutsRes,
+                activeRes,
+                absencesRes
+            )
+            return ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: activeData,
+                absences: absencesData.absences,
+                absencesStatus: absencesData.status
+            )
+        } else {
+            async let pupilsRes = api.getClassPupils(classId: classId)
+            async let cardsRes = api.getClassCards(classId: classId)
+            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+            async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
+
+            let (pData, cData, tData, absencesData) = try await (pupilsRes, cardsRes, timeoutsRes, absencesRes)
+            return ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: nil,
+                absences: absencesData.absences,
+                absencesStatus: absencesData.status
+            )
         }
+    }
+
+    static func refresh(
+        api: any SchulalltagAPI,
+        selectedClassId: Int?
+    ) async throws -> RefreshResult {
+        guard let cid = selectedClassId else {
+            async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
+            async let activeReq = try? api.getActiveTimeouts()
+
+            let (loadedTimetable, activeTimeouts) = await (timetableReq, activeReq)
+            return RefreshResult(
+                timetable: loadedTimetable,
+                activeTimeouts: activeTimeouts,
+                classId: nil,
+                classDetails: nil
+            )
+        }
+
+        async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
+        async let activeReq = try? api.getActiveTimeouts()
+        async let pupilsRes = api.getClassPupils(classId: cid)
+        async let cardsRes = api.getClassCards(classId: cid)
+        async let timeoutsRes = api.getClassTimeouts(classId: cid)
+        async let absencesRes = fetchAbsencesResult(api: api, classId: cid)
+
+        let (loadedTimetable, activeTimeouts, pData, cData, tData, absencesData) = try await (
+            timetableReq,
+            activeReq,
+            pupilsRes,
+            cardsRes,
+            timeoutsRes,
+            absencesRes
+        )
+
+        return RefreshResult(
+            timetable: loadedTimetable,
+            activeTimeouts: activeTimeouts,
+            classId: cid,
+            classDetails: ClassDetailsResult(
+                pupils: pData.pupils,
+                cards: cData,
+                timeouts: tData,
+                activeTimeouts: nil,
+                absences: absencesData.absences,
+                absencesStatus: absencesData.status
+            )
+        )
     }
 }
 
@@ -1289,11 +1757,11 @@ struct ActionConfirmSheet: View {
 
             switch action.kind {
             case .green:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .yellow:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "yellow", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .red:
-                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal)
+                try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "red", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
             case .timeout:
                 try await api.sendToTimeout(
                     pupilId: action.pupil.id,
@@ -1301,10 +1769,11 @@ struct ActionConfirmSheet: View {
                     taskAssignment: note.trimmingCharacters(in: .whitespacesAndNewlines),
                     tagId: selectedTagId,
                     retroactiveDate: dateKey,
-                    retroactivePeriod: periodVal
+                    retroactivePeriod: periodVal,
+                    pupilName: action.pupil.fullName
                 )
             case .cooldown:
-                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId)
+                try await api.sendToCooldown(pupilId: action.pupil.id, classId: classId, note: note, tagId: selectedTagId, pupilName: action.pupil.fullName)
             }
             Haptics.notify(.success)
             onSuccess()
@@ -1682,12 +2151,19 @@ struct PupilHistorySheet: View {
                                         .font(.subheadline.weight(.bold))
                                         .foregroundStyle(item.isCooldown ? .cyan : .orange)
                                     Spacer()
-                                    Text(item.status == "active" ? "Aktiv" : "Erledigt")
+                                    Text(item.statusBadgeLabel)
                                         .font(.caption2.weight(.bold))
-                                        .padding(.horizontal, 6)
+                                        .foregroundStyle(
+                                            item.isNoShow
+                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                                                : item.statusBadgeColor
+                                        )
+                                        .padding(.horizontal, 8)
                                         .padding(.vertical, 2)
                                         .background(
-                                            (item.status == "active" ? Color.orange : Color.green).opacity(0.2),
+                                            item.isNoShow
+                                                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.72)
+                                                : item.statusBadgeColor.opacity(0.2),
                                             in: Capsule()
                                         )
                                     if !isReadOnly {
@@ -1709,6 +2185,16 @@ struct PupilHistorySheet: View {
                                     Text(item.task_assignment)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                }
+                                if let note = item.resolution_note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !note.isEmpty {
+                                    Text("Notiz: \(note)")
+                                        .font(.caption2)
+                                        .foregroundStyle(
+                                            item.isNoShow
+                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                                                : Color.secondary
+                                        )
                                 }
                                 Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
                                     .font(.caption2)
