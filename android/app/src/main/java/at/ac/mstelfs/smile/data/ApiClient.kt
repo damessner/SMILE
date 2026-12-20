@@ -100,6 +100,36 @@ interface EscalationsApi {
 }
 
 /**
+ * Account settings API contract for WebUntis & Sync, e-mail notifications,
+ * recovery e-mail, and voluntary password changes so AccountSettingsViewModel
+ * can be unit-tested without Android Context or sockets.
+ */
+interface AccountSettingsApi {
+    suspend fun getWebUntisStatus(): WebUntisStatusResponse
+    suspend fun getWebUntisAccount(): WebUntisAccountResponse
+    suspend fun connectWebUntisAccount(
+        server: String?,
+        school: String?,
+        username: String,
+        secret: String,
+    ): WebUntisConnectResponse
+    suspend fun disconnectWebUntisAccount(): SimpleSuccessResponse
+    suspend fun setWebUntisAutoSyncCards(enabled: Boolean): WebUntisAutoSyncResponse
+    suspend fun getWebUntisOutbox(): WebUntisOutboxResponse
+    suspend fun retryAllWebUntisOutbox(): WebUntisOutboxRetryAllResponse
+    suspend fun retryWebUntisOutboxItem(id: String): WebUntisOutboxRetryOneResponse
+    suspend fun clearFailedWebUntisOutbox(): WebUntisOutboxDeleteResponse
+    suspend fun discardWebUntisOutboxItem(id: String): WebUntisOutboxDeleteResponse
+    suspend fun getNotificationPreferences(): NotificationPreferencesResponse
+    suspend fun saveNotificationPreferences(
+        email: String,
+        subscriptions: List<NotificationClassSubscription>,
+    ): SimpleSuccessResponse
+    suspend fun updateRecoveryEmail(email: String?): RecoveryEmailResponse
+    suspend fun changePassword(currentPassword: String, newPassword: String): User
+}
+
+/**
  * OkHttp CookieJar that persists cookies in SharedPreferences — the Android
  * equivalent of iOS `HTTPCookieStorage.shared` (session-cookie auth like the browser).
  */
@@ -251,7 +281,7 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
+class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi, AccountSettingsApi {
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
@@ -605,7 +635,10 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         isAuthenticated.value = false
     }
 
-    suspend fun changePassword(currentPassword: String, newPassword: String): User {
+    override suspend fun changePassword(currentPassword: String, newPassword: String): User {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
         val res = request<PasswordChangeResponse>(
             "/auth/password",
             method = "POST",
@@ -621,6 +654,30 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         }
         currentUser.value = currentUser.value?.copy(mustChangePassword = false)
         return currentUser.value!!
+    }
+
+    override suspend fun updateRecoveryEmail(email: String?): RecoveryEmailResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        val trimmed = email?.trim()?.takeIf { it.isNotEmpty() }
+        val res = request<RecoveryEmailResponse>(
+            "/auth/me/email",
+            method = "PUT",
+            bodyJson = jsonBody {
+                if (trimmed != null) put("email", trimmed) else put("email", JsonNull)
+            },
+        )
+        val updatedUser = res.user
+        if (updatedUser != null) {
+            currentUser.value = updatedUser
+        } else {
+            currentUser.value = currentUser.value?.copy(
+                email = trimmed,
+                hasRecoveryEmail = trimmed != null,
+            )
+        }
+        return res
     }
 
     suspend fun getPasswordResetStatus(baseUrlOverride: String? = null): PasswordResetStatusResponse {
@@ -686,6 +743,132 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         }.joinToString("&")
         val suffix = if (params.isEmpty()) "" else "?$params"
         return request("/webuntis/absences$suffix")
+    }
+
+    // MARK: - WebUntis Account, Auto-Sync & Outbox
+
+    override suspend fun getWebUntisStatus(): WebUntisStatusResponse {
+        if (isDemoMode.value) {
+            return WebUntisStatusResponse(connected = false, account = "none")
+        }
+        return request("/webuntis/status")
+    }
+
+    override suspend fun getWebUntisAccount(): WebUntisAccountResponse {
+        if (isDemoMode.value) {
+            return WebUntisAccountResponse(connected = false, account = null)
+        }
+        return request("/webuntis/account")
+    }
+
+    override suspend fun connectWebUntisAccount(
+        server: String?,
+        school: String?,
+        username: String,
+        secret: String,
+    ): WebUntisConnectResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        val body = jsonBody {
+            server?.trim()?.takeIf { it.isNotEmpty() }?.let { put("server", it) }
+            school?.trim()?.takeIf { it.isNotEmpty() }?.let { put("school", it) }
+            put("username", username.trim())
+            // Never trim the secret: leading/trailing spaces are legal in passwords.
+            put("secret", secret)
+        }
+        return request("/webuntis/account/connect", method = "POST", bodyJson = body)
+    }
+
+    override suspend fun disconnectWebUntisAccount(): SimpleSuccessResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        return request("/webuntis/account/disconnect", method = "POST", bodyJson = "{}")
+    }
+
+    override suspend fun setWebUntisAutoSyncCards(enabled: Boolean): WebUntisAutoSyncResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        val res = request<WebUntisAutoSyncResponse>(
+            "/webuntis/auto-sync-cards",
+            method = "PUT",
+            bodyJson = jsonBody { put("enabled", enabled) },
+        )
+        currentUser.value = currentUser.value?.copy(webuntisAutoSyncCards = res.webuntisAutoSyncCards)
+        return res
+    }
+
+    override suspend fun getWebUntisOutbox(): WebUntisOutboxResponse {
+        if (isDemoMode.value) {
+            return WebUntisOutboxResponse()
+        }
+        return request("/webuntis/outbox")
+    }
+
+    override suspend fun retryAllWebUntisOutbox(): WebUntisOutboxRetryAllResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        return request("/webuntis/outbox/retry", method = "POST", bodyJson = "{}")
+    }
+
+    override suspend fun retryWebUntisOutboxItem(id: String): WebUntisOutboxRetryOneResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        return request("/webuntis/outbox/$id/retry", method = "POST", bodyJson = "{}")
+    }
+
+    override suspend fun clearFailedWebUntisOutbox(): WebUntisOutboxDeleteResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        return request("/webuntis/outbox/failed", method = "DELETE")
+    }
+
+    override suspend fun discardWebUntisOutboxItem(id: String): WebUntisOutboxDeleteResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        return request("/webuntis/outbox/$id", method = "DELETE")
+    }
+
+    // MARK: - Notification Preferences
+
+    override suspend fun getNotificationPreferences(): NotificationPreferencesResponse {
+        if (isDemoMode.value) {
+            return NotificationPreferencesResponse(email = "", classes = emptyList())
+        }
+        return request("/notifications/preferences")
+    }
+
+    override suspend fun saveNotificationPreferences(
+        email: String,
+        subscriptions: List<NotificationClassSubscription>,
+    ): SimpleSuccessResponse {
+        if (isDemoMode.value) {
+            throw ApiException.ServerError(403, "Im Demo-Modus können keine Änderungen gespeichert werden.", "DEMO_MODE")
+        }
+        val active = subscriptions.filter { it.hasAnyFlag }
+        val body = jsonBody {
+            put("email", email.trim())
+            putJsonArray("subscriptions") {
+                for (sub in active) {
+                    addJsonObject {
+                        put("classId", sub.classId)
+                        put("green", sub.green)
+                        put("yellow", sub.yellow)
+                        put("red", sub.red)
+                        put("timeout", sub.timeout)
+                        put("cooldown", sub.cooldown)
+                        put("weeklyDigest", sub.weeklyDigest)
+                    }
+                }
+            }
+        }
+        return request("/notifications/preferences", method = "PUT", bodyJson = body)
     }
 
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)

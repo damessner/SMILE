@@ -52,6 +52,7 @@ struct SchulalltagView: View {
     var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
     var onSelectedClassChanged: (Int?) -> Void = { _ in }
+    var onOpenWebUntisSettings: () -> Void = {}
 
     @State private var lastHandledRefreshTick = 0
 
@@ -635,20 +636,33 @@ struct SchulalltagView: View {
     }
 
     private var absencesUnavailableChip: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "calendar.badge.exclamationmark")
-                .font(.caption2)
-            Text("Abwesenheiten nicht verfügbar")
-                .font(.caption2.weight(.medium))
+        let canOpen = user.role != "pupil"
+        return Button {
+            Haptics.impact(.light)
+            onOpenWebUntisSettings()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .font(.caption2)
+                Text("Abwesenheiten nicht verfügbar")
+                    .font(.caption2.weight(.medium))
+                if canOpen {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.06), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+            )
+            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.white.opacity(0.05), in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+        .disabled(!canOpen)
+        .accessibilityLabel("Abwesenheiten nicht verfügbar. WebUntis-Einstellungen öffnen.")
     }
 
     private func absenceBadge(for absence: ActivePupilAbsence) -> some View {

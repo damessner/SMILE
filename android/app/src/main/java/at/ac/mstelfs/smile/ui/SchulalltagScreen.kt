@@ -196,6 +196,7 @@ fun SchulalltagScreen(
     user: User,
     viewModel: SchulalltagViewModel,
     refreshTrigger: Int = 0,
+    onOpenWebUntisSettings: () -> Unit = {},
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -449,7 +450,13 @@ fun SchulalltagScreen(
                             uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
                             uiState.absencesStatus == ClassAbsencesStatus.Unavailable
                         ) {
-                            AbsencesUnavailableChip()
+                            AbsencesUnavailableChip(
+                                enabled = user.role != "pupil",
+                                onClick = {
+                                    Haptics.run { view.impact() }
+                                    onOpenWebUntisSettings()
+                                },
+                            )
                         }
                     }
 
@@ -844,12 +851,16 @@ private fun HideAbsentChip(
 }
 
 @Composable
-private fun AbsencesUnavailableChip() {
+private fun AbsencesUnavailableChip(
+    enabled: Boolean = true,
+    onClick: () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.05f), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .background(Color.White.copy(alpha = 0.06f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -857,15 +868,23 @@ private fun AbsencesUnavailableChip() {
         Icon(
             Icons.Default.EventBusy,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.5f),
+            tint = Color.White.copy(alpha = 0.65f),
             modifier = Modifier.size(13.dp),
         )
         Text(
             "Abwesenheiten nicht verfügbar",
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.58f),
+            color = Color.White.copy(alpha = 0.72f),
         )
+        if (enabled) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "WebUntis-Einstellungen öffnen",
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.size(13.dp),
+            )
+        }
     }
 }
 
