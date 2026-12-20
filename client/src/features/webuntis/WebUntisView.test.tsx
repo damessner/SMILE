@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WebUntisView } from './WebUntisView';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -137,11 +138,13 @@ describe('WebUntisView', () => {
 
   it('renders connect wizard button and banner when account is not connected', async () => {
     render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        pupils={[]}
-      />,
+      <ConfirmProvider>
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+        />
+      </ConfirmProvider>,
     );
 
     expect(await screen.findByText('Eigenes WebUntis-Konto verknüpfen')).toBeInTheDocument();
