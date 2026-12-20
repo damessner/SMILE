@@ -11,7 +11,6 @@ import {
 import {
   classregText,
   queueWebUntisClassregCorrection,
-  queueWebUntisClassregCorrections,
   queueWebUntisClassregEvent,
   queueWebUntisClassregEvents,
   reconcileWebUntisClassregDeletion,
@@ -261,33 +260,6 @@ describe('WebUntis class-register mirror', () => {
     expect(enqueuedBatches[0]![59]).toMatchObject({
       kind: 'classreg_upsert',
       idempotencyKey: 'classreg:upsert:bulk-card-60',
-    });
-  });
-
-  it('enqueues 60 bulk classreg corrections in a single batched write with per-card idempotency keys', async () => {
-    const payloads = Array.from({ length: 60 }, (_, idx) => ({
-      pupilId: idx + 1,
-      classId: 430,
-      type: (idx % 2 === 0 ? 'yellow' : 'red') as 'yellow' | 'red',
-      note: 'Widerruf',
-      occurredAt: new Date(2026, 10, 5, 9, 35),
-      teacherUserId: 'user-1',
-      sourceId: `revoke-card-${idx + 1}`,
-    }));
-
-    queueWebUntisClassregCorrections(payloads);
-    await Promise.resolve();
-
-    expect(enqueued).toHaveLength(0);
-    expect(enqueuedBatches).toHaveLength(1);
-    expect(enqueuedBatches[0]).toHaveLength(60);
-    expect(enqueuedBatches[0]![0]).toMatchObject({
-      kind: 'classreg_correction',
-      idempotencyKey: 'classreg:correction:revoke-card-1',
-    });
-    expect(enqueuedBatches[0]![59]).toMatchObject({
-      kind: 'classreg_correction',
-      idempotencyKey: 'classreg:correction:revoke-card-60',
     });
   });
 

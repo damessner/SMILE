@@ -41,7 +41,6 @@ const queueNotificationsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisEventMock = vi.hoisted(() => vi.fn());
 const queueWebUntisEventsMock = vi.hoisted(() => vi.fn());
 const queueWebUntisCorrectionMock = vi.hoisted(() => vi.fn());
-const queueWebUntisCorrectionsMock = vi.hoisted(() => vi.fn());
 const reconcileWebUntisDeletionMock = vi.hoisted(() => vi.fn(async () => {}));
 const queueTeamsRankMock = vi.hoisted(() => vi.fn());
 const queueTeamsRanksMock = vi.hoisted(() => vi.fn());
@@ -214,7 +213,6 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: queueWebUntisEventMock,
   queueWebUntisClassregEvents: queueWebUntisEventsMock,
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
-  queueWebUntisClassregCorrections: queueWebUntisCorrectionsMock,
   reconcileWebUntisClassregDeletion: reconcileWebUntisDeletionMock,
 }));
 
@@ -307,7 +305,6 @@ beforeEach(() => {
   queueWebUntisEventMock.mockClear();
   queueWebUntisEventsMock.mockClear();
   queueWebUntisCorrectionMock.mockClear();
-  queueWebUntisCorrectionsMock.mockClear();
   reconcileWebUntisDeletionMock.mockClear();
   queueTeamsRankMock.mockClear();
   queueTeamsRanksMock.mockClear();

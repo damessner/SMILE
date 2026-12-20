@@ -163,7 +163,6 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: queueWebUntisEventMock,
   queueWebUntisClassregEvents: vi.fn(),
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
-  queueWebUntisClassregCorrections: vi.fn(),
   reconcileWebUntisClassregDeletion: reconcileWebUntisDeletionMock,
 }));
 
