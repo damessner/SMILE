@@ -93,8 +93,8 @@ def encrypt_file(source_path, dest_path, passphrase):
         cmd,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, "SMILE_BACKUP_PASSPHRASE": passphrase},
+        check=False,
     )
     if res.returncode != 0 or not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
         raise RuntimeError(f"OpenSSL encryption failed: {redact_secrets(res.stderr.strip(), [passphrase])}")
@@ -420,14 +420,19 @@ def main():
         cmd_dump,
         capture_output=True,
         text=True,
-        check=False,
         env={**os.environ, **pg_env},
+        check=False,
     )
     if res_dump.returncode != 0 or not os.path.exists(local_dump_file) or os.path.getsize(local_dump_file) == 0:
         fail(f"pg_dump failed: {redact_secrets(res_dump.stderr.strip(), pg_secrets)}")
 
     # Validate dump table of contents with pg_restore --list
-    res_toc = subprocess.run(["pg_restore", "--list", local_dump_file], capture_output=True, text=True, check=False)
+    res_toc = subprocess.run(
+        ["pg_restore", "--list", local_dump_file],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if res_toc.returncode != 0:
         fail(f"pg_restore --list failed: Dump is corrupt! Error: {res_toc.stderr.strip()}")
     if "pupils" not in res_toc.stdout:
@@ -460,7 +465,9 @@ def main():
         if os.path.exists(gen_script):
             res = subprocess.run(
                 [sys.executable, gen_script, "--html", html_file, "--md", md_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             # Reports are a named deliverable of this pipeline. A silent failure
             # here means teachers get nothing at class conference and only find
@@ -482,7 +489,9 @@ def main():
         if os.path.exists(excel_script):
             res = subprocess.run(
                 [sys.executable, excel_script, excel_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             if res.returncode != 0:
                 report_errors.append(

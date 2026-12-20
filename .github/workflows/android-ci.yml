@@ -41,6 +41,10 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x android/gradlew
 
+      - name: Run Android Lint
+        working-directory: android
+        run: ./gradlew lintDebug
+
       - name: Run unit tests
         working-directory: android
         run: ./gradlew testDebugUnitTest

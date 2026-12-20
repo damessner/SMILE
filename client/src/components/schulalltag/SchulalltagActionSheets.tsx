@@ -15,7 +15,9 @@ import {
   RETROACTIVE_TIMEOUT_DAYS,
   localDateKey,
   earliestRetroactiveDateKey,
+  lessonStatusAt,
 } from './dateHelpers';
+import { LessonSlotFields } from './LessonSlotFields';
 
 export { RETROACTIVE_TIMEOUT_DAYS, localDateKey, earliestRetroactiveDateKey };
 
@@ -56,11 +58,17 @@ export interface TimeoutTargetState {
 export interface CardConfirmPayload {
   note: string;
   tagId: string | null;
+  retroactive?: boolean;
+  retroDate?: string;
+  retroPeriod?: number;
 }
 
 export interface RedCardConfirmPayload {
   note: string;
   tagId: string | null;
+  retroactive?: boolean;
+  retroDate?: string;
+  retroPeriod?: number;
 }
 
 export interface TimeoutConfirmPayload {
@@ -133,11 +141,19 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   // Local draft state for green/yellow card modal
   const [cardNote, setCardNote] = useState('');
   const [cardTagId, setCardTagId] = useState<string | null>(null);
+  const [cardRetroactive, setCardRetroactive] = useState(false);
+  const [cardRetroDate, setCardRetroDate] = useState(() => localDateKey());
+  const [cardRetroPeriod, setCardRetroPeriod] = useState(1);
+  const [cardOutsideLesson, setCardOutsideLesson] = useState(false);
 
   // Local draft state for 2-step red card modal
   const [redCardStep, setRedCardStep] = useState<1 | 2>(1);
   const [redCardNote, setRedCardNote] = useState('');
   const [redCardTagId, setRedCardTagId] = useState<string | null>(null);
+  const [redCardRetroactive, setRedCardRetroactive] = useState(false);
+  const [redCardRetroDate, setRedCardRetroDate] = useState(() => localDateKey());
+  const [redCardRetroPeriod, setRedCardRetroPeriod] = useState(1);
+  const [redCardOutsideLesson, setRedCardOutsideLesson] = useState(false);
 
   // Local draft state for Time-Out / Cool-Down modal
   const [timeoutTask, setTimeoutTask] = useState('');
@@ -150,15 +166,25 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
   useEffect(() => {
     if (!activeCardModal) return;
+    const status = lessonStatusAt();
     setCardNote('');
     setCardTagId(null);
+    setCardOutsideLesson(!status.inActiveLesson);
+    setCardRetroactive(!status.inActiveLesson);
+    setCardRetroDate(status.suggestedDate);
+    setCardRetroPeriod(status.suggestedPeriod);
   }, [activeCardModal]);
 
   useEffect(() => {
     if (!redCardTarget) return;
+    const status = lessonStatusAt();
     setRedCardStep(1);
     setRedCardNote('');
     setRedCardTagId(null);
+    setRedCardOutsideLesson(!status.inActiveLesson);
+    setRedCardRetroactive(!status.inActiveLesson);
+    setRedCardRetroDate(status.suggestedDate);
+    setRedCardRetroPeriod(status.suggestedPeriod);
   }, [redCardTarget]);
 
   useEffect(() => {
@@ -177,7 +203,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseCardModal}
           labelledBy="schulalltag-card-modal-title"
           align="sheet"
-          panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
         >
           <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
             <h2 id="schulalltag-card-modal-title" className="font-bold text-on-surface text-base flex items-center gap-2">
@@ -249,11 +275,12 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <FormField
             label={
               activeCardModal.targets.length > 1
-                ? 'Gemeinsame Begründung / Notiz (optional)'
-                : 'Begründung / Notiz (optional)'
+                ? 'Gemeinsame Begründung / Freitext-Notiz (zwingend erforderlich)'
+                : 'Begründung / Freitext-Notiz (zwingend erforderlich)'
             }
             labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
             className="mb-4"
+            required
           >
             <textarea
               rows={3}
@@ -268,7 +295,17 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             />
           </FormField>
 
-          <div className="flex items-center justify-end gap-2">
+          <LessonSlotFields
+            enabled={cardRetroactive}
+            onEnabledChange={setCardRetroactive}
+            date={cardRetroDate}
+            onDateChange={setCardRetroDate}
+            period={cardRetroPeriod}
+            onPeriodChange={setCardRetroPeriod}
+            outsideActiveLesson={cardOutsideLesson}
+          />
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               onClick={onCloseCardModal}
               className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -278,8 +315,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <Button
               variant={activeCardModal.cardType === 'green' ? 'success' : 'primary'}
               size="sm"
-              onClick={() => onConfirmCard({ note: cardNote, tagId: cardTagId })}
-              disabled={submittingCard}
+              onClick={() =>
+                onConfirmCard({
+                  note: cardNote,
+                  tagId: cardTagId,
+                  retroactive: cardRetroactive,
+                  retroDate: cardRetroDate,
+                  retroPeriod: cardRetroPeriod,
+                })
+              }
+              disabled={submittingCard || !cardNote.trim()}
               className="rounded-xl px-4 py-2"
             >
               {submittingCard
@@ -298,7 +343,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseRedCard}
           labelledBy="schulalltag-redcard-modal-title"
           align="sheet"
-          panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
         >
           {/* Modal Header */}
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
@@ -359,7 +404,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist, bevor die Rote Karte im System gespeichert wird.
               </p>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   onClick={onCloseRedCard}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -410,9 +455,10 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               />
 
               <FormField
-                label={`Was ist passiert? Vorfallsbeschreibung ${redCardTagId ? '(optional bei gewähltem Tag)' : '(zwingend erforderlich)'}:`}
+                label="Was ist passiert? Freitext-Vorfallsbeschreibung (zwingend erforderlich):"
                 labelClassName="text-2xs font-bold uppercase text-critical block mb-1.5"
                 className=""
+                required
               >
                 <textarea
                   rows={4}
@@ -423,7 +469,17 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 />
               </FormField>
 
-              <div className="flex items-center justify-between pt-2">
+              <LessonSlotFields
+                enabled={redCardRetroactive}
+                onEnabledChange={setRedCardRetroactive}
+                date={redCardRetroDate}
+                onDateChange={setRedCardRetroDate}
+                period={redCardRetroPeriod}
+                onPeriodChange={setRedCardRetroPeriod}
+                outsideActiveLesson={redCardOutsideLesson}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   onClick={() => setRedCardStep(1)}
                   className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -431,7 +487,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Zurück
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={onCloseRedCard}
                     className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition"
@@ -440,8 +496,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </button>
                   <Button
                     variant="danger"
-                    onClick={() => onConfirmRedCard({ note: redCardNote, tagId: redCardTagId })}
-                    disabled={submittingRedCard || (!redCardNote.trim() && !redCardTagId)}
+                    onClick={() =>
+                      onConfirmRedCard({
+                        note: redCardNote,
+                        tagId: redCardTagId,
+                        retroactive: redCardRetroactive,
+                        retroDate: redCardRetroDate,
+                        retroPeriod: redCardRetroPeriod,
+                      })
+                    }
+                    disabled={submittingRedCard || !redCardNote.trim()}
                     className="px-5 py-2.5 gap-1.5"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />
@@ -462,7 +526,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             onClose={onCloseTimeout}
             labelledBy="schulalltag-timeout-modal-title"
             align="sheet"
-            panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
+            panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg`}
           >
             <div className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}>
               <div className={`flex items-center gap-2 ${isCooldown ? 'text-info' : 'text-caution'}`}>
@@ -519,7 +583,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </label>
                   {timeoutRetroactive && (
                     <>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <FormField
                           label="Datum"
                           labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
@@ -587,6 +651,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 }
                 hintClassName="text-2xs text-caution mt-1 block"
                 className=""
+                required={!isCooldown && !timeoutTagId}
               >
                 <textarea
                   rows={4}
@@ -601,7 +666,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 />
               </FormField>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   onClick={onCloseTimeout}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -653,7 +718,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             }}
             labelledBy="schulalltag-release-modal-title"
             align="sheet"
-            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
           >
             <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
               <h2 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
@@ -706,7 +771,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={submittingRelease}
